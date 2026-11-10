@@ -144,7 +144,12 @@ async def otp_verify(
     return await _signed_in(db, response, user, token)
 
 
-@router.get("/google/start", status_code=status.HTTP_302_FOUND, response_class=RedirectResponse)
+@router.get(
+    "/google/start",
+    status_code=status.HTTP_302_FOUND,
+    response_class=RedirectResponse,
+    dependencies=[Depends(rate_limit.limit_by_ip("google-auth", limit=60, window_seconds=600))],
+)
 async def google_start() -> RedirectResponse:
     settings = get_settings()
     if not google.is_configured(settings):
@@ -170,7 +175,12 @@ async def google_start() -> RedirectResponse:
     return response
 
 
-@router.get("/google/callback", status_code=status.HTTP_302_FOUND, response_class=RedirectResponse)
+@router.get(
+    "/google/callback",
+    status_code=status.HTTP_302_FOUND,
+    response_class=RedirectResponse,
+    dependencies=[Depends(rate_limit.limit_by_ip("google-auth", limit=60, window_seconds=600))],
+)
 async def google_callback(
     request: Request,
     db: DbSession,

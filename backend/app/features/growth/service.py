@@ -11,6 +11,7 @@ from pydantic import BaseModel, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import rate_limit
 from app.core.config import get_settings
 from app.core.errors import ConflictError, NotFoundError
 from app.core.permissions import Capability
@@ -176,6 +177,7 @@ async def public_portfolio(db: AsyncSession, slug: str) -> PortfolioOut:
 
 async def guest_page_studio(db: AsyncSession, guest_code: str) -> tuple[str, Studio]:
     """Gallery code and studio for an Enquire from the guest selfie page."""
+    await rate_limit.guard_lookups("guest-code")
     row = (
         await db.execute(
             select(Gallery.code, Studio)
@@ -184,6 +186,7 @@ async def guest_page_studio(db: AsyncSession, guest_code: str) -> tuple[str, Stu
         )
     ).one_or_none()
     if row is None:
+        await rate_limit.count_miss("guest-code")
         raise NotFoundError("This event link isn't valid.")
     return row[0], row[1]
 

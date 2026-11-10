@@ -12,6 +12,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY alembic.ini ./
 COPY app ./app
+COPY scripts ./scripts
 RUN useradd --system --uid 10001 api && chown -R api /app
 USER api
 

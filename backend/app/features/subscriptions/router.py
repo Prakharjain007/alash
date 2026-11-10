@@ -2,15 +2,20 @@ import json
 import uuid
 from urllib.parse import quote
 
-from fastapi import APIRouter, Request, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel
 
+from app.core import rate_limit
 from app.features.auth.dependencies import DbSession
 from app.features.studios.dependencies import CurrentStudio
 from app.features.subscriptions import service
 
 router = APIRouter(prefix="/subscription", tags=["subscription"])
-webhook_router = APIRouter(prefix="/webhooks", tags=["webhooks"])
+webhook_router = APIRouter(
+    prefix="/webhooks",
+    tags=["webhooks"],
+    dependencies=[Depends(rate_limit.limit_by_ip("webhook", limit=600, window_seconds=60))],
+)
 
 
 class PlanCheckoutIn(BaseModel):

@@ -41,7 +41,10 @@ def _now() -> datetime:
 
 
 async def get_event(db: AsyncSession, guest_code: str) -> tuple[Gallery, Studio]:
+    await rate_limit.guard_lookups("guest-code")
     gallery = await db.scalar(select(Gallery).where(Gallery.guest_code == guest_code))
+    if gallery is None:
+        await rate_limit.count_miss("guest-code")  # only codes that don't exist count as guesses
     if gallery is None or not gallery.published or gallery.expires_at < _now():
         raise NotFoundError(
             "This event isn't available. Check the code with the studio.", code="event_not_found"

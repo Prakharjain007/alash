@@ -116,6 +116,10 @@ class Settings(BaseSettings):
     platform_state_code: str = "23"
     platform_address: str | None = None
 
+    # Header holding the real client IP, set by the edge and impossible for clients to forge on
+    # that path (Cloudflare: cf-connecting-ip). Empty = the socket peer (uvicorn proxy headers).
+    client_ip_header: str | None = None
+
     # Optional error reporting (app/core/observability.py); empty = off
     sentry_dsn: SecretStr | None = None
 

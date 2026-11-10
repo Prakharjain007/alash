@@ -10,6 +10,8 @@ import structlog
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core import rate_limit
+
 log = structlog.get_logger("access")
 
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9\-_.]{8,64}$")
@@ -45,6 +47,9 @@ class RequestContextMiddleware:
         scope.setdefault("state", {})["request_id"] = request_id
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(request_id=request_id)
+        ip = rate_limit.ip_from_scope(scope)
+        scope["state"]["client_ip"] = ip
+        rate_limit.current_ip.set(ip)
         start = time.perf_counter()
         status_holder = {"status": 500}
 

@@ -26,7 +26,7 @@ flowchart LR
   WK --> R2
 ```
 
-- **Beta:** one Lightsail/EC2 instance running `web`, `api` and `worker` containers with Docker Compose, plus RDS. About ₹1,000–2,200/month plus RDS.
+- **Beta:** one Lightsail/EC2 instance running `web`, `api` and `worker` containers with Docker Compose (`deploy/docker-compose.yml`, env from `deploy/.env.production.example`, face models in `deploy/models/`), plus RDS. Public traffic arrives only through a Cloudflare tunnel; the API port is never published. About ₹1,000–2,200/month plus RDS.
 - **Production:** ECS Fargate services for `web`, `api` and `worker`. The API sits in private subnets and is reached only by `web` and the ALB health check. RDS is in private subnets. No NAT gateway: R2 and the providers are reached through public egress from the tasks' subnets.
 
 ## Configuration
@@ -40,7 +40,7 @@ Backend environment variables are listed in `backend/.env.example`. Production-o
 
 ## Release steps
 
-1. CI: backend `ruff`, `mypy`, `pytest`; frontend `eslint`, `tsc`, `vitest`, `next build`, `playwright test`.
+1. CI (`.github/workflows/ci.yml`): backend `ruff`, `mypy`, `pytest`, OpenAPI contract; frontend `eslint`, `tsc`, `vitest`, `next build`; then `playwright test`.
 2. Build images: `backend` (API + worker share one image) and `frontend`.
 3. Run migrations as a one-off task: `uv run alembic upgrade head`. Migrations must be backward compatible with the running version (expand, then contract).
 4. Deploy `api` and `worker`, then `web`. ALB health checks use `/health/ready`.
@@ -51,7 +51,9 @@ Rollback: redeploy the previous images. Never down-migrate in production; ship a
 ## Operations
 
 - **Logs:** JSON to stdout, collected by CloudWatch/Better Stack; search by `request_id`.
-- **Errors:** Sentry DSN wiring arrives with the observability task in S6. Until then, alert on 5xx rate and readiness failures from ALB metrics.
+- **Errors:** optional Sentry (`SENTRY_DSN`; errors only, free tier). Bodies, cookies, users, breadcrumbs and the codes/tokens in URLs are stripped (`app/core/observability.py`). Also alert on 5xx rate and readiness failures.
+- **Client IP:** rate limits use `CLIENT_IP_HEADER=cf-connecting-ip` (set by Cloudflare, not forgeable through the tunnel). Never trust all proxies (`FORWARDED_ALLOW_IPS=*`): clients could forge their IP and skip rate limits.
+- **Face model switch:** after changing `FACE_MODEL_VERSION`, run `uv run python scripts/reindex_faces.py --run` in the api container.
 - **Backups:** RDS automated backups + PITR; a monthly restore drill into staging.
 - **Worker:** run `procrastinate worker` from the same image. Periodic tasks: daily purge, Drive retry for quota-paused uploads, and hourly maintenance (selection reminders, task reminders, gallery expiry, pruning Remove-marked display copies).
 - **Graceful shutdown:** uvicorn drains in-flight requests on SIGTERM; the lifespan disposes the DB pool; Procrastinate workers finish the current job before exiting.

@@ -1,25 +1,30 @@
 # Beta deployment: one Lightsail/EC2 instance (AWS Mumbai) + RDS PostgreSQL (docs/DEPLOYMENT.md).
 #
 #   cp deploy/.env.production.example deploy/.env.production   # fill in, never commit
+#   docker compose -f deploy/docker-compose.yml build
 #   docker compose -f deploy/docker-compose.yml --profile migrate run --rm migrate
-#   docker compose -f deploy/docker-compose.yml up -d --build
+#   docker compose -f deploy/docker-compose.yml up -d
 #
 # Traffic: Cloudflare -> cloudflared tunnel -> web:3000 (no open inbound ports), or map web to :80
 # and point a proxied Cloudflare DNS record at the instance. The API is never published: the web
 # container reaches it on the private compose network (Next.js rewrites /api -> api:8000).
 name: alash
 
+# One backend image, built by the api service and reused by worker and migrate.
 x-backend: &backend
-  build: ../backend
   image: alash-backend
+  pull_policy: never
   env_file: .env.production
+  environment:
+    # Cloudflare sets this header itself, so clients can't forge it; the API and web ports are
+    # never public (only the tunnel reaches web), so no other path can inject it.
+    CLIENT_IP_HEADER: cf-connecting-ip
   restart: unless-stopped
 
 services:
   api:
     <<: *backend
-    environment:
-      FORWARDED_ALLOW_IPS: "*" # only the web container can reach it on this network
+    build: ../backend
     expose: ["8000"]
     volumes:
       - ./models:/models:ro # guest selfies are embedded on the API server, then deleted

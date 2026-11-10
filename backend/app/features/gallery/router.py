@@ -2,8 +2,9 @@ import uuid
 from typing import Annotated, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 
+from app.core import rate_limit
 from app.features.auth.dependencies import DbSession
 from app.features.faces.schemas import PersonOut
 from app.features.gallery import public, schemas, service
@@ -11,7 +12,12 @@ from app.features.gallery.models import Mark
 from app.features.studios.dependencies import CurrentStudio
 
 router = APIRouter(prefix="/galleries", tags=["galleries"])
-public_router = APIRouter(prefix="/g", tags=["public gallery"])
+public_router = APIRouter(
+    prefix="/g",
+    tags=["public gallery"],
+    # per-IP ceiling; generous because a whole venue can share one IP
+    dependencies=[Depends(rate_limit.limit_by_ip("public-gallery", limit=3000, window_seconds=600))],
+)
 
 
 def _file(name: str, data: bytes, media_type: str) -> Response:

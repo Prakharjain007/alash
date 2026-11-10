@@ -119,3 +119,16 @@ async def test_people_view_and_qr(make_client: ClientFactory) -> None:
     assert [p["photo_count"] for p in people] == [2]  # red appears in two photos; others once
     qr = await owner.get(f"/api/v1/galleries/orders/{gallery['order_id']}/qr.svg")
     assert qr.status_code == 200 and b"<svg" in qr.content
+
+
+async def test_guest_codes_cannot_be_enumerated(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    gallery, _ = await _event(owner)
+    code = gallery["guest_code"]
+    guesser = await make_client()
+    wrong = [f"{n:06d}" for n in range(100_000, 100_110) if f"{n:06d}" != code][:100]
+    for guess in wrong:
+        assert (await guesser.get(f"/api/v1/guest/{guess}")).status_code == 404
+    # after 100 wrong codes even the right one is refused, so a hit can't be told from a miss
+    blocked = await guesser.get(f"/api/v1/guest/{code}")
+    assert blocked.status_code == 429 and blocked.json()["error"]["code"] == "rate_limited"

@@ -18,7 +18,12 @@ from app.features.gallery.models import Gallery
 from app.features.studios.dependencies import CurrentStudio
 from app.features.studios.models import Studio
 
-router = APIRouter(prefix="/guest", tags=["guest"])
+router = APIRouter(
+    prefix="/guest",
+    tags=["guest"],
+    # per-IP ceiling; generous because a whole venue can share one IP
+    dependencies=[Depends(rate_limit.limit_by_ip("public-guest", limit=2000, window_seconds=600))],
+)
 studio_router = APIRouter(prefix="/galleries", tags=["galleries"])
 
 SELFIE_MAX_BYTES = 6 * 1024 * 1024

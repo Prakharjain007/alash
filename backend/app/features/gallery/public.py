@@ -57,7 +57,10 @@ class Access:
 
 
 async def load(db: AsyncSession, code: str, request: Request) -> Access:
+    await rate_limit.guard_lookups("gallery-code")
     gallery = await db.scalar(select(Gallery).where(Gallery.code == code.upper()))
+    if gallery is None:
+        await rate_limit.count_miss("gallery-code")  # only codes that don't exist count as guesses
     if gallery is None or not gallery.published:
         raise NotFoundError("This gallery doesn't exist or isn't shared yet.", code="gallery_not_found")
     studio = await db.get_one(Studio, gallery.studio_id)

@@ -5,8 +5,9 @@ import uuid
 from urllib.parse import quote
 
 import segno
-from fastapi import APIRouter, Request, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 
+from app.core import rate_limit
 from app.core.config import get_settings
 from app.core.rate_limit import client_ip
 from app.features.auth.dependencies import DbSession
@@ -17,7 +18,10 @@ from app.features.growth import service as growth
 from app.features.studios.dependencies import CurrentStudio
 
 router = APIRouter(tags=["crm and growth"])
-public_router = APIRouter(tags=["public"])
+public_router = APIRouter(
+    tags=["public"],
+    dependencies=[Depends(rate_limit.limit_by_ip("public-portfolio", limit=300, window_seconds=600))],
+)
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
