@@ -21,6 +21,7 @@ from app.core.middleware import (
     RequestContextMiddleware,
     SecurityHeadersMiddleware,
 )
+from app.core.observability import init_sentry
 from app.database.session import dispose_engine, init_engine
 from app.features.health.router import router as health_router
 
@@ -34,6 +35,7 @@ def _operation_id(route: APIRoute) -> str:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings)
+    init_sentry(settings, "api")
     init_engine(settings)
 
     @asynccontextmanager

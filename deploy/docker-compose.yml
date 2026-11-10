@@ -1,0 +1,66 @@
+# Beta deployment: one Lightsail/EC2 instance (AWS Mumbai) + RDS PostgreSQL (docs/DEPLOYMENT.md).
+#
+#   cp deploy/.env.production.example deploy/.env.production   # fill in, never commit
+#   docker compose -f deploy/docker-compose.yml --profile migrate run --rm migrate
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#
+# Traffic: Cloudflare -> cloudflared tunnel -> web:3000 (no open inbound ports), or map web to :80
+# and point a proxied Cloudflare DNS record at the instance. The API is never published: the web
+# container reaches it on the private compose network (Next.js rewrites /api -> api:8000).
+name: alash
+
+x-backend: &backend
+  build: ../backend
+  image: alash-backend
+  env_file: .env.production
+  restart: unless-stopped
+
+services:
+  api:
+    <<: *backend
+    environment:
+      FORWARDED_ALLOW_IPS: "*" # only the web container can reach it on this network
+    expose: ["8000"]
+    volumes:
+      - ./models:/models:ro # guest selfies are embedded on the API server, then deleted
+
+  worker:
+    <<: *backend
+    # All queues (media, ai, notifications, default) and the periodic tasks. Face detection is
+    # CPU-heavy; move the "ai" queue to its own worker when uploads grow.
+    command: ["uv", "run", "--no-sync", "procrastinate", "--app=app.jobs.app.job_app", "worker", "--concurrency=2"]
+    healthcheck:
+      disable: true
+    volumes:
+      # Face model files are shipped separately (not in git or the image): yunet.onnx,
+      # finetuned.onnx and finetuned.onnx.data. Set FACE_DETECTOR_MODEL=/models/yunet.onnx etc.
+      - ./models:/models:ro
+
+  migrate:
+    <<: *backend
+    profiles: ["migrate"]
+    restart: "no"
+    command: ["uv", "run", "--no-sync", "alembic", "upgrade", "head"]
+
+  web:
+    build:
+      context: ../frontend
+      args:
+        API_INTERNAL_URL: http://api:8000
+        NEXT_PUBLIC_PRODUCT_NAME: ${NEXT_PUBLIC_PRODUCT_NAME:-Alash}
+    image: alash-web
+    environment:
+      API_INTERNAL_URL: http://api:8000
+    depends_on: [api]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000" # local only; public traffic arrives through the tunnel
+
+  tunnel:
+    image: cloudflare/cloudflared:2025.11.1
+    profiles: ["tunnel"]
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on: [web]
+    restart: unless-stopped

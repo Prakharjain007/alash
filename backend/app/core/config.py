@@ -116,6 +116,9 @@ class Settings(BaseSettings):
     platform_state_code: str = "23"
     platform_address: str | None = None
 
+    # Optional error reporting (app/core/observability.py); empty = off
+    sentry_dsn: SecretStr | None = None
+
     # Media
     upload_max_bytes: int = 200 * 1024 * 1024  # per original file (RAW files can be large)
 

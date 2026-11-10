@@ -1,4 +1,4 @@
-# Web image. Not built locally yet (Docker isn't installed on the dev machine).
+# Web image (deploy/docker-compose.yml builds it). Not built locally: Docker isn't installed on the dev machine.
 # API_INTERNAL_URL is needed at build time (rewrites) and at runtime (server components).
 FROM node:24-slim AS build
 WORKDIR /app
@@ -6,7 +6,10 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 ARG API_INTERNAL_URL
-ENV API_INTERNAL_URL=${API_INTERNAL_URL} NEXT_TELEMETRY_DISABLED=1
+ARG NEXT_PUBLIC_PRODUCT_NAME
+ARG NEXT_PUBLIC_FACE_LANDMARKER_URL
+ENV API_INTERNAL_URL=${API_INTERNAL_URL} NEXT_PUBLIC_PRODUCT_NAME=${NEXT_PUBLIC_PRODUCT_NAME} \
+    NEXT_PUBLIC_FACE_LANDMARKER_URL=${NEXT_PUBLIC_FACE_LANDMARKER_URL} NEXT_TELEMETRY_DISABLED=1
 RUN npm run build && npm prune --omit=dev
 
 FROM node:24-slim
