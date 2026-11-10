@@ -1,0 +1,833 @@
+"use client";
+
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  ChartColumn,
+  Copy,
+  Download,
+  Eye,
+  FileDown,
+  KeyRound,
+  MessageCircle,
+  RefreshCw,
+  ScanFace,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import Link from "next/link";
+import { useState, type ReactNode } from "react";
+import { toast } from "sonner";
+
+import { Panel, Section } from "@/components/layout/page";
+import { RowActions } from "@/components/shared/row-actions";
+import { Stat, StatGroup } from "@/components/shared/stat";
+import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { useCan } from "@/features/auth/me-context";
+import type { S } from "@/features/studio-data";
+import { api } from "@/lib/api/client";
+import { ApiError, call } from "@/lib/api/errors";
+import { formatDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { PhoneInput } from "@/components/shared/phone-input";
+
+import { galleryKeys, THEMES, useGallery, useInsights, usePeople, useUpdateGallery } from "./api";
+
+function copy(text: string, what: string) {
+  void navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`));
+}
+
+function wa(phone: string | null | undefined, text: string) {
+  return `https://wa.me/${(phone ?? "").replace(/\D/g, "")}?text=${encodeURIComponent(text)}`;
+}
+
+function Toggle({
+  label,
+  help,
+  checked,
+  onChange,
+}: {
+  label: string;
+  help?: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="flex items-start gap-2.5 text-sm">
+      <Checkbox checked={checked} onCheckedChange={(v) => onChange(Boolean(v))} className="mt-0.5" />
+      <span>
+        <span className="text-ink">{label}</span>
+        {help ? <span className="text-ink-muted text-caption mt-0.5 block">{help}</span> : null}
+      </span>
+    </label>
+  );
+}
+
+/** Saves gallery settings and reports the result as a toast. */
+function useSaveGallery(orderId: string) {
+  const update = useUpdateGallery(orderId);
+  return async function save(body: Partial<S["GallerySettingsIn"]>, done?: string) {
+    try {
+      await update.mutateAsync(body);
+      if (done) toast.success(done);
+    } catch (e) {
+      toast.error(
+        e instanceof ApiError ? (Object.values(e.fieldErrors())[0] ?? e.message) : "Couldn't save.",
+      );
+    }
+  };
+}
+
+/** Share or stop sharing, plus the links and poster the studio sends out. */
+function Sharing({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
+  const save = useSaveGallery(orderId);
+  const needsPin = !g.published && g.access_mode === "pin" && !g.pin_set;
+  return (
+    <Panel className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={g.published ? "success" : "neutral"}>
+              {g.published ? "Shared" : "Not shared yet"}
+            </Badge>
+            <span className="text-ink-soft text-sm">{g.photo_count} photos</span>
+          </div>
+          <p className="text-ink-soft text-sm">
+            {g.access_mode === "pin"
+              ? g.pin_set
+                ? "The couple opens it with the PIN set on the Access tab."
+                : ""
+              : "The couple opens it with the album ID and shoot date (Access tab)."}{" "}
+            Links work until {formatDate(g.expires_at)}.
+          </p>
+          {needsPin ? (
+            <p className="text-warning text-sm">
+              Set a PIN on the Access tab before sharing, or switch to album ID and date there.
+            </p>
+          ) : null}
+        </div>
+        <Button
+          variant={g.published ? "outline" : "default"}
+          disabled={needsPin}
+          onClick={() => save({ published: !g.published }, g.published ? "Gallery hidden" : "Gallery shared")}
+        >
+          {g.published ? "Stop sharing the gallery" : "Share the gallery"}
+        </Button>
+      </div>
+      <div className="border-line space-y-3 border-t pt-5">
+        <div className="bg-champagne-subtle text-ink rounded-lg px-4 py-3 text-sm">
+          <span className="font-semibold">To let the family choose photos,</span> send each person their own
+          selection link from <span className="font-medium">Who is choosing</span> below. The links here only
+          show photos.
+        </div>
+        <ul className="grid gap-3 sm:grid-cols-3">
+          <li className="space-y-1.5">
+            <Button variant="outline" className="w-full" onClick={() => copy(g.view_link, "View-only link")}>
+              <Copy className="size-4" aria-hidden /> View-only link
+            </Button>
+            <p className="text-ink-muted text-caption">Shows the photos. Nobody can choose with it.</p>
+          </li>
+          <li className="space-y-1.5">
+            <Button variant="outline" className="w-full" onClick={() => copy(g.guest_link, "Guest link")}>
+              <Copy className="size-4" aria-hidden /> Guest link
+            </Button>
+            <p className="text-ink-muted text-caption">
+              Guests find the photos they are in with a selfie. Their event code is{" "}
+              <span className="text-ink font-medium tracking-wider tabular-nums">{g.guest_code}</span> (also
+              on the QR poster).
+            </p>
+          </li>
+          <li className="space-y-1.5">
+            <Link
+              href={`/bookings/${orderId}/poster`}
+              className={buttonVariants({ variant: "outline", className: "w-full" })}
+            >
+              QR poster
+            </Link>
+            <p className="text-ink-muted text-caption">Print for the venue. Opens the guest link.</p>
+          </li>
+        </ul>
+      </div>
+    </Panel>
+  );
+}
+
+/** How clients open the gallery and what viewers and guests may do. */
+/** One topic of the Access tab, as its own card with a short heading and a line of help. */
+function AccessCard({
+  icon: Icon,
+  title,
+  help,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  help: string;
+  children: ReactNode;
+}) {
+  return (
+    <Panel className="space-y-4">
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden
+          className="bg-champagne-subtle text-burgundy flex size-8 shrink-0 items-center justify-center rounded-lg"
+        >
+          <Icon className="size-4" />
+        </span>
+        <div>
+          <h3 className="text-ink text-subsection font-semibold">{title}</h3>
+          <p className="text-ink-soft text-sm">{help}</p>
+        </div>
+      </div>
+      <div className="space-y-4">{children}</div>
+    </Panel>
+  );
+}
+
+/** Access tab: how people get in, what they see, what they can take away, protection, extras. */
+function Access({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
+  const save = useSaveGallery(orderId);
+  const [pin, setPin] = useState("");
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <AccessCard
+        icon={KeyRound}
+        title="How clients get in"
+        help="The couple and family open the gallery with this."
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="g-access">Clients open it with</Label>
+          <NativeSelect
+            id="g-access"
+            value={g.access_mode}
+            onChange={(e) => save({ access_mode: e.target.value as S["AccessMode"] })}
+          >
+            <option value="pin">A PIN</option>
+            <option value="album_date">Album ID and shoot date</option>
+          </NativeSelect>
+        </div>
+        {g.access_mode === "pin" ? (
+          <div className="flex items-end gap-2">
+            <div className="flex-1 space-y-1.5">
+              <Label htmlFor="g-pin">{g.pin_set ? "Change PIN" : "Set a PIN (4 to 6 digits)"}</Label>
+              <Input
+                id="g-pin"
+                inputMode="numeric"
+                value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                maxLength={6}
+              />
+            </div>
+            <Button
+              variant="outline"
+              disabled={pin.length < 4}
+              onClick={() => save({ pin }, "PIN saved").then(() => setPin(""))}
+            >
+              Save PIN
+            </Button>
+          </div>
+        ) : (
+          <p className="text-ink-soft text-sm">
+            Album ID: <span className="text-ink font-medium">{g.code}</span>, with the date of the first
+            function.
+          </p>
+        )}
+        {g.access_mode === "pin" ? (
+          <p className="text-ink-muted text-caption">{g.pin_set ? "A PIN is set." : "No PIN set yet."}</p>
+        ) : null}
+      </AccessCard>
+
+      <AccessCard icon={Eye} title="What people see" help="Who sees which photos, and how the gallery looks.">
+        <div className="space-y-1.5">
+          <Label htmlFor="g-visibility">Who sees what</Label>
+          <NativeSelect
+            id="g-visibility"
+            value={g.visibility}
+            onChange={(e) => save({ visibility: e.target.value as S["Visibility"] })}
+          >
+            <option value="private">Everyone with access sees all photos</option>
+            <option value="face_only">Guests see only photos they appear in</option>
+          </NativeSelect>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="g-theme">Theme</Label>
+          <NativeSelect
+            id="g-theme"
+            value={g.theme}
+            onChange={(e) => save({ theme: e.target.value as S["Theme"] })}
+          >
+            {THEMES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+      </AccessCard>
+
+      <AccessCard
+        icon={Download}
+        title="Downloads"
+        help="What the family and guests can save to their phones."
+      >
+        <Toggle
+          label="Couple and family can download full-size"
+          checked={g.client_downloads}
+          onChange={(v) => save({ client_downloads: v })}
+        />
+        <Toggle
+          label="Guests can download (2048 px)"
+          checked={g.guest_downloads}
+          onChange={(v) => save({ guest_downloads: v })}
+        />
+      </AccessCard>
+
+      <AccessCard icon={ShieldCheck} title="Protection" help="Make copying the photos harder.">
+        <Toggle
+          label="Watermark for viewers and guests"
+          checked={g.watermark}
+          onChange={(v) => save({ watermark: v })}
+        />
+        <Toggle
+          label="Discourage screenshots"
+          help="Blocks right-click and blurs the photo when the window loses focus. Phones can't fully prevent screenshots."
+          checked={g.screenshot_protection}
+          onChange={(v) => save({ screenshot_protection: v })}
+        />
+      </AccessCard>
+
+      <AccessCard
+        icon={Sparkles}
+        title="Guests and portfolio"
+        help="Let guests find their own photos, and show this wedding on your public page."
+      >
+        <Toggle
+          label="Selfie photo search for guests"
+          help={
+            g.ai_enabled
+              ? "On for this event."
+              : "Uses one AI event from your plan. Turn it on before uploading for the best small-face matches."
+          }
+          checked={g.ai_enabled}
+          onChange={(v) => v && save({ ai_enabled: true }, "Selfie search is on")}
+        />
+        <Toggle label="Show on my portfolio" checked={g.featured} onChange={(v) => save({ featured: v })} />
+      </AccessCard>
+    </div>
+  );
+}
+
+/** Album selection rules: open or closed, pick limit, deadline, reminders. */
+function SelectionRules({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
+  const save = useSaveGallery(orderId);
+  const [limit, setLimit] = useState(g.pick_limit ? String(g.pick_limit) : "");
+  const [deadline, setDeadline] = useState(g.selection_deadline ? g.selection_deadline.slice(0, 16) : "");
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-x-8 gap-y-3">
+        <Toggle
+          label="Album selection is open"
+          checked={g.selection_enabled}
+          onChange={(v) => save({ selection_enabled: v })}
+        />
+        <Toggle
+          label="Daily WhatsApp reminders until they submit"
+          checked={g.daily_reminders}
+          onChange={(v) => save({ daily_reminders: v })}
+        />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="g-limit">Pick limit</Label>
+          <div className="flex gap-2">
+            <Input
+              id="g-limit"
+              inputMode="numeric"
+              placeholder="No limit"
+              value={limit}
+              onChange={(e) => setLimit(e.target.value.replace(/\D/g, ""))}
+            />
+            <Button
+              variant="outline"
+              onClick={() =>
+                save(limit ? { pick_limit: Number(limit) } : { clear_pick_limit: true }, "Pick limit saved")
+              }
+            >
+              Save
+            </Button>
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="g-deadline">Selection closes</Label>
+          <div className="flex gap-2">
+            <Input
+              id="g-deadline"
+              type="datetime-local"
+              value={deadline}
+              onChange={(e) => setDeadline(e.target.value)}
+            />
+            <Button
+              variant="outline"
+              onClick={() =>
+                save(
+                  deadline
+                    ? { selection_deadline: new Date(deadline).toISOString() }
+                    : { clear_deadline: true },
+                  "Deadline saved",
+                )
+              }
+            >
+              Save
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Selectors({
+  g,
+  orderId,
+  clientPhone,
+}: {
+  g: S["GalleryOut"];
+  orderId: string;
+  clientPhone: string | null;
+}) {
+  const qc = useQueryClient();
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const refresh = (data: S["GalleryOut"]) => qc.setQueryData(galleryKeys.gallery(orderId), data);
+
+  async function add() {
+    try {
+      refresh(
+        await call(
+          api.POST("/api/v1/galleries/orders/{order_id}/selectors", {
+            params: { path: { order_id: orderId } },
+            body: { name, phone: phone || null, can_see_others: false, color: "#8a5d00" },
+          }),
+        ),
+      );
+      setName("");
+      setPhone("");
+    } catch (e) {
+      toast.error(e instanceof ApiError ? (Object.values(e.fieldErrors())[0] ?? e.message) : "Couldn't add.");
+    }
+  }
+  async function act(s: S["SelectorOut"], kind: "reset" | "remove" | "reopen") {
+    try {
+      const path = { order_id: orderId, selector_id: s.id };
+      if (kind === "reset")
+        refresh(
+          await call(
+            api.POST("/api/v1/galleries/orders/{order_id}/selectors/{selector_id}/reset-link", {
+              params: { path },
+            }),
+          ),
+        );
+      if (kind === "remove")
+        refresh(
+          await call(
+            api.DELETE("/api/v1/galleries/orders/{order_id}/selectors/{selector_id}", { params: { path } }),
+          ),
+        );
+      if (kind === "reopen")
+        refresh(
+          await call(
+            api.PUT("/api/v1/galleries/orders/{order_id}/selectors/{selector_id}", {
+              params: { path, query: { reopen: true } },
+              body: {
+                name: s.name,
+                phone: s.phone,
+                pick_limit: s.pick_limit,
+                can_see_others: s.can_see_others,
+                color: s.color,
+              },
+            }),
+          ),
+        );
+      toast.success(
+        kind === "reset"
+          ? "New link made; the old one stopped working"
+          : kind === "remove"
+            ? "Removed"
+            : "Selection reopened",
+      );
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't update.");
+    }
+  }
+
+  return (
+    <Panel flush>
+      <ul className="divide-line divide-y">
+        {g.selectors.map((s) => (
+          <li
+            key={s.id}
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4 sm:px-6"
+          >
+            <div className="min-w-0">
+              <p className="text-ink flex items-center gap-2 font-medium">
+                <span
+                  className="inline-block size-2.5 rounded-full"
+                  style={{ background: s.color }}
+                  aria-hidden
+                />
+                {s.name}
+                {s.is_primary ? <Badge variant="neutral">Couple</Badge> : null}
+              </p>
+              <p className="text-ink-soft text-sm">
+                {s.selected} selected, {s.important} important, {s.removed} removed
+                {s.submitted_at
+                  ? `. Submitted ${formatDate(s.submitted_at)}`
+                  : s.last_seen_at
+                    ? `. Last seen ${formatDate(s.last_seen_at)}`
+                    : ". Not opened yet"}
+              </p>
+            </div>
+            <div className="flex items-center gap-1">
+              <Button variant="ghost" size="sm" onClick={() => copy(s.link, "Link")}>
+                <Copy className="size-3.5" aria-hidden /> Copy link
+              </Button>
+              <a
+                className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-success")}
+                target="_blank"
+                rel="noopener noreferrer"
+                href={wa(
+                  s.phone ?? (s.is_primary ? clientPhone : null),
+                  `Your photos from ${g.title} are ready to choose: ${s.link}${g.access_mode === "pin" ? " (we'll share the PIN separately)" : ""}`,
+                )}
+              >
+                <MessageCircle className="size-3.5" aria-hidden /> WhatsApp
+              </a>
+              <RowActions
+                label={`Actions for ${s.name}`}
+                actions={[
+                  { label: "Reopen selection", onSelect: () => act(s, "reopen"), hidden: !s.submitted_at },
+                  { label: "New link", onSelect: () => act(s, "reset") },
+                  {
+                    label: "Remove",
+                    onSelect: () => act(s, "remove"),
+                    destructive: true,
+                    hidden: s.is_primary,
+                  },
+                ]}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="border-line bg-surface-sunken/50 flex flex-wrap items-end gap-3 border-t px-5 py-4 sm:px-6">
+        <div className="space-y-1.5">
+          <Label required htmlFor="sel-name">
+            Add a family selector
+          </Label>
+          <Input
+            id="sel-name"
+            placeholder="e.g. Bride's mother"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="sel-phone">Mobile (optional)</Label>
+          <PhoneInput id="sel-phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
+        </div>
+        <Button variant="outline" disabled={!name.trim()} onClick={add}>
+          Add selector
+        </Button>
+      </div>
+    </Panel>
+  );
+}
+
+function People({ orderId, enabled }: { orderId: string; enabled: boolean }) {
+  const qc = useQueryClient();
+  const people = usePeople(orderId, enabled);
+  const [busy, setBusy] = useState(false);
+  if (!enabled)
+    return (
+      <EmptyState
+        title="Selfie search is off"
+        body="Turn on selfie search under Access and protection to group photos by person."
+      />
+    );
+  async function refresh() {
+    setBusy(true);
+    try {
+      qc.setQueryData(
+        galleryKeys.people(orderId),
+        await call(
+          api.POST("/api/v1/galleries/orders/{order_id}/people/refresh", {
+            params: { path: { order_id: orderId } },
+          }),
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function rename(id: string, name: string) {
+    await call(
+      api.PATCH("/api/v1/galleries/orders/{order_id}/people/{person_id}", {
+        params: { path: { order_id: orderId, person_id: id } },
+        body: { name: name || null },
+      }),
+    );
+    toast.success("Name saved");
+  }
+  return (
+    <Panel className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-ink-soft text-sm">
+          Faces grouped across this event only. Name people to find them later.
+        </p>
+        <Button variant="outline" size="sm" disabled={busy} onClick={refresh}>
+          <RefreshCw className="size-3.5" aria-hidden /> {busy ? "Grouping…" : "Update people"}
+        </Button>
+      </div>
+      {people.data && people.data.length === 0 ? (
+        <p className="text-ink-soft text-sm">No people found yet. Upload photos, then update.</p>
+      ) : null}
+      <ul className="grid grid-cols-3 gap-4 sm:grid-cols-6">
+        {(people.data ?? []).map((p) => (
+          <li key={p.id} className="space-y-1.5">
+            <FaceCrop url={p.cover_url} box={p.cover_box} />
+            <Input
+              aria-label="Name"
+              defaultValue={p.name ?? ""}
+              placeholder="Name"
+              className="h-8 text-xs"
+              onBlur={(e) => e.target.value !== (p.name ?? "") && void rename(p.id, e.target.value)}
+            />
+            <p className="text-ink-muted text-caption">{p.photo_count} photos</p>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+/** Shows the face region of a photo by scaling the image so the box fills the square. */
+export function FaceCrop({ url, box }: { url: string | null; box: number[] | null }) {
+  if (!url || !box) return <div className="bg-line aspect-square rounded-full" />;
+  const [x, y, w, h] = box;
+  const size = Math.max(w, h) * 1.4;
+  const scale = 100 / (size * 100);
+  return (
+    <div className="bg-line relative aspect-square overflow-hidden rounded-full">
+      {/* eslint-disable-next-line @next/next/no-img-element -- signed image URL */}
+      <img
+        src={url}
+        alt=""
+        className="absolute max-w-none"
+        style={{
+          width: `${scale * 100}%`,
+          left: `${-(x + w / 2 - size / 2) * scale * 100}%`,
+          top: `${-(y + h / 2 - size / 2) * scale * 100}%`,
+        }}
+      />
+    </div>
+  );
+}
+
+function Insights({ orderId }: { orderId: string }) {
+  const q = useInsights(orderId);
+  if (q.isPending) return <RowsSkeleton rows={1} />;
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
+  const d = q.data;
+  const stats: [string, number][] = [
+    ["Gallery opens", d.views],
+    ["Different visitors", d.unique_viewers],
+    ["Downloads", d.downloads],
+    ["Guests joined", d.guests_joined],
+    ["Guests matched", d.guests_matched],
+    ["Sent on WhatsApp", d.guests_delivered],
+  ];
+  return (
+    <div className="space-y-3">
+      <StatGroup className="sm:grid-cols-3">
+        {stats.map(([k, v]) => (
+          <Stat key={k} label={k} value={v} />
+        ))}
+      </StatGroup>
+      {d.recent.length ? (
+        <details className="text-sm">
+          <summary className="text-ink-soft hover:text-ink cursor-pointer">Who opened or downloaded</summary>
+          <Panel flush className="mt-2">
+            <ul className="divide-line divide-y">
+              {d.recent.map((r, i) => (
+                <li key={i} className="px-5 py-2.5 sm:px-6">
+                  <span className="text-ink text-base tabular-nums">{formatDate(r.when)}</span>{" "}
+                  <span className="text-ink">{r.who}</span>{" "}
+                  <span className="text-ink-soft">
+                    {r.kind === "download" ? `downloaded ${r.count}` : "opened the gallery"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+function Downloads({ orderId }: { orderId: string }) {
+  const [exporting, setExporting] = useState(false);
+
+  async function exportDrive() {
+    setExporting(true);
+    try {
+      const r = await call(
+        api.POST("/api/v1/galleries/orders/{order_id}/export", { params: { path: { order_id: orderId } } }),
+      );
+      toast.success(
+        r.queued
+          ? `Copying ${r.queued} originals to Drive's Selected folder`
+          : "No selected photos in Drive yet",
+      );
+      if (r.skipped_not_in_drive)
+        toast.message(`${r.skipped_not_in_drive} selected photos aren't in Drive yet; export again later.`);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't start the export.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return (
+    <Panel flush>
+      <ul className="divide-line divide-y text-sm">
+        <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-6">
+          <span className="text-ink-soft">Picks by every selector, for album design.</span>
+          <span className="flex flex-wrap gap-2">
+            <a
+              href={`/api/v1/galleries/orders/${orderId}/report`}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              Selection report (PDF)
+            </a>
+            <a
+              href={`/api/v1/exports/orders/${orderId}/selections.xlsx`}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              Selections (Excel)
+            </a>
+          </span>
+        </li>
+        <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-6">
+          <span className="text-ink-soft">Who opened the gallery and when.</span>
+          <a
+            href={`/api/v1/exports/orders/${orderId}/views.xlsx`}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            Views (Excel)
+          </a>
+        </li>
+        <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-6">
+          <span className="text-ink-soft">
+            Copies the selected originals into the wedding&apos;s Selected folder.
+          </span>
+          <Button variant="outline" size="sm" disabled={exporting} onClick={exportDrive}>
+            Copy selected originals to Drive
+          </Button>
+        </li>
+      </ul>
+    </Panel>
+  );
+}
+
+/**
+ * The booking page's gallery tabs (S4, S5), one view each so related settings stay together:
+ * - gallery: sharing the gallery and who is choosing photos
+ * - access: how people get in, what they see and download, protection, selfie search
+ * - insights: numbers, people found, downloads and reports
+ */
+export function StudioGalleryPanel({
+  orderId,
+  clientPhone,
+  view,
+}: {
+  orderId: string;
+  clientPhone: string | null;
+  view: "gallery" | "access" | "insights";
+}) {
+  const can = useCan();
+  const gallery = useGallery(orderId);
+  if (!can("media.manage")) return null;
+  if (gallery.isPending) return <RowsSkeleton rows={3} />;
+  if (gallery.isError) return <ErrorState error={gallery.error} onRetry={() => gallery.refetch()} />;
+  const g = gallery.data;
+
+  if (view === "access")
+    return (
+      <Section
+        icon={ShieldCheck}
+        id="g-access"
+        title="Access and protection"
+        description="How clients open the gallery and what viewers and guests can do."
+      >
+        <Access g={g} orderId={orderId} />
+      </Section>
+    );
+
+  if (view === "insights")
+    return (
+      <div className="space-y-section">
+        <Section
+          icon={ChartColumn}
+          id="g-insights"
+          title="Insights"
+          description="How the gallery is being used."
+        >
+          <Insights orderId={orderId} />
+        </Section>
+        <Section icon={ScanFace} id="g-people" title="People" description="Faces found across the photos.">
+          <People orderId={orderId} enabled={g.ai_enabled} />
+        </Section>
+        <Section
+          icon={FileDown}
+          id="g-downloads"
+          title="Downloads and reports"
+          description="Selections and views as files, and selected originals to Drive."
+        >
+          <Downloads orderId={orderId} />
+        </Section>
+      </div>
+    );
+
+  return (
+    <div className="space-y-section">
+      <Section
+        icon={Share2}
+        id="g-sharing"
+        title="Sharing"
+        description="Share the gallery with the couple and send guests the link."
+      >
+        <Sharing g={g} orderId={orderId} />
+      </Section>
+      <Section
+        icon={Users}
+        id="g-selectors"
+        title="Who is choosing"
+        description="Each selector gets a personal link. Picks are merged for the album."
+      >
+        <Panel>
+          <SelectionRules g={g} orderId={orderId} />
+        </Panel>
+        <Selectors g={g} orderId={orderId} clientPhone={clientPhone} />
+      </Section>
+    </div>
+  );
+}

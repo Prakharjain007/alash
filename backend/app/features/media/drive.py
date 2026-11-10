@@ -1,0 +1,284 @@
+"""Forwarding originals to the studio's Google Drive (background jobs).
+
+Folder layout: <root "Studio Photos"> / <booking title> / <folder name>. The staging copy in
+R2 is deleted only after Drive confirms the upload AND face detection has read the original.
+"""
+
+import uuid
+from datetime import UTC, datetime
+
+import structlog
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import crypto
+from app.core.config import get_settings
+from app.database.session import session_factory
+from app.features.bookings.models import Order
+from app.features.media.models import (
+    DriveConnection,
+    DriveFolder,
+    DriveStatus,
+    DriveSync,
+    Folder,
+    Photo,
+    PhotoStatus,
+)
+from app.integrations import google_drive
+from app.integrations.storage import get_storage
+from app.jobs.queue import enqueue
+
+log = structlog.get_logger(__name__)
+
+
+def _token(conn: DriveConnection) -> str | None:
+    token = crypto.decrypt(conn.refresh_token_encrypted)
+    if token is None:
+        conn.status, conn.last_error = (
+            DriveStatus.ERROR,
+            "Stored credentials couldn't be read; reconnect Drive.",
+        )
+    return token
+
+
+async def default_connection(db: AsyncSession, studio_id: uuid.UUID) -> DriveConnection | None:
+    """The studio's default Drive, else its oldest active one."""
+    return await db.scalar(
+        select(DriveConnection)
+        .where(DriveConnection.studio_id == studio_id, DriveConnection.status == DriveStatus.ACTIVE)
+        .order_by(DriveConnection.is_default.desc(), DriveConnection.created_at)
+        .limit(1)
+    )
+
+
+async def resolve_connection(
+    db: AsyncSession, studio_id: uuid.UUID, order: Order | None, folder: Folder | None
+) -> tuple[DriveConnection, str] | None:
+    """Which Google account a booking folder's originals go to: the folder's own choice, else the
+    booking's, else the studio default. A chosen account that is disconnected or failing is skipped."""
+    for chosen in (
+        folder.drive_connection_id if folder else None,
+        order.drive_connection_id if order else None,
+    ):
+        if chosen:
+            conn = await db.get(DriveConnection, chosen)
+            if conn is not None and conn.studio_id == studio_id and conn.status == DriveStatus.ACTIVE:
+                token = _token(conn)
+                return (conn, token) if token else None
+    conn = await default_connection(db, studio_id)
+    if conn is None:
+        return None
+    token = _token(conn)
+    return (conn, token) if token else None
+
+
+async def connection_by_id(
+    db: AsyncSession, connection_id: uuid.UUID | None
+) -> tuple[DriveConnection, str] | None:
+    if connection_id is None:
+        return None
+    conn = await db.get(DriveConnection, connection_id)
+    if conn is None or conn.status != DriveStatus.ACTIVE:
+        return None
+    token = _token(conn)
+    return (conn, token) if token else None
+
+
+async def ensure_folder(
+    db: AsyncSession,
+    client: google_drive.DriveClient,
+    conn: DriveConnection,
+    order: Order,
+    folder: Folder | None,
+) -> str:
+    """Creates (once per Google account) and returns the Drive folder for a booking or function folder.
+
+    A booking can have originals in several accounts, so folder ids are kept per connection in
+    `drive_folders`. Parallel upload jobs used to each create their own copy of the same folder;
+    creation is serialised per connection with a Postgres advisory lock in its own short transaction,
+    and ids are re-read after the lock is taken, so every other job reuses them.
+    """
+    async with session_factory()() as lock_db:
+        await lock_db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"drive-folders:{conn.id}"},
+        )
+        fresh_conn = await lock_db.get_one(DriveConnection, conn.id, populate_existing=True)
+
+        async def mapped(key: str) -> DriveFolder | None:
+            return await lock_db.scalar(
+                select(DriveFolder).where(DriveFolder.connection_id == conn.id, DriveFolder.key == key)
+            )
+
+        if not fresh_conn.root_folder_id or not await client.folder_exists(fresh_conn.root_folder_id):
+            root_name = get_settings().drive_root_folder_name
+            fresh_conn.root_folder_id = await client.create_folder(root_name, None)
+        order_row = await mapped(f"order:{order.id}")
+        if order_row is None:
+            order_row = DriveFolder(
+                studio_id=order.studio_id,
+                connection_id=conn.id,
+                key=f"order:{order.id}",
+                drive_folder_id=await client.create_folder(order.title, fresh_conn.root_folder_id),
+            )
+            lock_db.add(order_row)
+        folder_row = None
+        if folder is not None:
+            folder_row = await mapped(f"folder:{folder.id}")
+            if folder_row is None:
+                folder_row = DriveFolder(
+                    studio_id=order.studio_id,
+                    connection_id=conn.id,
+                    key=f"folder:{folder.id}",
+                    drive_folder_id=await client.create_folder(folder.name, order_row.drive_folder_id),
+                )
+                lock_db.add(folder_row)
+        await lock_db.commit()
+        root_id = fresh_conn.root_folder_id
+        result = folder_row.drive_folder_id if folder_row is not None else order_row.drive_folder_id
+
+    conn.root_folder_id = root_id  # keep the caller's object in step with what was committed
+    return result
+
+
+async def maybe_cleanup_staging(db: AsyncSession, photo: Photo) -> None:
+    if photo.staging_key and photo.drive_status == DriveSync.DONE and photo.faces_status != "pending":
+        await get_storage().delete(photo.staging_key)
+        photo.staging_key = None
+
+
+async def forward_to_drive(photo_id: str) -> None:
+    async with session_factory()() as db:
+        photo = await db.scalar(select(Photo).where(Photo.id == uuid.UUID(photo_id)).with_for_update())
+        if photo is None or photo.drive_status == DriveSync.DONE or not photo.staging_key:
+            return
+        if photo.status != PhotoStatus.READY:
+            return
+        order = await db.get_one(Order, photo.order_id)
+        folder = await db.get_one(Folder, photo.folder_id)
+        found = await resolve_connection(db, photo.studio_id, order, folder)
+        if found is None:
+            photo.drive_status = DriveSync.NOT_CONNECTED
+            await db.commit()
+            return
+        conn, token = found
+        photo.drive_attempts += 1
+        try:
+            async with google_drive.DriveClient(get_settings(), token) as client:
+                parent = await ensure_folder(db, client, conn, order, folder)
+                data = await get_storage().get(photo.staging_key)
+                photo.drive_file_id = await client.upload(
+                    name=photo.original_filename,
+                    parent=parent,
+                    content_type=photo.content_type,
+                    data=data,
+                )
+        except google_drive.DriveAuthError:
+            conn.status, conn.last_error = (
+                DriveStatus.ERROR,
+                "Google Drive access was revoked. Reconnect Drive.",
+            )
+            photo.drive_status = DriveSync.WAITING
+            await db.commit()
+            return
+        except google_drive.DriveQuotaError as exc:
+            photo.drive_status = DriveSync.WAITING  # retried by the periodic requeue
+            log.info("drive_quota_wait", photo_id=photo_id, reason=str(exc))
+            await db.commit()
+            return
+        except google_drive.DriveTransientError:
+            photo.drive_status = DriveSync.WAITING if photo.drive_attempts < 10 else DriveSync.FAILED
+            await db.commit()
+            raise  # let the worker retry with backoff
+        photo.drive_status = DriveSync.DONE
+        photo.drive_connection_id = conn.id
+        await maybe_cleanup_staging(db, photo)
+        await db.commit()
+
+
+async def requeue_waiting(studio_id: uuid.UUID | None = None) -> int:
+    async with session_factory()() as db:
+        active = (
+            select(DriveConnection.id)
+            .where(DriveConnection.studio_id == Photo.studio_id, DriveConnection.status == DriveStatus.ACTIVE)
+            .exists()
+        )
+        query = select(Photo.id).where(
+            Photo.drive_status.in_([DriveSync.WAITING, DriveSync.NOT_CONNECTED]),
+            Photo.status == PhotoStatus.READY,
+            active,
+        )
+        if studio_id:
+            query = query.where(Photo.studio_id == studio_id)
+        ids = list(await db.scalars(query.limit(2000)))
+    for pid in ids:
+        await enqueue("media.forward_to_drive", lock=f"drive:{pid}", photo_id=str(pid))
+    return len(ids)
+
+
+async def download_original(db: AsyncSession, photo: Photo) -> bytes | None:
+    """The full-resolution original from the studio's Drive (face AI needs it once staging is gone)."""
+    if not photo.drive_file_id:
+        return None
+    found = await connection_by_id(db, photo.drive_connection_id)
+    if found is None:
+        conn = await default_connection(db, photo.studio_id)
+        found = (conn, _token(conn) or "") if conn else None
+    if found is None or not found[1]:
+        return None
+    _, token = found
+    try:
+        async with google_drive.DriveClient(get_settings(), token) as client:
+            return await client.download(photo.drive_file_id)
+    except Exception:  # Drive unavailable or quota hit: the caller falls back
+        log.warning("drive_original_unavailable", photo_id=str(photo.id))
+        return None
+
+
+async def import_from_drive(studio_id: str, folder_id: str, drive_file_id: str, user_id: str) -> None:
+    """Copies a Drive file (picked by the user) into staging and processes it as an uploaded photo."""
+    from app.features.media.service import IMAGE_TYPES, RAW_EXTENSIONS
+
+    async with session_factory()() as db:
+        folder = await db.get(Folder, uuid.UUID(folder_id))
+        if folder is None:
+            return
+        order = await db.get(Order, folder.order_id)
+        found = await resolve_connection(db, uuid.UUID(studio_id), order, folder)
+        if found is None:
+            return
+        if await db.scalar(
+            select(Photo.id).where(Photo.folder_id == folder.id, Photo.drive_file_id == drive_file_id)
+        ):
+            return  # already imported
+        _, token = found
+        async with google_drive.DriveClient(get_settings(), token) as client:
+            meta = await client.file_meta(drive_file_id)
+            name = str(meta.get("name", "photo"))
+            mime = str(meta.get("mimeType", ""))
+            ext = name[name.rfind(".") :].lower() if "." in name else ""
+            if mime not in IMAGE_TYPES and ext not in RAW_EXTENSIONS:
+                return
+            data = await client.download(drive_file_id)
+        photo = Photo(
+            studio_id=folder.studio_id,
+            order_id=folder.order_id,
+            folder_id=folder.id,
+            original_filename=name[:255],
+            content_type=mime or "application/octet-stream",
+            size_bytes=len(data),
+            is_raw=ext in RAW_EXTENSIONS,
+            status=PhotoStatus.PROCESSING,
+            drive_file_id=drive_file_id,
+            drive_connection_id=found[0].id,
+            drive_status=DriveSync.DONE,
+            uploaded_by=uuid.UUID(user_id),
+            created_at=datetime.now(UTC),
+        )
+        db.add(photo)
+        await db.flush()
+        photo.staging_key = f"studios/{folder.studio_id}/staging/{photo.id.hex}"
+        await get_storage().put(photo.staging_key, data, photo.content_type)
+        await db.commit()
+        pid = str(photo.id)
+    await enqueue("media.process_photo", lock=f"process:{pid}", photo_id=pid)

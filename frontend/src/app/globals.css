@@ -1,0 +1,300 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Light theme only (no dark mode in V1): `dark:` styles apply only under an explicit .dark class,
+   never from the OS setting, so components stay legible on phones set to dark mode. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Alash design tokens: Oxblood Editorial Luxury. Source of truth: docs/design/DESIGN_SYSTEM.md.
+ * Brand: oxblood (sidebar, primary actions), espresso ink (text), warm ivory workspace,
+ * parchment for quiet fills, champagne as a sparing accent, muted burgundy for focus and links.
+ * Never add a colour or font here for a single feature.
+ */
+@theme inline {
+  /* Brand palette */
+  --color-oxblood: #351019;
+  --color-oxblood-hover: #4a1a26;
+  --color-burgundy: #713f49;
+  --color-champagne: #b69a70; /* decorative only on light backgrounds (2.4:1) */
+  --color-champagne-deep: #7a6238; /* champagne for text on light (5.3:1) */
+  --color-champagne-subtle: #f3ece1;
+
+  /* Neutrals: ink = Deep Espresso text; paper = Warm Ivory workspace; surface = panels */
+  --color-ink: #292421;
+  --color-ink-soft: #5c524c; /* secondary text, 6.9:1 on ivory */
+  --color-ink-muted: #6b615a; /* captions, hints, 5.5:1 on ivory */
+  --color-ink-hover: #3a332f;
+  --color-paper: #f7f4ee;
+  --color-surface: #fffdf9;
+  --color-surface-sunken: #ede6dc; /* Parchment */
+  --color-line: #ddd2c3;
+  --color-line-strong: #cfc3b3;
+
+  /* Semantic pairs: strong colour for text/icons (AA on ivory), subtle for backgrounds */
+  --color-success: #3d5a2f;
+  --color-success-subtle: #ecf0e4;
+  --color-warning: #7f5700;
+  --color-warning-subtle: #f8efd9;
+  --color-danger: #a8281e;
+  --color-danger-subtle: #f8e7e3;
+  --color-info: #33507a;
+  --color-info-subtle: #e8edf3;
+
+  /* Content widths: lists and dashboards use page, detail pages detail, forms and settings form. */
+  --container-page: 76rem;
+  --container-detail: 70rem;
+  --container-form: 46rem;
+
+  /* Spacing roles (Tailwind's 4px scale otherwise): between page sections, inside a section. */
+  --spacing-section: 2.5rem;
+  --spacing-block: 1.25rem;
+
+  /* Type: Cormorant Garamond (font-display) for titles, wedding names, big dates and figures;
+     Inter (font-sans) for everything operational. UI base is 14px. */
+  --text-hero: 4rem; /* public landing hero only */
+  --text-hero--line-height: 4.25rem;
+  --text-hero--letter-spacing: -0.015em;
+  --text-display: 2.75rem;
+  --text-display--line-height: 3rem;
+  --text-display--letter-spacing: -0.01em;
+  --text-figure: 2.5rem; /* stat card numbers */
+  --text-figure--line-height: 1;
+  --text-title: 2.125rem;
+  --text-title--line-height: 2.5rem;
+  --text-title--letter-spacing: -0.005em;
+  --text-section: 1.5rem;
+  --text-section--line-height: 1.875rem;
+  --text-subsection: 0.9375rem;
+  --text-subsection--line-height: 1.375rem;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+
+  /* Cards sit just above the ivory page; overlays float higher. */
+  --shadow-card: 0 1px 2px rgb(41 36 33 / 0.04), 0 6px 16px -10px rgb(41 36 33 / 0.1);
+  --shadow-overlay: 0 12px 32px -12px rgb(41 36 33 / 0.22), 0 2px 6px -2px rgb(41 36 33 / 0.08);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-cormorant), "Iowan Old Style", Georgia, serif;
+  --font-heading: var(--font-display);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+/* shadcn role variables mapped onto the Alash palette */
+:root {
+  --background: #f7f4ee;
+  --foreground: #292421;
+  --card: #fffdf9;
+  --card-foreground: #292421;
+  --popover: #fffdf9;
+  --popover-foreground: #292421;
+  --primary: #351019;
+  --primary-foreground: #f7f4ee;
+  --secondary: #ede6dc;
+  --secondary-foreground: #292421;
+  --muted: #ede6dc;
+  --muted-foreground: #5c524c;
+  --accent: #f3ece1;
+  --accent-foreground: #292421;
+  --destructive: #a8281e;
+  --border: #e4dbcf;
+  --input: #cfc3b3;
+  --ring: #713f49;
+  --radius: 0.5rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  /* Aligned figures in tables and display figures. Cormorant needs lining numerals for money. */
+  td {
+    font-variant-numeric: tabular-nums;
+  }
+  .font-display {
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  html {
+    @apply font-sans;
+    color-scheme: light;
+  }
+  h1,
+  h2 {
+    font-family: var(--font-display);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-burgundy);
+    outline-offset: 2px;
+  }
+  [data-slot="input"],
+  [data-slot="textarea"] {
+    background-color: var(--color-surface);
+  }
+  /* A label directly above its control always gets the same gap (dialogs, settings, forms). */
+  [data-slot="label"]
+    + :is([data-slot="input"], [data-slot="textarea"], select, [data-slot="select-trigger"], .relative) {
+    margin-top: 0.5rem;
+  }
+  /* Lists of several entries inside a card: alternate rows get a faint tint so entries separate
+     clearly, on top of the divider lines. Tables do the same through TableRow. */
+  [data-slot="panel"] > ul > li:nth-child(even),
+  [data-slot="panel"] > ol > li:nth-child(even) {
+    background-color: var(--color-paper);
+  }
+  /* Dropdowns: native <select> (best picker on phones) styled with a chevron. */
+  select.native-select {
+    @apply border-input bg-surface text-ink h-10 w-full cursor-pointer appearance-none rounded-lg border pr-9 pl-3 text-sm;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235c524c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+  }
+  select.native-select:hover {
+    border-color: var(--color-line-strong);
+  }
+  select.native-select:disabled {
+    @apply cursor-not-allowed opacity-50;
+  }
+}
+
+/* --- Film strip: a wedding's functions as frames on a negative strip ------------------- */
+.film-strip {
+  --frame-w: 6.5rem;
+  --sprocket: 0.55rem;
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: calc(var(--sprocket) * 2) 2px;
+  background-color: var(--color-ink);
+  /* sprocket holes along both edges */
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 0.45rem,
+      rgb(247 244 238 / 0.8) 0.45rem 0.85rem,
+      transparent 0.85rem 1.3rem
+    ),
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 0.45rem,
+      rgb(247 244 238 / 0.8) 0.45rem 0.85rem,
+      transparent 0.85rem 1.3rem
+    );
+  background-size:
+    100% var(--sprocket),
+    100% var(--sprocket);
+  background-position:
+    0 calc(var(--sprocket) * 0.5),
+    0 calc(100% - var(--sprocket) * 0.5);
+  background-repeat: no-repeat;
+  border-radius: 3px;
+}
+.film-strip::-webkit-scrollbar {
+  display: none;
+}
+.film-strip--sm {
+  --frame-w: 4.75rem;
+  --sprocket: 0.4rem;
+}
+.film-strip--lg {
+  --frame-w: 8.5rem;
+  --sprocket: 0.7rem;
+}
+/* Landing page only: frames wide enough to fill the page width with one wedding. */
+.film-strip--xl {
+  --frame-w: 8.5rem;
+  --sprocket: 0.7rem;
+}
+@media (min-width: 48rem) {
+  .film-strip--xl {
+    --frame-w: 11rem;
+    --sprocket: 0.8rem;
+  }
+}
+.film-frame {
+  flex: 0 0 var(--frame-w);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: calc(var(--frame-w) * 0.78);
+  padding: 0.5rem 0.6rem;
+  background: #3a302b;
+  color: #f7f4ee;
+}
+.film-frame__date {
+  font-variant-numeric: lining-nums;
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  font-family: var(--font-display);
+  line-height: 1;
+}
+.film-frame__day {
+  font-size: calc(var(--frame-w) * 0.3);
+  font-weight: 600;
+}
+.film-frame__month {
+  font-size: calc(var(--frame-w) * 0.13);
+  font-weight: 500;
+  opacity: 0.75;
+}
+.film-frame__meta {
+  margin-top: -0.25rem;
+  font-size: 0.7rem;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  opacity: 0.75;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.film-frame__name {
+  font-size: 0.8rem;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.film-strip--sm .film-frame__name {
+  font-size: 0.7rem;
+}
+.film-frame--next {
+  background: var(--color-champagne);
+  color: var(--color-ink);
+}
+.film-frame--next .film-frame__month {
+  opacity: 0.85;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

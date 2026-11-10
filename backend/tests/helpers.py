@@ -1,0 +1,119 @@
+"""Seed helpers that drive the real API, so tests exercise the same paths users do."""
+
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from app.integrations import messaging
+from tests.conftest import Api, ClientFactory
+
+PASSWORD = "correct-horse-battery"
+
+
+def last_message(to: str) -> messaging.OutboxMessage:
+    for message in reversed(messaging.OUTBOX):
+        if message.to == to:
+            return message
+    raise AssertionError(f"no message sent to {to}")
+
+
+def token_from(message: messaging.OutboxMessage) -> str:
+    match = re.search(r"(?:token=|/invite/)([A-Za-z0-9_\-]{20,})", message.body)
+    assert match, message.body
+    return match.group(1)
+
+
+def otp_from(message: messaging.OutboxMessage) -> str:
+    match = re.search(r"\b(\d{6})\b", message.body)
+    assert match
+    return match.group(1)
+
+
+async def register(client: Api, email: str, name: str = "Test User") -> dict[str, Any]:
+    response = await client.post(
+        "/api/v1/auth/register", json={"email": email, "password": PASSWORD, "full_name": name}
+    )
+    assert response.status_code == 201, response.text
+    return dict(response.json())
+
+
+async def create_studio(client: Api, name: str = "Lens & Light Studio") -> dict[str, Any]:
+    response = await client.post("/api/v1/studios", json={"name": name})
+    assert response.status_code == 201, response.text
+    return dict(response.json())
+
+
+@dataclass
+class StudioUsers:
+    owner: Api
+    staff: Api
+    staff_membership_id: str
+
+
+async def owner_with_studio(
+    make_client: ClientFactory,
+    email: str = "owner@example.com",
+    studio: str = "Lens & Light Studio",
+) -> Api:
+    owner = await make_client()
+    await register(owner, email, "Rohit Owner")
+    await create_studio(owner, studio)
+    return owner
+
+
+async def add_member(
+    owner: Api, make_client: ClientFactory, email: str, role: str, name: str
+) -> tuple[Api, str]:
+    response = await owner.post("/api/v1/team/invitations", json={"email": email, "role": role})
+    assert response.status_code == 201, response.text
+    token = token_from(last_message(email))
+    member = await make_client()
+    await register(member, email, name)
+    accepted = await member.post(f"/api/v1/invitations/{token}/accept")
+    assert accepted.status_code == 200, accepted.text
+    members = (await owner.get("/api/v1/team/members")).json()
+    membership_id = next(m["id"] for m in members if m["email"] == email)
+    return member, membership_id
+
+
+async def create_client_record(owner: Api, name: str = "Priya Sharma") -> str:
+    response = await owner.post("/api/v1/clients", json={"full_name": name, "phone": "9812345678"})
+    assert response.status_code == 201, response.text
+    return str(response.json()["id"])
+
+
+async def create_crew(owner: Api, name: str = "Aman Candid", role: str = "Candid photographer") -> str:
+    response = await owner.post(
+        "/api/v1/crew",
+        json={"name": name, "role": role, "phone": "+919800000001", "daily_rate_paise": 800000},
+    )
+    assert response.status_code == 201, response.text
+    return str(response.json()["id"])
+
+
+def booking_payload(client_id: str, **overrides: Any) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "client_id": client_id,
+        "title": "Priya & Arjun wedding",
+        "package_name": "Gold",
+        "total_amount_paise": 25000000,
+        "advance_paise": 5000000,
+        "contacts": [{"name": "Rahul Sharma", "phone": "+919811111111", "relation": "Bride's brother"}],
+        "functions": [
+            {
+                "name": "Haldi",
+                "event_date": "2026-12-10",
+                "start_time": "10:00",
+                "end_time": "13:00",
+                "venue": "Sharma residence",
+            },
+            {
+                "name": "Wedding",
+                "event_date": "2026-12-12",
+                "start_time": "19:00",
+                "venue": "Taj Palace",
+            },
+        ],
+    }
+    payload.update(overrides)
+    return payload

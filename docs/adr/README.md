@@ -1,0 +1,19 @@
+# Architecture Decision Records
+
+Each ADR records one decision: context, alternatives, choice, trade-offs and when to revisit it. New decisions get the next number. A changed decision gets a new ADR that supersedes the old one; old ADRs are only edited to mark them superseded.
+
+| # | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-modular-monolith-fastapi-nextjs.md) | Modular monolith: FastAPI backend + Next.js frontend | Accepted |
+| [0002](0002-postgres-rds-sqlalchemy-alembic.md) | PostgreSQL on AWS RDS Mumbai, SQLAlchemy 2 async, Alembic | Accepted |
+| [0003](0003-postgres-job-queue-procrastinate.md) | Postgres-backed job queue (Procrastinate) | Accepted |
+| [0004](0004-session-cookie-auth-csrf.md) | Opaque session cookies + CSRF double-submit, same-origin via Next.js rewrites | Accepted |
+| [0005](0005-hybrid-storage-drive-r2.md) | Hybrid storage: originals in studio Google Drive, web copies in R2 | Accepted |
+| [0006](0006-self-hosted-face-ai.md) | Self-hosted CPU face AI behind a provider interface | Accepted |
+| [0007](0007-cloudflare-edge-scope.md) | Cloudflare scope: R2, CDN, one image-delivery Worker | Accepted; image Worker superseded by 0013 |
+| [0008](0008-multi-tenancy-studio-scope.md) | Multi-tenancy by studio_id with the active studio on the session | Accepted |
+| [0009](0009-money-and-time.md) | Money as integer paise; time stored UTC, shown IST | Accepted |
+| [0010](0010-openapi-typed-client.md) | OpenAPI is the contract; generated TypeScript client | Accepted |
+| [0011](0011-razorpay-server-controlled.md) | Razorpay with server-side orders and idempotent webhooks | Accepted |
+| [0012](0012-face-embeddings-storage-and-search.md) | Face embeddings as float16 rows, per-event in-memory search; pgvector later | Accepted |
+| [0013](0013-image-delivery-through-api.md) | Images served by the API behind the CDN, no image Worker | Accepted |

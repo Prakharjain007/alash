@@ -1,0 +1,178 @@
+"""Application settings, read from environment variables (and `.env` in development).
+
+Every setting the app needs is declared here and validated at startup, so a missing or
+unsafe production value stops the process before it serves traffic.
+"""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+Environment = Literal["development", "test", "staging", "production"]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    env: Environment = "development"
+    app_name: str = "Kalash API"
+    log_level: str = "INFO"
+    log_json: bool = True
+
+    # Database (postgresql+asyncpg://...)
+    database_url: str
+    db_pool_size: int = 10
+    db_max_overflow: int = 10
+    db_echo: bool = False
+
+    # Web
+    frontend_url: str = "http://localhost:3000"
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    max_request_body_bytes: int = 1_048_576  # uploads go directly to storage, never through the API
+
+    # Sessions and cookies (ADR 0004)
+    secret_key: SecretStr
+    session_cookie_name: str = "sid"
+    csrf_cookie_name: str = "csrf_token"
+    cookie_secure: bool = True
+    cookie_domain: str | None = None
+    session_max_age_days: int = 30
+    session_idle_days: int = 7
+
+    # Rate limiting
+    rate_limit_enabled: bool = True
+
+    # Messaging
+    email_provider: Literal["console", "resend"] = "console"
+    email_from: str = "Studio <no-reply@localhost>"
+    resend_api_key: SecretStr | None = None
+    sms_provider: Literal["console", "msg91"] = "console"
+    msg91_auth_key: SecretStr | None = None
+    msg91_otp_template_id: str | None = None
+    http_timeout_seconds: float = 10.0
+    whatsapp_provider: Literal["console", "meta"] = "console"
+    whatsapp_token: SecretStr | None = None
+    whatsapp_phone_number_id: str | None = None
+    whatsapp_language: str = "en"
+
+    # Google sign-in
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+    api_public_url: str = "http://localhost:3000"  # origin the browser uses to reach /api
+
+    # Object storage (ADR 0005 / STORAGE_DESIGN.md)
+    storage_provider: Literal["local", "r2"] = "local"
+    storage_local_dir: str = ".local/storage"
+    r2_account_id: str | None = None
+    r2_access_key_id: str | None = None
+    r2_secret_access_key: SecretStr | None = None
+    r2_bucket: str | None = None
+    signed_url_ttl_seconds: int = 600
+
+    # Encryption at rest for third-party tokens (Fernet key); required in production
+    encryption_key: SecretStr | None = None
+
+    # Google Drive (originals; ADR 0005). Uses the Google OAuth client above.
+    drive_root_folder_name: str = "Studio Photos"
+    google_api_key: str | None = None  # browser key for Google Picker (Drive import)
+
+    # Face AI (ADR 0006/0012). mock = deterministic, for development and tests only.
+    face_provider: Literal["mock", "onnx"] = "mock"
+    face_detector_model: str | None = None  # YuNet .onnx
+    face_embedder_model: str | None = None  # AuraFace-v1 / fine-tuned .onnx (112x112 in, 512-d out)
+    face_model_version: str = "auraface-v1"  # stored with every faceprint; fine-tuned: "alash-face-r2"
+    # Thresholds are floors: each event calibrates its own (faces in one photo are different people)
+    # and is never looser than these. Fine-tuned round 2 model on held-out weddings: 0.62 / 0.44.
+    face_threshold_sure: float = 0.45  # cosine similarity for "Your photos"
+    face_threshold_maybe: float = 0.33  # lower bound for "Maybe you"
+    face_min_size: int = 20  # smaller detections are ignored
+    # FaceFinder detector (face benchmark winner: mirror + box fusion + native-resolution tiles)
+    face_work_side: int = 2048
+    face_tile: int = 960
+    face_tile_overlap: int = 160
+    face_tile_small_px: int = 64  # tiles only add faces smaller than this at work size
+    face_mirror: bool = True
+    face_fuse_iou: float = 0.45
+    face_det_score: float = 0.6  # YuNet makes junk boxes on decor below ~0.5 at full resolution
+    # Quality gate: faces failing it are kept but can only appear under "Maybe you"
+    face_match_px: int = 24
+    face_min_blur: float = 15.0
+    face_min_quality: float = 0.25
+    # Event search
+    face_group_link: float = 0.62  # people groups never link faces below this (relatives look alike)
+    face_group_boost: bool = True  # a person's group can promote their darker / side-angle photos
+    face_calibrate: bool = True
+
+    # Payments (ADR 0011) and the platform's own GST details for subscription invoices
+    razorpay_key_id: str | None = None
+    razorpay_key_secret: SecretStr | None = None
+    razorpay_webhook_secret: SecretStr | None = None
+    trial_days: int = 14
+    referral_bonus_days: int = 15
+    platform_legal_name: str = "Studio Platform"
+    platform_gstin: str | None = None
+    platform_state_code: str = "23"
+    platform_address: str | None = None
+
+    # Media
+    upload_max_bytes: int = 200 * 1024 * 1024  # per original file (RAW files can be large)
+
+    # Background jobs (ADR 0003). Eager runs jobs inside the request: development and tests only.
+    jobs_eager: bool = False
+
+    @property
+    def is_production(self) -> bool:
+        return self.env == "production"
+
+    @property
+    def dev_tools_enabled(self) -> bool:
+        """Dev-only helpers (e.g. the console outbox) never run in staging or production."""
+        return self.env in ("development", "test") and self.email_provider == "console"
+
+    @model_validator(mode="after")
+    def _check_safe_production(self) -> Settings:
+        if self.env not in ("production", "staging"):
+            return self
+        problems: list[str] = []
+        if len(self.secret_key.get_secret_value()) < 32:
+            problems.append("SECRET_KEY must be at least 32 characters")
+        if not self.cookie_secure:
+            problems.append("COOKIE_SECURE must be true")
+        if self.jobs_eager:
+            problems.append("JOBS_EAGER must be false")
+        if "*" in self.cors_origins:
+            problems.append("CORS_ORIGINS must not contain '*'")
+        if self.email_provider == "console":
+            problems.append("EMAIL_PROVIDER must not be console")
+        if self.sms_provider == "console":
+            problems.append("SMS_PROVIDER must not be console")
+        if self.whatsapp_provider == "console":
+            problems.append("WHATSAPP_PROVIDER must not be console")
+        if self.whatsapp_provider == "meta" and not (self.whatsapp_token and self.whatsapp_phone_number_id):
+            problems.append("WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID are required")
+        if self.storage_provider == "local":
+            problems.append("STORAGE_PROVIDER must be r2")
+        if not self.encryption_key:
+            problems.append("ENCRYPTION_KEY is required")
+        if self.face_provider == "mock":
+            problems.append("FACE_PROVIDER must be onnx")
+        if self.face_provider == "onnx" and not (self.face_detector_model and self.face_embedder_model):
+            problems.append("FACE_DETECTOR_MODEL and FACE_EMBEDDER_MODEL are required")
+        if self.email_provider == "resend" and not self.resend_api_key:
+            problems.append("RESEND_API_KEY is required")
+        if self.sms_provider == "msg91" and not (self.msg91_auth_key and self.msg91_otp_template_id):
+            problems.append("MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID are required")
+        if self.storage_provider == "r2" and not (
+            self.r2_account_id and self.r2_access_key_id and self.r2_secret_access_key and self.r2_bucket
+        ):
+            problems.append("R2_* settings are required")
+        if problems:
+            raise ValueError("Unsafe configuration: " + "; ".join(problems))
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # values come from the environment

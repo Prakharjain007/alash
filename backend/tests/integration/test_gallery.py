@@ -1,0 +1,182 @@
+from urllib.parse import parse_qs, urlparse
+
+from tests.conftest import Api, ClientFactory
+from tests.helpers import add_member, booking_payload, create_client_record, owner_with_studio
+from tests.integration.test_media import jpeg, upload
+
+
+async def _gallery_with_photos(owner: Api, n: int = 3) -> tuple[dict, list[dict]]:  # type: ignore[type-arg]
+    booking = (
+        await owner.post("/api/v1/bookings", json=booking_payload(await create_client_record(owner)))
+    ).json()
+    folder = (await owner.get(f"/api/v1/media/orders/{booking['id']}/folders")).json()[0]
+    photos = [
+        await upload(owner, folder["id"], jpeg(color=c), f"IMG_{i}.jpg")
+        for i, c in enumerate(["red", "green", "blue"][:n])
+    ]
+    gallery = (
+        await owner.patch(
+            f"/api/v1/galleries/orders/{booking['id']}",
+            json={"pin": "2468", "published": True, "pick_limit": 2},
+        )
+    ).json()
+    return gallery, photos
+
+
+async def test_selection_flow(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    gallery, _photos = await _gallery_with_photos(owner)
+    couple = gallery["selectors"][0]
+    assert couple["is_primary"]
+    token = parse_qs(urlparse(couple["link"]).query)["s"][0]
+    client = await make_client()
+    code = gallery["code"]
+    meta = (await client.get(f"/api/v1/g/{code}")).json()
+    assert meta["has_access"] is False and meta["folders"] == []
+    wrong = await client.post(f"/api/v1/g/{code}/access", json={"pin": "1111", "selector_token": token})
+    assert wrong.status_code == 401
+    assert (
+        await client.post(f"/api/v1/g/{code}/access", json={"pin": "2468", "selector_token": token})
+    ).status_code == 204
+    meta = (await client.get(f"/api/v1/g/{code}")).json()
+    assert (
+        meta["me"]["kind"] == "selector" and meta["selection_open"] and meta["folders"][0]["photo_count"] == 3
+    )
+    page = (await client.get(f"/api/v1/g/{code}/folders/{meta['folders'][0]['id']}/photos")).json()
+    ids = [p["id"] for p in page["items"]]
+    image = await client.get(page["items"][0]["display_url"].replace("http://testserver", ""))
+    assert image.status_code == 200 and image.headers["content-type"] == "image/webp"
+    assert (await client.put(f"/api/v1/g/{code}/picks/{ids[0]}", json={"mark": "selected"})).json()[
+        "picked"
+    ] == 1
+    await client.put(f"/api/v1/g/{code}/picks/{ids[1]}", json={"mark": "important", "comment": "Album cover"})
+    over = await client.put(f"/api/v1/g/{code}/picks/{ids[2]}", json={"mark": "selected"})
+    assert over.status_code == 409 and over.json()["error"]["code"] == "pick_limit"
+    assert (await client.put(f"/api/v1/g/{code}/picks/{ids[2]}", json={"mark": "removed"})).status_code == 200
+    assert (await client.post(f"/api/v1/g/{code}/submit")).json()["submitted"] is True
+    closed = await client.put(f"/api/v1/g/{code}/picks/{ids[0]}", json={"mark": None})
+    assert closed.status_code == 409
+    studio_view = (await owner.get(f"/api/v1/galleries/orders/{gallery['order_id']}")).json()
+    assert studio_view["selectors"][0]["selected"] == 1 and studio_view["selectors"][0]["submitted_at"]
+    assert (await owner.get("/api/v1/notifications")).json()["unread"] == 1
+    # assigned-only staff never see studio-wide alerts, and can't mark the owner's as read
+    staff, _ = await add_member(owner, make_client, "p@example.com", "photographer", "P")
+    assert (await staff.get("/api/v1/notifications")).json() == {"unread": 0, "items": []}
+    assert (await staff.post("/api/v1/notifications/read")).status_code == 204
+    assert (await owner.get("/api/v1/notifications")).json()["unread"] == 1
+    report = await owner.get(f"/api/v1/galleries/orders/{gallery['order_id']}/report")
+    assert report.content.startswith(b"%PDF-")
+    zipped = await client.get(f"/api/v1/g/{code}/zip", params={"marked": True})
+    assert zipped.status_code == 200 and zipped.content[:2] == b"PK"
+
+
+async def test_viewer_is_view_only_and_watermarked(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    gallery, _ = await _gallery_with_photos(owner, 1)
+    viewer = await make_client()
+    code = gallery["code"]
+    await viewer.post(f"/api/v1/g/{code}/access", json={"pin": "2468"})
+    meta = (await viewer.get(f"/api/v1/g/{code}")).json()
+    assert (
+        meta["me"]["kind"] == "viewer" and meta["selection_open"] is False and meta["can_download"] is False
+    )
+    page = (await viewer.get(f"/api/v1/g/{code}/folders/{meta['folders'][0]['id']}/photos")).json()
+    photo_id = page["items"][0]["id"]
+    assert (
+        await viewer.put(f"/api/v1/g/{code}/picks/{photo_id}", json={"mark": "selected"})
+    ).status_code == 403
+    assert (await viewer.get(f"/api/v1/g/{code}/photos/{photo_id}/download")).status_code == 403
+    tampered = page["items"][0]["display_url"].replace("http://testserver", "")[:-4] + "abcd"
+    assert (await viewer.get(tampered)).status_code == 403
+
+
+async def test_album_id_and_date_access(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    gallery, _ = await _gallery_with_photos(owner, 1)
+    await owner.patch(f"/api/v1/galleries/orders/{gallery['order_id']}", json={"access_mode": "album_date"})
+    visitor = await make_client()
+    code = gallery["code"]
+    bad = await visitor.post(
+        f"/api/v1/g/{code}/access", json={"album_code": code, "shoot_date": "2026-01-01"}
+    )
+    assert bad.status_code == 401
+    ok = await visitor.post(
+        f"/api/v1/g/{code}/access", json={"album_code": code.lower(), "shoot_date": "2026-12-10"}
+    )
+    assert ok.status_code == 204
+
+
+async def test_hourly_maintenance_and_insights(make_client: ClientFactory) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from app.database.session import session_factory
+    from app.features import maintenance
+    from app.features.crm.service import task_reminders
+    from app.features.faces.models import Face
+    from app.features.media.models import Photo
+    from app.integrations import messaging
+
+    owner = await owner_with_studio(make_client)
+    gallery, photos = await _gallery_with_photos(owner)
+    code, order_id = gallery["code"], gallery["order_id"]
+    couple = gallery["selectors"][0]
+    token = parse_qs(urlparse(couple["link"]).query)["s"][0]
+
+    # Daily reminder: only inside 10:00-19:00 IST, then not again within 20 hours.
+    morning = datetime(2026, 11, 10, 5, 0, tzinfo=UTC)  # 10:30 IST
+    night = datetime(2026, 11, 10, 17, 0, tzinfo=UTC)  # 22:30 IST
+    assert await maintenance.selection_reminders(night) == 0
+    assert await maintenance.selection_reminders(morning) == 1
+    assert messaging.OUTBOX[-1].channel == "whatsapp" and token in messaging.OUTBOX[-1].body
+    assert await maintenance.selection_reminders(morning + timedelta(hours=2)) == 0
+
+    # The couple removes one photo and submits; its display copy is pruned, the others stay.
+    client = await make_client()
+    await client.post(f"/api/v1/g/{code}/access", json={"pin": "2468", "selector_token": token})
+    await client.put(f"/api/v1/g/{code}/picks/{photos[0]['id']}", json={"mark": "removed"})
+    await client.put(f"/api/v1/g/{code}/picks/{photos[1]['id']}", json={"mark": "selected"})
+    await client.post(f"/api/v1/g/{code}/submit")
+    assert await maintenance.prune_removed_copies() == 1
+    assert await maintenance.prune_removed_copies() == 0
+    async with session_factory()() as db:
+        keys = {str(p.id): p.display_key for p in await db.scalars(select(Photo))}
+    assert keys[photos[0]["id"]] is None and keys[photos[1]["id"]] is not None
+
+    insights = (await owner.get(f"/api/v1/analytics/orders/{order_id}")).json()
+    assert insights["views"] >= 1 and insights["picks"] == 2
+    assert insights["selectors_submitted"] == 1
+
+    # A task due within the hour raises one in-app reminder.
+    await owner.post(
+        "/api/v1/tasks",
+        json={"title": "Call about album", "due_at": (datetime.now(UTC) + timedelta(minutes=30)).isoformat()},
+    )
+    assert await task_reminders() == 1
+    assert await task_reminders() == 0
+    titles = [n["title"] for n in (await owner.get("/api/v1/notifications")).json()["items"]]
+    assert any("Call about album" in t for t in titles)
+
+    # On expiry the gallery is unpublished and its faceprints deleted.
+    assert await maintenance.expire_galleries(datetime.now(UTC) + timedelta(days=800)) == 1
+    async with session_factory()() as db:
+        assert (await db.scalars(select(Face))).first() is None
+    assert (await owner.get(f"/api/v1/galleries/orders/{order_id}")).json()["published"] is False
+
+
+async def test_couple_link_uses_the_couples_own_number(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    client_id = await create_client_record(owner)  # the parent who booked
+    booking = (
+        await owner.post("/api/v1/bookings", json=booking_payload(client_id, couple_phone="9876500001"))
+    ).json()
+    assert booking["couple_phone"] == "+919876500001"
+    gallery = (await owner.get(f"/api/v1/galleries/orders/{booking['id']}")).json()
+    couple = next(s for s in gallery["selectors"] if s["is_primary"])
+    assert couple["phone"] == "+919876500001"
+
+    # Changing the couple's number on the booking moves their album link with it.
+    await owner.patch(f"/api/v1/bookings/{booking['id']}", json={"couple_phone": "9876500002"})
+    gallery = (await owner.get(f"/api/v1/galleries/orders/{booking['id']}")).json()
+    assert next(s for s in gallery["selectors"] if s["is_primary"])["phone"] == "+919876500002"

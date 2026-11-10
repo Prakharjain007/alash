@@ -1,0 +1,59 @@
+# Secrets: never commit real keys (examples are fine)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Wedding photos, face crops, datasets, caches, model weights and training runs (CLAUDE.md hard rule 1).
+# Only code goes in git; models are shipped to the AI worker separately.
+ml/data/
+ml/cache/
+ml/runs/
+ml/models/
+ml/.venv/
+face-benchmark/data/
+face-benchmark/models/
+face-benchmark/results/
+*.onnx
+*.onnx.data
+*.pt
+*.pth
+*.bin
+*.npz
+review.html
+manifest*.csv
+truth.json
+
+# Images anywhere outside the frontend's own public assets
+*.jpg
+*.jpeg
+*.JPG
+*.JPEG
+*.heic
+*.HEIC
+*.cr2
+*.CR2
+*.cr3
+*.nef
+*.NEF
+*.arw
+*.ARW
+*.dng
+*.tif
+*.tiff
+!frontend/public/**
+
+# Local tooling
+.claude/settings.local.json
+**/node_modules/
+**/.venv/
+**/__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+*.log
+
+# Test output
+**/test-results/
+**/playwright-report/

@@ -1,0 +1,222 @@
+"""Google Drive API (v3) with the drive.file scope.
+
+Only files and folders this app creates (or the user picks in Google Picker) are visible to it,
+which avoids Google's restricted-scope security review (ADR 0005).
+"""
+
+import contextlib
+import json
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urlencode
+
+import httpx
+import structlog
+
+from app.core.config import Settings
+from app.core.errors import ServiceUnavailableError, UnauthorizedError
+
+log = structlog.get_logger(__name__)
+
+SCOPES = "openid email https://www.googleapis.com/auth/drive.file"
+TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 - URL, not a secret
+API = "https://www.googleapis.com/drive/v3"
+UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
+FOLDER_MIME = "application/vnd.google-apps.folder"
+
+
+class DriveAuthError(Exception):
+    """The refresh token no longer works; the studio must reconnect Drive."""
+
+
+class DriveQuotaError(Exception):
+    """Daily upload quota or rate limit hit; retry later."""
+
+
+class DriveTransientError(Exception):
+    """Network or 5xx error; retry with backoff."""
+
+
+def redirect_uri(settings: Settings) -> str:
+    return f"{settings.api_public_url.rstrip('/')}/api/v1/media/drive/callback"
+
+
+def consent_url(settings: Settings, *, state: str) -> str:
+    params = {
+        "client_id": settings.google_client_id,
+        "redirect_uri": redirect_uri(settings),
+        "response_type": "code",
+        "scope": SCOPES,
+        "access_type": "offline",  # we need a refresh token for background uploads
+        "prompt": "consent",
+        "include_granted_scopes": "true",
+        "state": state,
+    }
+    return f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
+
+
+@dataclass
+class Grant:
+    refresh_token: str
+    email: str | None
+
+
+async def exchange_code(settings: Settings, code: str) -> Grant:
+    assert settings.google_client_secret is not None
+    async with httpx.AsyncClient(timeout=settings.http_timeout_seconds) as client:
+        response = await client.post(
+            TOKEN_URL,
+            data={
+                "code": code,
+                "client_id": settings.google_client_id,
+                "client_secret": settings.google_client_secret.get_secret_value(),
+                "redirect_uri": redirect_uri(settings),
+                "grant_type": "authorization_code",
+            },
+        )
+    if response.status_code != 200 or "refresh_token" not in response.json():
+        raise UnauthorizedError(
+            "Google Drive didn't grant access. Try connecting again.", code="drive_denied"
+        )
+    body = response.json()
+    email = None
+    if body.get("id_token"):
+        import base64
+
+        payload = body["id_token"].split(".")[1]
+        email = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))).get("email")
+    return Grant(refresh_token=body["refresh_token"], email=email)
+
+
+class DriveClient:
+    def __init__(self, settings: Settings, refresh_token: str) -> None:
+        self._settings = settings
+        self._refresh_token = refresh_token
+        self._access_token: str | None = None
+        self._http = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0))
+
+    async def __aenter__(self) -> DriveClient:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self._http.aclose()
+
+    async def _token(self) -> str:
+        if self._access_token:
+            return self._access_token
+        assert self._settings.google_client_secret is not None
+        try:
+            response = await self._http.post(
+                TOKEN_URL,
+                data={
+                    "client_id": self._settings.google_client_id,
+                    "client_secret": self._settings.google_client_secret.get_secret_value(),
+                    "refresh_token": self._refresh_token,
+                    "grant_type": "refresh_token",
+                },
+            )
+        except httpx.HTTPError as exc:
+            raise DriveTransientError(str(exc)) from exc
+        if response.status_code in (400, 401):
+            raise DriveAuthError(response.text[:200])
+        if response.status_code >= 500:
+            raise DriveTransientError(f"token {response.status_code}")
+        self._access_token = str(response.json()["access_token"])
+        return self._access_token
+
+    def _check(self, response: httpx.Response) -> None:
+        if response.status_code < 400:
+            return
+        reason = ""
+        with contextlib.suppress(ValueError, KeyError, IndexError, TypeError):
+            reason = response.json()["error"]["errors"][0]["reason"]
+        if response.status_code == 401:
+            raise DriveAuthError("unauthorized")
+        if (
+            response.status_code in (403, 429)
+            and reason
+            in (
+                "userRateLimitExceeded",
+                "rateLimitExceeded",
+                "quotaExceeded",
+                "storageQuotaExceeded",
+                "uploadLimitExceeded",
+                "dailyLimitExceeded",
+            )
+        ) or response.status_code == 429:
+            raise DriveQuotaError(reason or "rate limited")
+        if response.status_code >= 500:
+            raise DriveTransientError(f"drive {response.status_code}")
+        raise DriveTransientError(f"drive {response.status_code} {reason}")
+
+    async def _request(
+        self, method: str, url: str, *, headers: dict[str, str] | None = None, **kwargs: Any
+    ) -> httpx.Response:
+        merged = {"Authorization": f"Bearer {await self._token()}", **(headers or {})}
+        try:
+            response = await self._http.request(method, url, headers=merged, **kwargs)
+        except httpx.HTTPError as exc:
+            raise DriveTransientError(str(exc)) from exc
+        self._check(response)
+        return response
+
+    async def create_folder(self, name: str, parent: str | None) -> str:
+        body: dict[str, object] = {"name": name[:200], "mimeType": FOLDER_MIME}
+        if parent:
+            body["parents"] = [parent]
+        response = await self._request("POST", f"{API}/files", params={"fields": "id"}, json=body)
+        return str(response.json()["id"])
+
+    async def folder_exists(self, folder_id: str) -> bool:
+        try:
+            response = await self._request("GET", f"{API}/files/{folder_id}", params={"fields": "id,trashed"})
+        except DriveTransientError:
+            return False
+        return not response.json().get("trashed", False)
+
+    async def upload(self, *, name: str, parent: str, content_type: str, data: bytes) -> str:
+        """Resumable upload: start a session, then send the bytes (Drive resumes on its side)."""
+        start = await self._request(
+            "POST",
+            UPLOAD,
+            params={"uploadType": "resumable", "fields": "id"},
+            headers={
+                "X-Upload-Content-Type": content_type,
+                "X-Upload-Content-Length": str(len(data)),
+            },
+            json={"name": name, "parents": [parent]},
+        )
+        session = start.headers["Location"]
+        try:
+            response = await self._http.put(session, content=data, headers={"Content-Type": content_type})
+        except httpx.HTTPError as exc:
+            raise DriveTransientError(str(exc)) from exc
+        self._check(response)
+        return str(response.json()["id"])
+
+    async def copy(self, file_id: str, *, parent: str, name: str | None = None) -> str:
+        body: dict[str, object] = {"parents": [parent]}
+        if name:
+            body["name"] = name
+        response = await self._request(
+            "POST", f"{API}/files/{file_id}/copy", params={"fields": "id"}, json=body
+        )
+        return str(response.json()["id"])
+
+    async def file_meta(self, file_id: str) -> dict[str, object]:
+        response = await self._request(
+            "GET", f"{API}/files/{file_id}", params={"fields": "id,name,mimeType,size"}
+        )
+        data: dict[str, object] = response.json()
+        return data
+
+    async def download(self, file_id: str) -> bytes:
+        response = await self._request("GET", f"{API}/files/{file_id}", params={"alt": "media"})
+        return response.content
+
+
+def require_configured(settings: Settings) -> None:
+    if not (settings.google_client_id and settings.google_client_secret):
+        raise ServiceUnavailableError(
+            "Google Drive isn't set up for this app yet.", code="drive_not_configured"
+        )

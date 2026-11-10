@@ -1,0 +1,176 @@
+import hashlib
+import hmac
+import io
+import json
+import zipfile
+
+from openpyxl import load_workbook
+from pydantic import SecretStr
+from sqlalchemy import select, update
+
+from app.core.config import get_settings
+from app.database.session import session_factory
+from app.features.auth.models import User
+from app.features.subscriptions.models import Plan, PlatformPayment, Subscription
+from tests.conftest import ClientFactory
+from tests.helpers import booking_payload, create_client_record, owner_with_studio, register
+
+
+async def test_trial_plans_and_limits(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    sub = (await owner.get("/api/v1/subscription")).json()
+    assert sub["status"] == "trialing" and sub["ai_credits"] >= 1
+    assert {p["code"] for p in sub["plans"]} >= {"free", "studio", "studio_ai"}
+    assert all(p["on_sale"] is False for p in sub["plans"])  # no prices until the admin sets them
+    blocked = await owner.post("/api/v1/subscription/checkout", json={"plan_code": "studio"})
+    assert blocked.json()["error"]["code"] == "plan_not_on_sale"
+    async with session_factory()() as db:
+        await db.execute(update(Subscription).values(trial_ends_at=Subscription.created_at))
+        await db.commit()
+    booking = (
+        await owner.post("/api/v1/bookings", json=booking_payload(await create_client_record(owner)))
+    ).json()
+    folder = (await owner.get(f"/api/v1/media/orders/{booking['id']}/folders")).json()[0]
+    expired = await owner.post(
+        f"/api/v1/media/folders/{folder['id']}/uploads",
+        json={"files": [{"filename": "a.jpg", "size_bytes": 10, "content_type": "image/jpeg"}]},
+    )
+    assert expired.json()["error"]["code"] == "subscription_required"
+
+
+async def test_pack_purchase_verify_and_webhook_idempotency(make_client: ClientFactory, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    owner = await owner_with_studio(make_client)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "razorpay_key_id", "rzp_test_1")
+    monkeypatch.setattr(settings, "razorpay_key_secret", SecretStr("secret"))
+    monkeypatch.setattr(settings, "razorpay_webhook_secret", SecretStr("whsec"))
+    from app.features.subscriptions.models import AiPack
+    from app.integrations import razorpay_client
+
+    async with session_factory()() as db:
+        await db.execute(update(AiPack).where(AiPack.code == "ai_5").values(price_paise=100000))
+        await db.commit()
+
+    async def fake_order(amount: int, receipt: str, notes: dict) -> dict:  # type: ignore[type-arg]
+        assert amount == 118000  # price + 18% GST, computed on the server
+        return {"id": "order_123"}
+
+    monkeypatch.setattr(razorpay_client, "create_order", fake_order)
+    checkout = (await owner.post("/api/v1/subscription/ai-packs/checkout", json={"pack_code": "ai_5"})).json()
+    assert checkout["order_id"] == "order_123" and checkout["key_id"] == "rzp_test_1"
+    bad = await owner.post(
+        "/api/v1/subscription/verify",
+        json={
+            "razorpay_order_id": "order_123",
+            "razorpay_payment_id": "pay_1",
+            "razorpay_signature": "forged",
+        },
+    )
+    assert bad.json()["error"]["code"] == "bad_signature"
+    sig = hmac.new(b"secret", b"order_123|pay_1", hashlib.sha256).hexdigest()
+    before = (await owner.get("/api/v1/subscription")).json()["ai_credits"]
+    ok = (
+        await owner.post(
+            "/api/v1/subscription/verify",
+            json={
+                "razorpay_order_id": "order_123",
+                "razorpay_payment_id": "pay_1",
+                "razorpay_signature": sig,
+            },
+        )
+    ).json()
+    assert ok["ai_credits"] == before + 5
+    payments = (await owner.get("/api/v1/subscription/payments")).json()
+    assert payments[0]["invoice_number"].startswith("PLT/")
+    pdf = await owner.get(f"/api/v1/subscription/payments/{payments[0]['id']}/invoice")
+    assert pdf.content.startswith(b"%PDF-")
+    # A replayed webhook for the same capture changes nothing.
+    event = {
+        "id": "evt_1",
+        "event": "payment.captured",
+        "payload": {"payment": {"entity": {"id": "pay_1", "order_id": "order_123"}}},
+    }
+    body = json.dumps(event).encode()
+    signature = hmac.new(b"whsec", body, hashlib.sha256).hexdigest()
+    anon = await make_client()
+    for _ in range(2):
+        response = await anon.post(
+            "/api/v1/webhooks/razorpay",
+            content=body,
+            headers={"x-razorpay-signature": signature, "content-type": "application/json"},
+        )
+        assert response.status_code == 204
+    assert (
+        await anon.post("/api/v1/webhooks/razorpay", content=body, headers={"x-razorpay-signature": "bad"})
+    ).status_code == 403
+    assert (await owner.get("/api/v1/subscription")).json()["ai_credits"] == before + 5
+    async with session_factory()() as db:
+        assert len(list(await db.scalars(select(PlatformPayment)))) == 1
+
+
+async def test_crm_portfolio_enquiry_exports(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    client_id = await create_client_record(owner)
+    task = (
+        await owner.post(
+            "/api/v1/tasks",
+            json={
+                "title": "Send album draft",
+                "client_id": client_id,
+                "due_at": "2026-01-01T10:00:00Z",
+            },
+        )
+    ).json()
+    assert task["overdue"] is True and task["client_name"] == "Priya Sharma"
+    portfolio = (
+        await owner.patch("/api/v1/portfolio", json={"enabled": True, "bio": "Weddings across MP"})
+    ).json()
+    visitor = await make_client()
+    public = (await visitor.get(f"/api/v1/public/studios/{portfolio['slug']}")).json()
+    assert public["bio"] == "Weddings across MP"
+    sent = await visitor.post(
+        f"/api/v1/public/studios/{portfolio['slug']}/enquiries",
+        json={"name": "Neha", "phone": "9800012345", "message": "December wedding in Indore"},
+    )
+    assert sent.status_code == 202
+    leads = (await owner.get("/api/v1/leads")).json()
+    converted = (await owner.post(f"/api/v1/leads/{leads[0]['id']}/convert")).json()
+    assert converted["status"] == "converted" and converted["client_id"]
+    xlsx = await owner.get("/api/v1/exports/clients.xlsx")
+    sheet = load_workbook(io.BytesIO(xlsx.content)).active
+    assert sheet is not None and {row[0] for row in sheet.iter_rows(min_row=2, values_only=True)} == {
+        "Priya Sharma",
+        "Neha",
+    }
+    referral = (await owner.get("/api/v1/referral")).json()
+    newcomer = await make_client()
+    await register(newcomer, "new@example.com")
+    await newcomer.post("/api/v1/studios", json={"name": "New Studio", "referral_code": referral["code"]})
+    assert (await owner.get("/api/v1/referral")).json()["referred"] == 1
+
+
+async def test_admin_and_privacy(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    assert (await owner.get("/api/v1/admin/overview")).status_code == 403
+    admin = await make_client()
+    await register(admin, "admin@example.com")
+    async with session_factory()() as db:
+        await db.execute(update(User).where(User.email == "admin@example.com").values(is_superadmin=True))
+        await db.execute(update(Plan).where(Plan.code == "studio").values(price_paise=1_000_00))
+        await db.commit()
+    assert (await admin.get("/api/v1/admin/overview")).json()["studios"] == 1
+    studios = (await admin.get("/api/v1/admin/studios")).json()
+    patched = (
+        await admin.patch(f"/api/v1/admin/studios/{studios[0]['id']}", json={"add_ai_credits": 3})
+    ).json()
+    assert patched["ai_credits"] == studios[0]["ai_credits"] + 3
+    assert (await admin.get("/api/v1/admin/usage")).status_code == 200
+    export = await owner.get("/api/v1/privacy/export")
+    names = zipfile.ZipFile(io.BytesIO(export.content)).namelist()
+    assert "clients.json" in names and "README.txt" in names
+    wrong = await owner.post("/api/v1/privacy/delete-studio", json={"confirm_name": "nope"})
+    assert wrong.status_code == 422
+    assert (
+        await owner.post("/api/v1/privacy/delete-studio", json={"confirm_name": "Lens & Light Studio"})
+    ).status_code == 204
+    assert (await owner.get("/api/v1/studios/current")).status_code == 403

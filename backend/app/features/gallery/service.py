@@ -1,0 +1,402 @@
+"""Studio side of galleries: settings, selectors and their links, progress, merged picks,
+the selection report (PDF) and the one-click export of selected originals to Drive."""
+
+import secrets
+import uuid
+from datetime import UTC, datetime, timedelta
+from io import BytesIO
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import security
+from app.core.config import get_settings
+from app.core.errors import ConflictError, NotFoundError, UnprocessableError
+from app.core.permissions import Capability
+from app.features.audit import service as audit
+from app.features.bookings.models import Order
+from app.features.clients.models import Client
+from app.features.gallery import schemas
+from app.features.gallery.images import image_url
+from app.features.gallery.models import Gallery, GalleryView, Mark, Pick, Selector
+from app.features.media.models import Folder, Photo, PhotoStatus
+from app.features.media.service import ensure_function_folders
+from app.features.studios.dependencies import StudioContext
+from app.jobs.queue import enqueue
+
+VALIDITY = timedelta(days=365)
+_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _new_code() -> str:
+    return "".join(secrets.choice(_CODE_ALPHABET) for _ in range(8))
+
+
+async def _unique(db: AsyncSession, column: object, make: object) -> str:
+    for _ in range(20):
+        value = make()  # type: ignore[operator]
+        if not await db.scalar(select(Gallery.id).where(column == value)):
+            return str(value)
+    raise RuntimeError("could not allocate a unique code")
+
+
+def selector_link(gallery: Gallery, selector: Selector) -> str:
+    return f"{get_settings().frontend_url}/g/{gallery.code}?s={selector.token}"
+
+
+async def get_or_create(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) -> Gallery:
+    ctx.require(Capability.MEDIA_MANAGE)
+    order = await db.scalar(select(Order).where(Order.id == order_id, Order.studio_id == ctx.studio_id))
+    if order is None:
+        raise NotFoundError("Booking not found.")
+    gallery = await db.scalar(select(Gallery).where(Gallery.order_id == order.id))
+    if gallery is None:
+        # The booking page loads several panels at once: lock the booking so only one creates it.
+        await db.execute(select(Order.id).where(Order.id == order.id).with_for_update())
+        gallery = await db.scalar(select(Gallery).where(Gallery.order_id == order.id))
+    if gallery is None:
+        gallery = Gallery(
+            studio_id=ctx.studio_id,
+            order_id=order.id,
+            title=order.title,
+            code=await _unique(db, Gallery.code, _new_code),
+            guest_code=await _unique(
+                db, Gallery.guest_code, lambda: f"{secrets.randbelow(900_000) + 100_000}"
+            ),
+            expires_at=_now() + VALIDITY,
+            export_state={},
+        )
+        db.add(gallery)
+        await db.flush()
+        client = await db.get_one(Client, order.client_id)
+        db.add(
+            Selector(
+                gallery_id=gallery.id,
+                name=client.full_name,
+                phone=order.couple_phone or client.phone,
+                is_primary=True,
+                can_see_others=True,
+                token=secrets.token_urlsafe(24),
+                color="#1b2340",
+            )
+        )
+        await ensure_function_folders(db, order)
+        await db.commit()
+    return gallery
+
+
+async def _counts(db: AsyncSession, selector_ids: list[uuid.UUID]) -> dict[tuple[uuid.UUID, str], int]:
+    if not selector_ids:
+        return {}
+    rows = await db.execute(
+        select(Pick.selector_id, Pick.mark, func.count())
+        .where(Pick.selector_id.in_(selector_ids), Pick.mark.is_not(None))
+        .group_by(Pick.selector_id, Pick.mark)
+    )
+    return {(sid, str(mark)): int(n) for sid, mark, n in rows}
+
+
+async def gallery_out(db: AsyncSession, gallery: Gallery) -> schemas.GalleryOut:
+    selectors = list(
+        await db.scalars(
+            select(Selector)
+            .where(Selector.gallery_id == gallery.id)
+            .order_by(Selector.is_primary.desc(), Selector.created_at)
+        )
+    )
+    counts = await _counts(db, [s.id for s in selectors])
+    photo_count = await db.scalar(
+        select(func.count())
+        .select_from(Photo)
+        .where(Photo.order_id == gallery.order_id, Photo.status == PhotoStatus.READY)
+    )
+    views = dict(
+        (
+            await db.execute(
+                select(GalleryView.kind, func.coalesce(func.sum(GalleryView.count), 0))
+                .where(GalleryView.gallery_id == gallery.id)
+                .group_by(GalleryView.kind)
+            )
+        ).all()
+    )
+    frontend = get_settings().frontend_url
+    return schemas.GalleryOut(
+        id=gallery.id,
+        order_id=gallery.order_id,
+        code=gallery.code,
+        guest_code=gallery.guest_code,
+        title=gallery.title,
+        published=gallery.published,
+        theme=gallery.theme,
+        access_mode=gallery.access_mode,
+        pin_set=gallery.pin_hash is not None,
+        visibility=gallery.visibility,
+        cover_photo_id=gallery.cover_photo_id,
+        watermark=gallery.watermark,
+        guest_downloads=gallery.guest_downloads,
+        client_downloads=gallery.client_downloads,
+        selection_enabled=gallery.selection_enabled,
+        pick_limit=gallery.pick_limit,
+        selection_deadline=gallery.selection_deadline,
+        screenshot_protection=gallery.screenshot_protection,
+        daily_reminders=gallery.daily_reminders,
+        expires_at=gallery.expires_at,
+        instagram_url=gallery.instagram_url,
+        ai_enabled=gallery.ai_enabled,
+        featured=gallery.featured,
+        view_link=f"{frontend}/g/{gallery.code}",
+        guest_link=f"{frontend}/guest/{gallery.guest_code}",
+        photo_count=int(photo_count or 0),
+        views=int(views.get("view", 0)),
+        downloads=int(views.get("download", 0)),
+        selectors=[
+            schemas.SelectorOut(
+                id=s.id,
+                name=s.name,
+                phone=s.phone,
+                is_primary=s.is_primary,
+                pick_limit=s.pick_limit,
+                can_see_others=s.can_see_others,
+                color=s.color,
+                link=selector_link(gallery, s),
+                last_seen_at=s.last_seen_at,
+                submitted_at=s.submitted_at,
+                selected=counts.get((s.id, "selected"), 0),
+                important=counts.get((s.id, "important"), 0),
+                removed=counts.get((s.id, "removed"), 0),
+            )
+            for s in selectors
+        ],
+    )
+
+
+async def get_gallery(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) -> schemas.GalleryOut:
+    return await gallery_out(db, await get_or_create(db, ctx, order_id))
+
+
+async def update_gallery(
+    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, data: schemas.GallerySettingsIn
+) -> schemas.GalleryOut:
+    gallery = await get_or_create(db, ctx, order_id)
+    changes = data.model_dump(
+        exclude_unset=True,
+        mode="json",
+        exclude={"pin", "clear_pick_limit", "clear_deadline", "ai_enabled"},
+    )
+    from app.features.subscriptions import service as plans
+
+    if data.published and not gallery.published:
+        await plans.check_event_limit(db, ctx.studio, gallery)
+    turn_on_ai = bool(data.ai_enabled) and not gallery.ai_enabled
+    if turn_on_ai:
+        await plans.enable_ai(db, ctx.studio, gallery)
+    if data.cover_photo_id and not await db.scalar(
+        select(Photo.id).where(Photo.id == data.cover_photo_id, Photo.order_id == gallery.order_id)
+    ):
+        raise UnprocessableError("Choose a cover from this booking's photos.", code="invalid_cover")
+    for field, value in changes.items():
+        if value is not None:
+            setattr(
+                gallery,
+                field,
+                data.__dict__[field] if field in ("selection_deadline", "expires_at") else value,
+            )
+    if data.pin:
+        gallery.pin_hash = security.hash_password(data.pin)
+    if data.clear_pick_limit:
+        gallery.pick_limit = None
+    if data.clear_deadline:
+        gallery.selection_deadline = None
+    if gallery.published and gallery.access_mode == "pin" and not gallery.pin_hash:
+        raise UnprocessableError(
+            "Set a PIN before publishing, or use album ID and date.", code="pin_required"
+        )
+    audit.record(
+        db,
+        "gallery.updated",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="gallery",
+        entity_id=gallery.id,
+        data={"fields": sorted(changes)},
+    )
+    await db.commit()
+    if turn_on_ai:
+        # Photos uploaded before face matching was on get their faceprints now.
+        pending = await db.scalars(
+            select(Photo.id).where(Photo.order_id == gallery.order_id, Photo.faces_status == "off")
+        )
+        for pid in pending:
+            await enqueue("faces.detect_photo", lock=f"faces:{pid}", photo_id=str(pid))
+    return await gallery_out(db, gallery)
+
+
+async def _selector(db: AsyncSession, gallery: Gallery, selector_id: uuid.UUID) -> Selector:
+    selector = await db.scalar(
+        select(Selector).where(Selector.id == selector_id, Selector.gallery_id == gallery.id)
+    )
+    if selector is None:
+        raise NotFoundError("Selector not found.")
+    return selector
+
+
+async def add_selector(
+    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, data: schemas.SelectorIn
+) -> schemas.GalleryOut:
+    gallery = await get_or_create(db, ctx, order_id)
+    count = await db.scalar(
+        select(func.count()).select_from(Selector).where(Selector.gallery_id == gallery.id)
+    )
+    if (count or 0) >= 20:
+        raise ConflictError("A gallery can have up to 20 selectors.", code="too_many_selectors")
+    db.add(Selector(gallery_id=gallery.id, token=secrets.token_urlsafe(24), **data.model_dump()))
+    await db.commit()
+    return await gallery_out(db, gallery)
+
+
+async def update_selector(
+    db: AsyncSession,
+    ctx: StudioContext,
+    order_id: uuid.UUID,
+    selector_id: uuid.UUID,
+    data: schemas.SelectorIn,
+    reopen: bool = False,
+) -> schemas.GalleryOut:
+    gallery = await get_or_create(db, ctx, order_id)
+    selector = await _selector(db, gallery, selector_id)
+    for field, value in data.model_dump().items():
+        setattr(selector, field, value)
+    if reopen:
+        selector.submitted_at = None
+    await db.commit()
+    return await gallery_out(db, gallery)
+
+
+async def remove_selector(
+    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, selector_id: uuid.UUID
+) -> schemas.GalleryOut:
+    gallery = await get_or_create(db, ctx, order_id)
+    selector = await _selector(db, gallery, selector_id)
+    if selector.is_primary:
+        raise ConflictError("The couple's link can't be removed.", code="primary_selector")
+    await db.delete(selector)
+    await db.commit()
+    return await gallery_out(db, gallery)
+
+
+async def reset_selector_link(
+    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, selector_id: uuid.UUID
+) -> schemas.GalleryOut:
+    gallery = await get_or_create(db, ctx, order_id)
+    selector = await _selector(db, gallery, selector_id)
+    selector.token = secrets.token_urlsafe(24)  # the old link stops working
+    await db.commit()
+    return await gallery_out(db, gallery)
+
+
+async def merged_picks(
+    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, only_marked: bool = True
+) -> list[schemas.PhotoPicks]:
+    gallery = await get_or_create(db, ctx, order_id)
+    rows = await db.execute(
+        select(Pick, Selector, Photo)
+        .join(Selector, Selector.id == Pick.selector_id)
+        .join(Photo, Photo.id == Pick.photo_id)
+        .where(Selector.gallery_id == gallery.id, Pick.mark.is_not(None) | Pick.comment.is_not(None))
+        .order_by(Photo.folder_id, Photo.position)
+    )
+    merged: dict[uuid.UUID, schemas.PhotoPicks] = {}
+    for pick, selector, photo in rows:
+        entry = merged.setdefault(
+            photo.id,
+            schemas.PhotoPicks(
+                photo_id=photo.id,
+                folder_id=photo.folder_id,
+                filename=photo.original_filename,
+                thumb_url=image_url(photo.thumb_key),
+                picks=[],
+            ),
+        )
+        entry.picks.append(
+            schemas.PickSummary(
+                selector_id=selector.id,
+                selector_name=selector.name,
+                color=selector.color,
+                mark=pick.mark,
+                comment=pick.comment,
+            )
+        )
+    return list(merged.values())
+
+
+async def report_pdf(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) -> tuple[str, bytes]:
+    """PDF of each selector's picks by folder, with comments: what the studio edits and prints."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
+
+    gallery = await get_or_create(db, ctx, order_id)
+    picks = await merged_picks(db, ctx, order_id)
+    folders = {
+        f.id: f.name for f in await db.scalars(select(Folder).where(Folder.order_id == gallery.order_id))
+    }
+    styles = getSampleStyleSheet()
+    story: list[object] = [
+        Paragraph(f"Selection report: {gallery.title}", styles["Title"]),
+        Paragraph(f"Generated {_now().strftime('%d %b %Y %H:%M')} UTC", styles["Normal"]),
+        Spacer(1, 6 * mm),
+    ]
+    rows: list[list[str]] = [["Folder", "File", "Selector", "Mark", "Comment"]]
+    for item in picks:
+        for p in item.picks:
+            rows.append(
+                [
+                    folders.get(item.folder_id, ""),
+                    item.filename,
+                    p.selector_name,
+                    (p.mark or "").capitalize(),
+                    (p.comment or "")[:80],
+                ]
+            )
+    if len(rows) == 1:
+        rows.append(["", "No picks yet", "", "", ""])
+    story.append(Table(rows, repeatRows=1, colWidths=[30 * mm, 45 * mm, 35 * mm, 22 * mm, 48 * mm]))
+    buffer = BytesIO()
+    SimpleDocTemplate(buffer, pagesize=A4, title="Selection report").build(story)
+    return f"selection-{gallery.code}.pdf", buffer.getvalue()
+
+
+async def export_to_drive(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) -> schemas.ExportOut:
+    gallery = await get_or_create(db, ctx, order_id)
+    rows = await db.execute(
+        select(Photo.id, Photo.drive_file_id)
+        .join(Pick, Pick.photo_id == Photo.id)
+        .join(Selector, Selector.id == Pick.selector_id)
+        .where(Selector.gallery_id == gallery.id, Pick.mark.in_([Mark.SELECTED, Mark.IMPORTANT]))
+        .distinct()
+    )
+    ready = [pid for pid, file_id in rows if file_id]
+    total = await db.scalar(
+        select(func.count(func.distinct(Pick.photo_id)))
+        .join(Selector, Selector.id == Pick.selector_id)
+        .where(Selector.gallery_id == gallery.id, Pick.mark.in_([Mark.SELECTED, Mark.IMPORTANT]))
+    )
+    skipped = int(total or 0) - len(ready)
+    if ready:
+        await enqueue("selection.export_to_drive", lock=f"export:{gallery.id}", gallery_id=str(gallery.id))
+    audit.record(
+        db,
+        "gallery.exported",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="gallery",
+        entity_id=gallery.id,
+        data={"photos": len(ready)},
+    )
+    await db.commit()
+    return schemas.ExportOut(queued=len(ready), skipped_not_in_drive=skipped)

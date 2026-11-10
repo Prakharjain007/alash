@@ -1,0 +1,344 @@
+import uuid
+from datetime import date, datetime
+from typing import Annotated
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi.responses import RedirectResponse
+
+from app.core import rate_limit
+from app.core.pagination import Page, PageParams, page_params
+from app.features.auth.dependencies import CurrentSession, DbSession
+from app.features.billing import documents, gst, schemas
+from app.features.billing import service as billing
+from app.features.billing.models import ShareDocument
+from app.features.studios.dependencies import CurrentStudio, StudioContext
+
+router = APIRouter(prefix="/billing", tags=["billing"])
+public_router = APIRouter(tags=["share"])
+
+
+async def unlocked_studio(studio: CurrentStudio, session: CurrentSession, db: DbSession) -> StudioContext:
+    """Studio context that also enforces the billing passcode lock."""
+    await billing.ensure_unlocked(db, studio, session.session)
+    return studio
+
+
+Billing = Annotated[StudioContext, Depends(unlocked_studio)]
+Pages = Annotated[PageParams, Depends(page_params)]
+
+
+def _pdf_response(doc: documents.Document, *, inline: bool) -> Response:
+    if doc.redirect_url:
+        return RedirectResponse(doc.redirect_url, status_code=status.HTTP_302_FOUND)
+    disposition = "inline" if inline else "attachment"
+    return Response(
+        content=doc.content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(doc.filename)}",
+            # The browser's PDF viewer needs object/plugin access that the API's default CSP denies.
+            "Content-Security-Policy": "frame-ancestors 'none'",
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+# --- meta, lock, letterheads ---------------------------------------------------------------
+
+
+@router.get("/states", response_model=list[schemas.StateOut])
+async def states() -> list[schemas.StateOut]:
+    return [schemas.StateOut(code=c, name=n) for c, n in sorted(gst.STATES.items(), key=lambda kv: kv[1])]
+
+
+@router.get("/lock", response_model=schemas.LockStatus)
+async def lock_status(studio: CurrentStudio, session: CurrentSession) -> schemas.LockStatus:
+    billing.require_read(studio)
+    return await billing.lock_status(studio, session.session)
+
+
+@router.post("/lock/unlock", response_model=schemas.LockStatus)
+async def unlock(
+    body: schemas.PasscodeUnlock, studio: CurrentStudio, session: CurrentSession, db: DbSession
+) -> schemas.LockStatus:
+    return await billing.unlock(db, studio, session.session, body.passcode)
+
+
+@router.post("/lock/lock", status_code=status.HTTP_204_NO_CONTENT)
+async def lock(session: CurrentSession, db: DbSession) -> Response:
+    await billing.lock_now(db, session.session)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put("/lock/passcode", response_model=schemas.LockStatus)
+async def set_passcode(
+    body: schemas.PasscodeSet, studio: CurrentStudio, session: CurrentSession, db: DbSession
+) -> schemas.LockStatus:
+    return await billing.set_passcode(db, studio, session.session, body)
+
+
+@router.get("/profiles", response_model=list[schemas.ProfileOut])
+async def list_profiles(ctx: Billing, db: DbSession) -> list[schemas.ProfileOut]:
+    return await billing.list_profiles(db, ctx)
+
+
+@router.post("/profiles", response_model=schemas.ProfileOut, status_code=status.HTTP_201_CREATED)
+async def create_profile(body: schemas.ProfileIn, ctx: Billing, db: DbSession) -> schemas.ProfileOut:
+    return await billing.save_profile(db, ctx, body)
+
+
+@router.put("/profiles/{profile_id}", response_model=schemas.ProfileOut)
+async def update_profile(
+    profile_id: uuid.UUID, body: schemas.ProfileIn, ctx: Billing, db: DbSession
+) -> schemas.ProfileOut:
+    return await billing.save_profile(db, ctx, body, profile_id)
+
+
+@router.get("/summary", response_model=schemas.SummaryOut)
+async def summary(ctx: Billing, db: DbSession, start: date, end: date) -> schemas.SummaryOut:
+    return await billing.summary(db, ctx, start, end)
+
+
+@router.get("/trends", response_model=list[schemas.MonthTrend])
+async def trends(
+    ctx: Billing, db: DbSession, months: Annotated[int, Query(ge=1, le=24)] = 6
+) -> list[schemas.MonthTrend]:
+    """Invoiced, received and spent per month for the last `months` months (IST calendar)."""
+    return await billing.trends(db, ctx, months, datetime.now(ZoneInfo("Asia/Kolkata")).date())
+
+
+@router.get("/clients/{client_id}/ledger", response_model=schemas.LedgerOut)
+async def client_ledger(client_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.LedgerOut:
+    return await billing.ledger(db, ctx, client_id)
+
+
+# --- invoices -------------------------------------------------------------------------------
+
+
+@router.get("/invoices", response_model=Page[schemas.InvoiceSummary])
+async def list_invoices(
+    ctx: Billing,
+    db: DbSession,
+    page: Pages,
+    client_id: uuid.UUID | None = None,
+    order_id: uuid.UUID | None = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    start: Annotated[date | None, Query(description="Issued on or after")] = None,
+    end: Annotated[date | None, Query(description="Issued on or before")] = None,
+) -> Page[schemas.InvoiceSummary]:
+    return await billing.list_invoices(
+        db, ctx, page, client_id=client_id, order_id=order_id, q=q, start=start, end=end
+    )
+
+
+@router.post("/invoices", response_model=schemas.InvoiceOut, status_code=status.HTTP_201_CREATED)
+async def create_invoice(body: schemas.InvoiceIn, ctx: Billing, db: DbSession) -> schemas.InvoiceOut:
+    return await billing.create_invoice(db, ctx, body)
+
+
+@router.get("/invoices/{invoice_id}", response_model=schemas.InvoiceOut)
+async def get_invoice(invoice_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.InvoiceOut:
+    return await billing.get_invoice(db, ctx, invoice_id)
+
+
+@router.put("/invoices/{invoice_id}", response_model=schemas.InvoiceOut)
+async def update_invoice(
+    invoice_id: uuid.UUID, body: schemas.InvoiceIn, ctx: Billing, db: DbSession
+) -> schemas.InvoiceOut:
+    return await billing.update_invoice(db, ctx, invoice_id, body)
+
+
+@router.post("/invoices/{invoice_id}/cancel", response_model=schemas.InvoiceOut)
+async def cancel_invoice(invoice_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.InvoiceOut:
+    return await billing.cancel_invoice(db, ctx, invoice_id)
+
+
+@router.get("/invoices/{invoice_id}/revisions", response_model=list[schemas.RevisionOut])
+async def invoice_revisions(invoice_id: uuid.UUID, ctx: Billing, db: DbSession) -> list[schemas.RevisionOut]:
+    return await billing.invoice_revisions(db, ctx, invoice_id)
+
+
+@router.get(
+    "/invoices/{invoice_id}/pdf",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def invoice_pdf(invoice_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    billing.require_read(ctx)
+    return _pdf_response(await documents.render(db, ctx, ShareDocument.INVOICE, invoice_id), inline=False)
+
+
+# --- payments -------------------------------------------------------------------------------
+
+
+@router.get("/payments", response_model=Page[schemas.PaymentOut])
+async def list_payments(
+    ctx: Billing,
+    db: DbSession,
+    page: Pages,
+    client_id: uuid.UUID | None = None,
+    order_id: uuid.UUID | None = None,
+    invoice_id: uuid.UUID | None = None,
+    start: Annotated[date | None, Query(description="Received on or after")] = None,
+    end: Annotated[date | None, Query(description="Received on or before")] = None,
+    unlinked: Annotated[bool, Query(description="Only active payments not on any invoice")] = False,
+) -> Page[schemas.PaymentOut]:
+    return await billing.list_payments(
+        db,
+        ctx,
+        page,
+        client_id=client_id,
+        order_id=order_id,
+        invoice_id=invoice_id,
+        start=start,
+        end=end,
+        unlinked=unlinked,
+    )
+
+
+@router.post("/payments", response_model=schemas.PaymentOut, status_code=status.HTTP_201_CREATED)
+async def create_payment(body: schemas.PaymentIn, ctx: Billing, db: DbSession) -> schemas.PaymentOut:
+    return await billing.create_payment(db, ctx, body)
+
+
+@router.get("/payments/{payment_id}", response_model=schemas.PaymentOut)
+async def get_payment(payment_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.PaymentOut:
+    return await billing.get_payment(db, ctx, payment_id)
+
+
+@router.post("/payments/{payment_id}/link", response_model=schemas.PaymentOut)
+async def link_payment(
+    payment_id: uuid.UUID, data: schemas.PaymentLinkIn, ctx: Billing, db: DbSession
+) -> schemas.PaymentOut:
+    """Count a payment recorded earlier towards an invoice, or set `invoice_id` to null to unlink."""
+    return await billing.link_payment(db, ctx, payment_id, data)
+
+
+@router.post("/payments/{payment_id}/void", response_model=schemas.PaymentOut)
+async def void_payment(payment_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.PaymentOut:
+    return await billing.void_payment(db, ctx, payment_id)
+
+
+@router.get(
+    "/payments/{payment_id}/receipt",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def receipt_pdf(payment_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    billing.require_read(ctx)
+    return _pdf_response(await documents.render(db, ctx, ShareDocument.RECEIPT, payment_id), inline=False)
+
+
+# --- expenses -------------------------------------------------------------------------------
+
+
+@router.get("/expenses", response_model=Page[schemas.ExpenseOut])
+async def list_expenses(
+    ctx: Billing,
+    db: DbSession,
+    page: Pages,
+    order_id: uuid.UUID | None = None,
+    crew_member_id: uuid.UUID | None = None,
+    start: date | None = None,
+    end: date | None = None,
+) -> Page[schemas.ExpenseOut]:
+    return await billing.list_expenses(
+        db, ctx, page, order_id=order_id, crew_member_id=crew_member_id, start=start, end=end
+    )
+
+
+@router.post("/expenses", response_model=schemas.ExpenseOut, status_code=status.HTTP_201_CREATED)
+async def create_expense(body: schemas.ExpenseIn, ctx: Billing, db: DbSession) -> schemas.ExpenseOut:
+    return await billing.save_expense(db, ctx, body)
+
+
+@router.put("/expenses/{expense_id}", response_model=schemas.ExpenseOut)
+async def update_expense(
+    expense_id: uuid.UUID, body: schemas.ExpenseIn, ctx: Billing, db: DbSession
+) -> schemas.ExpenseOut:
+    return await billing.save_expense(db, ctx, body, expense_id)
+
+
+@router.delete("/expenses/{expense_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_expense(expense_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    await billing.delete_expense(db, ctx, expense_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- quotations -----------------------------------------------------------------------------
+
+
+@router.post("/quotations/upload", response_model=schemas.UploadTicket)
+async def quotation_upload(body: schemas.QuotationUploadIn, ctx: Billing) -> schemas.UploadTicket:
+    return documents.quotation_upload(ctx, body)
+
+
+@router.get("/quotations", response_model=list[schemas.QuotationOut])
+async def list_quotations(
+    ctx: Billing,
+    db: DbSession,
+    client_id: uuid.UUID | None = None,
+    order_id: uuid.UUID | None = None,
+) -> list[schemas.QuotationOut]:
+    return await documents.list_quotations(db, ctx, client_id, order_id)
+
+
+@router.post("/quotations", response_model=schemas.QuotationOut, status_code=status.HTTP_201_CREATED)
+async def create_quotation(body: schemas.QuotationIn, ctx: Billing, db: DbSession) -> schemas.QuotationOut:
+    return await documents.create_quotation(db, ctx, body)
+
+
+@router.get("/quotations/{quotation_id}", response_model=schemas.QuotationOut)
+async def get_quotation(quotation_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.QuotationOut:
+    return await documents.get_quotation(db, ctx, quotation_id)
+
+
+@router.post("/quotations/{quotation_id}/versions", response_model=schemas.QuotationOut)
+async def add_quotation_version(
+    quotation_id: uuid.UUID, body: schemas.QuotationVersionIn, ctx: Billing, db: DbSession
+) -> schemas.QuotationOut:
+    return await documents.add_quotation_version(db, ctx, quotation_id, body)
+
+
+# --- booking PDF and share links ------------------------------------------------------------
+
+
+@router.get(
+    "/orders/{order_id}/pdf",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def order_pdf(order_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    billing.require_read(ctx)
+    return _pdf_response(await documents.render(db, ctx, ShareDocument.ORDER, order_id), inline=False)
+
+
+@router.get("/shares", response_model=list[schemas.ShareOut])
+async def list_shares(
+    ctx: Billing, db: DbSession, document_type: ShareDocument, document_id: uuid.UUID
+) -> list[schemas.ShareOut]:
+    return await documents.list_shares(db, ctx, document_type, document_id)
+
+
+@router.post("/shares", response_model=schemas.ShareOut)
+async def create_share(body: schemas.ShareIn, ctx: Billing, db: DbSession) -> schemas.ShareOut:
+    return await documents.create_share(db, ctx, body)
+
+
+@router.delete("/shares/{share_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_share(share_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    await documents.revoke_share(db, ctx, share_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@public_router.get(
+    "/share/{token}",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+    dependencies=[Depends(rate_limit.limit_by_ip("share", limit=120, window_seconds=3600))],
+)
+async def open_share(token: str, db: DbSession) -> Response:
+    """Login-free document link sent to clients; counts each open."""
+    return _pdf_response(await documents.open_share(db, token), inline=True)

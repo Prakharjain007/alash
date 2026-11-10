@@ -1,0 +1,97 @@
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import BigInteger, ForeignKey, Integer, String, UniqueConstraint, func, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database.base import Base, Timestamps, UUIDPrimaryKey
+
+
+class Plan(UUIDPrimaryKey, Timestamps, Base):
+    """A subscription plan. Prices are set by the platform admin, never hardcoded; a plan with
+    no price or no Razorpay plan id isn't on sale."""
+
+    __tablename__ = "plans"
+
+    code: Mapped[str] = mapped_column(String(40), unique=True)
+    name: Mapped[str] = mapped_column(String(80))
+    description: Mapped[str | None] = mapped_column(String(300))
+    price_paise: Mapped[int | None] = mapped_column(BigInteger)  # before GST
+    interval: Mapped[str] = mapped_column(String(10), default="year")  # month | year
+    razorpay_plan_id: Mapped[str | None] = mapped_column(String(60))
+    max_active_events: Mapped[int | None] = mapped_column(Integer)  # None = unlimited
+    ai_events_included: Mapped[int] = mapped_column(Integer, default=0)
+    gallery_days: Mapped[int] = mapped_column(Integer, default=365)
+    is_public: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class AiPack(UUIDPrimaryKey, Timestamps, Base):
+    """A one-time purchase of AI event credits (face matching for N weddings)."""
+
+    __tablename__ = "ai_packs"
+
+    code: Mapped[str] = mapped_column(String(40), unique=True)
+    name: Mapped[str] = mapped_column(String(80))
+    events: Mapped[int] = mapped_column(Integer)
+    price_paise: Mapped[int | None] = mapped_column(BigInteger)
+    is_public: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+
+
+class Subscription(UUIDPrimaryKey, Timestamps, Base):
+    __tablename__ = "subscriptions"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), unique=True)
+    plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plans.id", ondelete="RESTRICT"))
+    status: Mapped[str] = mapped_column(String(12))  # trialing | active | past_due | cancelled
+    trial_ends_at: Mapped[datetime | None]
+    current_period_end: Mapped[datetime | None]
+    razorpay_subscription_id: Mapped[str | None] = mapped_column(String(60), unique=True)
+    ai_credits: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    pending_plan_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("plans.id", ondelete="SET NULL"))
+
+
+class PlatformPayment(UUIDPrimaryKey, Base):
+    """A payment from a studio to the platform (subscription charge or AI pack)."""
+
+    __tablename__ = "platform_payments"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # subscription | ai_pack
+    reference_id: Mapped[uuid.UUID | None]  # plan or pack id
+    razorpay_order_id: Mapped[str | None] = mapped_column(String(60), unique=True)
+    razorpay_payment_id: Mapped[str | None] = mapped_column(String(60), unique=True)
+    amount_paise: Mapped[int] = mapped_column(BigInteger)  # including GST
+    gst_paise: Mapped[int] = mapped_column(BigInteger, default=0)
+    status: Mapped[str] = mapped_column(String(12))  # created | captured | failed | refunded
+    invoice_number: Mapped[str | None] = mapped_column(String(30), unique=True)
+    refunded_paise: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    captured_at: Mapped[datetime | None]
+
+
+class PaymentEvent(UUIDPrimaryKey, Base):
+    """Every Razorpay webhook, stored once (unique event id) so replays are no-ops (ADR 0011)."""
+
+    __tablename__ = "payment_events"
+
+    provider: Mapped[str] = mapped_column(String(20))
+    event_id: Mapped[str] = mapped_column(String(80))
+    event_type: Mapped[str] = mapped_column(String(60))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    processed_at: Mapped[datetime | None]
+    error: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (UniqueConstraint("provider", "event_id"),)
+
+
+class InvoiceCounter(Base):
+    """Platform GST invoice numbering per financial year (e.g. PLT/2026-27/0001)."""
+
+    __tablename__ = "platform_invoice_counters"
+
+    financial_year: Mapped[str] = mapped_column(String(9), primary_key=True)
+    next_number: Mapped[int] = mapped_column(Integer, default=1)

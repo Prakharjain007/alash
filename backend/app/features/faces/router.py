@@ -1,0 +1,184 @@
+"""Guest app endpoints (find my photos) and studio people / QR endpoints. HTTP only: cookies,
+uploads and redirects here; rules and queries live in `guests.py`."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
+from fastapi.responses import RedirectResponse
+
+from app.core import rate_limit
+from app.core.config import get_settings
+from app.core.errors import PayloadTooLargeError
+from app.features.auth.dependencies import DbSession
+from app.features.faces import guests, schemas, service
+from app.features.faces.models import Guest
+from app.features.gallery import public
+from app.features.gallery.models import Gallery
+from app.features.studios.dependencies import CurrentStudio
+from app.features.studios.models import Studio
+
+router = APIRouter(prefix="/guest", tags=["guest"])
+studio_router = APIRouter(prefix="/galleries", tags=["galleries"])
+
+SELFIE_MAX_BYTES = 6 * 1024 * 1024
+
+
+async def _signed_in(db: DbSession, request: Request, guest_code: str) -> tuple[Gallery, Studio, Guest]:
+    gallery, studio = await guests.get_event(db, guest_code)
+    cookie = request.cookies.get(public.cookie_name(gallery.code), "")
+    guest = guests.require_signed_in(await guests.guest_from_cookie(db, gallery, cookie))
+    return gallery, studio, guest
+
+
+@router.get("/{guest_code}", response_model=schemas.GuestEvent)
+async def event(guest_code: str, request: Request, db: DbSession) -> schemas.GuestEvent:
+    gallery, studio = await guests.get_event(db, guest_code)
+    cookie = request.cookies.get(public.cookie_name(gallery.code), "")
+    return guests.event_info(gallery, studio, await guests.guest_from_cookie(db, gallery, cookie))
+
+
+@router.post(
+    "/{guest_code}/otp",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit.limit_by_ip("guest-otp", limit=20, window_seconds=3600))],
+)
+async def request_code(guest_code: str, body: schemas.OtpIn, db: DbSession) -> Response:
+    """Sends a 6-digit code on WhatsApp (guests sign in with WhatsApp, no app or password)."""
+    _, studio = await guests.get_event(db, guest_code)
+    await guests.send_code(db, studio, body.phone)
+    return Response(status_code=status.HTTP_202_ACCEPTED)
+
+
+@router.post(
+    "/{guest_code}/verify",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit.limit_by_ip("guest-verify", limit=30, window_seconds=900))],
+)
+async def verify_code(guest_code: str, body: schemas.VerifyIn, response: Response, db: DbSession) -> Response:
+    gallery, _ = await guests.get_event(db, guest_code)
+    guest = await guests.verify_code(db, gallery, body)
+    public.grant(response, gallery, {"k": "guest", "u": str(guest.id)})
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
+
+
+@router.get("/{guest_code}/google", status_code=status.HTTP_302_FOUND, response_class=RedirectResponse)
+async def google_start(guest_code: str, db: DbSession) -> RedirectResponse:
+    return RedirectResponse(await guests.google_start_url(db, guest_code), status_code=302)
+
+
+@router.get("/google/callback", status_code=status.HTTP_302_FOUND, response_class=RedirectResponse)
+async def google_callback(
+    db: DbSession, code: str | None = None, state: str | None = None
+) -> RedirectResponse:
+    frontend = get_settings().frontend_url
+    result = await guests.google_sign_in(db, code or "", state or "")
+    if result is None:
+        return RedirectResponse(f"{frontend}/", status_code=302)
+    guest_code, gallery, guest = result
+    response = RedirectResponse(f"{frontend}/guest/{guest_code}", status_code=302)
+    public.grant(response, gallery, {"k": "guest", "u": str(guest.id)})
+    return response
+
+
+@router.post("/{guest_code}/consent", status_code=status.HTTP_204_NO_CONTENT)
+async def consent(guest_code: str, body: schemas.ConsentIn, request: Request, db: DbSession) -> Response:
+    _, _, guest = await _signed_in(db, request, guest_code)
+    await guests.give_consent(db, guest, body.accept)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{guest_code}/match", response_model=schemas.MatchOut)
+async def match(
+    guest_code: str,
+    request: Request,
+    db: DbSession,
+    selfie_front: Annotated[UploadFile, File()],
+    liveness: Annotated[str, Form()],
+    selfie_turn: Annotated[UploadFile | None, File()] = None,
+) -> schemas.MatchOut:
+    gallery, _, guest = await _signed_in(db, request, guest_code)
+    selfies: list[bytes] = []
+    for upload in (selfie_front, selfie_turn):
+        if upload is None:
+            continue
+        data = await upload.read(SELFIE_MAX_BYTES + 1)
+        if len(data) > SELFIE_MAX_BYTES:
+            raise PayloadTooLargeError()
+        selfies.append(data)
+    try:
+        return await guests.match(db, gallery, guest, selfies, liveness)
+    finally:
+        selfies.clear()  # never stored anywhere
+
+
+@router.post("/{guest_code}/confirm", status_code=status.HTTP_204_NO_CONTENT)
+async def confirm(guest_code: str, body: schemas.ConfirmIn, request: Request, db: DbSession) -> Response:
+    gallery, _, guest = await _signed_in(db, request, guest_code)
+    await service.confirm(db, guest, gallery.order_id, body.confirmed[:200], body.rejected[:200])
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{guest_code}/photos", response_model=schemas.GuestPhotos)
+async def photos(guest_code: str, request: Request, db: DbSession) -> schemas.GuestPhotos:
+    gallery, studio, guest = await _signed_in(db, request, guest_code)
+    return await guests.guest_photos(db, gallery, studio, guest)
+
+
+@router.post("/{guest_code}/whatsapp", status_code=status.HTTP_202_ACCEPTED)
+async def whatsapp_delivery(guest_code: str, request: Request, db: DbSession) -> Response:
+    gallery, studio, guest = await _signed_in(db, request, guest_code)
+    await guests.send_to_whatsapp(db, gallery, studio, guest, guest_code)
+    return Response(status_code=status.HTTP_202_ACCEPTED)
+
+
+@router.post("/{guest_code}/forget", status_code=status.HTTP_204_NO_CONTENT)
+async def forget_me(guest_code: str, request: Request, response: Response, db: DbSession) -> Response:
+    """Deletes this guest's account and matches (DPDP: right to erasure)."""
+    gallery, _, guest = await _signed_in(db, request, guest_code)
+    await guests.forget(db, guest)
+    response.delete_cookie(public.cookie_name(gallery.code), path="/")
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
+
+
+# --- studio: people view and QR poster -------------------------------------------------------
+
+
+@studio_router.get("/orders/{order_id}/people", response_model=list[schemas.PersonOut])
+async def people(order_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> list[schemas.PersonOut]:
+    return await guests.list_people(db, studio, order_id)
+
+
+@studio_router.post("/orders/{order_id}/people/refresh", response_model=list[schemas.PersonOut])
+async def refresh_people(
+    order_id: uuid.UUID, studio: CurrentStudio, db: DbSession
+) -> list[schemas.PersonOut]:
+    return await guests.list_people(db, studio, order_id, refresh=True)
+
+
+@studio_router.patch("/orders/{order_id}/people/{person_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def name_person(
+    order_id: uuid.UUID, person_id: uuid.UUID, body: schemas.PersonIn, studio: CurrentStudio, db: DbSession
+) -> Response:
+    await guests.name_person(db, studio, order_id, person_id, body.name)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@studio_router.get(
+    "/orders/{order_id}/qr.svg",
+    response_class=Response,
+    responses={200: {"content": {"image/svg+xml": {}}}},
+)
+async def qr(
+    order_id: uuid.UUID,
+    studio: CurrentStudio,
+    db: DbSession,
+    target: Annotated[str, Query(pattern="^(guest|gallery)$")] = "guest",
+) -> Response:
+    return Response(
+        content=await guests.qr_svg(db, studio, order_id, target),
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )

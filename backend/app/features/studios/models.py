@@ -1,0 +1,85 @@
+import uuid
+from datetime import datetime
+from enum import StrEnum
+
+from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.permissions import Role
+from app.database.base import Base, Timestamps, UUIDPrimaryKey
+from app.features.auth.models import User
+
+
+class Studio(UUIDPrimaryKey, Timestamps, Base):
+    __tablename__ = "studios"
+
+    name: Mapped[str] = mapped_column(String(120))
+    logo_key: Mapped[str | None] = mapped_column(String(300))
+    brand_color: Mapped[str | None] = mapped_column(String(7))  # "#RRGGBB"
+    phone: Mapped[str | None] = mapped_column(String(20))
+    email: Mapped[str | None] = mapped_column(String(254))
+    address: Mapped[str | None] = mapped_column(String(300))
+    city: Mapped[str | None] = mapped_column(String(80))
+    website: Mapped[str | None] = mapped_column(String(300))
+    instagram: Mapped[str | None] = mapped_column(String(300))
+    facebook: Mapped[str | None] = mapped_column(String(300))
+    youtube: Mapped[str | None] = mapped_column(String(300))
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata", server_default="Asia/Kolkata")
+    onboarding_completed_at: Mapped[datetime | None]
+    billing_passcode_hash: Mapped[str | None] = mapped_column(String(255))
+    slug: Mapped[str | None] = mapped_column(String(60), unique=True)  # public portfolio address
+    portfolio_enabled: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    portfolio_bio: Mapped[str | None] = mapped_column(String(1000))
+    referral_code: Mapped[str | None] = mapped_column(String(12), unique=True)
+    referred_by_studio_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("studios.id", ondelete="SET NULL")
+    )
+    suspended_at: Mapped[datetime | None]
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class MembershipStatus(StrEnum):
+    ACTIVE = "active"
+    REMOVED = "removed"
+
+
+class Membership(UUIDPrimaryKey, Timestamps, Base):
+    __tablename__ = "memberships"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[Role] = mapped_column(String(20))
+    status: Mapped[MembershipStatus] = mapped_column(
+        String(20), default=MembershipStatus.ACTIVE, server_default=MembershipStatus.ACTIVE.value
+    )
+
+    user: Mapped[User] = relationship(lazy="raise")
+
+    __table_args__ = (UniqueConstraint("studio_id", "user_id"),)
+
+
+class Invitation(UUIDPrimaryKey, Base):
+    __tablename__ = "invitations"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
+    email: Mapped[str] = mapped_column(String(254))
+    role: Mapped[Role] = mapped_column(String(20))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    invited_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    expires_at: Mapped[datetime]
+    accepted_at: Mapped[datetime | None]
+    accepted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    revoked_at: Mapped[datetime | None]
+
+    __table_args__ = (
+        Index("ix_invitations_studio_created", "studio_id", "created_at"),
+        # Only one open invitation per email per studio.
+        Index(
+            "uq_invitations_open_email",
+            "studio_id",
+            "email",
+            unique=True,
+            postgresql_where=text("accepted_at IS NULL AND revoked_at IS NULL"),
+        ),
+    )

@@ -1,0 +1,65 @@
+from fastapi import APIRouter
+
+from app.core.config import Settings
+from app.core.errors import ErrorResponse
+from app.features.admin.router import router as admin_router
+from app.features.auth.router import router as auth_router
+from app.features.billing.router import public_router as share_router
+from app.features.billing.router import router as billing_router
+from app.features.bookings.router import router as bookings_router
+from app.features.clients.router import router as clients_router
+from app.features.crew.router import router as crew_router
+from app.features.dev.router import router as dev_router
+from app.features.faces.router import router as guest_router
+from app.features.faces.router import studio_router as people_router
+from app.features.gallery.images import router as images_router
+from app.features.gallery.router import public_router as gallery_public_router
+from app.features.gallery.router import router as gallery_router
+from app.features.growth.router import public_router as growth_public_router
+from app.features.growth.router import router as growth_router
+from app.features.media.router import router as media_router
+from app.features.notifications.router import router as notifications_router
+from app.features.privacy.router import router as privacy_router
+from app.features.storage_local.router import router as local_storage_router
+from app.features.studios.router import router as studios_router
+from app.features.subscriptions.router import router as subscription_router
+from app.features.subscriptions.router import webhook_router
+from app.features.team.router import router as team_router
+
+# Documented on every endpoint so the generated client knows the error shape.
+_ERRORS: dict[int | str, dict[str, object]] = {
+    code: {"model": ErrorResponse} for code in (400, 401, 403, 404, 409, 422, 429)
+}
+
+
+def build_api_router(settings: Settings) -> APIRouter:
+    api = APIRouter(prefix="/api/v1", responses=_ERRORS)
+    for router in (
+        auth_router,
+        studios_router,
+        team_router,
+        clients_router,
+        crew_router,
+        bookings_router,
+        billing_router,
+        share_router,
+        media_router,
+        gallery_router,
+        gallery_public_router,
+        images_router,
+        notifications_router,
+        guest_router,
+        people_router,
+        growth_router,
+        growth_public_router,
+        subscription_router,
+        webhook_router,
+        admin_router,
+        privacy_router,
+    ):
+        api.include_router(router)
+    if settings.storage_provider == "local" and not settings.is_production:
+        api.include_router(local_storage_router)
+    if settings.dev_tools_enabled:
+        api.include_router(dev_router)
+    return api

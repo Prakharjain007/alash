@@ -1,0 +1,156 @@
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Response, status
+from fastapi.responses import RedirectResponse
+
+from app.core.config import get_settings
+from app.core.errors import AppError
+from app.core.permissions import Capability
+from app.features.auth.dependencies import CurrentSession, DbSession
+from app.features.media import schemas, service
+from app.features.studios.dependencies import CurrentStudio
+
+router = APIRouter(prefix="/media", tags=["media"])
+
+
+@router.get("/drive", response_model=schemas.DriveStatusOut)
+async def drive_status(studio: CurrentStudio, db: DbSession) -> schemas.DriveStatusOut:
+    return await service.drive_status(db, studio)
+
+
+@router.get("/drive/connect", status_code=status.HTTP_302_FOUND, response_class=RedirectResponse)
+async def drive_connect(studio: CurrentStudio) -> RedirectResponse:
+    return RedirectResponse(service.drive_connect_url(studio), status_code=status.HTTP_302_FOUND)
+
+
+@router.get("/drive/callback", status_code=status.HTTP_302_FOUND, response_class=RedirectResponse)
+async def drive_callback(
+    ctx: CurrentSession,
+    db: DbSession,
+    code: Annotated[str | None, Query(max_length=2048)] = None,
+    state: Annotated[str | None, Query(max_length=2048)] = None,
+    error: Annotated[str | None, Query(max_length=200)] = None,
+) -> RedirectResponse:
+    frontend = get_settings().frontend_url
+    if error or not code or not state:
+        return RedirectResponse(f"{frontend}/settings/drive?error=denied", status_code=302)
+    try:
+        await service.drive_callback(db, code, state, ctx.user.id)
+    except AppError:
+        return RedirectResponse(f"{frontend}/settings/drive?error=failed", status_code=302)
+    return RedirectResponse(f"{frontend}/settings/drive?connected=1", status_code=302)
+
+
+@router.delete("/drive", status_code=status.HTTP_204_NO_CONTENT)
+async def drive_disconnect(studio: CurrentStudio, db: DbSession) -> Response:
+    await service.disconnect_drive(db, studio)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/drive/accounts/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def drive_account_disconnect(
+    connection_id: uuid.UUID, studio: CurrentStudio, db: DbSession
+) -> Response:
+    """Disconnect one of the studio's Google Drive accounts."""
+    await service.disconnect_drive(db, studio, connection_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch("/drive/accounts/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def drive_account_update(
+    connection_id: uuid.UUID, data: schemas.DriveAccountPatch, studio: CurrentStudio, db: DbSession
+) -> Response:
+    """Make this account the studio's default Drive."""
+    await service.set_default_drive(db, studio, connection_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/orders/{order_id}/drive", response_model=schemas.OrderDriveOut)
+async def order_drive(order_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> schemas.OrderDriveOut:
+    return await service.get_order_drive(db, studio, order_id)
+
+
+@router.put("/orders/{order_id}/drive", response_model=schemas.OrderDriveOut)
+async def set_order_drive(
+    order_id: uuid.UUID, data: schemas.OrderDriveIn, studio: CurrentStudio, db: DbSession
+) -> schemas.OrderDriveOut:
+    """Choose which Google Drive this booking's originals go to."""
+    return await service.set_order_drive(db, studio, order_id, data)
+
+
+@router.get("/drive/picker", response_model=schemas.PickerConfig)
+async def picker_config(studio: CurrentStudio) -> schemas.PickerConfig:
+    studio.require(Capability.MEDIA_UPLOAD)
+    settings = get_settings()
+    client_id = settings.google_client_id
+    prefix = client_id.split("-", 1)[0] if client_id else ""
+    return schemas.PickerConfig(
+        client_id=client_id, api_key=settings.google_api_key, app_id=prefix if prefix.isdigit() else None
+    )
+
+
+@router.get("/orders/{order_id}/folders", response_model=list[schemas.FolderOut])
+async def list_folders(order_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> list[schemas.FolderOut]:
+    return await service.list_folders(db, studio, order_id)
+
+
+@router.post(
+    "/orders/{order_id}/folders",
+    response_model=schemas.FolderOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_folder(
+    order_id: uuid.UUID, body: schemas.FolderIn, studio: CurrentStudio, db: DbSession
+) -> schemas.FolderOut:
+    return await service.create_folder(db, studio, order_id, body)
+
+
+@router.patch("/folders/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def update_folder(
+    folder_id: uuid.UUID, body: schemas.FolderUpdate, studio: CurrentStudio, db: DbSession
+) -> Response:
+    await service.update_folder(db, studio, folder_id, body)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/folders/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_folder(folder_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> Response:
+    await service.delete_folder(db, studio, folder_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/folders/{folder_id}/photos", response_model=schemas.PhotoPage)
+async def list_photos(
+    folder_id: uuid.UUID,
+    studio: CurrentStudio,
+    db: DbSession,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> schemas.PhotoPage:
+    return await service.list_photos(db, studio, folder_id, limit, offset)
+
+
+@router.post("/folders/{folder_id}/uploads", response_model=schemas.UploadBatchOut)
+async def start_uploads(
+    folder_id: uuid.UUID, body: schemas.UploadBatchIn, studio: CurrentStudio, db: DbSession
+) -> schemas.UploadBatchOut:
+    return await service.start_uploads(db, studio, folder_id, body)
+
+
+@router.post("/folders/{folder_id}/drive-import", response_model=schemas.DriveImportOut)
+async def drive_import(
+    folder_id: uuid.UUID, body: schemas.DriveImportIn, studio: CurrentStudio, db: DbSession
+) -> schemas.DriveImportOut:
+    return await service.import_from_drive(db, studio, folder_id, body)
+
+
+@router.post("/photos/{photo_id}/complete", response_model=schemas.PhotoOut)
+async def complete_upload(photo_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> schemas.PhotoOut:
+    return await service.complete_upload(db, studio, photo_id)
+
+
+@router.delete("/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_photo(photo_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> Response:
+    await service.delete_photo(db, studio, photo_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

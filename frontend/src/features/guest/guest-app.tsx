@@ -1,0 +1,741 @@
+"use client";
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Camera, Check, Download, MessageCircle, RefreshCw, ShieldCheck, X } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import type { S } from "@/features/studio-data";
+import { api } from "@/lib/api/client";
+import { ApiError, call } from "@/lib/api/errors";
+import { cn } from "@/lib/utils";
+import { PhoneInput } from "@/components/shared/phone-input";
+
+import { BrandBar, EnquireButton, TAP, useInstagramPrompt } from "../gallery/client/shared";
+import { loadLandmarker, readFrame, snapshot } from "./liveness";
+import { advance, PROMPT, START, type CheckState } from "./liveness-steps";
+
+type Event = S["GuestEvent"];
+type Photo = S["GuestPhoto"];
+
+const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+
+const STEPS = ["Sign in", "Consent", "Selfie", "Your photos"] as const;
+
+/** Where the guest is in the flow: sign in → consent → selfie + blink → results. */
+function Steps({ current }: { current: number }) {
+  return (
+    <nav aria-label="Progress" className="space-y-2">
+      <p className="text-caption text-ink-soft">
+        Step {current + 1} of {STEPS.length}: <span className="text-ink font-medium">{STEPS[current]}</span>
+      </p>
+      <ol className="grid grid-cols-4 gap-1.5">
+        {STEPS.map((label, i) => (
+          <li key={label} aria-current={i === current ? "step" : undefined}>
+            <span className={cn("block h-1 rounded-full", i <= current ? "bg-oxblood" : "bg-line")} />
+            <span className="sr-only">
+              {label}
+              {i < current ? " (done)" : ""}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+function Shell({ event, step, children }: { event?: Event; step?: number; children: React.ReactNode }) {
+  return (
+    <div className="bg-paper text-ink min-h-dvh">
+      <header className="bg-surface border-line border-b">
+        <div className="mx-auto max-w-3xl px-4 sm:px-6">
+          {event ? (
+            <BrandBar
+              name={event.studio_name}
+              logoUrl={event.studio_logo_url}
+              brandColor={event.brand_color}
+            />
+          ) : (
+            <div className="h-16" />
+          )}
+        </div>
+      </header>
+      <main id="main" className="mx-auto max-w-3xl space-y-6 px-4 pt-5 pb-28 sm:px-6">
+        {step !== undefined ? <Steps current={step} /> : null}
+        {children}
+      </main>
+    </div>
+  );
+}
+
+function SignIn({ code, event }: { code: string; event: Event }) {
+  const qc = useQueryClient();
+  const [phone, setPhone] = useState("");
+  const [name, setName] = useState("");
+  const [otp, setOtp] = useState("");
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function send(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await call(
+        api.POST("/api/v1/guest/{guest_code}/otp", {
+          params: { path: { guest_code: code } },
+          body: { phone },
+        }),
+      );
+      setSent(true);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? (Object.values(err.fieldErrors())[0] ?? err.message)
+          : "Couldn't send the code.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function verify(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await call(
+        api.POST("/api/v1/guest/{guest_code}/verify", {
+          params: { path: { guest_code: code } },
+          body: { phone, code: otp, name: name || null },
+        }),
+      );
+      await qc.invalidateQueries({ queryKey: ["guest", code] });
+    } catch (err) {
+      setError(message(err, "Couldn't check the code."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <h1 className="text-title font-semibold text-balance">Find your photos from {event.title}</h1>
+        <p className="text-ink-soft max-w-prose">
+          Take a selfie and we&apos;ll show you every photo you&apos;re in. Sign in first so we can send them
+          to you.
+        </p>
+      </div>
+      {!sent ? (
+        <form onSubmit={send} className="max-w-sm space-y-4">
+          <div>
+            <Label htmlFor="g-name">Your name</Label>
+            <Input
+              id="g-name"
+              autoComplete="name"
+              className="mt-1.5 h-12"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <div>
+            <Label required htmlFor="g-phone">
+              WhatsApp number
+            </Label>
+            <PhoneInput
+              id="g-phone"
+              className="mt-1.5"
+              required
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+          </div>
+          {error ? (
+            <p role="alert" className="text-danger text-sm">
+              {error}
+            </p>
+          ) : null}
+          <Button
+            type="submit"
+            className="h-12 w-full text-base"
+            disabled={busy || !/^[6-9]\d{9}$/.test(phone)}
+          >
+            {busy ? "Sending…" : "Send code on WhatsApp"}
+          </Button>
+          {event.google_enabled ? (
+            <>
+              <p className="text-caption text-ink-muted text-center">or</p>
+              <a
+                href={`/api/v1/guest/${code}/google`}
+                className={cn(buttonVariants({ variant: "outline" }), "h-12 w-full text-base")}
+              >
+                Continue with Google
+              </a>
+            </>
+          ) : null}
+        </form>
+      ) : (
+        <form onSubmit={verify} className="max-w-sm space-y-4">
+          <p className="text-ink-soft text-sm">
+            We sent a 6-digit code to <span className="text-ink font-medium">{phone}</span> on WhatsApp.
+          </p>
+          <div>
+            <Label htmlFor="g-otp">Code</Label>
+            <Input
+              id="g-otp"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              autoFocus
+              className="mt-1.5 h-14 text-center text-2xl tracking-[0.4em] tabular-nums"
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+            />
+          </div>
+          {error ? (
+            <p role="alert" className="text-danger text-sm">
+              {error}
+            </p>
+          ) : null}
+          <Button type="submit" className="h-12 w-full text-base" disabled={busy || otp.length !== 6}>
+            {busy ? "Checking…" : "Continue"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className={cn(TAP, "w-full")}
+            onClick={() => {
+              setSent(false);
+              setOtp("");
+            }}
+          >
+            Use a different number
+          </Button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function Consent({ code, event }: { code: string; event: Event }) {
+  const qc = useQueryClient();
+  const [agree, setAgree] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function accept() {
+    setBusy(true);
+    try {
+      await call(
+        api.POST("/api/v1/guest/{guest_code}/consent", {
+          params: { path: { guest_code: code } },
+          body: { accept: true },
+        }),
+      );
+      await qc.invalidateQueries({ queryKey: ["guest", code] });
+    } catch (e) {
+      toast.error(message(e, "Couldn't save your consent."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section aria-labelledby="consent-title" className="max-w-xl space-y-5">
+      <div className="flex items-start gap-3">
+        <ShieldCheck className="text-success mt-1 size-8 shrink-0" aria-hidden />
+        <h1 id="consent-title" className="text-title font-semibold text-balance">
+          Before we look at your selfie
+        </h1>
+      </div>
+      <div className="bg-surface border-line rounded-lg border p-5">
+        <ul className="text-ink-soft list-disc space-y-3 pl-5 text-sm leading-relaxed">
+          <li>
+            {event.studio_name} uses your selfie only to find you in the photos from {event.title}.
+          </li>
+          <li>
+            We check that it&apos;s a live person by asking you to blink and turn your head. This happens on
+            your phone.
+          </li>
+          <li>Your two selfies are deleted as soon as the search finishes. They are never saved.</li>
+          <li>
+            We keep the list of photos you&apos;re in, and your name and number, until the gallery expires.
+            Then they are deleted.
+          </li>
+          <li>You can delete everything about you at any time with &ldquo;Forget me&rdquo;.</li>
+        </ul>
+      </div>
+      <label
+        className={cn(
+          "bg-surface flex cursor-pointer items-start gap-3 rounded-lg border p-4",
+          agree ? "border-oxblood" : "border-line-strong",
+        )}
+      >
+        <input
+          type="checkbox"
+          className="accent-ink mt-0.5 size-5 shrink-0"
+          checked={agree}
+          onChange={(e) => setAgree(e.target.checked)}
+        />
+        <span>I agree to {event.studio_name} using my selfie this way to find my photos.</span>
+      </label>
+      <Button className="h-12 w-full text-base sm:w-auto sm:px-6" disabled={!agree || busy} onClick={accept}>
+        {busy ? "Saving…" : "Agree and continue"}
+      </Button>
+    </section>
+  );
+}
+
+type CameraState = "idle" | "loading" | "running" | "uploading" | "error";
+
+/** What went wrong starting the camera, in words a guest can act on. */
+function cameraProblem(e: unknown): string {
+  if (typeof window !== "undefined" && (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia))
+    return "The camera only works on a secure link. Open the exact link or QR code the studio shared (it starts with https).";
+  const name = e instanceof DOMException ? e.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError")
+    return "Camera access is blocked. Tap the camera or lock icon next to the web address, allow the camera, then try again.";
+  if (name === "NotFoundError" || name === "OverconstrainedError")
+    return "No camera was found on this device.";
+  if (name === "NotReadableError" || name === "AbortError")
+    return "Your camera is in use by another app. Close it, then try again.";
+  return "Couldn't start the camera check. Check your internet connection and try again.";
+}
+
+function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) => void }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const frame = useRef<number>(0);
+  const [state, setState] = useState<CameraState>("idle");
+  const [check, setCheck] = useState<CheckState>(START);
+  const [error, setError] = useState<string | null>(null);
+
+  const stop = useCallback(() => {
+    cancelAnimationFrame(frame.current);
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+  }, []);
+  useEffect(() => stop, [stop]);
+
+  async function upload(front: Blob, turn: Blob) {
+    setState("uploading");
+    const form = new FormData();
+    form.append("selfie_front", front, "front.jpg");
+    form.append("selfie_turn", turn, "turn.jpg");
+    form.append("liveness", "passed");
+    try {
+      const result = await call<S["MatchOut"]>(
+        fetch(`/api/v1/guest/${code}/match`, { method: "POST", body: form, credentials: "same-origin" }).then(
+          async (response) => {
+            const body: unknown = await response.json().catch(() => undefined);
+            return response.ok ? { response, data: body as S["MatchOut"] } : { response, error: body };
+          },
+        ),
+      );
+      onDone(result.found);
+    } catch (e) {
+      setError(message(e, "Couldn't search the photos. Try again."));
+      setState("error");
+    }
+  }
+
+  async function start() {
+    setError(null);
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setError(cameraProblem(null));
+      setState("error");
+      return;
+    }
+    setState("loading");
+    setCheck(START);
+    try {
+      const [model, media] = await Promise.all([
+        loadLandmarker(),
+        navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 1280 } },
+          audio: false,
+        }),
+      ]);
+      stream.current = media;
+      const el = video.current!;
+      el.srcObject = media;
+      await el.play();
+      setState("running");
+      let current = START;
+      let front: Blob | null = null;
+      const started = performance.now();
+      const loop = async () => {
+        if (!stream.current) return;
+        if (performance.now() - started > 45_000) {
+          stop();
+          setError("That took too long. Find good light and try again.");
+          setState("error");
+          return;
+        }
+        const reading = readFrame(model, el, performance.now());
+        const next = advance(current, reading);
+        current = next.state;
+        setCheck(current);
+        if (next.action === "capture_front") front = await snapshot(el);
+        if (next.action === "capture_turn" && front) {
+          const turn = await snapshot(el);
+          stop();
+          void upload(front, turn);
+          return;
+        }
+        frame.current = requestAnimationFrame(() => void loop());
+      };
+      frame.current = requestAnimationFrame(() => void loop());
+    } catch (e) {
+      stop();
+      setError(cameraProblem(e));
+      setState("error");
+    }
+  }
+
+  return (
+    <section aria-labelledby="selfie-title" className="mx-auto max-w-sm space-y-4">
+      <div className="space-y-1">
+        <h1 id="selfie-title" className="text-title font-semibold">
+          Take your selfie
+        </h1>
+        {state === "idle" ? (
+          <ol className="text-ink-soft list-decimal space-y-1 pl-5 text-sm">
+            <li>Find good light and hold your phone at eye level.</li>
+            <li>Fit your face inside the oval.</li>
+            <li>Blink, then turn your head slightly when asked.</li>
+          </ol>
+        ) : null}
+      </div>
+      <div className="relative aspect-[3/4] w-full overflow-hidden rounded-lg bg-black">
+        <video
+          ref={video}
+          playsInline
+          muted
+          className={cn("size-full -scale-x-100 object-cover", state !== "running" && "opacity-40")}
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-[12%] rounded-[50%] border-4 border-white/70"
+        />
+        {state !== "running" ? (
+          <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-white">
+            {state === "loading" ? (
+              "Starting the camera…"
+            ) : state === "uploading" ? (
+              "Finding your photos…"
+            ) : (
+              <Camera className="size-12" aria-hidden />
+            )}
+          </div>
+        ) : null}
+      </div>
+      <p aria-live="polite" className="text-center text-lg font-medium">
+        {state === "running"
+          ? PROMPT[check.step]
+          : state === "uploading"
+            ? PROMPT.done
+            : "We'll ask you to blink and turn your head slightly."}
+      </p>
+      {error ? (
+        <p role="alert" className="text-danger text-center text-sm">
+          {error}
+        </p>
+      ) : null}
+      {state === "idle" || state === "error" ? (
+        <Button className="h-12 w-full text-base" onClick={start}>
+          <Camera className="size-5" aria-hidden />
+          {state === "error" ? "Try again" : "Start camera"}
+        </Button>
+      ) : null}
+      <p className="text-caption text-ink-muted text-center">
+        Your selfies are deleted as soon as the search finishes.
+      </p>
+    </section>
+  );
+}
+
+function PhotoGrid({
+  photos,
+  onOpen,
+  children,
+  wide = false,
+}: {
+  photos: Photo[];
+  onOpen: (p: Photo) => void;
+  children?: (p: Photo) => React.ReactNode;
+  /** Two columns on phones, for tiles that carry their own buttons. */
+  wide?: boolean;
+}) {
+  return (
+    <ul className={cn("grid gap-1 sm:grid-cols-4", wide ? "grid-cols-2 gap-y-3" : "grid-cols-3")}>
+      {photos.map((p) => (
+        <li key={p.id} className="relative">
+          <button
+            type="button"
+            className="bg-surface-sunken block aspect-square w-full overflow-hidden"
+            onClick={() => onOpen(p)}
+            aria-label="Open photo"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- signed thumbnail */}
+            <img src={p.thumb_url ?? ""} alt="" loading="lazy" className="size-full object-cover" />
+          </button>
+          {children?.(p)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Results({ code, event, onRetake }: { code: string; event: Event; onRetake: () => void }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState<Photo | null>(null);
+  const [forgetting, setForgetting] = useState(false);
+  const prompt = useInstagramPrompt(event.instagram_url);
+  const photos = useQuery({
+    queryKey: ["guest", code, "photos"],
+    queryFn: () =>
+      call(api.GET("/api/v1/guest/{guest_code}/photos", { params: { path: { guest_code: code } } })),
+  });
+
+  async function decide(photo: Photo, mine: boolean) {
+    try {
+      await call(
+        api.POST("/api/v1/guest/{guest_code}/confirm", {
+          params: { path: { guest_code: code } },
+          body: mine ? { confirmed: [photo.id], rejected: [] } : { confirmed: [], rejected: [photo.id] },
+        }),
+      );
+      await qc.invalidateQueries({ queryKey: ["guest", code, "photos"] });
+      if (mine) toast.success("Thanks. We'll look for more photos of you.");
+    } catch (e) {
+      toast.error(message(e, "Couldn't save that."));
+    }
+  }
+  async function sendWhatsApp() {
+    try {
+      await call(api.POST("/api/v1/guest/{guest_code}/whatsapp", { params: { path: { guest_code: code } } }));
+      toast.success("Sent. Check WhatsApp for your link.");
+    } catch (e) {
+      toast.error(message(e, "Couldn't send on WhatsApp."));
+    }
+  }
+  async function forget() {
+    if (!window.confirm("Delete your name, number and photo matches for this event? This can't be undone."))
+      return;
+    setForgetting(true);
+    try {
+      await call(api.POST("/api/v1/guest/{guest_code}/forget", { params: { path: { guest_code: code } } }));
+      qc.removeQueries({ queryKey: ["guest", code, "photos"] });
+      await qc.refetchQueries({ queryKey: ["guest", code], exact: true });
+      toast.success("Done. We've deleted your details for this event.");
+    } catch (e) {
+      toast.error(message(e, "Couldn't delete your details."));
+    } finally {
+      setForgetting(false);
+    }
+  }
+
+  const yours = photos.data?.yours ?? [];
+  const maybe = photos.data?.maybe ?? [];
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="text-title font-semibold text-balance">
+            {event.name ? `${event.name}, here` : "Here"} are your photos
+          </h1>
+          <p className="text-ink-soft">{event.title}</p>
+        </div>
+        <Button variant="outline" className={TAP} onClick={onRetake}>
+          <RefreshCw className="size-4" aria-hidden />
+          Retake selfie
+        </Button>
+      </div>
+      {photos.isPending ? <p className="text-ink-soft text-sm">Loading your photos…</p> : null}
+      {photos.isError ? (
+        <p role="alert" className="text-danger text-sm">
+          {message(photos.error, "Couldn't load your photos.")}
+        </p>
+      ) : null}
+      {photos.isSuccess && !yours.length && !maybe.length ? (
+        <div className="bg-surface border-line rounded-lg border border-dashed px-5 py-10 text-center">
+          <p className="text-ink font-medium">No photos of you yet</p>
+          <p className="text-ink-soft mx-auto mt-1 max-w-sm text-sm">
+            We didn&apos;t find you yet. The studio may still be uploading. Try again later, or retake your
+            selfie in better light.
+          </p>
+        </div>
+      ) : null}
+      {yours.length ? (
+        <section aria-labelledby="yours" className="space-y-3">
+          <h2 id="yours" className="text-section font-semibold">
+            Your photos <span className="text-ink-soft tabular-nums">{yours.length}</span>
+          </h2>
+          <PhotoGrid photos={yours} onOpen={setOpen} />
+        </section>
+      ) : null}
+      {maybe.length ? (
+        <section aria-labelledby="maybe" className="space-y-3">
+          <div className="space-y-1">
+            <h2 id="maybe" className="text-section font-semibold">
+              Maybe you <span className="text-ink-soft tabular-nums">{maybe.length}</span>
+            </h2>
+            <p className="text-ink-soft text-sm">
+              Tell us which ones are you. We use them to find more of your photos.
+            </p>
+          </div>
+          <PhotoGrid photos={maybe} onOpen={setOpen} wide>
+            {(p) => (
+              <div className="mt-1 grid grid-cols-2 gap-1">
+                <Button
+                  variant="outline"
+                  className="h-11 px-2"
+                  aria-label="This is me"
+                  onClick={() => decide(p, true)}
+                >
+                  <Check className="size-4" aria-hidden /> Me
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="h-11 px-2"
+                  aria-label="Not me"
+                  onClick={() => decide(p, false)}
+                >
+                  <X className="size-4" aria-hidden /> Not me
+                </Button>
+              </div>
+            )}
+          </PhotoGrid>
+        </section>
+      ) : null}
+      <footer className="border-line flex flex-wrap items-center justify-between gap-3 border-t pt-6">
+        <EnquireButton
+          studioName={event.studio_name}
+          post={(body) =>
+            call(
+              api.POST("/api/v1/guest/{guest_code}/enquire", {
+                params: { path: { guest_code: code } },
+                body: body as S["EnquiryIn"],
+              }),
+            )
+          }
+        />
+        <Button variant="ghost" className={cn(TAP, "text-danger")} disabled={forgetting} onClick={forget}>
+          Forget me
+        </Button>
+      </footer>
+      {yours.length ? (
+        <div className="bg-surface border-line fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)]">
+          <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <p className="text-ink-soft text-sm">
+              <span className="font-display text-ink text-xl tabular-nums">{yours.length}</span> photos of you
+            </p>
+            <Button className="h-12 px-5 text-base" onClick={sendWhatsApp}>
+              <MessageCircle className="size-5" aria-hidden />
+              Send to my WhatsApp
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {open ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Photo"
+          className="fixed inset-0 z-50 flex flex-col bg-black/95"
+        >
+          <div className="flex justify-end p-1">
+            {open.download_url ? (
+              <a
+                href={open.download_url}
+                onClick={prompt}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "icon" }),
+                  "size-11 text-white hover:bg-white/10 hover:text-white",
+                )}
+                aria-label="Download"
+              >
+                <Download className="size-5" aria-hidden />
+              </a>
+            ) : null}
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-11 text-white hover:bg-white/10 hover:text-white"
+              aria-label="Close"
+              onClick={() => setOpen(null)}
+            >
+              <X className="size-5" aria-hidden />
+            </Button>
+          </div>
+          <div className="flex flex-1 items-center justify-center p-2">
+            {/* eslint-disable-next-line @next/next/no-img-element -- signed display copy */}
+            <img src={open.display_url ?? ""} alt="" className="max-h-full max-w-full object-contain" />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function GuestApp({ code }: { code: string }) {
+  const qc = useQueryClient();
+  const [retake, setRetake] = useState(false);
+  const event = useQuery({
+    queryKey: ["guest", code],
+    queryFn: () => call(api.GET("/api/v1/guest/{guest_code}", { params: { path: { guest_code: code } } })),
+    retry: false,
+  });
+  if (event.isPending)
+    return (
+      <Shell>
+        <p aria-busy="true" className="text-ink-soft text-sm">
+          Opening…
+        </p>
+      </Shell>
+    );
+  if (event.isError)
+    return (
+      <Shell>
+        <div role="alert" className="space-y-4">
+          <p className="text-ink">{message(event.error, "This event link isn't valid.")}</p>
+          <Link href="/guest" className={cn(buttonVariants({ variant: "outline" }), TAP)}>
+            Enter the event code
+          </Link>
+        </div>
+      </Shell>
+    );
+  const e = event.data;
+  let body: React.ReactNode;
+  let step: number;
+  if (!e.signed_in) {
+    step = 0;
+    body = <SignIn code={code} event={e} />;
+  } else if (!e.consented) {
+    step = 1;
+    body = <Consent code={code} event={e} />;
+  } else if (!e.matched || retake) {
+    step = 2;
+    body = (
+      <SelfieCheck
+        code={code}
+        onDone={async (found) => {
+          setRetake(false);
+          toast.success(found ? `Found ${found} photos of you.` : "Search finished.");
+          await qc.invalidateQueries({ queryKey: ["guest", code] });
+        }}
+      />
+    );
+  } else {
+    step = 3;
+    body = <Results code={code} event={e} onRetake={() => setRetake(true)} />;
+  }
+  return (
+    <Shell event={e} step={step}>
+      {body}
+    </Shell>
+  );
+}

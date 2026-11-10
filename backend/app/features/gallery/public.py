@@ -1,0 +1,535 @@
+"""The client-facing gallery: access (PIN, album ID + shoot date, selector link), photos,
+picking (Selected / Important / Remove + comments), submit, downloads and ZIPs.
+
+Access is a signed, HttpOnly cookie per gallery: `g_<code>` = {gallery, kind, selector?, guest?}.
+Selectors (the couple, family) pick; viewers only look; guests (S5) see their own photos.
+"""
+
+import io
+import uuid
+import zipfile
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import Literal
+
+from fastapi import Request, Response
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import rate_limit, security
+from app.core.config import get_settings
+from app.core.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    UnauthorizedError,
+    UnprocessableError,
+)
+from app.features.bookings.models import EventFunction
+from app.features.gallery import schemas
+from app.features.gallery.images import image_url
+from app.features.gallery.models import Gallery, GalleryView, Mark, Pick, Selector, Visibility
+from app.features.media.models import Folder, Photo, PhotoStatus
+from app.features.studios.models import Studio
+from app.integrations.storage import get_storage
+
+COOKIE_TTL = 30 * 86_400
+ZIP_LIMIT = 300
+
+Kind = Literal["selector", "viewer", "guest"]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def cookie_name(code: str) -> str:
+    return f"g_{code}"
+
+
+@dataclass
+class Access:
+    gallery: Gallery
+    studio: Studio
+    kind: Kind | None
+    selector: Selector | None = None
+    guest_id: uuid.UUID | None = None
+
+
+async def load(db: AsyncSession, code: str, request: Request) -> Access:
+    gallery = await db.scalar(select(Gallery).where(Gallery.code == code.upper()))
+    if gallery is None or not gallery.published:
+        raise NotFoundError("This gallery doesn't exist or isn't shared yet.", code="gallery_not_found")
+    studio = await db.get_one(Studio, gallery.studio_id)
+    access = Access(gallery=gallery, studio=studio, kind=None)
+    payload = security.verify_signed_payload(
+        get_settings().secret_key.get_secret_value(),
+        request.cookies.get(cookie_name(gallery.code), ""),
+    )
+    if payload and payload.get("g") == str(gallery.id):
+        kind = payload.get("k")
+        if kind == "selector":
+            selector = await db.get(Selector, uuid.UUID(str(payload.get("s"))))
+            if selector and selector.gallery_id == gallery.id and selector.token == payload.get("t"):
+                access.kind, access.selector = "selector", selector
+        elif kind == "viewer":
+            access.kind = "viewer"
+        elif kind == "guest" and payload.get("u"):
+            access.kind, access.guest_id = "guest", uuid.UUID(str(payload["u"]))
+    return access
+
+
+def grant(response: Response, gallery: Gallery, payload: dict[str, object]) -> None:
+    settings = get_settings()
+    token = security.sign_payload(
+        settings.secret_key.get_secret_value(),
+        {"g": str(gallery.id), **payload},
+        ttl_seconds=COOKIE_TTL,
+    )
+    response.set_cookie(
+        cookie_name(gallery.code),
+        token,
+        max_age=COOKIE_TTL,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+
+
+async def _first_date(db: AsyncSession, gallery: Gallery) -> date | None:
+    return await db.scalar(
+        select(func.min(EventFunction.event_date)).where(EventFunction.order_id == gallery.order_id)
+    )
+
+
+async def request_access(
+    db: AsyncSession, code: str, request: Request, response: Response, data: schemas.AccessIn
+) -> None:
+    access = await load(db, code, request)
+    gallery = access.gallery
+    await rate_limit.hit(
+        f"gallery:{gallery.id}:{rate_limit.client_ip(request)}", limit=20, window_seconds=900
+    )
+    if gallery.expires_at < _now():
+        raise ForbiddenError("This gallery has expired. Contact the studio.", code="gallery_expired")
+    selector = None
+    if data.selector_token:
+        selector = await db.scalar(
+            select(Selector).where(Selector.gallery_id == gallery.id, Selector.token == data.selector_token)
+        )
+        if selector is None:
+            raise UnauthorizedError(
+                "This link is no longer valid. Ask the studio for a new one.", code="bad_link"
+            )
+    # The PIN (or album ID + date) is needed for every kind of access.
+    if gallery.access_mode == "pin":
+        if not (data.pin and gallery.pin_hash and security.verify_password(gallery.pin_hash, data.pin)):
+            raise UnauthorizedError("That PIN isn't right.", code="wrong_pin")
+    else:
+        first = await _first_date(db, gallery)
+        if not (data.album_code == gallery.code and data.shoot_date and first and data.shoot_date == first):
+            raise UnauthorizedError("The album ID or date doesn't match.", code="wrong_album")
+    if selector:
+        grant(response, gallery, {"k": "selector", "s": str(selector.id), "t": selector.token})
+        selector.last_seen_at = _now()
+    else:
+        grant(response, gallery, {"k": "viewer"})
+    db.add(
+        GalleryView(
+            gallery_id=gallery.id,
+            kind="view",
+            actor="selector" if selector else "viewer",
+            actor_id=selector.id if selector else None,
+            actor_name=selector.name if selector else None,
+        )
+    )
+    await db.commit()
+
+
+def _watermark(access: Access) -> str | None:
+    # Selectors (the couple and family) see clean images; everyone else sees the watermark if on.
+    return access.studio.name if access.gallery.watermark and access.kind != "selector" else None
+
+
+def selection_open(gallery: Gallery, selector: Selector | None) -> bool:
+    if not (gallery.selection_enabled and selector and selector.submitted_at is None):
+        return False
+    return not (gallery.selection_deadline and gallery.selection_deadline < _now())
+
+
+async def _picked(db: AsyncSession, selector: Selector) -> int:
+    return int(
+        await db.scalar(
+            select(func.count())
+            .select_from(Pick)
+            .where(Pick.selector_id == selector.id, Pick.mark.in_([Mark.SELECTED, Mark.IMPORTANT]))
+        )
+        or 0
+    )
+
+
+async def visible_photo_ids(db: AsyncSession, access: Access) -> set[uuid.UUID] | None:
+    """None means every photo; a set limits a guest (or a face-only viewer) to their matches."""
+    if access.kind == "guest" and access.guest_id:
+        from app.features.faces.service import guest_photo_ids
+
+        return await guest_photo_ids(db, access.guest_id)
+    if access.kind == "viewer" and access.gallery.visibility == Visibility.FACE_ONLY:
+        return set()
+    return None
+
+
+async def gallery_meta(db: AsyncSession, code: str, request: Request) -> schemas.PublicGallery:
+    access = await load(db, code, request)
+    g, studio = access.gallery, access.studio
+    has_access = access.kind is not None
+    folders: list[schemas.PublicFolder] = []
+    me = None
+    if has_access:
+        visible = await visible_photo_ids(db, access)
+        query = (
+            select(Folder.id, Folder.name, func.count(Photo.id))
+            .join(
+                Photo,
+                (Photo.folder_id == Folder.id)
+                & (Photo.status == PhotoStatus.READY)
+                & Photo.display_key.is_not(None),
+            )
+            .where(Folder.order_id == g.order_id, Folder.hidden.is_(False))
+            .group_by(Folder.id, Folder.name, Folder.position)
+            .order_by(Folder.position)
+        )
+        if visible is not None:
+            query = query.where(Photo.id.in_(visible or {uuid.uuid4()}))
+        folders = [
+            schemas.PublicFolder(id=fid, name=name, photo_count=n) for fid, name, n in await db.execute(query)
+        ]
+        sel = access.selector
+        me = schemas.Me(
+            kind=access.kind or "viewer",
+            name=sel.name if sel else None,
+            is_primary=bool(sel and sel.is_primary),
+            pick_limit=(sel.pick_limit or g.pick_limit) if sel else None,
+            picked=await _picked(db, sel) if sel else 0,
+            can_see_others=bool(sel and sel.can_see_others),
+            submitted=bool(sel and sel.submitted_at),
+            color=sel.color if sel else None,
+        )
+    cover_key = None
+    if g.cover_photo_id:
+        cover_key = await db.scalar(select(Photo.display_key).where(Photo.id == g.cover_photo_id))
+    logo = get_storage().presign_download(studio.logo_key, 3600) if studio.logo_key else None
+    can_download = bool(
+        has_access
+        and (
+            (access.kind == "selector" and g.client_downloads)
+            or (access.kind != "selector" and g.guest_downloads)
+        )
+    )
+    return schemas.PublicGallery(
+        code=g.code,
+        title=g.title,
+        studio_name=studio.name,
+        studio_logo_url=logo,
+        brand_color=studio.brand_color,
+        theme=g.theme,
+        access_mode=g.access_mode,
+        has_access=has_access,
+        cover_url=image_url(cover_key, watermark=_watermark(access)),
+        expired=g.expires_at < _now(),
+        face_only=g.visibility == Visibility.FACE_ONLY,
+        selection_open=selection_open(g, access.selector),
+        selection_deadline=g.selection_deadline,
+        screenshot_protection=g.screenshot_protection,
+        can_download=can_download,
+        instagram_url=g.instagram_url,
+        studio_phone=studio.phone,
+        me=me,
+        folders=folders,
+    )
+
+
+def _require_access(access: Access) -> None:
+    if access.kind is None:
+        raise UnauthorizedError("Enter the gallery PIN to continue.", code="gallery_locked")
+    if access.gallery.expires_at < _now():
+        raise ForbiddenError("This gallery has expired. Contact the studio.", code="gallery_expired")
+
+
+async def photos(
+    db: AsyncSession,
+    code: str,
+    request: Request,
+    folder_id: uuid.UUID,
+    offset: int,
+    limit: int,
+    mark: Mark | None,
+    person: uuid.UUID | None = None,
+) -> schemas.PublicPhotoPage:
+    access = await load(db, code, request)
+    _require_access(access)
+    g = access.gallery
+    folder = await db.scalar(
+        select(Folder).where(Folder.id == folder_id, Folder.order_id == g.order_id, Folder.hidden.is_(False))
+    )
+    if folder is None:
+        raise NotFoundError("Folder not found.")
+    query = select(Photo).where(
+        Photo.folder_id == folder.id,
+        Photo.status == PhotoStatus.READY,
+        Photo.display_key.is_not(None),
+    )
+    visible = await visible_photo_ids(db, access)
+    if visible is not None:
+        query = query.where(Photo.id.in_(visible or {uuid.uuid4()}))
+    if person and access.kind == "selector":
+        from app.features.faces.models import Face
+
+        query = query.where(Photo.id.in_(select(Face.photo_id).where(Face.person_id == person)))
+    sel = access.selector
+    if mark and sel:
+        query = query.join(Pick, (Pick.photo_id == Photo.id) & (Pick.selector_id == sel.id)).where(
+            Pick.mark == mark
+        )
+    total = await db.scalar(select(func.count()).select_from(query.subquery()))
+    rows = list(
+        await db.scalars(query.order_by(Photo.position, Photo.created_at).limit(limit).offset(offset))
+    )
+    ids = [p.id for p in rows]
+    mine: dict[uuid.UUID, Pick] = {}
+    others: dict[uuid.UUID, list[schemas.OtherMark]] = {}
+    if sel and ids:
+        for pick, other in await db.execute(
+            select(Pick, Selector)
+            .join(Selector, Selector.id == Pick.selector_id)
+            .where(Pick.photo_id.in_(ids), Selector.gallery_id == g.id)
+        ):
+            if other.id == sel.id:
+                mine[pick.photo_id] = pick
+            elif sel.can_see_others and pick.mark:
+                others.setdefault(pick.photo_id, []).append(
+                    schemas.OtherMark(name=other.name, color=other.color, mark=pick.mark)
+                )
+    wm = _watermark(access)
+    return schemas.PublicPhotoPage(
+        total=total or 0,
+        items=[
+            schemas.PublicPhoto(
+                id=p.id,
+                folder_id=p.folder_id,
+                filename=p.original_filename,
+                width=p.width,
+                height=p.height,
+                taken_at=p.taken_at,
+                thumb_url=image_url(p.thumb_key, watermark=wm),
+                display_url=image_url(p.display_key, watermark=wm),
+                my_mark=mine[p.id].mark if p.id in mine else None,
+                my_comment=mine[p.id].comment if p.id in mine else None,
+                others=others.get(p.id, []),
+            )
+            for p in rows
+        ],
+    )
+
+
+async def _photo_in_gallery(db: AsyncSession, g: Gallery, photo_id: uuid.UUID) -> Photo:
+    photo = await db.scalar(
+        select(Photo)
+        .join(Folder, Folder.id == Photo.folder_id)
+        .where(Photo.id == photo_id, Photo.order_id == g.order_id, Folder.hidden.is_(False))
+    )
+    if photo is None:
+        raise NotFoundError("Photo not found.")
+    return photo
+
+
+async def set_pick(
+    db: AsyncSession, code: str, request: Request, photo_id: uuid.UUID, data: schemas.PickIn
+) -> schemas.PickOut:
+    access = await load(db, code, request)
+    _require_access(access)
+    sel = access.selector
+    if sel is None:
+        raise ForbiddenError("This link is for viewing only.", code="view_only")
+    g = access.gallery
+    if not selection_open(g, sel):
+        raise ConflictError("Selection is closed for this gallery.", code="selection_closed")
+    await _photo_in_gallery(db, g, photo_id)
+    pick = await db.scalar(
+        select(Pick).where(Pick.selector_id == sel.id, Pick.photo_id == photo_id).with_for_update()
+    )
+    counted = {Mark.SELECTED, Mark.IMPORTANT}
+    limit = sel.pick_limit or g.pick_limit
+    if (
+        limit
+        and data.mark in counted
+        and not (pick and pick.mark in counted)
+        and await _picked(db, sel) >= limit
+    ):
+        raise ConflictError(
+            f"You've reached your limit of {limit} photos. Unselect one to pick this.",
+            code="pick_limit",
+        )
+    if pick is None:
+        pick = Pick(selector_id=sel.id, photo_id=photo_id)
+        db.add(pick)
+    pick.mark = data.mark
+    if "comment" in data.model_fields_set:
+        pick.comment = data.comment or None
+    sel.last_seen_at = _now()
+    await db.commit()
+    return schemas.PickOut(
+        photo_id=photo_id,
+        mark=pick.mark,
+        comment=pick.comment,
+        picked=await _picked(db, sel),
+        pick_limit=limit,
+    )
+
+
+async def submit(db: AsyncSession, code: str, request: Request) -> schemas.Me:
+    access = await load(db, code, request)
+    _require_access(access)
+    sel = access.selector
+    if sel is None:
+        raise ForbiddenError("This link is for viewing only.", code="view_only")
+    if sel.submitted_at is None:
+        sel.submitted_at = _now()
+        from app.features.notifications.service import notify
+
+        notify(
+            db,
+            access.gallery.studio_id,
+            "selection_submitted",
+            f"{sel.name} finished selecting: {access.gallery.title}",
+            f"{await _picked(db, sel)} photos picked.",
+            f"/bookings/{access.gallery.order_id}",
+        )
+        await db.commit()
+    return schemas.Me(
+        kind="selector",
+        name=sel.name,
+        is_primary=sel.is_primary,
+        pick_limit=sel.pick_limit or access.gallery.pick_limit,
+        picked=await _picked(db, sel),
+        can_see_others=sel.can_see_others,
+        submitted=True,
+        color=sel.color,
+    )
+
+
+def _can_download(access: Access) -> bool:
+    g = access.gallery
+    return (access.kind == "selector" and g.client_downloads) or (
+        access.kind != "selector" and g.guest_downloads
+    )
+
+
+async def download(
+    db: AsyncSession,
+    code: str,
+    request: Request,
+    photo_id: uuid.UUID,
+    size: Literal["web", "original"],
+) -> schemas.DownloadOut | tuple[str, bytes, str]:
+    access = await load(db, code, request)
+    _require_access(access)
+    if not _can_download(access):
+        raise ForbiddenError("Downloads are turned off for this gallery.", code="downloads_off")
+    g = access.gallery
+    photo = await _photo_in_gallery(db, g, photo_id)
+    visible = await visible_photo_ids(db, access)
+    if visible is not None and photo.id not in visible:
+        raise NotFoundError("Photo not found.")
+    db.add(
+        GalleryView(
+            gallery_id=g.id,
+            kind="download",
+            actor=access.kind or "viewer",
+            photo_id=photo.id,
+            actor_id=access.selector.id if access.selector else access.guest_id,
+            actor_name=access.selector.name if access.selector else None,
+        )
+    )
+    await db.commit()
+    if size == "original" and access.kind == "selector":
+        # Full size for the couple: from Drive (or staging while it's still on its way there).
+        if photo.staging_key:
+            return (
+                photo.original_filename,
+                await get_storage().get(photo.staging_key),
+                photo.content_type,
+            )
+        if photo.drive_file_id:
+            from app.features.media.drive import download_original
+
+            data = await download_original(db, photo)  # from the account that holds it
+            if data is not None:
+                return photo.original_filename, data, photo.content_type
+    name = photo.original_filename.rsplit(".", 1)[0] + ".webp"
+    url = image_url(photo.display_key, watermark=_watermark(access), download=name)
+    assert url
+    return schemas.DownloadOut(url=url)
+
+
+async def zip_folder(
+    db: AsyncSession, code: str, request: Request, folder_id: uuid.UUID | None, marked: bool
+) -> tuple[str, bytes]:
+    access = await load(db, code, request)
+    _require_access(access)
+    if not _can_download(access):
+        raise ForbiddenError("Downloads are turned off for this gallery.", code="downloads_off")
+    g = access.gallery
+    query = (
+        select(Photo)
+        .join(Folder, Folder.id == Photo.folder_id)
+        .where(
+            Photo.order_id == g.order_id,
+            Photo.status == PhotoStatus.READY,
+            Photo.display_key.is_not(None),
+            Folder.hidden.is_(False),
+        )
+    )
+    if folder_id:
+        query = query.where(Photo.folder_id == folder_id)
+    if marked:
+        if access.selector is None:
+            raise UnprocessableError("Only selectors have marked photos.", code="view_only")
+        query = query.join(
+            Pick, (Pick.photo_id == Photo.id) & (Pick.selector_id == access.selector.id)
+        ).where(Pick.mark.in_([Mark.SELECTED, Mark.IMPORTANT]))
+    visible = await visible_photo_ids(db, access)
+    if visible is not None:
+        query = query.where(Photo.id.in_(visible or {uuid.uuid4()}))
+    rows = list(await db.scalars(query.order_by(Photo.position).limit(ZIP_LIMIT + 1)))
+    if len(rows) > ZIP_LIMIT:
+        raise UnprocessableError(
+            f"Download up to {ZIP_LIMIT} photos at a time; choose a folder.", code="zip_too_big"
+        )
+    storage = get_storage()
+    buffer = io.BytesIO()
+    from app.features.gallery.images import watermark as apply_watermark
+
+    wm = _watermark(access)
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+        for i, photo in enumerate(rows, 1):
+            assert photo.display_key
+            data = await storage.get(photo.display_key)
+            if wm:
+                data = apply_watermark(data, wm)
+            archive.writestr(f"{i:04d}-{photo.original_filename.rsplit('.', 1)[0]}.webp", data)
+    db.add(GalleryView(gallery_id=g.id, kind="download", actor=access.kind or "viewer", count=len(rows)))
+    await db.commit()
+    return f"{g.code}.zip", buffer.getvalue()
+
+
+async def people(db: AsyncSession, code: str, request: Request) -> list[object]:
+    """People in this booking, for the selectors' people filter."""
+    access = await load(db, code, request)
+    _require_access(access)
+    if access.kind != "selector":
+        raise ForbiddenError("Only the family's selection links can browse by person.", code="view_only")
+    from app.features.faces.guests import people_for_order
+
+    return list(await people_for_order(db, access.gallery.order_id))

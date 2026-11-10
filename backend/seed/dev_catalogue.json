@@ -1,0 +1,12 @@
+{
+  "_note": "Placeholder prices for local testing only (rupees before GST). Real prices are still undecided; set them in the admin console for production.",
+  "plans": [
+    { "code": "free", "price_rupees": 0, "max_active_events": 5, "ai_events_included": 0, "gallery_days": 30 },
+    { "code": "studio", "price_rupees": 9999, "max_active_events": null, "ai_events_included": 0, "gallery_days": 365 },
+    { "code": "studio_ai", "price_rupees": 19999, "max_active_events": null, "ai_events_included": 10, "gallery_days": 365 }
+  ],
+  "packs": [
+    { "code": "ai_5", "price_rupees": 2999, "events": 5 },
+    { "code": "ai_20", "price_rupees": 9999, "events": 20 }
+  ]
+}

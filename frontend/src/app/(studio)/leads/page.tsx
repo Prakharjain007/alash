@@ -1,0 +1,171 @@
+"use client";
+
+import Link from "next/link";
+import { toast } from "sonner";
+
+import { PageContainer, PageHeader, Panel } from "@/components/layout/page";
+import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useCan } from "@/features/auth/me-context";
+import { displayPhone } from "@/features/clients/people";
+import { useConvertLead, useLeads, useUpdateLead } from "@/features/crm/api";
+import type { S } from "@/features/studio-data";
+import { ApiError } from "@/lib/api/errors";
+import { formatDate, formatDateTime, whatsappLink } from "@/lib/format";
+
+type Status = S["LeadUpdate"]["status"];
+const SOURCE: Record<string, string> = {
+  gallery: "Gallery",
+  portfolio: "Portfolio page",
+  guest: "Guest selfie page",
+};
+const STATUS: Record<string, { label: string; variant: "info" | "warning" | "success" | "neutral" }> = {
+  new: { label: "New", variant: "info" },
+  contacted: { label: "Contacted", variant: "warning" },
+  converted: { label: "Client", variant: "success" },
+  closed: { label: "Closed", variant: "neutral" },
+};
+
+export default function LeadsPage() {
+  const can = useCan();
+  const writable = can("clients.write");
+  const leads = useLeads();
+  const update = useUpdateLead();
+  const convert = useConvertLead();
+
+  async function setStatus(lead: S["LeadOut"], status: Status) {
+    try {
+      await update.mutateAsync({ id: lead.id, status });
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't update the enquiry.");
+    }
+  }
+  async function makeClient(lead: S["LeadOut"]) {
+    try {
+      await convert.mutateAsync(lead.id);
+      toast.success(`${lead.name} added to clients`);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't add the client.");
+    }
+  }
+
+  return (
+    <PageContainer>
+      <PageHeader
+        title="Enquiries"
+        description="People who tapped Enquire in a gallery, on the guest page or on your portfolio."
+      />
+      {leads.isPending ? <RowsSkeleton /> : null}
+      {leads.isError ? <ErrorState error={leads.error} onRetry={() => leads.refetch()} /> : null}
+      {leads.data?.length === 0 ? (
+        <EmptyState
+          title="No enquiries yet"
+          body="Every gallery and guest page has an Enquire button. New enquiries also show in the bell."
+        />
+      ) : null}
+      {leads.data?.length ? (
+        <Panel flush>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Contact</TableHead>
+                <TableHead>Message</TableHead>
+                <TableHead>From</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="w-0">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {leads.data.map((l) => {
+                const status = STATUS[l.status] ?? { label: l.status, variant: "neutral" as const };
+                return (
+                  <TableRow key={l.id} className="align-top">
+                    <TableCell className="align-top">
+                      <p className="text-ink font-medium">{l.name}</p>
+                      <p className="text-ink-muted text-caption">Received {formatDateTime(l.created_at)}</p>
+                    </TableCell>
+                    <TableCell className="align-top text-sm">
+                      {l.phone ? (
+                        <a
+                          className="text-ink block tabular-nums hover:underline"
+                          href={whatsappLink(l.phone, `Hi ${l.name}, thanks for your enquiry.`)}
+                          target="_blank"
+                          rel="noopener"
+                        >
+                          {displayPhone(l.phone)}
+                        </a>
+                      ) : null}
+                      {l.email ? (
+                        <a className="text-ink-soft block hover:underline" href={`mailto:${l.email}`}>
+                          {l.email}
+                        </a>
+                      ) : null}
+                      {!l.phone && !l.email ? <span className="text-ink-muted">—</span> : null}
+                    </TableCell>
+                    <TableCell className="max-w-xs align-top text-sm whitespace-normal">
+                      {l.event_date ? (
+                        <p className="text-ink-soft">
+                          Event{" "}
+                          <span className="text-ink text-base tabular-nums">{formatDate(l.event_date)}</span>
+                        </p>
+                      ) : null}
+                      {l.message ? (
+                        <p className="text-ink line-clamp-3 whitespace-pre-line">{l.message}</p>
+                      ) : (
+                        <p className="text-ink-muted">—</p>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-ink-soft align-top text-sm">
+                      {SOURCE[l.source] ?? l.source}
+                    </TableCell>
+                    <TableCell className="align-top">
+                      {writable && l.status !== "converted" ? (
+                        <NativeSelect
+                          aria-label={`Status for ${l.name}`}
+                          className="w-36"
+                          value={l.status}
+                          onChange={(e) => setStatus(l, e.target.value as Status)}
+                        >
+                          <option value="new">New</option>
+                          <option value="contacted">Contacted</option>
+                          <option value="closed">Closed</option>
+                        </NativeSelect>
+                      ) : (
+                        <Badge variant={status.variant}>{status.label}</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right align-top">
+                      {l.client_id ? (
+                        <Link
+                          className={buttonVariants({ variant: "ghost", size: "sm" })}
+                          href={`/clients/${l.client_id}`}
+                        >
+                          Open client
+                        </Link>
+                      ) : writable ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={convert.isPending}
+                          onClick={() => makeClient(l)}
+                        >
+                          Add as client
+                        </Button>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </Panel>
+      ) : null}
+    </PageContainer>
+  );
+}

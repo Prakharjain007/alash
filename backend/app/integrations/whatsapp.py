@@ -1,0 +1,69 @@
+"""WhatsApp Business Cloud API (template messages). Console provider in development.
+
+Business-initiated messages must use pre-approved templates; each template here maps to one
+registered in WhatsApp Manager with the same name and body parameters (in order).
+"""
+
+from typing import Protocol
+
+import httpx
+import structlog
+
+from app.core.config import Settings, get_settings
+from app.core.errors import ServiceUnavailableError
+from app.integrations.messaging import OutboxMessage, _remember
+
+log = structlog.get_logger(__name__)
+
+# template name -> human-readable body used by the console provider and docs
+TEMPLATES: dict[str, str] = {
+    "selection_reminder": "Hi {0}, a reminder to finish choosing your album photos from {1}: {2}",
+    "gallery_ready": "Hi {0}, your photos from {1} are ready to view: {2}",
+    "guest_photos": "Hi {0}, here are your photos from {1}: {2}",
+    "guest_code": "Your {0} sign-in code is {1}",
+    "task_reminder": "Reminder from {0}: {1}",
+}
+
+
+class WhatsAppSender(Protocol):
+    async def send_template(self, *, to: str, template: str, params: list[str]) -> None: ...
+
+
+class ConsoleWhatsApp:
+    async def send_template(self, *, to: str, template: str, params: list[str]) -> None:
+        body = TEMPLATES.get(template, template).format(*params)
+        _remember(OutboxMessage("whatsapp", to, template, body))
+        log.info("whatsapp_console", template=template, to_suffix=to[-4:])
+
+
+class CloudWhatsApp:
+    def __init__(self, settings: Settings) -> None:
+        assert settings.whatsapp_token is not None and settings.whatsapp_phone_number_id
+        self._token = settings.whatsapp_token.get_secret_value()
+        self._url = f"https://graph.facebook.com/v21.0/{settings.whatsapp_phone_number_id}/messages"
+        self._lang = settings.whatsapp_language
+        self._timeout = settings.http_timeout_seconds
+
+    async def send_template(self, *, to: str, template: str, params: list[str]) -> None:
+        payload = {
+            "messaging_product": "whatsapp",
+            "to": to.lstrip("+"),
+            "type": "template",
+            "template": {
+                "name": template,
+                "language": {"code": self._lang},
+                "components": [{"type": "body", "parameters": [{"type": "text", "text": p} for p in params]}],
+            },
+        }
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            response = await client.post(
+                self._url, json=payload, headers={"Authorization": f"Bearer {self._token}"}
+            )
+        if response.status_code >= 400:
+            log.error("whatsapp_send_failed", status=response.status_code, template=template)
+            raise ServiceUnavailableError("WhatsApp message couldn't be sent.")
+
+
+def get_whatsapp() -> WhatsAppSender:
+    settings = get_settings()
+    return CloudWhatsApp(settings) if settings.whatsapp_provider == "meta" else ConsoleWhatsApp()

@@ -1,0 +1,74 @@
+import uuid
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, EmailStr, Field, HttpUrl, StringConstraints
+
+from app.core.permissions import Role
+from app.features.auth.schemas import Phone
+
+StudioName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+
+
+class StudioCreate(BaseModel):
+    name: StudioName
+    referral_code: Annotated[str, StringConstraints(max_length=12)] | None = None
+
+
+class StudioUpdate(BaseModel):
+    name: StudioName | None = None
+    brand_color: HexColor | None = None
+    phone: Phone | None = None
+    email: EmailStr | None = None
+    address: ShortText | None = None
+    city: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
+    website: HttpUrl | None = None
+    instagram: HttpUrl | None = None
+    facebook: HttpUrl | None = None
+    youtube: HttpUrl | None = None
+
+
+class StudioOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    logo_url: str | None
+    brand_color: str | None
+    phone: str | None
+    email: str | None
+    address: str | None
+    city: str | None
+    website: str | None
+    instagram: str | None
+    facebook: str | None
+    youtube: str | None
+    timezone: str
+    onboarding_completed: bool
+    created_at: datetime
+
+
+class MyStudioOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    role: Role
+
+
+LogoContentType = Literal["image/png", "image/jpeg", "image/webp"]
+
+
+class LogoUploadRequest(BaseModel):
+    content_type: LogoContentType
+    size_bytes: Annotated[int, Field(gt=0, le=2_097_152)]
+
+
+class LogoUploadOut(BaseModel):
+    key: str
+    upload_url: str
+    method: str
+    headers: dict[str, str]
+    expires_in: int
+
+
+class LogoConfirm(BaseModel):
+    key: Annotated[str, StringConstraints(max_length=300)]

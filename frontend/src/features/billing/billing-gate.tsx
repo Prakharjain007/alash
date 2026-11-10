@@ -1,0 +1,108 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
+import { Lock } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+
+import { ErrorState, FieldError, RowsSkeleton } from "@/components/shared/states";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useCan } from "@/features/auth/me-context";
+import { api } from "@/lib/api/client";
+import { ApiError, call } from "@/lib/api/errors";
+
+import { billingKeys, useLockStatus } from "./api";
+
+const schema = z.object({ passcode: z.string().regex(/^\d{4,8}$/, "Enter the 4 to 8 digit passcode") });
+
+function UnlockForm() {
+  const qc = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const form = useForm<z.infer<typeof schema>>({
+    resolver: zodResolver(schema),
+    defaultValues: { passcode: "" },
+  });
+  const onSubmit = form.handleSubmit(async ({ passcode }) => {
+    setError(null);
+    try {
+      await call(api.POST("/api/v1/billing/lock/unlock", { body: { passcode } }));
+      await qc.invalidateQueries({ queryKey: billingKeys.all });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't unlock billing.");
+      form.reset({ passcode: "" });
+    }
+  });
+  return (
+    <form
+      onSubmit={onSubmit}
+      noValidate
+      className="bg-surface border-line mx-auto mt-10 max-w-sm space-y-5 rounded-lg border p-6 text-center sm:mt-16"
+    >
+      <span className="bg-surface-sunken text-ink-soft mx-auto flex size-12 items-center justify-center rounded-full">
+        <Lock className="size-5" aria-hidden />
+      </span>
+      <div>
+        <h1 className="text-ink text-section font-semibold">Billing is locked</h1>
+        <p className="text-ink-soft mt-1 text-sm">
+          Enter the billing passcode. It relocks after 15 idle minutes.
+        </p>
+      </div>
+      <div className="space-y-1.5 text-left">
+        <Label htmlFor="passcode">Passcode</Label>
+        <Input
+          id="passcode"
+          type="password"
+          inputMode="numeric"
+          autoComplete="off"
+          autoFocus
+          className="text-center tracking-[0.5em]"
+          {...form.register("passcode")}
+        />
+        <FieldError message={form.formState.errors.passcode?.message ?? error ?? undefined} />
+      </div>
+      <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+        {form.formState.isSubmitting ? "Checking…" : "Unlock billing"}
+      </Button>
+    </form>
+  );
+}
+
+/** Relocks billing straight away (e.g. before handing the laptop to a client). Hidden when no passcode is set. */
+export function LockBillingButton() {
+  const qc = useQueryClient();
+  const lock = useLockStatus();
+  const [busy, setBusy] = useState(false);
+  if (!lock.data?.passcode_set || !lock.data.unlocked_until) return null;
+  async function lockNow() {
+    setBusy(true);
+    try {
+      await call(api.POST("/api/v1/billing/lock/lock"));
+      await qc.invalidateQueries({ queryKey: billingKeys.all });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button variant="ghost" onClick={lockNow} disabled={busy}>
+      <Lock className="size-4" aria-hidden />
+      {busy ? "Locking…" : "Lock billing now"}
+    </Button>
+  );
+}
+
+/** Wraps billing pages: hides them from roles without finance access and asks for the passcode. */
+export function BillingGate({ children }: { children: ReactNode }) {
+  const can = useCan();
+  const lock = useLockStatus();
+  if (!can("finance.read")) {
+    return <ErrorState error={new ApiError(403, "forbidden", "You don't have permission to do this.")} />;
+  }
+  if (lock.isPending) return <RowsSkeleton rows={4} />;
+  if (lock.isError) return <ErrorState error={lock.error} onRetry={() => lock.refetch()} />;
+  if (lock.data.passcode_set && !lock.data.unlocked_until) return <UnlockForm />;
+  return <>{children}</>;
+}

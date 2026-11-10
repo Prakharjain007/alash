@@ -1,0 +1,88 @@
+"""Platform super-admin (PRD P): studios, plans and packs, payments and refunds, usage and cost,
+and audit search for support. Only users with `is_superadmin` reach these routes."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+
+from app.core.errors import ForbiddenError
+from app.features.admin import schemas, service
+from app.features.auth.dependencies import CurrentSession, DbSession
+from app.features.auth.models import User
+
+
+async def require_admin(ctx: CurrentSession) -> User:
+    if not ctx.user.is_superadmin:
+        raise ForbiddenError()
+    return ctx.user
+
+
+Admin = Annotated[User, Depends(require_admin)]
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+@router.get("/overview", response_model=schemas.Overview)
+async def overview(_: Admin, db: DbSession) -> schemas.Overview:
+    return await service.overview(db)
+
+
+@router.get("/studios", response_model=list[schemas.StudioRow])
+async def studios(
+    _: Admin, db: DbSession, q: Annotated[str | None, Query(max_length=100)] = None
+) -> list[schemas.StudioRow]:
+    return await service.list_studios(db, q)
+
+
+@router.patch("/studios/{studio_id}", response_model=schemas.StudioRow)
+async def update_studio(
+    studio_id: uuid.UUID, body: schemas.StudioPatch, admin: Admin, db: DbSession
+) -> schemas.StudioRow:
+    return await service.update_studio(db, admin, studio_id, body)
+
+
+@router.get("/plans", response_model=list[schemas.PlanIn])
+async def plans(_: Admin, db: DbSession) -> list[schemas.PlanIn]:
+    return await service.list_plans(db)
+
+
+@router.put("/plans", response_model=schemas.PlanIn)
+async def save_plan(body: schemas.PlanIn, admin: Admin, db: DbSession) -> schemas.PlanIn:
+    return await service.save_plan(db, admin, body)
+
+
+@router.get("/packs", response_model=list[schemas.PackIn])
+async def packs(_: Admin, db: DbSession) -> list[schemas.PackIn]:
+    return await service.list_packs(db)
+
+
+@router.put("/packs", response_model=schemas.PackIn)
+async def save_pack(body: schemas.PackIn, admin: Admin, db: DbSession) -> schemas.PackIn:
+    return await service.save_pack(db, admin, body)
+
+
+@router.get("/payments", response_model=list[schemas.PaymentRow])
+async def payments(_: Admin, db: DbSession) -> list[schemas.PaymentRow]:
+    return await service.list_payments(db)
+
+
+@router.post("/payments/{payment_id}/refund", response_model=schemas.PaymentRow)
+async def refund(
+    payment_id: uuid.UUID, body: schemas.RefundIn, admin: Admin, db: DbSession
+) -> schemas.PaymentRow:
+    return await service.refund(db, admin, payment_id, body)
+
+
+@router.get("/usage", response_model=schemas.Usage)
+async def usage(_: Admin, db: DbSession, days: Annotated[int, Query(ge=1, le=90)] = 30) -> schemas.Usage:
+    return await service.usage(db, days)
+
+
+@router.get("/audit", response_model=list[schemas.AuditRow])
+async def audit_log(
+    _: Admin,
+    db: DbSession,
+    studio_id: uuid.UUID | None = None,
+    action: Annotated[str | None, Query(max_length=80)] = None,
+) -> list[schemas.AuditRow]:
+    return await service.audit_log(db, studio_id, action)

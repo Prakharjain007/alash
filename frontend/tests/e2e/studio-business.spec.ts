@@ -1,0 +1,99 @@
+import { expect, test } from "@playwright/test";
+
+import { createBooking, registerOwner } from "./helpers";
+
+test("owner manages tasks, the portfolio page, enquiries and sees their plan", async ({ page, browser }) => {
+  await registerOwner(page, { studio: "Golden Hour Films" });
+  await createBooking(page, "Sana Khan");
+
+  // A follow-up task on the client, visible on the Tasks page too.
+  await page.goto("/clients");
+  await expect(page.getByRole("link", { name: "Export to Excel" })).toHaveAttribute(
+    "href",
+    "/api/v1/exports/clients.xlsx",
+  );
+  await page.getByRole("link", { name: "Sana Khan" }).click();
+  const tasks = page.locator('section[aria-labelledby="c-tasks"]');
+  await tasks.getByRole("button", { name: "Add task" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("What needs doing").fill("Send the album proof");
+  await dialog.getByLabel("Due (IST)").fill("2026-01-05T10:00");
+  await dialog.getByRole("button", { name: "Add task" }).click();
+  await expect(tasks.getByText("Send the album proof")).toBeVisible();
+  await expect(tasks.getByText(/Overdue/)).toBeVisible();
+
+  await page.getByRole("link", { name: "Tasks", exact: true }).first().click();
+  await expect(page.getByText("Send the album proof")).toBeVisible();
+  await page.getByRole("checkbox", { name: 'Mark "Send the album proof" done' }).click();
+  await expect(page.getByText("Send the album proof")).toHaveCount(0);
+  await page.getByRole("tab", { name: "All, including done" }).click();
+  await expect(page.getByText("Send the album proof")).toBeVisible();
+
+  // Publish the portfolio and receive an enquiry from it.
+  await page.goto("/settings/portfolio");
+  await page.getByLabel("Publish my portfolio page").check();
+  await page.getByLabel("Page address").fill("golden-hour-films");
+  await page.getByLabel("About the studio").fill("Wedding films from Pune.");
+  await page.getByRole("button", { name: "Save portfolio" }).click();
+  await expect(page.getByRole("link", { name: /\/p\/golden-hour-films$/ })).toBeVisible();
+  await expect(page.getByLabel("Your referral link")).toHaveValue(/\/register\?ref=/);
+
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto("/p/golden-hour-films");
+  await expect(visitor.getByRole("heading", { name: "Golden Hour Films" })).toBeVisible();
+  await expect(visitor.getByText("Wedding films from Pune.")).toBeVisible();
+  await visitor.getByRole("button", { name: "Enquire" }).click();
+  const form = visitor.getByRole("dialog");
+  await form.getByRole("button", { name: "Send enquiry" }).click();
+  await expect(form.getByText("Enter your name")).toBeVisible();
+  await form.getByLabel("Your name").fill("Farhan");
+  await form.getByLabel("Email").fill("farhan@example.com");
+  await form.getByRole("button", { name: "Send enquiry" }).click();
+  await expect(visitor.getByText(/will get back to you/)).toBeVisible();
+
+  await page.reload();
+  await page
+    .getByRole("button", { name: /Notifications, \d+ unread/ })
+    .first()
+    .click();
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByText(/Farhan/)
+      .first(),
+  ).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Mark all read" }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Mark all read" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.goto("/leads");
+  await expect(page.getByRole("cell", { name: /Farhan/ })).toBeVisible();
+  await page.getByRole("button", { name: "Add as client" }).click();
+  await expect(page.getByText("Farhan added to clients")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open client" })).toBeVisible();
+
+  // Plan page: trial status and credits; prices aren't set, so nothing is buyable yet.
+  await page.goto("/settings/plan");
+  await expect(page.getByText("Free trial")).toBeVisible();
+  await expect(page.getByText("Online payments aren't set up yet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Not on sale yet" }).first()).toBeDisabled();
+
+  // Data rights: export, and studio deletion guarded by typing the name.
+  await page
+    .getByRole("navigation", { name: "Settings" })
+    .getByRole("link", { name: "Data and privacy" })
+    .click();
+  await expect(page.getByRole("link", { name: "Download ZIP" })).toHaveAttribute(
+    "href",
+    "/api/v1/privacy/export",
+  );
+  const remove = page.getByRole("button", { name: "Delete studio permanently" });
+  await expect(remove).toBeDisabled();
+  await page.getByLabel("Type the studio name to confirm").fill("Golden Hour Films");
+  await expect(remove).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Delete my account" })).toBeDisabled();
+
+  // Studio users who aren't platform admins are sent away from /admin.
+  await page.goto("/admin");
+  await expect(page).toHaveURL(/\/dashboard/);
+});

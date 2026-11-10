@@ -1,0 +1,297 @@
+from app.features.billing import gst
+from app.features.billing.models import TaxMode
+from tests.conftest import Api, ClientFactory
+from tests.helpers import add_member, booking_payload, create_client_record, owner_with_studio
+
+
+def test_gst_math() -> None:
+    excl = gst.line_amounts(2, 50_000_00, 18, TaxMode.EXCLUSIVE)
+    assert (excl.taxable_paise, excl.tax_paise) == (100_000_00, 18_000_00)
+    incl = gst.line_amounts(1, 118_00, 18, TaxMode.INCLUSIVE)
+    assert (incl.taxable_paise, incl.tax_paise) == (100_00, 18_00)
+    t = gst.totals([gst.line_amounts(1, 333, 5, TaxMode.EXCLUSIVE)], intra_state=True)
+    assert t.cgst_paise + t.sgst_paise == 17 and t.total_paise == 350
+    assert gst.valid_gstin("23AAAAA0000A1Z5", "23") and not gst.valid_gstin("23AAAAA0000A1Z5", "27")
+
+
+async def _setup(owner: Api) -> tuple[str, str]:
+    profiles = (await owner.get("/api/v1/billing/profiles")).json()
+    profile = profiles[0]
+    body = {
+        **{k: profile[k] for k in ("name", "invoice_prefix", "receipt_prefix")},
+        "state_code": "23",
+        "gstin": "23AAAAA0000A1Z5",
+        "is_default": True,
+    }
+    assert (await owner.put(f"/api/v1/billing/profiles/{profile['id']}", json=body)).status_code == 200
+    client_id = await create_client_record(owner)
+    return profile["id"], client_id
+
+
+async def test_invoice_payment_receipt_ledger(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    _, client_id = await _setup(owner)
+    booking = (await owner.post("/api/v1/bookings", json=booking_payload(client_id))).json()
+    assert booking["paid_paise"] == 5000000  # the advance became a payment
+    inv = await owner.post(
+        "/api/v1/billing/invoices",
+        json={
+            "client_id": client_id,
+            "order_id": booking["id"],
+            "issue_date": "2026-11-10",
+            "lines": [{"description": "Wedding photography", "unit_price_paise": 20000000, "gst_rate": 18}],
+        },
+    )
+    assert inv.status_code == 201, inv.text
+    invoice = inv.json()
+    assert invoice["number"] == "INV-0001" and invoice["total_paise"] == 23600000
+    assert invoice["cgst_paise"] == invoice["sgst_paise"] == 1800000 and invoice["payment_state"] == "unpaid"
+    inter = (
+        await owner.post(
+            "/api/v1/billing/invoices",
+            json={
+                "client_id": client_id,
+                "issue_date": "2026-11-10",
+                "place_of_supply": "27",
+                "lines": [{"description": "Album", "unit_price_paise": 1000000}],
+            },
+        )
+    ).json()
+    assert inter["number"] == "INV-0002" and inter["igst_paise"] == 180000
+    pay = await owner.post(
+        "/api/v1/billing/payments",
+        json={
+            "invoice_id": invoice["id"],
+            "amount_paise": 10000000,
+            "method": "upi",
+            "paid_on": "2026-11-11",
+        },
+    )
+    assert pay.status_code == 201 and pay.json()["receipt_number"] == "RCPT-0002"
+    assert (await owner.get(f"/api/v1/billing/invoices/{invoice['id']}")).json()["payment_state"] == "partial"
+    revised = await owner.put(
+        f"/api/v1/billing/invoices/{invoice['id']}",
+        json={
+            "client_id": client_id,
+            "order_id": booking["id"],
+            "issue_date": "2026-11-10",
+            "tax_mode": "inclusive",
+            "lines": [{"description": "Wedding photography", "unit_price_paise": 23600000, "gst_rate": 18}],
+        },
+    )
+    assert revised.json()["version"] == 2 and revised.json()["total_paise"] == 23600000
+    assert len((await owner.get(f"/api/v1/billing/invoices/{invoice['id']}/revisions")).json()) == 1
+    ledger = (await owner.get(f"/api/v1/billing/clients/{client_id}/ledger")).json()
+    assert ledger["invoiced_paise"] == 23600000 + 1180000
+    assert ledger["received_paise"] == 15000000
+    for path in (
+        f"/api/v1/billing/invoices/{invoice['id']}/pdf",
+        f"/api/v1/billing/payments/{pay.json()['id']}/receipt",
+        f"/api/v1/billing/orders/{booking['id']}/pdf",
+    ):
+        pdf = await owner.get(path)
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-"), path
+    cancel = await owner.post(f"/api/v1/billing/invoices/{invoice['id']}/cancel")
+    assert cancel.json()["error"]["code"] == "invoice_has_payments"
+    await owner.post(f"/api/v1/billing/payments/{pay.json()['id']}/void")
+    assert (await owner.post(f"/api/v1/billing/invoices/{invoice['id']}/cancel")).json()[
+        "status"
+    ] == "cancelled"
+
+
+async def test_expenses_and_summary(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    crew = (await owner.post("/api/v1/crew", json={"name": "Aman", "role": "Drone"})).json()
+    exp = await owner.post(
+        "/api/v1/billing/expenses",
+        json={
+            "category": "crew",
+            "amount_paise": 800000,
+            "spent_on": "2026-11-12",
+            "crew_member_id": crew["id"],
+        },
+    )
+    assert exp.status_code == 201 and exp.json()["payee_name"] == "Aman"
+    s = (
+        await owner.get("/api/v1/billing/summary", params={"start": "2026-11-01", "end": "2026-11-30"})
+    ).json()
+    assert s["expenses_paise"] == 800000
+
+    # Monthly trends (dashboard/billing charts) put the expense in its month.
+    trends = (await owner.get("/api/v1/billing/trends", params={"months": 24})).json()
+    assert len(trends) == 24 and trends[-1]["month"] >= "2026-11"
+    assert sum(t["expenses_paise"] for t in trends if t["month"] == "2026-11") == 800000
+
+    # Payments filter by date received.
+    client = (await owner.post("/api/v1/clients", json={"full_name": "Riya", "phone": "9800000009"})).json()
+    for day in ("2026-10-05", "2026-11-05"):
+        r = await owner.post(
+            "/api/v1/billing/payments",
+            json={"client_id": client["id"], "amount_paise": 100000, "method": "upi", "paid_on": day},
+        )
+        assert r.status_code == 201
+    nov = (
+        await owner.get("/api/v1/billing/payments", params={"start": "2026-11-01", "end": "2026-11-30"})
+    ).json()
+    assert [p["paid_on"] for p in nov["items"]] == ["2026-11-05"]
+
+
+async def test_passcode_lock(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    assert (await owner.put("/api/v1/billing/lock/passcode", json={"passcode": "4321"})).status_code == 200
+    assert (await owner.get("/api/v1/billing/invoices")).status_code == 200  # unlocked by setting it
+    await owner.post("/api/v1/billing/lock/lock")
+    locked = await owner.get("/api/v1/billing/invoices")
+    assert locked.status_code == 403 and locked.json()["error"]["code"] == "billing_locked"
+    assert (await owner.post("/api/v1/billing/lock/unlock", json={"passcode": "0000"})).status_code == 422
+    assert (await owner.post("/api/v1/billing/lock/unlock", json={"passcode": "4321"})).status_code == 200
+    assert (await owner.get("/api/v1/billing/invoices")).status_code == 200
+
+
+async def test_quotation_versions_and_share_link(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    client_id = await create_client_record(owner)
+
+    async def upload(data: bytes) -> str:
+        ticket = (
+            await owner.post("/api/v1/billing/quotations/upload", json={"size_bytes": len(data)})
+        ).json()
+        put = await owner.put(
+            ticket["upload_url"].replace("http://testserver", ""),
+            content=data,
+            headers=ticket["headers"],
+        )
+        assert put.status_code == 204
+        return str(ticket["key"])
+
+    bad = await owner.post(
+        "/api/v1/billing/quotations",
+        json={
+            "client_id": client_id,
+            "title": "Gold package",
+            "key": await upload(b"not a pdf at all"),
+        },
+    )
+    assert bad.status_code == 422
+    q = (
+        await owner.post(
+            "/api/v1/billing/quotations",
+            json={
+                "client_id": client_id,
+                "title": "Gold package",
+                "key": await upload(b"%PDF-1.7 v1"),
+            },
+        )
+    ).json()
+    q2 = (
+        await owner.post(
+            f"/api/v1/billing/quotations/{q['id']}/versions",
+            json={"key": await upload(b"%PDF-1.7 v2"), "note": "Added drone"},
+        )
+    ).json()
+    assert q2["current_version"] == 2 and len(q2["versions"]) == 2
+    share = (
+        await owner.post(
+            "/api/v1/billing/shares", json={"document_type": "quotation", "document_id": q["id"]}
+        )
+    ).json()
+    anon = await make_client()
+    opened = await anon.get(share["url"].replace("http://testserver", ""), follow_redirects=True)
+    assert opened.status_code == 200 and opened.content == b"%PDF-1.7 v2"
+    links = (
+        await owner.get(
+            "/api/v1/billing/shares", params={"document_type": "quotation", "document_id": q["id"]}
+        )
+    ).json()
+    assert links[0]["open_count"] == 1
+    await owner.delete(f"/api/v1/billing/shares/{share['id']}")
+    assert (await anon.get(share["url"].replace("http://testserver", ""))).status_code == 404
+
+
+async def test_staff_cannot_see_billing(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    photographer, _ = await add_member(owner, make_client, "p@example.com", "photographer", "P")
+    assert (await photographer.get("/api/v1/billing/invoices")).status_code == 403
+    other = await owner_with_studio(make_client, "b@example.com", "Other")
+    client_id = await create_client_record(owner)
+    inv = (
+        await owner.post(
+            "/api/v1/billing/invoices",
+            json={
+                "client_id": client_id,
+                "issue_date": "2026-11-10",
+                "tax_mode": "none",
+                "lines": [{"description": "Shoot", "unit_price_paise": 100}],
+            },
+        )
+    ).json()
+    assert (await other.get(f"/api/v1/billing/invoices/{inv['id']}")).status_code == 404
+
+
+async def test_invoice_counts_advance_and_links_later_payments(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    _, client_id = await _setup(owner)
+    booking = (await owner.post("/api/v1/bookings", json=booking_payload(client_id))).json()
+
+    # The booking advance is a payment not yet on any invoice.
+    unlinked = (
+        await owner.get("/api/v1/billing/payments", params={"order_id": booking["id"], "unlinked": True})
+    ).json()["items"]
+    assert [p["amount_paise"] for p in unlinked] == [5000000]
+    advance_id = unlinked[0]["id"]
+
+    inv = await owner.post(
+        "/api/v1/billing/invoices",
+        json={
+            "client_id": client_id,
+            "order_id": booking["id"],
+            "issue_date": "2026-11-10",
+            "lines": [{"description": "Wedding photography", "unit_price_paise": 20000000, "gst_rate": 18}],
+            "apply_payment_ids": [advance_id],
+        },
+    )
+    assert inv.status_code == 201, inv.text
+    invoice = inv.json()
+    assert invoice["paid_paise"] == 5000000 and invoice["payment_state"] == "partial"
+    assert (
+        await owner.get("/api/v1/billing/payments", params={"order_id": booking["id"], "unlinked": True})
+    ).json()["items"] == []
+
+    # A payment recorded on its own can be linked afterwards…
+    loose = (
+        await owner.post(
+            "/api/v1/billing/payments",
+            json={"client_id": client_id, "amount_paise": 18600000, "method": "upi", "paid_on": "2026-11-12"},
+        )
+    ).json()
+    linked = await owner.post(
+        f"/api/v1/billing/payments/{loose['id']}/link", json={"invoice_id": invoice["id"]}
+    )
+    assert linked.status_code == 200 and linked.json()["invoice_number"] == invoice["number"]
+    assert (await owner.get(f"/api/v1/billing/invoices/{invoice['id']}")).json()["payment_state"] == "paid"
+
+    # …but never beyond the invoice total, and never onto a second invoice.
+    extra = (
+        await owner.post(
+            "/api/v1/billing/payments",
+            json={"client_id": client_id, "amount_paise": 100, "method": "cash", "paid_on": "2026-11-12"},
+        )
+    ).json()
+    over = await owner.post(
+        f"/api/v1/billing/payments/{extra['id']}/link", json={"invoice_id": invoice["id"]}
+    )
+    assert over.status_code == 422 and over.json()["error"]["code"] == "payments_exceed_total"
+    again = await owner.post(
+        "/api/v1/billing/invoices",
+        json={
+            "client_id": client_id,
+            "issue_date": "2026-11-10",
+            "lines": [{"description": "Album", "unit_price_paise": 1000000}],
+            "apply_payment_ids": [loose["id"]],
+        },
+    )
+    assert again.status_code == 409 and again.json()["error"]["code"] == "payment_linked"
+
+    # Unlinking puts it back on the client's account.
+    back = await owner.post(f"/api/v1/billing/payments/{loose['id']}/link", json={"invoice_id": None})
+    assert back.status_code == 200 and back.json()["invoice_id"] is None

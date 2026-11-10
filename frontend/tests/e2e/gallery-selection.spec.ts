@@ -1,0 +1,90 @@
+import { expect, test } from "@playwright/test";
+
+import { createBooking, openBookingTab, registerOwner, solidPng } from "./helpers";
+
+test("owner uploads and shares a gallery; the couple picks photos and submits", async ({ page, browser }) => {
+  await registerOwner(page);
+  const bookingUrl = await createBooking(page, "Meera Joshi");
+
+  // Upload three synthetic images into the function's folder.
+  const files = (
+    [
+      [200, 40, 40],
+      [40, 160, 60],
+      [40, 60, 200],
+    ] as [number, number, number][]
+  ).map((rgb, i) => ({
+    name: `IMG_000${i + 1}.png`,
+    mimeType: "image/png",
+    buffer: solidPng(64, 48, rgb),
+  }));
+  await openBookingTab(page, "Photos");
+  await page.locator('section[aria-labelledby="photos"] input[id^="files-"]').setInputFiles(files);
+  await expect(page.getByText("3 of 3 uploaded")).toBeVisible({ timeout: 30_000 });
+
+  // Access tab: a PIN. Gallery tab: share.
+  await openBookingTab(page, "Access");
+  const access = page.locator('section[aria-labelledby="access"]');
+  await access.getByLabel("Set a PIN (4 to 6 digits)").fill("2468");
+  await access.getByRole("button", { name: "Save PIN" }).click();
+  await expect(page.getByText("PIN saved").first()).toBeVisible();
+  await openBookingTab(page, "Gallery");
+  const gallery = page.locator('section[aria-labelledby="gallery"]');
+  await gallery.getByRole("button", { name: "Share the gallery" }).click();
+  await expect(gallery.getByRole("button", { name: "Stop sharing the gallery" })).toBeVisible();
+
+  // The couple's personal selection link is in the WhatsApp share button.
+  const href = await gallery.getByRole("link", { name: "WhatsApp" }).first().getAttribute("href");
+  const link = decodeURIComponent(href ?? "").match(
+    /https?:\/\/[^\s]+\/g\/[A-Za-z0-9]+\?s=[A-Za-z0-9_-]+/,
+  )?.[0];
+  expect(link).toBeTruthy();
+  const selection = new URL(link!);
+
+  const couple = await (await browser.newContext()).newPage();
+  await couple.goto(selection.pathname + selection.search);
+  await expect(couple.getByRole("heading", { name: "Meera Joshi wedding" })).toBeVisible();
+  await couple.getByLabel("PIN").fill("1111");
+  await couple.getByRole("button", { name: "Open gallery" }).click();
+  await expect(couple.getByText("That PIN isn't right.")).toBeVisible();
+  await couple.getByLabel("PIN").fill("2468");
+  await couple.getByRole("button", { name: "Open gallery" }).click();
+
+  await expect(couple.getByRole("button", { name: /Open IMG_000/ })).toHaveCount(3);
+  await couple
+    .getByRole("button", { name: /Open IMG_000/ })
+    .first()
+    .click();
+  const viewer = couple.getByRole("dialog", { name: "Photo 1 of 3" });
+  await viewer.getByRole("button", { name: "Selected" }).click();
+  await expect(viewer.getByRole("button", { name: "Selected" })).toHaveAttribute("aria-pressed", "true");
+  await viewer.getByRole("button", { name: "Next photo" }).click();
+  await couple
+    .getByRole("dialog", { name: "Photo 2 of 3" })
+    .getByRole("button", { name: "Important" })
+    .click();
+  await couple.getByRole("button", { name: "Close" }).click();
+  await expect(couple.getByText(/^2\s*picked$/)).toBeVisible();
+
+  // Filter to my picks, then submit.
+  await couple.getByLabel("Show").selectOption("selected");
+  await expect(couple.getByRole("button", { name: /Open IMG_000/ })).toHaveCount(1);
+  await couple.getByRole("button", { name: "Submit selection" }).click();
+  await couple.getByRole("alertdialog").getByRole("button", { name: "Submit selection" }).click();
+  await expect(couple.getByText("Thank you. The studio has your selection.")).toBeVisible();
+  await expect(couple.getByRole("button", { name: "Submit selection" })).toHaveCount(0);
+
+  // The studio sees the submitted picks and a notification.
+  await page.goto(`${bookingUrl}?tab=gallery`);
+  await expect(page.getByText(/1 selected, 1 important, 0 removed\. Submitted/)).toBeVisible();
+  await page
+    .getByRole("button", { name: /Notifications, \d+ unread/ })
+    .first()
+    .click();
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByText(/finished selecting/)
+      .first(),
+  ).toBeVisible();
+});

@@ -1,0 +1,223 @@
+"use client";
+
+import {
+  CalendarDays,
+  Camera,
+  ClipboardList,
+  Contact,
+  LayoutDashboard,
+  Inbox,
+  IndianRupee,
+  ListChecks,
+  LogOut,
+  Menu,
+  Settings,
+  Sun,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useState, type ReactNode } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { useCan, useMe, type Capability } from "@/features/auth/me-context";
+import { StudioSwitcher } from "@/features/auth/studio-switcher";
+
+import { StudioMark } from "./studio-mark";
+import { VerifyEmailBanner } from "@/features/auth/verify-email-banner";
+import { NotificationBell } from "@/features/crm/notification-bell";
+import { api } from "@/lib/api/client";
+import { PRODUCT_NAME } from "@/lib/brand";
+import { cn } from "@/lib/utils";
+
+type NavItem = {
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  needs?: Capability[];
+  match?: string;
+};
+type NavGroup = { label: string; items: NavItem[] };
+
+/** Grouped by the studio's day: the weddings themselves, the people around them, and money. */
+const GROUPS: NavGroup[] = [
+  {
+    label: "Weddings",
+    items: [
+      { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+      { href: "/today", label: "Today", icon: Sun },
+      { href: "/bookings", label: "Bookings", icon: ClipboardList },
+      { href: "/calendar", label: "Calendar", icon: CalendarDays },
+      { href: "/tasks", label: "Tasks", icon: ListChecks, needs: ["clients.read"] },
+    ],
+  },
+  {
+    label: "People",
+    items: [
+      { href: "/clients", label: "Clients", icon: Contact, needs: ["clients.read"] },
+      { href: "/leads", label: "Enquiries", icon: Inbox, needs: ["clients.read"] },
+      { href: "/crew", label: "Crew", icon: Camera, needs: ["crew.read"] },
+      { href: "/team", label: "Team", icon: Users },
+    ],
+  },
+  {
+    label: "Money",
+    items: [{ href: "/billing", label: "Billing", icon: IndianRupee, needs: ["finance.read"] }],
+  },
+];
+
+function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
+  const pathname = usePathname();
+  const base = item.match ?? item.href;
+  const active = pathname === base || pathname.startsWith(`${base}/`);
+  const Icon = item.icon;
+  return (
+    <Link
+      href={item.href}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "text-paper/70 hover:text-paper relative flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors hover:bg-white/6",
+        active &&
+          "text-paper before:bg-champagne bg-white/10 font-medium before:absolute before:inset-y-2 before:-left-3 before:w-0.75 before:rounded-r",
+      )}
+    >
+      <Icon className="size-4 shrink-0" aria-hidden />
+      {item.label}
+    </Link>
+  );
+}
+
+function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+  const can = useCan();
+  const me = useMe();
+  const groups = GROUPS.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => (i.needs ?? []).every(can)),
+  })).filter((g) => g.items.length > 0);
+  return (
+    <nav aria-label="Main" className="space-y-5">
+      {groups.map((group) => (
+        <div key={group.label}>
+          <p className="text-paper/45 px-3 pb-1 text-xs font-medium">{group.label}</p>
+          <div className="flex flex-col gap-0.5">
+            {group.items.map((item) => (
+              <NavLink key={item.href} item={item} onNavigate={onNavigate} />
+            ))}
+          </div>
+        </div>
+      ))}
+      {me.user.is_superadmin ? (
+        <NavLink
+          item={{ href: "/admin", label: "Platform admin", icon: ShieldCheck }}
+          onNavigate={onNavigate}
+        />
+      ) : null}
+    </nav>
+  );
+}
+
+function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
+  const me = useMe();
+  const can = useCan();
+  const router = useRouter();
+  const [leaving, setLeaving] = useState(false);
+
+  async function signOut() {
+    setLeaving(true);
+    await api.POST("/api/v1/auth/logout");
+    router.replace("/login");
+    router.refresh();
+  }
+
+  const settings: NavItem = {
+    href: can("studio.manage") ? "/settings/studio" : "/settings/data",
+    label: "Settings",
+    icon: Settings,
+    match: "/settings",
+  };
+
+  return (
+    <div className="flex h-full flex-col gap-6 overflow-y-auto px-3 py-5">
+      <div className="flex items-start justify-between gap-2 pl-1">
+        <Link
+          href="/dashboard"
+          onClick={onNavigate}
+          aria-label={`${me.active_studio?.name ?? "Studio"} dashboard`}
+          className="group -m-1 flex min-w-0 flex-1 items-start gap-2 rounded-lg p-1 hover:bg-white/6"
+        >
+          <StudioMark name={me.active_studio?.name ?? ""} />
+          <span className="min-w-0 flex-1">
+            <span className="text-paper font-display block truncate text-xl leading-6 font-semibold group-hover:underline group-hover:underline-offset-4">
+              {me.active_studio?.name}
+            </span>
+            <span className="text-paper/70 mt-1 block truncate text-xs">
+              {me.user.full_name ?? me.user.email ?? me.user.phone}
+            </span>
+            <span className="text-champagne block text-xs capitalize">{me.active_studio?.role}</span>
+          </span>
+        </Link>
+        {onNavigate ? null : (
+          <NotificationBell className="text-paper hover:text-paper -mt-1 hover:bg-white/10" />
+        )}
+      </div>
+      <StudioSwitcher />
+      <NavLinks onNavigate={onNavigate} />
+      <div className="mt-auto flex flex-col gap-0.5 border-t border-white/10 pt-4">
+        <NavLink item={settings} onNavigate={onNavigate} />
+        <button
+          type="button"
+          onClick={signOut}
+          disabled={leaving}
+          className="text-paper/70 hover:text-paper flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm hover:bg-white/6"
+        >
+          <LogOut className="size-4" aria-hidden />
+          {leaving ? "Signing out…" : "Sign out"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="bg-paper min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
+      <aside className="bg-oxblood sticky top-0 hidden h-dvh md:block">
+        <SidebarBody />
+      </aside>
+      <div className="bg-oxblood flex items-center justify-between px-4 py-3 md:hidden">
+        <Link href="/dashboard" className="text-paper font-display text-xl font-semibold">
+          {PRODUCT_NAME}
+        </Link>
+        <div className="flex items-center gap-1">
+          <NotificationBell className="text-paper hover:text-paper hover:bg-white/10" />
+          <Sheet open={open} onOpenChange={setOpen}>
+            <SheetTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-paper hover:bg-white/10"
+                  aria-label="Open menu"
+                />
+              }
+            >
+              <Menu className="size-5" />
+            </SheetTrigger>
+            <SheetContent side="left" className="bg-oxblood w-64 border-none p-0">
+              <SheetTitle className="sr-only">Menu</SheetTitle>
+              <SidebarBody onNavigate={() => setOpen(false)} />
+            </SheetContent>
+          </Sheet>
+        </div>
+      </div>
+      <main id="main" className="max-w-page mx-auto w-full min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+        <VerifyEmailBanner />
+        {children}
+      </main>
+    </div>
+  );
+}

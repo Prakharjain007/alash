@@ -1,0 +1,689 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
+import { Plus, Sparkles, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
+import { toast } from "sonner";
+import { z } from "zod";
+
+import { Field, FormActions, FormSection, FormSections } from "@/components/shared/form-layout";
+import { FieldError } from "@/components/shared/states";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DatePicker } from "@/components/shared/date-picker";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+import { useBooking, useBookings, useClients, type S } from "@/features/studio-data";
+import { api } from "@/lib/api/client";
+import { ApiError, call } from "@/lib/api/errors";
+import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise, toIsoDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+import {
+  billingKeys,
+  METHOD_LABELS,
+  usePayments,
+  useProfiles,
+  useQuotation,
+  useRefreshBilling,
+  useStates,
+} from "./api";
+
+const RATES = [0, 5, 12, 18, 28] as const;
+const PHOTOGRAPHY_SAC = "998386"; // photography and videography services
+/** Line item columns on wide screens: description, SAC, qty, price, GST rate, remove. */
+const LINE_GRID = "sm:grid-cols-[minmax(0,1fr)_5.5rem_4.5rem_7.5rem_5.5rem_2.25rem]";
+
+const schema = z
+  .object({
+    business_profile_id: z.string(),
+    client_id: z.string().min(1, "Choose a client"),
+    order_id: z.string(),
+    issue_date: z.string().min(1, "Pick a date"),
+    due_date: z.string(),
+    place_of_supply: z.string(),
+    tax_mode: z.enum(["exclusive", "inclusive", "none"]),
+    notes: z.string().max(500),
+    apply_payment_ids: z.array(z.string()),
+    lines: z
+      .array(
+        z.object({
+          description: z.string().trim().min(1, "Describe the item").max(300),
+          sac_code: z.string().regex(/^(\d{4,8})?$/, "4 to 8 digits"),
+          quantity: z.coerce.number().int().min(1, "At least 1").max(10000),
+          price: z.string().refine((v) => rupeesToPaise(v) !== null, "Enter a price in rupees"),
+          gst_rate: z.coerce.number(),
+        }),
+      )
+      .min(1)
+      .max(50),
+  })
+  .refine((v) => !v.due_date || v.due_date >= v.issue_date, {
+    message: "Due date is before the issue date",
+    path: ["due_date"],
+  });
+
+type Input = z.input<typeof schema>;
+type Output = z.output<typeof schema>;
+
+/** Preview only; the server recomputes every amount with the same rules (backend gst.py). */
+function preview(values: Input, intraState: boolean) {
+  const half = (n: number, d: number) => Math.floor((2 * n + d) / (2 * d));
+  let taxable = 0;
+  let tax = 0;
+  for (const line of values.lines ?? []) {
+    const gross = Number(line.quantity || 0) * (rupeesToPaise(String(line.price ?? "")) ?? 0);
+    const rate = Number(line.gst_rate || 0);
+    if (values.tax_mode === "none" || rate === 0) taxable += gross;
+    else if (values.tax_mode === "exclusive") {
+      taxable += gross;
+      tax += half(gross * rate, 100);
+    } else {
+      const t = half(gross * 100, 100 + rate);
+      taxable += t;
+      tax += gross - t;
+    }
+  }
+  return {
+    taxable,
+    tax,
+    cgst: intraState ? Math.floor(tax / 2) : 0,
+    igst: intraState ? 0 : tax,
+    total: taxable + tax,
+  };
+}
+
+export function InvoiceForm({
+  invoice,
+  defaults,
+}: {
+  invoice?: S["InvoiceOut"];
+  defaults?: { clientId?: string; orderId?: string; quotationId?: string };
+}) {
+  const router = useRouter();
+  const refresh = useRefreshBilling();
+  const profiles = useProfiles();
+  const states = useStates();
+  const clients = useClients("", 0, 100);
+  const [error, setError] = useState<string | null>(null);
+  const form = useForm<Input, unknown, Output>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      business_profile_id: invoice?.business_profile.id ?? "",
+      client_id: invoice?.client_id ?? defaults?.clientId ?? "",
+      order_id: invoice?.order_id ?? defaults?.orderId ?? "",
+      issue_date: invoice?.issue_date ?? toIsoDate(new Date()),
+      due_date: invoice?.due_date ?? "",
+      place_of_supply: invoice?.place_of_supply ?? "",
+      tax_mode: invoice?.tax_mode ?? "exclusive",
+      notes: invoice?.notes ?? "",
+      apply_payment_ids: [],
+      lines: invoice?.lines.map((l) => ({
+        description: l.description,
+        sac_code: l.sac_code ?? "",
+        quantity: l.quantity,
+        price: paiseToRupeesInput(l.unit_price_paise),
+        gst_rate: l.gst_rate,
+      })) ?? [{ description: "", sac_code: PHOTOGRAPHY_SAC, quantity: 1, price: "", gst_rate: 18 }],
+    },
+  });
+  const lines = useFieldArray({ control: form.control, name: "lines" });
+  const values = useWatch({ control: form.control }) as Input;
+  const bookings = useBookings({ q: "", offset: 0, client_id: values.client_id || undefined });
+  const profile = profiles.data?.find((p) => p.id === values.business_profile_id) ?? profiles.data?.[0];
+  const place = values.place_of_supply || profile?.state_code || "";
+  const totals = preview(values, !profile?.state_code || place === profile.state_code);
+  const stateName = (code: string) => states.data?.find((s) => s.code === code)?.name ?? code;
+
+  // --- connected to the booking and to money already received (new invoices only) -------------
+  const creating = !invoice;
+  const booking = useBooking(values.order_id ?? "", creating && Boolean(values.order_id));
+  const received = usePayments(
+    { client_id: values.client_id || undefined, unlinked: true },
+    creating && Boolean(values.client_id),
+  );
+  const eligible = (received.data?.items ?? []).filter(
+    (p) => !values.order_id || !p.order_id || p.order_id === values.order_id,
+  );
+  const applied = new Set(values.apply_payment_ids ?? []);
+  const appliedPaise = eligible.filter((p) => applied.has(p.id)).reduce((sum, p) => sum + p.amount_paise, 0);
+
+  function fillFromBooking(b: S["OrderOut"]) {
+    const what = b.package_name ? `${b.title} (${b.package_name} package)` : b.title;
+    form.setValue("lines", [
+      {
+        description: `Wedding photography: ${what}`,
+        sac_code: PHOTOGRAPHY_SAC,
+        quantity: 1,
+        price: b.total_amount_paise ? paiseToRupeesInput(b.total_amount_paise) : "",
+        gst_rate: 18,
+      },
+    ]);
+    const fns = b.functions.map((f) => `${f.name} ${formatDate(f.event_date)}`).join(", ");
+    if (!form.getValues("notes") && fns) form.setValue("notes", `Functions covered: ${fns}.`.slice(0, 500));
+  }
+
+  // Arriving from a booking ("Create invoice" on its Money tab): fill the line once and tick the
+  // payments already received for that booking. Both stay editable.
+  // Dropdown options arrive after the form mounts; re-apply the chosen values once they do, so a
+  // booking or client picked in advance (e.g. "Create invoice" on a booking) shows as selected.
+  useEffect(() => {
+    for (const name of ["client_id", "order_id", "business_profile_id"] as const) {
+      const v = form.getValues(name);
+      if (v) form.setValue(name, v);
+    }
+  }, [clients.data, bookings.data, profiles.data, form]);
+
+  // From a quotation ("Create invoice" on the booking's Quotation tab): bill what was quoted.
+  const quotation = useQuotation(creating ? defaults?.quotationId : undefined);
+  const quoteFilled = useRef(false);
+  useEffect(() => {
+    if (!creating || quoteFilled.current || !quotation.data) return;
+    const current = form.getValues("lines");
+    if (current.length !== 1 || current[0].description || current[0].price) return;
+    const amount = quotation.data.amount_paise ?? booking.data?.total_amount_paise ?? null;
+    if (quotation.data.amount_paise === null && !booking.data && values.order_id) return; // wait for the booking
+    quoteFilled.current = true;
+    form.setValue("lines", [
+      {
+        description: quotation.data.title,
+        sac_code: PHOTOGRAPHY_SAC,
+        quantity: 1,
+        price: amount ? paiseToRupeesInput(amount) : "",
+        gst_rate: 18,
+      },
+    ]);
+  });
+
+  const autoFilled = useRef(false);
+  useEffect(() => {
+    if (!creating || autoFilled.current || defaults?.quotationId || !booking.data) return;
+    if (booking.data.id !== defaults?.orderId) return;
+    autoFilled.current = true;
+    const current = form.getValues("lines");
+    if (current.length === 1 && !current[0].description && !current[0].price) fillFromBooking(booking.data);
+  });
+  const autoApplied = useRef("");
+  useEffect(() => {
+    const key = `${values.client_id}|${values.order_id}`;
+    if (!creating || !received.data || autoApplied.current === key) return;
+    autoApplied.current = key;
+    form.setValue(
+      "apply_payment_ids",
+      values.order_id ? eligible.filter((p) => p.order_id === values.order_id).map((p) => p.id) : [],
+    );
+  });
+
+  const needsLetterheadState = Boolean(profile && !profile.state_code && values.tax_mode !== "none");
+
+  function fail(message: string) {
+    setError(message);
+    toast.error(message);
+  }
+
+  const onSubmit = form.handleSubmit(async (v) => {
+    setError(null);
+    if (needsLetterheadState)
+      return fail(
+        "Save your studio's state on the letterhead first (in the Letterhead and GST card), or choose No GST.",
+      );
+    if (creating && appliedPaise > totals.total)
+      return fail("The payments you ticked add up to more than this invoice. Untick one or raise the total.");
+    const body: S["InvoiceIn"] = {
+      business_profile_id: v.business_profile_id || null,
+      client_id: v.client_id,
+      order_id: v.order_id || null,
+      quotation_id: invoice?.quotation_id ?? defaults?.quotationId ?? null,
+      issue_date: v.issue_date,
+      due_date: v.due_date || null,
+      place_of_supply: v.place_of_supply || null,
+      tax_mode: v.tax_mode,
+      notes: v.notes.trim() || null,
+      apply_payment_ids: invoice ? [] : v.apply_payment_ids,
+      lines: v.lines.map((l) => ({
+        description: l.description,
+        sac_code: l.sac_code || null,
+        quantity: l.quantity,
+        unit_price_paise: rupeesToPaise(l.price) ?? 0,
+        gst_rate: (v.tax_mode === "none" ? 0 : l.gst_rate) as S["LineIn"]["gst_rate"],
+      })),
+    };
+    try {
+      const saved = invoice
+        ? await call(
+            api.PUT("/api/v1/billing/invoices/{invoice_id}", {
+              params: { path: { invoice_id: invoice.id } },
+              body,
+            }),
+          )
+        : await call(api.POST("/api/v1/billing/invoices", { body }));
+      refresh();
+      toast.success(
+        invoice
+          ? `Invoice ${saved.number} revised (version ${saved.version})`
+          : `Invoice ${saved.number} created`,
+      );
+      router.push(`/billing/invoices/${saved.id}`);
+    } catch (e) {
+      fail(
+        e instanceof ApiError
+          ? (Object.values(e.fieldErrors())[0] ?? e.message)
+          : "Couldn't save the invoice.",
+      );
+    }
+  });
+
+  const errors = form.formState.errors;
+  const newLine = () =>
+    lines.append({ description: "", sac_code: PHOTOGRAPHY_SAC, quantity: 1, price: "", gst_rate: 18 });
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-6">
+      {error ? (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      <FormSections>
+        <FormSection title="Client and dates" description="Who the invoice is for and when it is due.">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Bill to" required htmlFor="inv-client" error={errors.client_id?.message}>
+              <NativeSelect id="inv-client" {...form.register("client_id")}>
+                <option value="">Choose a client</option>
+                {(clients.data?.items ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.full_name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field label="Booking (optional)" htmlFor="inv-order">
+              <NativeSelect id="inv-order" {...form.register("order_id")}>
+                <option value="">Not linked to a booking</option>
+                {(bookings.data?.items ?? []).map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.title}
+                  </option>
+                ))}
+              </NativeSelect>
+              {creating && booking.data ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-burgundy mt-1 -ml-2"
+                  onClick={() => booking.data && fillFromBooking(booking.data)}
+                >
+                  <Sparkles data-icon="inline-start" aria-hidden />
+                  Fill from booking
+                </Button>
+              ) : null}
+            </Field>
+            <Field label="Invoice date" required htmlFor="inv-date">
+              <Controller
+                control={form.control}
+                name={"issue_date"}
+                render={({ field, fieldState }) => (
+                  <DatePicker
+                    id="inv-date"
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    invalid={!!fieldState.error}
+                  />
+                )}
+              />
+            </Field>
+            <Field label="Due date" htmlFor="inv-due" error={errors.due_date?.message}>
+              <Controller
+                control={form.control}
+                name={"due_date"}
+                render={({ field, fieldState }) => (
+                  <DatePicker
+                    id="inv-due"
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    invalid={!!fieldState.error}
+                  />
+                )}
+              />
+            </Field>
+          </div>
+        </FormSection>
+
+        <FormSection
+          title="Letterhead and GST"
+          description="The business the invoice is from and how GST is worked out."
+        >
+          <Field
+            label="Letterhead"
+            htmlFor="inv-profile"
+            hint={invoice ? "A revision keeps the original letterhead." : undefined}
+          >
+            <NativeSelect
+              id="inv-profile"
+              disabled={Boolean(invoice)}
+              {...form.register("business_profile_id")}
+            >
+              {(profiles.data ?? []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {p.gstin ? ` (GSTIN ${p.gstin})` : ""}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          {needsLetterheadState && profile ? (
+            <LetterheadStateFix profile={profile} states={states.data ?? []} />
+          ) : null}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="GST" htmlFor="inv-tax">
+              <NativeSelect id="inv-tax" {...form.register("tax_mode")}>
+                <option value="exclusive">Add GST to these prices</option>
+                <option value="inclusive">Prices already include GST</option>
+                <option value="none">No GST</option>
+              </NativeSelect>
+            </Field>
+            <Field
+              label="Client's state (place of supply)"
+              htmlFor="inv-place"
+              hint={
+                profile?.state_code
+                  ? `Your state is ${stateName(profile.state_code)}. Same state: CGST + SGST. Another state: IGST.`
+                  : "Compared with your state on the letterhead: same state CGST + SGST, another state IGST."
+              }
+            >
+              <NativeSelect id="inv-place" {...form.register("place_of_supply")}>
+                <option value="">Same as my state</option>
+                {(states.data ?? []).map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          </div>
+        </FormSection>
+
+        <FormSection title="Line items" description="What you are billing for. Totals update as you type.">
+          <div className="space-y-3">
+            <div
+              aria-hidden
+              className={cn("text-ink-soft hidden gap-2 text-sm font-medium sm:grid", LINE_GRID)}
+            >
+              <span>Description</span>
+              <span>SAC</span>
+              <span>Qty</span>
+              <span className="text-right">Price (₹)</span>
+              <span>GST rate</span>
+              <span />
+            </div>
+            <ul className="divide-line divide-y sm:space-y-2 sm:divide-y-0">
+              {lines.fields.map((field, i) => (
+                <li
+                  key={field.id}
+                  className={cn("grid grid-cols-2 items-start gap-2 py-3 first:pt-0 sm:py-0", LINE_GRID)}
+                >
+                  <div className="col-span-2 space-y-1.5 sm:col-span-1 sm:space-y-0">
+                    <Label htmlFor={`line-${i}-desc`} className="sm:sr-only">
+                      Description
+                    </Label>
+                    <Input id={`line-${i}-desc`} {...form.register(`lines.${i}.description`)} />
+                    <FieldError message={errors.lines?.[i]?.description?.message} />
+                  </div>
+                  <div className="space-y-1.5 sm:space-y-0">
+                    <Label htmlFor={`line-${i}-sac`} className="sm:sr-only">
+                      SAC
+                    </Label>
+                    <Input
+                      id={`line-${i}-sac`}
+                      inputMode="numeric"
+                      {...form.register(`lines.${i}.sac_code`)}
+                    />
+                    <FieldError message={errors.lines?.[i]?.sac_code?.message} />
+                  </div>
+                  <div className="space-y-1.5 sm:space-y-0">
+                    <Label htmlFor={`line-${i}-qty`} className="sm:sr-only">
+                      Qty
+                    </Label>
+                    <Input
+                      id={`line-${i}-qty`}
+                      type="number"
+                      min={1}
+                      className="tabular-nums"
+                      {...form.register(`lines.${i}.quantity`)}
+                    />
+                    <FieldError message={errors.lines?.[i]?.quantity?.message} />
+                  </div>
+                  <div className="space-y-1.5 sm:space-y-0">
+                    <Label htmlFor={`line-${i}-price`} className="sm:sr-only">
+                      Price (₹)
+                    </Label>
+                    <Input
+                      id={`line-${i}-price`}
+                      inputMode="decimal"
+                      className="text-right tabular-nums"
+                      {...form.register(`lines.${i}.price`)}
+                    />
+                    <FieldError message={errors.lines?.[i]?.price?.message} />
+                  </div>
+                  <div className="space-y-1.5 sm:space-y-0">
+                    <Label htmlFor={`line-${i}-gst`} className="sm:sr-only">
+                      GST rate
+                    </Label>
+                    <NativeSelect
+                      id={`line-${i}-gst`}
+                      disabled={values.tax_mode === "none"}
+                      {...form.register(`lines.${i}.gst_rate`)}
+                    >
+                      {RATES.map((r) => (
+                        <option key={r} value={r}>
+                          {r}%
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="text-ink-soft self-end sm:self-start"
+                    aria-label={`Remove item ${i + 1}`}
+                    disabled={lines.fields.length === 1}
+                    onClick={() => lines.remove(i)}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            <Button type="button" variant="outline" size="sm" onClick={newLine}>
+              <Plus aria-hidden /> Add item
+            </Button>
+          </div>
+          <dl className="bg-surface-sunken ml-auto grid max-w-xs grid-cols-[1fr_auto] gap-x-8 gap-y-1 rounded-lg p-4 text-sm">
+            <dt className="text-ink-soft">Taxable value</dt>
+            <dd className="text-right tabular-nums">{formatPaise(totals.taxable)}</dd>
+            {totals.igst ? (
+              <>
+                <dt className="text-ink-soft">IGST</dt>
+                <dd className="text-right tabular-nums">{formatPaise(totals.igst)}</dd>
+              </>
+            ) : (
+              <>
+                <dt className="text-ink-soft">CGST + SGST</dt>
+                <dd className="text-right tabular-nums">{formatPaise(totals.tax)}</dd>
+              </>
+            )}
+            <dt className="text-ink border-line mt-1 self-end border-t pt-2 font-semibold">Total</dt>
+            <dd className="text-ink font-display border-line mt-1 border-t pt-1 text-right text-xl font-semibold">
+              {formatPaise(totals.total)}
+            </dd>
+          </dl>
+        </FormSection>
+
+        {creating && values.client_id ? (
+          <FormSection
+            title="Payments already received"
+            description="Advances and part payments not yet on an invoice. Ticked ones count towards this invoice."
+          >
+            {received.isPending ? <p className="text-ink-soft text-sm">Checking payments…</p> : null}
+            {received.data && eligible.length === 0 ? (
+              <p className="text-ink-soft text-sm">
+                Nothing received {values.order_id ? "for this booking" : "from this client"} that isn&apos;t
+                on an invoice yet. You can record a payment after saving.
+              </p>
+            ) : null}
+            {eligible.length > 0 ? (
+              <>
+                <ul
+                  className="border-line divide-line divide-y rounded-xl border"
+                  aria-label="Payments received"
+                >
+                  {eligible.map((p) => {
+                    const id = `apply-${p.id}`;
+                    const on = applied.has(p.id);
+                    return (
+                      <li key={p.id}>
+                        <label
+                          htmlFor={id}
+                          className={cn(
+                            "flex cursor-pointer items-center gap-3 px-4 py-3",
+                            on ? "bg-champagne-subtle" : "hover:bg-paper",
+                          )}
+                        >
+                          <Checkbox
+                            id={id}
+                            checked={on}
+                            onCheckedChange={(checked) => {
+                              const next = new Set(applied);
+                              if (checked === true) next.add(p.id);
+                              else next.delete(p.id);
+                              form.setValue("apply_payment_ids", [...next]);
+                            }}
+                          />
+                          <span className="min-w-0 flex-1 text-sm">
+                            <span className="text-ink font-medium">Receipt {p.receipt_number}</span>
+                            <span className="text-ink-soft">
+                              {" "}
+                              {formatDate(p.paid_on)}, {METHOD_LABELS[p.method]}
+                              {p.notes ? `, ${p.notes}` : ""}
+                            </span>
+                          </span>
+                          <span className="text-ink text-sm font-medium tabular-nums">
+                            {formatPaise(p.amount_paise)}
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm">
+                  <dt className="text-ink-soft">Already received</dt>
+                  <dd className="text-ink text-right tabular-nums">{formatPaise(appliedPaise)}</dd>
+                  <dt className="text-ink font-medium">Balance due after saving</dt>
+                  <dd
+                    className={cn(
+                      "text-right font-medium tabular-nums",
+                      appliedPaise > totals.total ? "text-danger" : "text-ink",
+                    )}
+                  >
+                    {formatPaise(totals.total - appliedPaise)}
+                  </dd>
+                </dl>
+              </>
+            ) : null}
+          </FormSection>
+        ) : null}
+
+        <FormSection title="Notes" description="Terms, bank details or a thank-you line.">
+          <Field label="Notes printed on the invoice" htmlFor="inv-notes" error={errors.notes?.message}>
+            <Textarea id="inv-notes" rows={3} {...form.register("notes")} />
+          </Field>
+        </FormSection>
+      </FormSections>
+      <FormActions className="mt-2">
+        <Button type="button" variant="outline" onClick={() => router.back()}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={form.formState.isSubmitting}>
+          {form.formState.isSubmitting ? "Saving…" : invoice ? "Save revision" : "Create invoice"}
+        </Button>
+      </FormActions>
+    </form>
+  );
+}
+
+/**
+ * Shown when the chosen letterhead has no state: GST can't be worked out without the studio's own
+ * state, so it can be saved to the letterhead right here instead of in Billing settings.
+ */
+function LetterheadStateFix({ profile, states }: { profile: S["ProfileOut"]; states: S["StateOut"][] }) {
+  const qc = useQueryClient();
+  const [code, setCode] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    setSaving(true);
+    try {
+      await call(
+        api.PUT("/api/v1/billing/profiles/{profile_id}", {
+          params: { path: { profile_id: profile.id } },
+          body: {
+            name: profile.name,
+            gstin: profile.gstin,
+            state_code: code,
+            address: profile.address,
+            phone: profile.phone,
+            email: profile.email,
+            bank_details: profile.bank_details,
+            invoice_prefix: profile.invoice_prefix,
+            next_invoice_number: profile.next_invoice_number,
+            receipt_prefix: profile.receipt_prefix,
+            next_receipt_number: profile.next_receipt_number,
+            is_default: profile.is_default,
+          },
+        }),
+      );
+      await qc.invalidateQueries({ queryKey: billingKeys.profiles });
+      toast.success(`State saved to the letterhead "${profile.name}"`);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't save the state.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div role="alert" className="border-warning/40 bg-warning-subtle space-y-3 rounded-lg border px-4 py-3">
+      <p className="text-warning text-sm">
+        <span className="font-semibold">Your letterhead &ldquo;{profile.name}&rdquo; has no state yet.</span>{" "}
+        GST needs your studio&apos;s state. This is your own state, not the client&apos;s.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-56 flex-1 space-y-1.5">
+          <label htmlFor="letterhead-state" className="text-ink block text-sm font-medium">
+            Your studio&apos;s state
+          </label>
+          <NativeSelect id="letterhead-state" value={code} onChange={(e) => setCode(e.target.value)}>
+            <option value="">Choose a state</option>
+            {states.map((s) => (
+              <option key={s.code} value={s.code}>
+                {s.name}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+        <Button type="button" disabled={!code || saving} onClick={save}>
+          {saving ? "Saving…" : "Save to letterhead"}
+        </Button>
+      </div>
+    </div>
+  );
+}

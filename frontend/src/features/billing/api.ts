@@ -1,0 +1,245 @@
+"use client";
+
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import type { S } from "@/features/studio-data";
+import { api } from "@/lib/api/client";
+import { call } from "@/lib/api/errors";
+
+export const billingKeys = {
+  all: ["billing"] as const,
+  lock: ["billing", "lock"] as const,
+  profiles: ["billing", "profiles"] as const,
+  states: ["billing", "states"] as const,
+  summary: (start: string, end: string) => ["billing", "summary", start, end] as const,
+  trends: (months: number) => ["billing", "trends", months] as const,
+  invoices: (f: object) => ["billing", "invoices", f] as const,
+  invoice: (id: string) => ["billing", "invoice", id] as const,
+  revisions: (id: string) => ["billing", "revisions", id] as const,
+  payments: (f: object) => ["billing", "payments", f] as const,
+  expenses: (f: object) => ["billing", "expenses", f] as const,
+  quotations: (f: object) => ["billing", "quotations", f] as const,
+  ledger: (clientId: string) => ["billing", "ledger", clientId] as const,
+  shares: (type: string, id: string) => ["billing", "shares", type, id] as const,
+};
+
+/** Refresh everything money-related after a change (lists, ledgers, booking balances). */
+export function useRefreshBilling() {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: billingKeys.all });
+    void qc.invalidateQueries({ queryKey: ["booking"] });
+    void qc.invalidateQueries({ queryKey: ["bookings"] });
+  };
+}
+
+export function useLockStatus(enabled = true) {
+  return useQuery({
+    queryKey: billingKeys.lock,
+    queryFn: () => call(api.GET("/api/v1/billing/lock")),
+    enabled,
+  });
+}
+
+export function useStates() {
+  return useQuery({
+    queryKey: billingKeys.states,
+    queryFn: () => call(api.GET("/api/v1/billing/states")),
+    staleTime: Infinity,
+  });
+}
+
+export function useProfiles() {
+  return useQuery({
+    queryKey: billingKeys.profiles,
+    queryFn: () => call(api.GET("/api/v1/billing/profiles")),
+  });
+}
+
+export function useSummary(start: string, end: string, enabled = true) {
+  return useQuery({
+    queryKey: billingKeys.summary(start, end),
+    queryFn: () => call(api.GET("/api/v1/billing/summary", { params: { query: { start, end } } })),
+    enabled,
+  });
+}
+
+/** Invoiced, received and spent per month for the last `months` months. */
+export function useTrends(months: number, enabled = true) {
+  return useQuery({
+    queryKey: billingKeys.trends(months),
+    queryFn: () => call(api.GET("/api/v1/billing/trends", { params: { query: { months } } })),
+    enabled,
+  });
+}
+
+/** Optional ISO date range (inclusive) shared by the billing lists. */
+type Range = { start?: string; end?: string };
+
+export type InvoiceFilters = Range & {
+  client_id?: string;
+  order_id?: string;
+  q?: string;
+  offset?: number;
+  /** Page size, 25 by default; the API allows up to 100. */
+  limit?: number;
+};
+
+export function useInvoices(f: InvoiceFilters, enabled = true) {
+  return useQuery({
+    queryKey: billingKeys.invoices(f),
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/billing/invoices", {
+          params: { query: { ...f, q: f.q || undefined, limit: f.limit ?? 25, offset: f.offset ?? 0 } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useInvoice(id: string) {
+  return useQuery({
+    queryKey: billingKeys.invoice(id),
+    queryFn: () =>
+      call(api.GET("/api/v1/billing/invoices/{invoice_id}", { params: { path: { invoice_id: id } } })),
+  });
+}
+
+export function useRevisions(id: string) {
+  return useQuery({
+    queryKey: billingKeys.revisions(id),
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/billing/invoices/{invoice_id}/revisions", { params: { path: { invoice_id: id } } }),
+      ),
+  });
+}
+
+export type PaymentFilters = Range & {
+  client_id?: string;
+  order_id?: string;
+  invoice_id?: string;
+  /** Only active payments not yet counted towards an invoice. */
+  unlinked?: boolean;
+  offset?: number;
+};
+
+/** Count a payment towards an invoice (or pass null to take it off). */
+export function useLinkPayment() {
+  const refresh = useRefreshBilling();
+  return useMutation({
+    mutationFn: ({ paymentId, invoiceId }: { paymentId: string; invoiceId: string | null }) =>
+      call(
+        api.POST("/api/v1/billing/payments/{payment_id}/link", {
+          params: { path: { payment_id: paymentId } },
+          body: { invoice_id: invoiceId },
+        }),
+      ),
+    onSuccess: refresh,
+  });
+}
+
+export function usePayments(f: PaymentFilters, enabled = true) {
+  return useQuery({
+    queryKey: billingKeys.payments(f),
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/billing/payments", {
+          params: { query: { ...f, limit: 50, offset: f.offset ?? 0 } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export type ExpenseFilters = Range & { order_id?: string; offset?: number };
+
+export function useExpenses(f: ExpenseFilters, enabled = true) {
+  return useQuery({
+    queryKey: billingKeys.expenses(f),
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/billing/expenses", {
+          params: { query: { ...f, limit: 50, offset: f.offset ?? 0 } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useQuotations(f: { client_id?: string; order_id?: string }, enabled = true) {
+  return useQuery({
+    queryKey: billingKeys.quotations(f),
+    queryFn: () => call(api.GET("/api/v1/billing/quotations", { params: { query: f } })),
+    enabled,
+  });
+}
+
+export function useQuotation(id: string | undefined) {
+  return useQuery({
+    queryKey: ["billing", "quotation", id],
+    queryFn: () =>
+      call(api.GET("/api/v1/billing/quotations/{quotation_id}", { params: { path: { quotation_id: id! } } })),
+    enabled: Boolean(id),
+  });
+}
+
+export function useLedger(clientId: string, enabled = true) {
+  return useQuery({
+    queryKey: billingKeys.ledger(clientId),
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/billing/clients/{client_id}/ledger", { params: { path: { client_id: clientId } } }),
+      ),
+    enabled,
+  });
+}
+
+export function useRecordPayment() {
+  const refresh = useRefreshBilling();
+  return useMutation({
+    mutationFn: (body: S["PaymentIn"]) => call(api.POST("/api/v1/billing/payments", { body })),
+    onSuccess: refresh,
+  });
+}
+
+/** Uploads a PDF straight to storage with a signed URL and returns its key. */
+export async function uploadQuotationPdf(file: File): Promise<string> {
+  const ticket = await call(
+    api.POST("/api/v1/billing/quotations/upload", { body: { size_bytes: file.size } }),
+  );
+  const put = await fetch(ticket.upload_url, { method: ticket.method, headers: ticket.headers, body: file });
+  if (!put.ok) throw new Error("upload failed");
+  return ticket.key;
+}
+
+export const METHOD_LABELS: Record<S["PaymentMethod"], string> = {
+  cash: "Cash",
+  upi: "UPI",
+  bank_transfer: "Bank transfer",
+  card: "Card",
+  cheque: "Cheque",
+  other: "Other",
+};
+
+export const CATEGORY_LABELS: Record<S["ExpenseCategory"], string> = {
+  crew: "Crew payment",
+  team: "Team payment",
+  travel: "Travel",
+  food: "Food",
+  equipment: "Equipment rental",
+  printing: "Printing and albums",
+  office: "Office",
+  other: "Other",
+};
+
+export const PAYMENT_STATE_LABELS: Record<S["InvoiceSummary"]["payment_state"], string> = {
+  unpaid: "Unpaid",
+  partial: "Part paid",
+  paid: "Paid",
+  cancelled: "Cancelled",
+};

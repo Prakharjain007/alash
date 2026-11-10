@@ -1,0 +1,264 @@
+import uuid
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database.base import Base, Timestamps, UUIDPrimaryKey
+
+
+class BusinessProfile(UUIDPrimaryKey, Timestamps, Base):
+    """A letterhead the studio bills under (a studio can run more than one business)."""
+
+    __tablename__ = "business_profiles"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    gstin: Mapped[str | None] = mapped_column(String(15))
+    state_code: Mapped[str | None] = mapped_column(String(2))  # GST state code, e.g. "23" (MP)
+    address: Mapped[str | None] = mapped_column(String(400))
+    phone: Mapped[str | None] = mapped_column(String(20))
+    email: Mapped[str | None] = mapped_column(String(254))
+    bank_details: Mapped[str | None] = mapped_column(String(400))
+    invoice_prefix: Mapped[str] = mapped_column(String(20), default="INV-")
+    next_invoice_number: Mapped[int] = mapped_column(Integer, default=1)
+    receipt_prefix: Mapped[str] = mapped_column(String(20), default="RCPT-")
+    next_receipt_number: Mapped[int] = mapped_column(Integer, default=1)
+    is_default: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+
+
+class TaxMode(StrEnum):
+    EXCLUSIVE = "exclusive"  # prices are before GST
+    INCLUSIVE = "inclusive"  # prices include GST
+    NONE = "none"  # no GST charged
+
+
+class InvoiceStatus(StrEnum):
+    ISSUED = "issued"
+    CANCELLED = "cancelled"
+
+
+class Invoice(UUIDPrimaryKey, Timestamps, Base):
+    __tablename__ = "invoices"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
+    business_profile_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("business_profiles.id", ondelete="RESTRICT")
+    )
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clients.id", ondelete="RESTRICT"), index=True)
+    order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("orders.id", ondelete="SET NULL"), index=True
+    )
+    quotation_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("quotations.id", ondelete="SET NULL"))
+    number: Mapped[str] = mapped_column(String(40))
+    issue_date: Mapped[date]
+    due_date: Mapped[date | None]
+    place_of_supply: Mapped[str] = mapped_column(String(2))
+    tax_mode: Mapped[TaxMode] = mapped_column(String(10))
+    status: Mapped[InvoiceStatus] = mapped_column(String(10), default=InvoiceStatus.ISSUED)
+    notes: Mapped[str | None] = mapped_column(Text)
+    subtotal_paise: Mapped[int] = mapped_column(BigInteger)
+    cgst_paise: Mapped[int] = mapped_column(BigInteger)
+    sgst_paise: Mapped[int] = mapped_column(BigInteger)
+    igst_paise: Mapped[int] = mapped_column(BigInteger)
+    total_paise: Mapped[int] = mapped_column(BigInteger)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+
+    lines: Mapped[list[InvoiceLine]] = relationship(
+        lazy="raise",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="InvoiceLine.position",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("business_profile_id", "number"),
+        Index("ix_invoices_studio_issue", "studio_id", "issue_date"),
+    )
+
+
+class InvoiceLine(UUIDPrimaryKey, Base):
+    __tablename__ = "invoice_lines"
+
+    invoice_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(SmallInteger)
+    description: Mapped[str] = mapped_column(String(300))
+    sac_code: Mapped[str | None] = mapped_column(String(10))
+    quantity: Mapped[int] = mapped_column(Integer)
+    unit_price_paise: Mapped[int] = mapped_column(BigInteger)
+    gst_rate: Mapped[int] = mapped_column(SmallInteger)
+    taxable_paise: Mapped[int] = mapped_column(BigInteger)
+    tax_paise: Mapped[int] = mapped_column(BigInteger)
+
+    __table_args__ = (CheckConstraint("gst_rate IN (0, 5, 12, 18, 28)", name="gst_rate_allowed"),)
+
+
+class InvoiceRevision(UUIDPrimaryKey, Base):
+    """Snapshot of an invoice before each edit, so earlier versions stay viewable."""
+
+    __tablename__ = "invoice_revisions"
+
+    invoice_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Quotation(UUIDPrimaryKey, Timestamps, Base):
+    """A quote the studio designed itself and uploaded as a PDF. New uploads become new versions."""
+
+    __tablename__ = "quotations"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clients.id", ondelete="RESTRICT"), index=True)
+    order_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"))
+    title: Mapped[str] = mapped_column(String(160))
+    amount_paise: Mapped[int | None] = mapped_column(BigInteger)
+
+    versions: Mapped[list[QuotationVersion]] = relationship(
+        lazy="raise",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="QuotationVersion.version",
+    )
+
+
+class QuotationVersion(UUIDPrimaryKey, Base):
+    __tablename__ = "quotation_versions"
+
+    quotation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("quotations.id", ondelete="CASCADE"))
+    version: Mapped[int] = mapped_column(Integer)
+    file_key: Mapped[str] = mapped_column(String(300))
+    file_size: Mapped[int] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(String(300))
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (UniqueConstraint("quotation_id", "version"),)
+
+
+class PaymentMethod(StrEnum):
+    CASH = "cash"
+    UPI = "upi"
+    BANK_TRANSFER = "bank_transfer"
+    CARD = "card"
+    CHEQUE = "cheque"
+    OTHER = "other"
+
+
+class Payment(UUIDPrimaryKey, Timestamps, Base):
+    """Money received from a client. Each payment gets a receipt number on its letterhead."""
+
+    __tablename__ = "payments"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
+    business_profile_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("business_profiles.id", ondelete="RESTRICT")
+    )
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clients.id", ondelete="RESTRICT"), index=True)
+    order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("orders.id", ondelete="SET NULL"), index=True
+    )
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("invoices.id", ondelete="SET NULL"), index=True
+    )
+    amount_paise: Mapped[int] = mapped_column(BigInteger)
+    method: Mapped[PaymentMethod] = mapped_column(String(20))
+    paid_on: Mapped[date]
+    reference: Mapped[str | None] = mapped_column(String(120))
+    notes: Mapped[str | None] = mapped_column(String(500))
+    receipt_number: Mapped[str] = mapped_column(String(40))
+    voided_at: Mapped[datetime | None]
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+    __table_args__ = (
+        UniqueConstraint("business_profile_id", "receipt_number"),
+        CheckConstraint("amount_paise > 0", name="amount_positive"),
+        Index("ix_payments_studio_paid_on", "studio_id", "paid_on"),
+    )
+
+
+class ExpenseCategory(StrEnum):
+    CREW = "crew"
+    TEAM = "team"
+    TRAVEL = "travel"
+    FOOD = "food"
+    EQUIPMENT = "equipment"
+    PRINTING = "printing"
+    OFFICE = "office"
+    OTHER = "other"
+
+
+class Expense(UUIDPrimaryKey, Timestamps, Base):
+    """Studio spending: per booking (order expenses), general, or paying crew and team."""
+
+    __tablename__ = "expenses"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
+    order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("orders.id", ondelete="SET NULL"), index=True
+    )
+    category: Mapped[ExpenseCategory] = mapped_column(String(20))
+    amount_paise: Mapped[int] = mapped_column(BigInteger)
+    spent_on: Mapped[date]
+    paid_to: Mapped[str | None] = mapped_column(String(160))
+    crew_member_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("crew_members.id", ondelete="SET NULL"), index=True
+    )
+    membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("memberships.id", ondelete="SET NULL"), index=True
+    )
+    method: Mapped[PaymentMethod] = mapped_column(String(20), default=PaymentMethod.CASH)
+    notes: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+    __table_args__ = (
+        CheckConstraint("amount_paise > 0", name="amount_positive"),
+        Index("ix_expenses_studio_spent_on", "studio_id", "spent_on"),
+    )
+
+
+class ShareDocument(StrEnum):
+    QUOTATION = "quotation"
+    INVOICE = "invoice"
+    RECEIPT = "receipt"
+    ORDER = "order"
+
+
+class ShareLink(UUIDPrimaryKey, Base):
+    """A login-free, revocable, expiring link to a document, with open tracking.
+
+    The token is kept in plain form so the studio can copy the link again; it carries 128 bits
+    of randomness, grants read access to one document only, and expires after a year.
+    """
+
+    __tablename__ = "share_links"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
+    document_type: Mapped[ShareDocument] = mapped_column(String(20))
+    document_id: Mapped[uuid.UUID]
+    token: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    expires_at: Mapped[datetime]
+    revoked_at: Mapped[datetime | None]
+    open_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    last_opened_at: Mapped[datetime | None]
+
+    __table_args__ = (Index("ix_share_links_document", "studio_id", "document_type", "document_id"),)

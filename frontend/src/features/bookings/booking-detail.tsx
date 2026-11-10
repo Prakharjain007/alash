@@ -1,0 +1,545 @@
+"use client";
+
+import {
+  CalendarDays,
+  CircleCheck,
+  Gem,
+  Hourglass,
+  IndianRupee,
+  MessageCircle,
+  NotebookPen,
+  Pencil,
+  PhoneCall,
+  Plus,
+  UserPlus,
+} from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { FilmStrip } from "@/components/film-strip";
+import { PageContainer, PageHeader, Panel, Section } from "@/components/layout/page";
+import { SubNav, type SubNavItem } from "@/components/layout/sub-nav";
+import { RowActions } from "@/components/shared/row-actions";
+import { Stat, StatGroup } from "@/components/shared/stat";
+import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { useCan } from "@/features/auth/me-context";
+import { BookingMoney } from "@/features/billing/booking-money";
+import { BookingQuotation } from "@/features/billing/booking-quotation";
+import { BookingLinks } from "@/features/gallery/booking-links";
+import { StudioGalleryPanel } from "@/features/gallery/studio-gallery-panel";
+import { PhotosPanel } from "@/features/media/photos-panel";
+import { useBooking, useRefreshBookings, type S } from "@/features/studio-data";
+import { api } from "@/lib/api/client";
+import { ApiError, call } from "@/lib/api/errors";
+import { formatDate, formatPaise, formatTime, toIsoDate, whatsappLink } from "@/lib/format";
+
+import { BookingDetailsDialog, ContactsDialog } from "./booking-edit-dialogs";
+import { CrewPickerDialog } from "./crew-picker-dialog";
+import { FunctionDialog } from "./function-dialog";
+import { StatusBadge } from "./parts";
+
+type Tab = "functions" | "quotation" | "photos" | "gallery" | "access" | "insights" | "money";
+
+function crewMessage(booking: S["OrderOut"], fn: S["FunctionOut"]): string {
+  const when = [formatDate(fn.event_date), formatTime(fn.start_time)].filter(Boolean).join(", ");
+  const lines = [`${booking.title}: ${fn.name}`, when, fn.venue ? `Venue: ${fn.venue}` : ""];
+  const poc = booking.contacts[0];
+  if (poc) lines.push(`Contact: ${poc.name}${poc.relation ? ` (${poc.relation})` : ""} ${poc.phone}`);
+  return lines.filter(Boolean).join("\n");
+}
+
+function FunctionRow({
+  booking,
+  fn,
+  writable,
+  onEdit,
+  onRemove,
+  onAddCrew,
+}: {
+  booking: S["OrderOut"];
+  fn: S["FunctionOut"];
+  writable: boolean;
+  onEdit: () => void;
+  onRemove: () => void;
+  onAddCrew: () => void;
+}) {
+  const time = [formatTime(fn.start_time), formatTime(fn.end_time)].filter(Boolean).join(" to ");
+  return (
+    <li className="grid gap-x-6 gap-y-3 px-5 py-4 sm:grid-cols-[9rem_1fr_auto] sm:px-6">
+      <div>
+        <p className="font-display text-ink text-2xl leading-7 font-semibold">{formatDate(fn.event_date)}</p>
+        <p className="text-ink-soft text-sm">{time || "Time not set"}</p>
+      </div>
+      <div className="min-w-0 space-y-1">
+        <p className="text-ink text-subsection font-semibold">{fn.name}</p>
+        {fn.venue ? <p className="text-ink-soft text-sm">{fn.venue}</p> : null}
+        {fn.notes ? <p className="text-ink-muted text-sm">{fn.notes}</p> : null}
+        <dl className="grid gap-x-6 gap-y-1 pt-1 text-sm sm:grid-cols-[auto_1fr]">
+          <dt className="text-ink-soft">Crew</dt>
+          <dd className="text-ink">
+            {fn.crew.length === 0 ? <span className="text-ink-muted">None yet</span> : null}
+            {fn.crew.map((c, i) => (
+              <span key={c.id}>
+                {i > 0 ? ", " : ""}
+                {c.name}
+                {c.phone ? (
+                  <a
+                    href={whatsappLink(c.phone, crewMessage(booking, fn))}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-success ml-1 inline-flex items-center rounded-sm align-middle hover:underline"
+                    aria-label={`Send ${fn.name} details to ${c.name} on WhatsApp`}
+                  >
+                    <MessageCircle className="size-3.5" aria-hidden />
+                  </a>
+                ) : null}
+              </span>
+            ))}
+          </dd>
+          <dt className="text-ink-soft">Team</dt>
+          <dd className="text-ink">
+            {fn.staff.length === 0 ? (
+              <span className="text-ink-muted">None yet</span>
+            ) : (
+              fn.staff.map((s) => s.full_name ?? "Team member").join(", ")
+            )}
+          </dd>
+        </dl>
+        {writable ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-2"
+            onClick={onAddCrew}
+            aria-label={`Add crew to ${fn.name}`}
+          >
+            <UserPlus data-icon="inline-start" aria-hidden />
+            Add crew
+          </Button>
+        ) : null}
+      </div>
+      {writable ? (
+        <div className="sm:justify-self-end">
+          <RowActions
+            label={`Actions for ${fn.name}`}
+            actions={[
+              { label: "Edit", onSelect: onEdit },
+              {
+                label: "Remove",
+                onSelect: onRemove,
+                destructive: true,
+                hidden: booking.functions.length <= 1,
+              },
+            ]}
+          />
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+export function BookingDetail({ id }: { id: string }) {
+  const can = useCan();
+  const params = useSearchParams();
+  const query = useBooking(id);
+  const refresh = useRefreshBookings();
+  const [editing, setEditing] = useState<"details" | "contacts" | null>(null);
+  const [fnDialog, setFnDialog] = useState<{ open: boolean; fn?: S["FunctionOut"] }>({ open: false });
+  const [crewFor, setCrewFor] = useState<S["FunctionOut"] | null>(null);
+  const [confirm, setConfirm] = useState<
+    { kind: "cancel" } | { kind: "delete-fn"; fn: S["FunctionOut"] } | null
+  >(null);
+
+  if (query.isPending) return <RowsSkeleton rows={6} />;
+  if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
+  const booking = query.data;
+  const writable = can("bookings.write");
+  const today = toIsoDate(new Date());
+  const nextUp = booking.functions.find((f) => f.event_date >= today)?.id;
+  const hasMoney = booking.total_amount_paise !== null;
+
+  const base = `/bookings/${id}`;
+  const tabs: (SubNavItem & { tab: Tab; show: boolean })[] = [
+    { tab: "functions" as const, href: base, label: "Functions", match: "query" as const, show: true },
+    {
+      tab: "quotation" as const,
+      href: `${base}?tab=quotation`,
+      label: "Quotation",
+      match: "query" as const,
+      show: can("finance.read"),
+    },
+    {
+      tab: "photos" as const,
+      href: `${base}?tab=photos`,
+      label: "Photos",
+      match: "query" as const,
+      show: true,
+    },
+    {
+      tab: "gallery" as const,
+      href: `${base}?tab=gallery`,
+      label: "Gallery",
+      match: "query" as const,
+      show: can("media.manage"),
+    },
+    {
+      tab: "access" as const,
+      href: `${base}?tab=access`,
+      label: "Access",
+      match: "query" as const,
+      show: can("media.manage"),
+    },
+    {
+      tab: "insights" as const,
+      href: `${base}?tab=insights`,
+      label: "Insights",
+      match: "query" as const,
+      show: can("media.manage"),
+    },
+    {
+      tab: "money" as const,
+      href: `${base}?tab=money`,
+      label: "Money",
+      match: "query" as const,
+      show: hasMoney && can("finance.read"),
+    },
+  ].filter((t) => t.show);
+  const requested = params.get("tab");
+  const tab: Tab = tabs.find((t) => t.tab === requested)?.tab ?? "functions";
+
+  async function setStatus(status: S["OrderStatus"]) {
+    try {
+      refresh(
+        await call(
+          api.PATCH("/api/v1/bookings/{order_id}", { params: { path: { order_id: id } }, body: { status } }),
+        ),
+      );
+      toast.success(
+        status === "cancelled"
+          ? "Booking cancelled"
+          : status === "completed"
+            ? "Marked as completed"
+            : "Booking reopened",
+      );
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't update the booking.");
+    }
+  }
+
+  async function deleteFunction(fn: S["FunctionOut"]) {
+    try {
+      refresh(
+        await call(
+          api.DELETE("/api/v1/bookings/{order_id}/functions/{function_id}", {
+            params: { path: { order_id: id, function_id: fn.id } },
+          }),
+        ),
+      );
+      toast.success(`${fn.name} removed`);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't remove the function.");
+    }
+  }
+
+  return (
+    <PageContainer width="detail">
+      <div className="space-y-6">
+        <PageHeader
+          back={{ href: "/bookings", label: "Bookings" }}
+          title={booking.title}
+          meta={
+            <>
+              <StatusBadge status={booking.status} />
+              <span className="text-ink">{booking.client.full_name}</span>
+              {booking.client.phone ? (
+                <a className="underline-offset-4 hover:underline" href={`tel:${booking.client.phone}`}>
+                  {booking.client.phone}
+                </a>
+              ) : null}
+            </>
+          }
+          actions={
+            writable ? (
+              <>
+                <Button variant="outline" onClick={() => setEditing("details")}>
+                  <Pencil className="size-4" aria-hidden /> Edit booking
+                </Button>
+                {booking.status === "quoted" ? (
+                  <>
+                    <Button variant="destructive" onClick={() => setConfirm({ kind: "cancel" })}>
+                      Cancel booking
+                    </Button>
+                    <Button onClick={() => setStatus("confirmed")}>Mark as booked</Button>
+                  </>
+                ) : booking.status === "confirmed" ? (
+                  <>
+                    <Button variant="outline" onClick={() => setStatus("completed")}>
+                      Mark completed
+                    </Button>
+                    <Button variant="destructive" onClick={() => setConfirm({ kind: "cancel" })}>
+                      Cancel booking
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="outline" onClick={() => setStatus("confirmed")}>
+                    Reopen booking
+                  </Button>
+                )}
+              </>
+            ) : null
+          }
+        />
+        <FilmStrip
+          size="md"
+          label={`Functions of ${booking.title}`}
+          frames={booking.functions.map((f) => ({
+            key: f.id,
+            name: f.name,
+            event_date: f.event_date,
+            highlight: f.id === nextUp,
+          }))}
+        />
+      </div>
+
+      {hasMoney ? (
+        <section aria-labelledby="key-figures">
+          <h2 id="key-figures" className="sr-only">
+            Payment
+          </h2>
+          <StatGroup>
+            <Stat icon={Gem} label="Package" value={booking.package_name ?? "—"} />
+            <Stat featured icon={IndianRupee} label="Total" value={formatPaise(booking.total_amount_paise)} />
+            <Stat
+              icon={CircleCheck}
+              label="Received"
+              value={formatPaise(booking.paid_paise)}
+              tone="success"
+            />
+            <Stat
+              icon={Hourglass}
+              label="Balance"
+              value={formatPaise(booking.balance_paise)}
+              tone={(booking.balance_paise ?? 0) > 0 ? "warning" : "default"}
+            />
+          </StatGroup>
+        </section>
+      ) : null}
+
+      <BookingLinks orderId={booking.id} bookingUrl={base} />
+
+      <div className="space-y-8">
+        <SubNav
+          label="Booking sections"
+          items={tabs.map(({ href, label, match }) => ({ href, label, match }))}
+        />
+
+        {tab === "functions" ? (
+          <>
+            <Section
+              icon={CalendarDays}
+              id="functions"
+              title="Functions"
+              description="Each function with its date, venue and who is shooting it."
+              actions={
+                writable ? (
+                  <Button onClick={() => setFnDialog({ open: true })}>
+                    <Plus className="size-4" aria-hidden /> Add function
+                  </Button>
+                ) : null
+              }
+            >
+              <Panel flush>
+                <ol className="divide-line divide-y">
+                  {booking.functions.map((fn) => (
+                    <FunctionRow
+                      key={fn.id}
+                      booking={booking}
+                      fn={fn}
+                      writable={writable}
+                      onEdit={() => setFnDialog({ open: true, fn })}
+                      onRemove={() => setConfirm({ kind: "delete-fn", fn })}
+                      onAddCrew={() => setCrewFor(fn)}
+                    />
+                  ))}
+                </ol>
+              </Panel>
+            </Section>
+
+            <Section
+              icon={PhoneCall}
+              id="contacts"
+              title="Contacts on the day"
+              description="People the crew can call at the venue."
+              actions={
+                writable ? (
+                  <Button variant="outline" onClick={() => setEditing("contacts")}>
+                    <Pencil className="size-4" aria-hidden /> Edit contacts
+                  </Button>
+                ) : null
+              }
+            >
+              {booking.contacts.length === 0 ? (
+                <EmptyState
+                  title="No contacts yet"
+                  body="Add someone the crew can call on the day, e.g. the bride's brother."
+                />
+              ) : (
+                <Panel flush>
+                  <ul className="divide-line divide-y">
+                    {booking.contacts.map((c) => (
+                      <li
+                        key={c.id}
+                        className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 py-3 sm:px-6"
+                      >
+                        <span className="text-ink font-medium">
+                          {c.name}
+                          {c.relation ? (
+                            <span className="text-ink-soft font-normal"> ({c.relation})</span>
+                          ) : null}
+                        </span>
+                        <a
+                          href={`tel:${c.phone}`}
+                          className="text-ink-soft text-sm underline-offset-4 hover:underline"
+                        >
+                          {c.phone}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              )}
+            </Section>
+
+            {booking.notes ? (
+              <Section icon={NotebookPen} id="notes" title="Notes">
+                <Panel>
+                  <p className="text-ink max-w-prose text-sm whitespace-pre-line">{booking.notes}</p>
+                </Panel>
+              </Section>
+            ) : null}
+          </>
+        ) : null}
+
+        {tab === "photos" ? (
+          <section aria-labelledby="photos" className="space-y-4">
+            <div>
+              <h2 id="photos" className="text-ink text-section font-semibold">
+                Photos
+              </h2>
+              <p className="text-ink-soft mt-0.5 max-w-prose text-sm">
+                One folder per function. Originals go to the studio&apos;s Google Drive; the gallery uses web
+                copies.
+              </p>
+            </div>
+            <PhotosPanel orderId={booking.id} />
+          </section>
+        ) : null}
+
+        {tab === "gallery" ? (
+          <section aria-labelledby="gallery">
+            <h2 id="gallery" className="sr-only">
+              Gallery and selection
+            </h2>
+            <StudioGalleryPanel view="gallery" orderId={booking.id} clientPhone={booking.client.phone} />
+          </section>
+        ) : null}
+
+        {tab === "access" ? (
+          <section aria-labelledby="access">
+            <h2 id="access" className="sr-only">
+              Gallery access
+            </h2>
+            <StudioGalleryPanel view="access" orderId={booking.id} clientPhone={booking.client.phone} />
+          </section>
+        ) : null}
+
+        {tab === "insights" ? (
+          <section aria-labelledby="insights">
+            <h2 id="insights" className="sr-only">
+              Gallery insights
+            </h2>
+            <StudioGalleryPanel view="insights" orderId={booking.id} clientPhone={booking.client.phone} />
+          </section>
+        ) : null}
+
+        {tab === "quotation" ? <BookingQuotation booking={booking} /> : null}
+
+        {tab === "money" ? (
+          <section aria-labelledby="billing">
+            <h2 id="billing" className="sr-only">
+              Billing
+            </h2>
+            <BookingMoney booking={booking} />
+          </section>
+        ) : null}
+      </div>
+
+      <BookingDetailsDialog
+        open={editing === "details"}
+        onOpenChange={(o) => setEditing(o ? "details" : null)}
+        booking={booking}
+      />
+      <ContactsDialog
+        open={editing === "contacts"}
+        onOpenChange={(o) => setEditing(o ? "contacts" : null)}
+        booking={booking}
+      />
+      <CrewPickerDialog
+        open={crewFor !== null}
+        onOpenChange={(open) => !open && setCrewFor(null)}
+        orderId={id}
+        fn={crewFor}
+      />
+      <FunctionDialog
+        open={fnDialog.open}
+        onOpenChange={(open) => setFnDialog((s) => ({ ...s, open }))}
+        orderId={id}
+        fn={fnDialog.fn}
+      />
+
+      <AlertDialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirm?.kind === "cancel"
+                ? "Cancel this booking?"
+                : `Remove ${confirm?.kind === "delete-fn" ? confirm.fn.name : ""}?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirm?.kind === "cancel"
+                ? "Its dates free up for other bookings. You can reopen it later."
+                : "The function and its crew assignments are removed from this booking."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-danger hover:bg-danger/90 text-white"
+              onClick={() => {
+                const current = confirm;
+                setConfirm(null);
+                if (current?.kind === "cancel") void setStatus("cancelled");
+                if (current?.kind === "delete-fn") void deleteFunction(current.fn);
+              }}
+            >
+              {confirm?.kind === "cancel" ? "Cancel booking" : "Remove function"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </PageContainer>
+  );
+}

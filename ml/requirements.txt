@@ -1,0 +1,16 @@
+# Install PyTorch with GPU support first (pick the CUDA build that matches your driver):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+numpy
+opencv-python
+lmdb
+msgpack
+onnx
+onnxruntime
+onnx2torch
+openvino
+pyarrow
+pandas
+scikit-learn
+huggingface_hub
+tqdm
+onnxscript

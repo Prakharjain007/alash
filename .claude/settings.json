@@ -1,0 +1,28 @@
+{
+  "enabledPlugins": {
+    "frontend-design@claude-plugins-official": true,
+    "fullstack-dev-skills@fullstack-dev-skills": true
+  },
+  "permissions": {
+    "deny": [
+      "Read(/ml/data/wedding_ds/**)",
+      "Read(/ml/cache/**)",
+      "Read(/ml/data/wedding_ds_r2/**)",
+      "Read(/ml/data/det_labels/**)",
+      "Read(/ml/data/det_pseudo/**)",
+      "Read(/ml/data/det_train/**)",
+      "Read(//**/*.jpg)", "Read(//**/*.JPG)", "Read(//**/*.jpeg)", "Read(//**/*.JPEG)",
+      "Read(//**/*.png)", "Read(//**/*.PNG)", "Read(//**/*.webp)", "Read(//**/*.WEBP)",
+      "Read(//**/*.bmp)", "Read(//**/*.BMP)", "Read(//**/*.tif)", "Read(//**/*.TIF)",
+      "Read(//**/*.tiff)", "Read(//**/*.TIFF)", "Read(//**/*.heic)", "Read(//**/*.HEIC)",
+      "Read(//**/*.gif)", "Read(//**/*.GIF)",
+      "Read(//**/*.cr2)", "Read(//**/*.CR2)", "Read(//**/*.cr3)", "Read(//**/*.CR3)",
+      "Read(//**/*.nef)", "Read(//**/*.NEF)", "Read(//**/*.arw)", "Read(//**/*.ARW)",
+      "Read(//**/*.dng)", "Read(//**/*.DNG)", "Read(//**/*.raf)", "Read(//**/*.RAF)",
+      "Read(//**/*.orf)", "Read(//**/*.ORF)", "Read(//**/*.rw2)", "Read(//**/*.RW2)",
+      "Read(**/*.jpg)", "Read(**/*.JPG)", "Read(**/*.jpeg)", "Read(**/*.JPEG)",
+      "Read(**/*.png)", "Read(**/*.PNG)", "Read(**/*.webp)", "Read(**/*.heic)",
+      "Read(**/*.cr2)", "Read(**/*.cr3)", "Read(**/*.nef)", "Read(**/*.arw)", "Read(**/*.dng)"
+    ]
+  }
+}

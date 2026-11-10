@@ -1,0 +1,61 @@
+# Design decisions
+
+Newest first. Add an entry whenever a token, component or pattern changes, with the reason.
+
+## 2026-11-10 — Booking flow and form rules (owner requests)
+- Booking status "Quotation sent" (before booked); quotations are per booking on its Quotation tab
+  (upload, send on WhatsApp, revise, create invoice); Billing → Quotations is read-only and links to the
+  booking. Note: this is a single pre-booking stage, not the rejected full enquiry pipeline.
+- Links strip on every booking (couple's selection link, view-only, guest + event code, QR poster).
+- Every mobile field: +91 and exactly 10 digits; required fields carry an asterisk.
+- One crew member can't cover two functions of the same booking on the same date (blocked, not a warning).
+- Film strip frames show weekday and year; the default package name is "Custom".
+- A studio can connect several Google Drives; a booking and each function folder choose where originals go.
+
+## 2026-11-10 — Owner review fixes
+- Rows: darker `line`, tinted table headers, alternate-row shading in tables and card lists (entries were hard to tell apart).
+- Sections: `Section icon` tiles on every titled section (sections looked alike).
+- Dashboard: graphs (money in/out for 6 months, the season ahead) via the shadcn/ReUI Chart; tasks list now shows every open task by urgency so it matches the Tasks page.
+- Billing: one date range for all tabs (URL-based); payments can be recorded against an invoice and link to it.
+- Photos: folder upload (picker and drag-and-drop, sub-folders included, non-photos skipped). Importing a Drive *folder* waits on the open `drive.file` + Picker question.
+
+## 2026-11-10 — Owner direction: cards, large numbers, proper forms, pickers (ReUI)
+- **Decision (owner):** more cards with rounded corners, large numbers, card-based forms, proper dropdowns
+  and a calendar date picker, using shadcn/ReUI components (https://reui.io/components).
+- **Changes:** Panel → `rounded-2xl` + `shadow-card`; `StatGroup` defaults to stat cards with 40px Cormorant
+  numbers, icon tiles and an optional featured card; `FormSection` is a card; controls 40px; `DatePicker`
+  (Calendar + Popover, react-day-picker) on every studio date field; native selects styled with a chevron.
+- **Supersedes:** the earlier "prefer few cards / no oversized figures" guidance.
+- **Kept:** native `<select>` (fast native picker on low-end Android, works with tests); native date input on
+  public phone pages; date-time fields (task due, selection deadline) stay native until a time picker is needed.
+- **Stack:** ReUI is a shadcn registry on the same Base UI style (`base-nova`); not a library swap. New
+  dependency: react-day-picker.
+
+## 2026-11-10 — Oxblood Editorial Luxury becomes the permanent identity
+- **Decision:** replace the indigo/cool-paper/marigold theme with the owner's Oxblood Editorial Luxury
+  palette (oxblood, deep espresso, warm ivory, parchment, champagne, muted burgundy), Cormorant Garamond
+  for editorial titles and Inter for operations. Applied through tokens, so every page changed at once.
+- **Why:** the owner wants a premium, photography-led identity that matches wedding studios' own brands.
+- **Contrast work:** champagne is 2.4:1 on ivory, so it is decorative on light backgrounds and an accent on
+  oxblood; `champagne-deep` (5.3:1) carries champagne-coloured text; focus ring is burgundy (7.6:1);
+  danger is a true red (#a8281e) so errors never read as brand colour.
+- **Cormorant only ≥ 20px:** its hairline strokes blur at small sizes; money in tables stays Inter tabular.
+- **Renames:** `marigold*` → `champagne*`; `font-film` → `font-display`; legacy `sindoor`/`mehendi` removed
+  (use `danger`/`success`). The gallery theme value `"marigold"` is API data and was not renamed.
+
+## 2026-11-10 — Reference-led component refinements
+- **Inputs:** a reference dashboard (warm ivory canvas, plum primary, serif titles, soft white cards, one dark
+  featured figure, pill badges with dots) and web research (60-30-10 colour proportion; serif for large
+  headings only; colour for status not decoration; 1px borders over shadows; calmer ~44px rows; dashboards
+  lead with what's next and unpaid money).
+- **Adopted:** `rounded-xl` panels, `StatGroup variant="cards"` with one `featured` oxblood stat, badge dot,
+  `Section eyebrow` (sentence case), warm `shadow-overlay` on floating layers only.
+- **Not adopted:** white sidebar (brief says oxblood sidebar); all-caps eyebrows and italic one-word
+  accents (read as templated, hurt scanning); top search bar and "download app" promos (no backend
+  feature behind them; no non-functional UI); decorative charts and timers (no data).
+
+## 2026-11-10 — Structural redesign (UX before UI)
+Audit findings and fixes: booking page split into tabs; settings unified; sidebar grouped; row actions
+moved into "…" menus; dark-mode leak fixed (`dark:` tied to `.dark` class, `color-scheme: light`);
+page width tokens; FormSections for long forms; StatGroup for figures; shared states. Details in
+`PAGE_ARCHITECTURE.md`.
