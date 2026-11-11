@@ -8,6 +8,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
+import { BrandLockup } from "@/components/layout/brand";
 import { Field } from "@/components/shared/form-layout";
 import { ErrorState } from "@/components/shared/states";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -20,7 +21,6 @@ import { LogoUpload } from "@/features/studio/logo-upload";
 import { keys, useStudio } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
-import { PRODUCT_NAME } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
 const STEPS = ["Name your studio", "Add your logo", "Google Drive"] as const;
@@ -63,7 +63,7 @@ export function Onboarding({ me }: { me: Me }) {
   return (
     <main id="main" className="bg-paper min-h-dvh px-4 py-10 sm:px-6 sm:py-16">
       <div className="mx-auto w-full max-w-xl space-y-8">
-        <p className="text-ink text-section font-semibold">{PRODUCT_NAME}</p>
+        <BrandLockup />
         <StepIndicator step={step} />
 
         <div className="bg-surface border-line space-y-6 rounded-lg border p-6 sm:p-8">

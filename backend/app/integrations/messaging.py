@@ -98,11 +98,24 @@ class Msg91SmsSender:
             raise ServiceUnavailableError("We couldn't send the code. Please try again.")
 
 
+class SignedEmailSender:
+    """Adds the platform sign-off to every email, whichever provider sends it."""
+
+    def __init__(self, inner: EmailSender, product_name: str) -> None:
+        self._inner = inner
+        tagline = f"{product_name}: bookings, billing and photo delivery for wedding studios."
+        self._signature = "\n\n-- \n" + tagline + "\n"
+
+    async def send(self, *, to: str, subject: str, text: str) -> None:
+        await self._inner.send(to=to, subject=subject, text=text.rstrip() + self._signature)
+
+
 def get_email_sender() -> EmailSender:
     settings = get_settings()
-    if settings.email_provider == "resend":
-        return ResendEmailSender(settings)
-    return ConsoleEmailSender()
+    inner: EmailSender = (
+        ResendEmailSender(settings) if settings.email_provider == "resend" else ConsoleEmailSender()
+    )
+    return SignedEmailSender(inner, settings.product_name)
 
 
 def get_sms_sender() -> SmsSender:

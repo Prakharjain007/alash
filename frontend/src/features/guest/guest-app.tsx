@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { PoweredBy } from "@/components/layout/brand";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -67,6 +68,7 @@ function Shell({ event, step, children }: { event?: Event; step?: number; childr
       <main id="main" className="mx-auto max-w-3xl space-y-6 px-4 pt-5 pb-28 sm:px-6">
         {step !== undefined ? <Steps current={step} /> : null}
         {children}
+        <PoweredBy className="text-ink-muted" />
       </main>
     </div>
   );

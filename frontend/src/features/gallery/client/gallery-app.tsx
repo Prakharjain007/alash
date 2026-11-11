@@ -27,6 +27,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { PoweredBy } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -166,6 +167,7 @@ function AccessGate({
           </Button>
         </form>
       </main>
+      <PoweredBy className="mt-auto text-[var(--g-soft)]" />
     </div>
   );
 }
@@ -735,6 +737,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
             </Button>
           </div>
         ) : null}
+        <PoweredBy className="text-[var(--g-soft)]" />
       </main>
       {me?.kind === "selector" ? (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-current/15 bg-[var(--g-bg)] pb-[env(safe-area-inset-bottom)]">

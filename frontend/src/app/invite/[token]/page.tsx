@@ -5,11 +5,11 @@ import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import { BrandLockup } from "@/components/layout/brand";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
-import { PRODUCT_NAME } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
 export default function InvitePage({ params }: { params: Promise<{ token: string }> }) {
@@ -49,7 +49,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
       id="main"
       className="bg-paper flex min-h-dvh flex-col items-center justify-center gap-6 px-4 py-10 sm:px-6"
     >
-      <p className="text-ink text-section font-semibold">{PRODUCT_NAME}</p>
+      <BrandLockup />
       <div className="bg-surface border-line w-full max-w-md space-y-6 rounded-lg border p-6 sm:p-8">
         {invitation.isPending ? (
           <p className="text-ink-soft text-sm" aria-live="polite">

@@ -52,7 +52,7 @@ services:
       context: ../frontend
       args:
         API_INTERNAL_URL: http://api:8000
-        NEXT_PUBLIC_PRODUCT_NAME: ${NEXT_PUBLIC_PRODUCT_NAME:-Alash}
+        NEXT_PUBLIC_PRODUCT_NAME: ${NEXT_PUBLIC_PRODUCT_NAME:-Kalash}
     image: alash-web
     environment:
       API_INTERNAL_URL: http://api:8000

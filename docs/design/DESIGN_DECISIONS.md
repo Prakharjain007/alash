@@ -59,3 +59,19 @@ Audit findings and fixes: booking page split into tabs; settings unified; sideba
 moved into "…" menus; dark-mode leak fixed (`dark:` tied to `.dark` class, `color-scheme: light`);
 page width tokens; FormSections for long forms; StatGroup for figures; shared states. Details in
 `PAGE_ARCHITECTURE.md`.
+
+## 2026-11-11 — Platform brand: Kalash mark
+- **Name:** Kalash (owner's choice; still a working title, changed in one place: `NEXT_PUBLIC_PRODUCT_NAME`
+  for the web app, `PRODUCT_NAME` for emails).
+- **Mark:** an original single-line drawing of a kalash, the pot that opens an Indian wedding: round body,
+  sacred thread, rim and three mango leaves. Drawn with `currentColor` so it uses tokens: champagne on
+  oxblood (6.3:1), champagne-deep on ivory (5.3:1; plain champagne fails 3:1 for graphics on light).
+  Wordmark in Cormorant 600, never below 20px. No new colours, fonts or shadows.
+- **Where:** app icon and browser tab (oxblood tile, `app/icon.svg`, `app/apple-icon.tsx`); sign-in,
+  onboarding, invitation, landing; the foot of the studio sidebar and the phone top bar; platform admin
+  title; email sign-off; a quiet "Made with Kalash" credit at the foot of client gallery, guest and
+  portfolio pages.
+- **Why the credit is small:** on client-facing pages the studio's brand leads (their logo, colour and
+  theme); the platform credit inherits the page colour at 70% opacity so it never competes. It can be
+  hidden for paid plans later.
+

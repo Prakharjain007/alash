@@ -46,7 +46,9 @@ class Settings(BaseSettings):
 
     # Messaging
     email_provider: Literal["console", "resend"] = "console"
-    email_from: str = "Studio <no-reply@localhost>"
+    # Platform name shown in emails and messages (working title; the web app reads NEXT_PUBLIC_PRODUCT_NAME)
+    product_name: str = "Kalash"
+    email_from: str = "Kalash <no-reply@localhost>"
     resend_api_key: SecretStr | None = None
     sms_provider: Literal["console", "msg91"] = "console"
     msg91_auth_key: SecretStr | None = None

@@ -20,6 +20,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
+import { BrandLockup } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useCan, useMe, type Capability } from "@/features/auth/me-context";
@@ -29,7 +30,6 @@ import { StudioMark } from "./studio-mark";
 import { VerifyEmailBanner } from "@/features/auth/verify-email-banner";
 import { NotificationBell } from "@/features/crm/notification-bell";
 import { api } from "@/lib/api/client";
-import { PRODUCT_NAME } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
 type NavItem = {
@@ -176,6 +176,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
           <LogOut className="size-4" aria-hidden />
           {leaving ? "Signing out…" : "Sign out"}
         </button>
+        <BrandLockup onDark size="sm" className="mt-4 px-3 opacity-80" />
       </div>
     </div>
   );
@@ -189,9 +190,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <SidebarBody />
       </aside>
       <div className="bg-oxblood flex items-center justify-between px-4 py-3 md:hidden">
-        <Link href="/dashboard" className="text-paper font-display text-xl font-semibold">
-          {PRODUCT_NAME}
-        </Link>
+        <BrandLockup onDark size="sm" href="/dashboard" />
         <div className="flex items-center gap-1">
           <NotificationBell className="text-paper hover:text-paper hover:bg-white/10" />
           <Sheet open={open} onOpenChange={setOpen}>

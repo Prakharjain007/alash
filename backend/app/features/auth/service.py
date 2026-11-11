@@ -143,7 +143,7 @@ async def _send_verification_email(email: str, token: str) -> None:
     link = f"{get_settings().frontend_url}/verify-email?token={token}"
     await get_email_sender().send(
         to=email,
-        subject="Confirm your email",
+        subject=f"Confirm your email for {get_settings().product_name}",
         text=f"Confirm your email address by opening this link (valid for 30 minutes):\n\n{link}\n",
     )
 
@@ -191,7 +191,7 @@ async def request_password_reset(db: AsyncSession, *, email: str) -> None:
     link = f"{get_settings().frontend_url}/reset-password?token={token}"
     await get_email_sender().send(
         to=email,
-        subject="Reset your password",
+        subject=f"Reset your {get_settings().product_name} password",
         text=(
             "Someone asked to reset the password for this account. If it was you, open this "
             f"link within 30 minutes:\n\n{link}\n\nIf it wasn't you, ignore this email."

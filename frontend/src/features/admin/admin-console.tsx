@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { PRODUCT_NAME } from "@/lib/brand";
 import { PageContainer, PageHeader, Panel, Section } from "@/components/layout/page";
 import { SubNav } from "@/components/layout/sub-nav";
 import { Field } from "@/components/shared/form-layout";
@@ -992,7 +993,7 @@ export function AdminConsole() {
     <PageContainer>
       <div className="space-y-4">
         <PageHeader
-          title="Platform admin"
+          title={`${PRODUCT_NAME} admin`}
           description="Run the platform: studios and their accounts, prices, payments and running costs."
         />
         <SubNav

@@ -1,9 +1,9 @@
 import { FolderLock, IndianRupee, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 
+import { BrandLockup } from "@/components/layout/brand";
 import { FilmStrip } from "@/components/film-strip";
 import { buttonVariants } from "@/components/ui/button";
-import { PRODUCT_NAME } from "@/lib/brand";
 
 /**
  * Public landing page for studio owners (server component, no client JS).
@@ -93,11 +93,7 @@ const PROMISES = [
 ];
 
 function Wordmark() {
-  return (
-    <Link href="/" className="text-ink font-display text-2xl leading-none font-semibold">
-      {PRODUCT_NAME}
-    </Link>
-  );
+  return <BrandLockup href="/" />;
 }
 
 export function Landing() {

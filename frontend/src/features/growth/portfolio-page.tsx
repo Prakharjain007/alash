@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Mail, MapPin, MessageCircle } from "lucide-react";
 
+import { PoweredBy } from "@/components/layout/brand";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { whatsappLink } from "@/lib/format";
@@ -148,6 +149,7 @@ export function PortfolioPage({ slug }: { slug: string }) {
           </p>
         )}
       </main>
+      <PoweredBy className="text-ink-muted" />
     </div>
   );
 }
