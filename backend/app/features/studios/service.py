@@ -60,6 +60,8 @@ def to_out(studio: Studio) -> schemas.StudioOut:
         instagram=studio.instagram,
         facebook=studio.facebook,
         youtube=studio.youtube,
+        whatsapp=studio.whatsapp,
+        other_links=[schemas.OtherLinkOut(**x) for x in studio.other_links or []],
         timezone=studio.timezone,
         onboarding_completed=studio.onboarding_completed_at is not None,
         created_at=studio.created_at,

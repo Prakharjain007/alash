@@ -315,3 +315,30 @@ def test_add_on_price_times_quantity() -> None:
     assert pdf._add_on(sheets.name, sheets.unit, sheets.price_paise, sheets.quantity) == (
         "Extra album sheets: 10 x Rs. 400.00 per sheet = Rs. 4,000.00"
     )
+
+
+async def test_draft_saved_as_its_own_version(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    query = await _query(owner)
+    q = (await owner.post("/api/v1/billing/quotations/build", json={"order_id": query["id"]})).json()
+    content = {**q["content"], "package_price_paise": 20_000_000}
+    await owner.put(f"/api/v1/billing/quotations/{q['id']}/draft", json={"content": content})
+
+    kept = (
+        await owner.post(
+            f"/api/v1/billing/quotations/{q['id']}/revise",
+            json={"keep_draft": True, "note": "Before the discount"},
+        )
+    ).json()
+    assert kept["current_version"] == 2 and kept["editable"]
+    assert kept["content"]["package_price_paise"] == 20_000_000
+    first = next(v for v in kept["versions"] if v["version"] == 1)
+    assert first["note"] == "Before the discount" and first["sent_at"] is None
+
+    # Only the newest draft is edited; version 1 stays as it was.
+    await owner.put(
+        f"/api/v1/billing/quotations/{q['id']}/draft",
+        json={"content": {**kept["content"], "discount_paise": 1_000_000}},
+    )
+    pdf = await owner.get(f"/api/v1/billing/quotations/{q['id']}/versions/1/file")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")

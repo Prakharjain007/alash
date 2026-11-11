@@ -418,10 +418,12 @@ class QuotationDraftIn(BaseModel):
 
 class QuotationReviseIn(BaseModel):
     """A new version after the quote was sent. `refresh_from_booking` re-reads the functions,
-    dates and venues from the booking (prices and items are kept)."""
+    dates and venues from the booking (prices and items are kept). With `keep_draft`, an unsent
+    draft is kept as its own version too (named by `note`) and editing continues in a copy."""
 
     refresh_from_booking: bool = True
     note: Text300 | None = None
+    keep_draft: bool = False
 
 
 class QuotationVersionOut(BaseModel):

@@ -16,6 +16,16 @@ class StudioCreate(BaseModel):
     name: StudioName
 
 
+class OtherLink(BaseModel):
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    url: HttpUrl
+
+
+class OtherLinkOut(BaseModel):
+    label: str
+    url: str
+
+
 class StudioUpdate(BaseModel):
     name: StudioName | None = None
     brand_color: HexColor | None = None
@@ -27,6 +37,8 @@ class StudioUpdate(BaseModel):
     instagram: HttpUrl | None = None
     facebook: HttpUrl | None = None
     youtube: HttpUrl | None = None
+    whatsapp: Phone | None = None
+    other_links: Annotated[list[OtherLink], Field(max_length=5)] | None = None
 
 
 class StudioOut(BaseModel):
@@ -42,6 +54,8 @@ class StudioOut(BaseModel):
     instagram: str | None
     facebook: str | None
     youtube: str | None
+    whatsapp: str | None
+    other_links: list[OtherLinkOut]
     timezone: str
     onboarding_completed: bool
     created_at: datetime

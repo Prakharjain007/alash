@@ -24,7 +24,7 @@ import { DatePicker } from "@/components/shared/date-picker";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { useClients, useCrew, useMembers, type S } from "@/features/studio-data";
+import { useBookings, useClients, useCrew, useMembers, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { useFormDraft } from "@/lib/form-draft";
 import { ApiError, call } from "@/lib/api/errors";
@@ -59,6 +59,8 @@ type Props = { open: boolean; onOpenChange: (open: boolean) => void };
 
 const paymentSchema = z.object({
   client_id: z.string(),
+  // "auto" means the client's only open booking (if they have exactly one).
+  order_id: z.string(),
   invoice_id: z.string(),
   amount,
   method: z.enum(["cash", "upi", "bank_transfer", "card", "cheque", "other"]),
@@ -78,6 +80,7 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
     resolver: zodResolver(paymentSchema),
     defaultValues: {
       client_id: context.clientId ?? "",
+      order_id: context.orderId ?? "auto",
       invoice_id: context.invoiceId ?? "",
       amount: context.suggestedPaise ? paiseToRupeesInput(context.suggestedPaise) : "",
       method: "upi",
@@ -97,7 +100,7 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
     try {
       const p = await record.mutateAsync({
         client_id: v.client_id || null,
-        order_id: context.orderId ?? null,
+        order_id: context.orderId ?? (bookingFor(v.order_id) || null),
         invoice_id: context.invoiceId ?? (v.invoice_id || null),
         amount_paise: rupeesToPaise(v.amount) ?? 0,
         method: v.method,
@@ -114,6 +117,18 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
   });
   const errors = form.formState.errors;
   const chosenClient = useWatch({ control: form.control, name: "client_id" });
+  const chosenOrder = useWatch({ control: form.control, name: "order_id" });
+  // Paid from the Billing page or the client's account: say which booking it is for, so the
+  // booking's received and balance include it.
+  const canPickBooking = !context.orderId && !context.invoiceId && Boolean(chosenClient);
+  const clientBookings = useBookings({ q: "", offset: 0, client_id: chosenClient || undefined });
+  const openBookings = canPickBooking
+    ? (clientBookings.data?.items ?? []).filter((b) => b.status !== "cancelled" && b.status !== "declined")
+    : [];
+  function bookingFor(choice: string) {
+    if (choice !== "auto") return choice;
+    return openBookings.length === 1 ? openBookings[0].id : "";
+  }
   const chosenInvoice = useWatch({ control: form.control, name: "invoice_id" });
   const canPickInvoice = !context.invoiceId && Boolean(context.orderId || chosenClient);
   const invoices = useInvoices(
@@ -131,6 +146,7 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
     form.setValue("invoice_id", id);
     const inv = openInvoices.find((i) => i.id === id);
     if (inv) form.setValue("amount", paiseToRupeesInput(inv.total_paise - inv.paid_paise));
+    if (inv?.order_id) form.setValue("order_id", inv.order_id);
   }
   return (
     <>
@@ -155,6 +171,31 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
               {(clients.data?.items ?? []).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.full_name}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        ) : null}
+        {canPickBooking ? (
+          <Field
+            label="For booking"
+            htmlFor="pay-order"
+            hint={
+              openBookings.length
+                ? "Counts towards the booking's received amount and balance."
+                : "This client has no open bookings. The payment is recorded on their account."
+            }
+          >
+            <NativeSelect
+              id="pay-order"
+              value={bookingFor(chosenOrder)}
+              onChange={(e) => form.setValue("order_id", e.target.value)}
+              disabled={openBookings.length === 0}
+            >
+              <option value="">Not for a booking</option>
+              {openBookings.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.title}
                 </option>
               ))}
             </NativeSelect>

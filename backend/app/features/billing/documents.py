@@ -558,13 +558,19 @@ async def save_draft(
 async def revise_quotation(
     db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID, data: schemas.QuotationReviseIn
 ) -> schemas.QuotationOut:
-    """A new made-in-app draft after the latest version was sent: items and prices are carried
-    over (from the last made-in-app version, or the booking if there is none)."""
+    """A new made-in-app draft: after the latest version was sent, or (with `keep_draft`) to keep
+    the current draft as a version of its own. Items and prices are carried over (from the last
+    made-in-app version, or the booking if there is none)."""
     billing.require_manage(ctx)
     q = await _load_quotation(db, ctx, quotation_id)
     latest = _latest(q)
+    note = data.note
     if latest.kind == QuoteKind.BUILT and latest.sent_at is None:
-        return await _quotation_out(db, q)  # the draft is already open
+        if not data.keep_draft:
+            return await _quotation_out(db, q)  # the draft is already open
+        # The draft stays as it is (read-only from now on) under its name; the copy is edited.
+        latest.note = data.note or latest.note or "Saved draft"
+        note = None
     booking = await _booking(db, ctx.studio_id, q.order_id)
     last_built = max(
         (v for v in q.versions if v.kind == QuoteKind.BUILT), key=lambda v: v.version, default=None
@@ -585,7 +591,7 @@ async def revise_quotation(
             kind=QuoteKind.BUILT,
             content=content.model_dump(mode="json"),
             total_paise=totals.total_paise,
-            note=data.note,
+            note=note,
             uploaded_by=ctx.user.id,
             booking_stamp=booking.stamp if booking else None,
         )

@@ -97,3 +97,16 @@ page width tokens; FormSections for long forms; StatGroup for figures; shared st
 - **Everyone's picks shows numbers, not photos** (Important, Selected, With comments, Marked remove,
   Selectors disagree). The download is the Drive export, sorted into the same folders.
 
+## 2026-11-12: Gallery, Selection and Access become one Gallery tab with steps
+
+- The studio's work after the shoot is one sequence: set how people get in, share the gallery, collect the
+  album picks, download them. Three tabs hid that order and sent people back and forth ("set a PIN on the
+  Access tab" from the Gallery tab). They are now four numbered steps on one **Gallery** tab (`FlowStep`):
+  Access and protection, Sharing, Album selection, Picks and download.
+- Collapsed steps still say where things stand ("PIN set, watermarked, downloads off, selfie search on",
+  "2 of 3 submitted, closes 20 Dec"), so the tab reads as a checklist. The first unfinished step opens by
+  itself and is marked "Next step"; finished steps show a tick. Old `?tab=selection` and `?tab=access`
+  links open the matching step. Insights stays its own tab (it's looking back, not part of the work).
+- Social logos come from Simple Icons (CC0) and use `currentColor`, so they follow the studio's gallery
+  theme instead of adding brand colours to the palette.
+

@@ -4225,6 +4225,23 @@ export interface components {
             /** Total Amount Paise */
             total_amount_paise?: number | null;
         };
+        /** OtherLink */
+        OtherLink: {
+            /** Label */
+            label: string;
+            /**
+             * Url
+             * Format: uri
+             */
+            url: string;
+        };
+        /** OtherLinkOut */
+        OtherLinkOut: {
+            /** Label */
+            label: string;
+            /** Url */
+            url: string;
+        };
         /** OtherMark */
         OtherMark: {
             /** Color */
@@ -4993,9 +5010,15 @@ export interface components {
         /**
          * QuotationReviseIn
          * @description A new version after the quote was sent. `refresh_from_booking` re-reads the functions,
-         *     dates and venues from the booking (prices and items are kept).
+         *     dates and venues from the booking (prices and items are kept). With `keep_draft`, an unsent
+         *     draft is kept as its own version too (named by `note`) and editing continues in a copy.
          */
         QuotationReviseIn: {
+            /**
+             * Keep Draft
+             * @default false
+             */
+            keep_draft: boolean;
             /** Note */
             note?: string | null;
             /**
@@ -5349,6 +5372,11 @@ export interface components {
         };
         /** SocialLink */
         SocialLink: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "whatsapp" | "instagram" | "facebook" | "youtube" | "website" | "other";
             /** Label */
             label: string;
             /** Url */
@@ -5422,12 +5450,16 @@ export interface components {
             name: string;
             /** Onboarding Completed */
             onboarding_completed: boolean;
+            /** Other Links */
+            other_links: components["schemas"]["OtherLinkOut"][];
             /** Phone */
             phone: string | null;
             /** Timezone */
             timezone: string;
             /** Website */
             website: string | null;
+            /** Whatsapp */
+            whatsapp: string | null;
             /** Youtube */
             youtube: string | null;
         };
@@ -5497,10 +5529,14 @@ export interface components {
             instagram?: string | null;
             /** Name */
             name?: string | null;
+            /** Other Links */
+            other_links?: components["schemas"]["OtherLink"][] | null;
             /** Phone */
             phone?: string | null;
             /** Website */
             website?: string | null;
+            /** Whatsapp */
+            whatsapp?: string | null;
             /** Youtube */
             youtube?: string | null;
         };

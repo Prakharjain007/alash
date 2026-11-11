@@ -51,7 +51,7 @@ import { FunctionDialog } from "./function-dialog";
 import { MarkBookedDialog } from "./mark-booked-dialog";
 import { StatusBadge } from "./parts";
 
-type Tab = "functions" | "quotation" | "photos" | "gallery" | "selection" | "access" | "insights" | "money";
+type Tab = "functions" | "quotation" | "photos" | "gallery" | "insights" | "money";
 
 function crewMessage(booking: S["OrderOut"], fn: S["FunctionOut"]): string {
   const when = [formatDate(fn.event_date), formatTime(fn.start_time)].filter(Boolean).join(", ");
@@ -198,20 +198,6 @@ export function BookingDetail({ id }: { id: string }) {
       show: can("media.manage"),
     },
     {
-      tab: "selection" as const,
-      href: `${base}?tab=selection`,
-      label: "Selection",
-      match: "query" as const,
-      show: can("media.manage"),
-    },
-    {
-      tab: "access" as const,
-      href: `${base}?tab=access`,
-      label: "Access",
-      match: "query" as const,
-      show: can("media.manage"),
-    },
-    {
       tab: "insights" as const,
       href: `${base}?tab=insights`,
       label: "Insights",
@@ -226,7 +212,10 @@ export function BookingDetail({ id }: { id: string }) {
       show: hasMoney && can("finance.read"),
     },
   ].filter((t) => t.show);
-  const requested = params.get("tab");
+  // Selection and Access used to be tabs of their own; their old links open that step of Gallery.
+  const asked = params.get("tab");
+  const requested = asked === "selection" || asked === "access" ? "gallery" : asked;
+  const galleryStep = asked === "selection" || asked === "access" ? asked : params.get("step");
   const tab: Tab = tabs.find((t) => t.tab === requested)?.tab ?? "functions";
 
   async function setStatus(status: S["OrderStatus"]) {
@@ -464,29 +453,22 @@ export function BookingDetail({ id }: { id: string }) {
         ) : null}
 
         {tab === "gallery" ? (
-          <section aria-labelledby="gallery">
-            <h2 id="gallery" className="sr-only">
-              Gallery
-            </h2>
-            <StudioGalleryPanel view="gallery" orderId={booking.id} clientPhone={booking.client.phone} />
-          </section>
-        ) : null}
-
-        {tab === "selection" ? (
-          <section aria-labelledby="selection">
-            <h2 id="selection" className="sr-only">
-              Album selection
-            </h2>
-            <StudioGalleryPanel view="selection" orderId={booking.id} clientPhone={booking.client.phone} />
-          </section>
-        ) : null}
-
-        {tab === "access" ? (
-          <section aria-labelledby="access">
-            <h2 id="access" className="sr-only">
-              Gallery access
-            </h2>
-            <StudioGalleryPanel view="access" orderId={booking.id} clientPhone={booking.client.phone} />
+          <section aria-labelledby="gallery-tab" className="space-y-4">
+            <div>
+              <h2 id="gallery-tab" className="text-ink text-section font-semibold">
+                Gallery and selection
+              </h2>
+              <p className="text-ink-soft mt-0.5 max-w-prose text-sm">
+                Set how people get in, share the gallery, collect the album picks and download them. Open any
+                step; the next one to do is marked.
+              </p>
+            </div>
+            <StudioGalleryPanel
+              view="gallery"
+              orderId={booking.id}
+              clientPhone={booking.client.phone}
+              focus={galleryStep}
+            />
           </section>
         ) : null}
 

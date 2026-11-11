@@ -14,6 +14,9 @@ import { ErrorState } from "@/components/shared/states";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/shared/phone-input";
+import { SocialIcon } from "@/components/shared/social-icon";
+import { optionalMobile } from "@/lib/phone";
 import type { Me } from "@/features/auth/me-context";
 import { useDriveStatus } from "@/features/media/api";
 import { LogoUpload } from "@/features/studio/logo-upload";
@@ -201,9 +204,15 @@ function LogoStep({ onNext }: { onNext: () => void }) {
 }
 
 const link = z.union([z.literal(""), z.url("Enter a full link starting with https://")]);
-const socialSchema = z.object({ instagram: link, facebook: link, youtube: link, website: link });
+const socialSchema = z.object({
+  whatsapp: optionalMobile,
+  instagram: link,
+  facebook: link,
+  youtube: link,
+  website: link,
+});
 type Social = z.infer<typeof socialSchema>;
-const SOCIAL: { name: keyof Social; label: string; placeholder: string }[] = [
+const SOCIAL: { name: Exclude<keyof Social, "whatsapp">; label: string; placeholder: string }[] = [
   { name: "instagram", label: "Instagram", placeholder: "https://instagram.com/yourstudio" },
   { name: "facebook", label: "Facebook", placeholder: "https://facebook.com/yourstudio" },
   { name: "youtube", label: "YouTube", placeholder: "https://youtube.com/@yourstudio" },
@@ -216,7 +225,7 @@ function SocialStep({ onNext }: { onNext: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const form = useForm<Social>({
     resolver: zodResolver(socialSchema),
-    defaultValues: { instagram: "", facebook: "", youtube: "", website: "" },
+    defaultValues: { whatsapp: "", instagram: "", facebook: "", youtube: "", website: "" },
   });
   const errors = form.formState.errors;
   const save = form.handleSubmit(async (v) => {
@@ -243,8 +252,34 @@ function SocialStep({ onNext }: { onNext: () => void }) {
         </Alert>
       ) : null}
       <div className="grid gap-4">
+        <Field
+          label={
+            <span className="inline-flex items-center gap-1.5">
+              <SocialIcon kind="whatsapp" className="text-ink-soft size-4" />
+              WhatsApp number
+            </span>
+          }
+          htmlFor="social-whatsapp"
+          error={errors.whatsapp?.message}
+        >
+          <PhoneInput
+            id="social-whatsapp"
+            aria-invalid={Boolean(errors.whatsapp)}
+            {...form.register("whatsapp")}
+          />
+        </Field>
         {SOCIAL.map((f) => (
-          <Field key={f.name} label={f.label} htmlFor={`social-${f.name}`} error={errors[f.name]?.message}>
+          <Field
+            key={f.name}
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                <SocialIcon kind={f.name} className="text-ink-soft size-4" />
+                {f.label}
+              </span>
+            }
+            htmlFor={`social-${f.name}`}
+            error={errors[f.name]?.message}
+          >
             <Input
               id={`social-${f.name}`}
               type="url"

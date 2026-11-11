@@ -181,6 +181,6 @@ async def export_selection(gallery_id: str) -> None:
             f"Album selection is in Drive: {gallery.title}",
             f"{counts['important']} important, {counts['selected']} selected, "
             f"{counts['comments']} with comments. Open the Selected folder to download it.",
-            f"/bookings/{gallery.order_id}?tab=selection",
+            f"/bookings/{gallery.order_id}?tab=gallery&step=picks",
         )
         await db.commit()

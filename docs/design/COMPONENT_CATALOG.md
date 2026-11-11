@@ -32,6 +32,8 @@ component only when two or more features need it, and list it here.
 | `MoneyByMonthChart`, `SeasonChart` (`charts.tsx`) | shadcn/ReUI Chart (recharts). Load with `next/dynamic` so recharts only ships where a chart is shown. Oxblood main series, champagne comparison, burgundy line. Always pair with a text summary |
 | `BillingRangeFilter` + `useBillingRange` (`features/billing/date-range.tsx`) | One period for the whole billing area, kept in the URL; presets plus custom from/to |
 | `BookingLinks` (`features/gallery/booking-links.tsx`) | Strip between the booking's figures and tabs: couple's selection link, view-only link, guest link + event code, QR poster |
+| `FlowStep` (`flow-step.tsx`) | One step of a real sequence that opens in place (accordion item): number (tick when done, oxblood when it's the next step), title, one-line summary of where it stands, chevron. Several may be open. Use only when the content is a sequence the studio works through; the booking's Gallery tab uses four |
+| `StudioLinks` + `SocialIcon` (`studio-links.tsx`, `social-icon.tsx`) | The studio's WhatsApp, Instagram, Facebook, YouTube, website and custom links as pills with their logos (Simple Icons, `currentColor`) on client and guest pages |
 | Row separation | Built in: table header tint, alternate-row shading (`TableRow`, lists directly inside a `Panel`) and darker dividers |
 
 ## Forms — `src/components/shared/form-layout.tsx`

@@ -64,7 +64,21 @@ test("billing is passcode-locked; owner raises a GST invoice and records a payme
   await expect(page).toHaveURL(/\/billing\/invoices\/[0-9a-f-]{36}$/);
   await expect(page.getByText("Part paid").first()).toBeVisible();
 
+  // A payment recorded on the Billing page is for the client's booking, so the booking counts it.
+  await page.goto("/billing");
+  await page.getByRole("button", { name: "Record payment" }).first().click();
+  const pay = page.getByRole("dialog");
+  await pay.getByLabel("Client").selectOption({ label: "Tara Mehta" });
+  await expect(pay.getByLabel("For booking")).not.toHaveValue("");
+  await pay.getByLabel("Amount (₹)").fill("1000");
+  await pay.getByRole("button", { name: "Record payment" }).click();
+  await expect(page.getByText(/Payment recorded/)).toBeVisible();
+  await page.goto(bookingUrl);
+  await openBookingTab(page, "Money");
+  await expect(page.getByText("₹51,000").first()).toBeVisible();
+
   // Locking straight away hides billing again.
+  await page.goto("/billing");
   await page.getByRole("button", { name: "Lock billing now" }).click();
   await expect(page.getByRole("heading", { name: "Billing is locked" })).toBeVisible();
 });

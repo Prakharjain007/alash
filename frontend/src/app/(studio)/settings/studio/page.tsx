@@ -1,10 +1,10 @@
 "use client";
 
-import { AtSign, Building2, Image } from "lucide-react";
+import { AtSign, Building2, Image, Plus, X } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useFieldArray, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -14,6 +14,7 @@ import { ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SocialIcon } from "@/components/shared/social-icon";
 import { LogoUpload } from "@/features/studio/logo-upload";
 import { keys, useStudio, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
@@ -33,9 +34,25 @@ const schema = z.object({
   instagram: url,
   facebook: url,
   youtube: url,
+  whatsapp: optionalMobile,
+  other_links: z
+    .array(
+      z.object({
+        label: z.string().trim().min(1, "Name the link, e.g. Pinterest").max(40),
+        url: z.url("Enter a full link starting with https://"),
+      }),
+    )
+    .max(5),
 });
 type Values = z.infer<typeof schema>;
-type FieldDef = { name: keyof Values; label: string; type?: string; wide?: boolean; placeholder?: string };
+type FieldDef = {
+  name: Exclude<keyof Values, "other_links">;
+  icon?: "whatsapp" | "instagram" | "facebook" | "youtube" | "website";
+  label: string;
+  type?: string;
+  wide?: boolean;
+  placeholder?: string;
+};
 const CONTACT: FieldDef[] = [
   { name: "phone", label: "Studio mobile", type: "tel" },
   { name: "email", label: "Studio email", type: "email" },
@@ -43,17 +60,31 @@ const CONTACT: FieldDef[] = [
   { name: "city", label: "City" },
 ];
 const LINKS: FieldDef[] = [
-  { name: "website", label: "Website", type: "url", placeholder: "https://" },
-  { name: "instagram", label: "Instagram", type: "url", placeholder: "https://instagram.com/…" },
-  { name: "facebook", label: "Facebook", type: "url", placeholder: "https://facebook.com/…" },
-  { name: "youtube", label: "YouTube", type: "url", placeholder: "https://youtube.com/…" },
+  { name: "whatsapp", label: "WhatsApp number", type: "tel", icon: "whatsapp" },
+  {
+    name: "instagram",
+    label: "Instagram",
+    type: "url",
+    placeholder: "https://instagram.com/…",
+    icon: "instagram",
+  },
+  {
+    name: "facebook",
+    label: "Facebook",
+    type: "url",
+    placeholder: "https://facebook.com/…",
+    icon: "facebook",
+  },
+  { name: "youtube", label: "YouTube", type: "url", placeholder: "https://youtube.com/…", icon: "youtube" },
+  { name: "website", label: "Website", type: "url", placeholder: "https://", icon: "website" },
 ];
 
 export default function StudioSettingsPage() {
   const qc = useQueryClient();
   const studio = useStudio();
   const [error, setError] = useState<string | null>(null);
-  const form = useForm<Values>({ resolver: zodResolver(schema) });
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { other_links: [] } });
+  const others = useFieldArray({ control: form.control, name: "other_links" });
 
   useEffect(() => {
     const s = studio.data;
@@ -69,6 +100,8 @@ export default function StudioSettingsPage() {
       instagram: s.instagram ?? "",
       facebook: s.facebook ?? "",
       youtube: s.youtube ?? "",
+      whatsapp: toLocalMobile(s.whatsapp),
+      other_links: s.other_links ?? [],
     });
   }, [studio.data, form]);
 
@@ -89,6 +122,8 @@ export default function StudioSettingsPage() {
             instagram: blank(v.instagram),
             facebook: blank(v.facebook),
             youtube: blank(v.youtube),
+            whatsapp: blank(v.whatsapp),
+            other_links: v.other_links,
           },
         }),
       );
@@ -111,7 +146,16 @@ export default function StudioSettingsPage() {
   const input = (f: FieldDef) => (
     <Field
       key={f.name}
-      label={f.label}
+      label={
+        f.icon ? (
+          <span className="inline-flex items-center gap-1.5">
+            <SocialIcon kind={f.icon} className="text-ink-soft size-4" />
+            {f.label}
+          </span>
+        ) : (
+          f.label
+        )
+      }
       htmlFor={f.name}
       error={errors[f.name]?.message}
       className={f.wide ? "sm:col-span-2" : undefined}
@@ -190,6 +234,59 @@ export default function StudioSettingsPage() {
           <Panel className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">{CONTACT.map(input)}</div>
             <div className="border-line grid gap-4 border-t pt-4 sm:grid-cols-2">{LINKS.map(input)}</div>
+            <fieldset className="border-line space-y-3 border-t pt-4">
+              <legend className="text-ink text-sm font-medium">Other links</legend>
+              <p className="text-ink-muted text-caption">
+                Anything else clients can follow, like Pinterest or a showreel. Up to 5.
+              </p>
+              {others.fields.map((f, i) => (
+                <div key={f.id} className="grid gap-2 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:items-start">
+                  <Field
+                    label={`Link ${i + 1} name`}
+                    htmlFor={`other-${i}-label`}
+                    error={errors.other_links?.[i]?.label?.message}
+                  >
+                    <Input
+                      id={`other-${i}-label`}
+                      placeholder="e.g. Pinterest"
+                      {...form.register(`other_links.${i}.label`)}
+                    />
+                  </Field>
+                  <Field
+                    label={`Link ${i + 1} address`}
+                    htmlFor={`other-${i}-url`}
+                    error={errors.other_links?.[i]?.url?.message}
+                  >
+                    <Input
+                      id={`other-${i}-url`}
+                      type="url"
+                      placeholder="https://"
+                      {...form.register(`other_links.${i}.url`)}
+                    />
+                  </Field>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="sm:mt-6"
+                    aria-label={`Remove link ${i + 1}`}
+                    onClick={() => others.remove(i)}
+                  >
+                    <X className="size-4" aria-hidden />
+                  </Button>
+                </div>
+              ))}
+              {others.fields.length < 5 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => others.append({ label: "", url: "" })}
+                >
+                  <Plus className="size-4" aria-hidden /> Add link
+                </Button>
+              ) : null}
+            </fieldset>
             <FormActions>
               <p className="text-ink-muted text-caption mr-auto">
                 Saves the studio details and contact links.

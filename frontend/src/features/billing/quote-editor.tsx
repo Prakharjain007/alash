@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, GripVertical, Minus, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarDays, Clock, GripVertical, MapPin, Minus, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -21,7 +21,7 @@ import { QUOTE_ADD_ONS, QUOTE_DELIVERABLES, QUOTE_SERVICES, WEDDING_FUNCTIONS } 
 import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { useProfiles, useSaveQuoteDraft } from "./api";
+import { useKeepQuoteDraft, useProfiles, useSaveQuoteDraft } from "./api";
 import { amountToPercent, percentToAmount, quoteProblems, quoteTotals, type TaxMode } from "./quote-totals";
 
 // --- the draft the studio edits (rupee strings; converted to paise when saved) -----------------
@@ -460,6 +460,9 @@ export function QuoteMaker({
 }) {
   // mutateAsync is stable; the mutation object itself changes every render.
   const { mutateAsync: saveDraft } = useSaveQuoteDraft(quotation.id);
+  const { mutateAsync: keepDraft, isPending: keeping } = useKeepQuoteDraft(quotation.id);
+  const [naming, setNaming] = useState(false);
+  const [versionName, setVersionName] = useState("");
   const [draft, setDraft] = useState<Draft>(() => fromContent(quotation.content!));
   const lastSaved = useRef(JSON.stringify(toContent(draft)));
   const [state, setState] = useState<SaveState>({ kind: "saved", at: new Date(quotation.updated_at) });
@@ -562,6 +565,48 @@ export function QuoteMaker({
                     ? state.message
                     : `Saved ${state.at.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`}
             </span>
+            {naming ? (
+              <form
+                className="flex items-center gap-2"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!(await flush())) return;
+                  try {
+                    const next = await keepDraft(versionName.trim() || null);
+                    toast.success(
+                      `Version ${quotation.current_version} kept. You're now editing version ${next.current_version}.`,
+                    );
+                  } catch (err) {
+                    toast.error(err instanceof ApiError ? err.message : "Couldn't keep this version.");
+                  }
+                }}
+              >
+                <Input
+                  aria-label="Name this version"
+                  placeholder="Name it, e.g. Before discount"
+                  className="w-56"
+                  maxLength={300}
+                  autoFocus
+                  value={versionName}
+                  onChange={(e) => setVersionName(e.target.value)}
+                />
+                <Button type="submit" variant="outline" disabled={keeping || Boolean(blocked)}>
+                  {keeping ? "Keeping…" : "Keep version"}
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => setNaming(false)}>
+                  Cancel
+                </Button>
+              </form>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={Boolean(blocked)}
+                onClick={() => setNaming(true)}
+              >
+                Save as new version
+              </Button>
+            )}
             <Button type="button" onClick={() => void close()}>
               Save and close
             </Button>
@@ -669,12 +714,48 @@ export function QuoteMaker({
                     )}
                   </div>
                   {p.function_id ? (
-                    <p className="text-ink-soft text-caption">
-                      {[p.event_date ? formatDate(p.event_date) : "Date to be decided", p.time_label, p.venue]
-                        .filter(Boolean)
-                        .join(", ")}
-                      . From the booking: change the date or venue there and this follows.
-                    </p>
+                    <div className="space-y-1.5">
+                      <div
+                        className={cn(
+                          "flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border px-3 py-2.5",
+                          p.event_date
+                            ? "border-line bg-champagne-subtle"
+                            : "border-warning/30 bg-warning-subtle",
+                        )}
+                      >
+                        <span className="flex items-center gap-2">
+                          <CalendarDays
+                            className={cn("size-5", p.event_date ? "text-burgundy" : "text-warning")}
+                            aria-hidden
+                          />
+                          {p.event_date ? (
+                            <span className="text-ink text-base font-semibold tabular-nums">
+                              {new Date(`${p.event_date}T00:00:00`).toLocaleDateString("en-IN", {
+                                weekday: "short",
+                              })}
+                              , {formatDate(p.event_date)}
+                            </span>
+                          ) : (
+                            <span className="text-warning text-base font-semibold">Date to be decided</span>
+                          )}
+                        </span>
+                        {p.time_label ? (
+                          <span className="text-ink flex items-center gap-1.5 text-sm">
+                            <Clock className="text-ink-muted size-4" aria-hidden />
+                            {p.time_label}
+                          </span>
+                        ) : null}
+                        {p.venue ? (
+                          <span className="text-ink flex min-w-0 items-center gap-1.5 text-sm">
+                            <MapPin className="text-ink-muted size-4 shrink-0" aria-hidden />
+                            <span className="truncate">{p.venue}</span>
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-ink-muted text-caption">
+                        From the booking: change the date or venue there and this follows.
+                      </p>
+                    </div>
                   ) : (
                     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                       <Field label="Date" htmlFor={`qm-d${p.key}`}>

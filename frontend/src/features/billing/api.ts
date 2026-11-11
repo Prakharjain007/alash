@@ -259,7 +259,19 @@ export function useReviseQuotation(quotationId: string) {
     call(
       api.POST("/api/v1/billing/quotations/{quotation_id}/revise", {
         params: { path: { quotation_id: quotationId } },
-        body: { refresh_from_booking: true, note },
+        body: { refresh_from_booking: true, note, keep_draft: false },
+      }),
+    ),
+  );
+}
+
+/** Keeps the current draft as a version of its own (named) and continues editing in a copy. */
+export function useKeepQuoteDraft(quotationId: string) {
+  return useQuoteMutation((note: string | null) =>
+    call(
+      api.POST("/api/v1/billing/quotations/{quotation_id}/revise", {
+        params: { path: { quotation_id: quotationId } },
+        body: { refresh_from_booking: false, note, keep_draft: true },
       }),
     ),
   );

@@ -3,6 +3,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.permissions import Role
@@ -24,6 +25,11 @@ class Studio(UUIDPrimaryKey, Timestamps, Base):
     instagram: Mapped[str | None] = mapped_column(String(300))
     facebook: Mapped[str | None] = mapped_column(String(300))
     youtube: Mapped[str | None] = mapped_column(String(300))
+    whatsapp: Mapped[str | None] = mapped_column(String(20))  # +91 number clients can message
+    # Any other accounts the studio wants shown: [{"label": "Pinterest", "url": "https://..."}]
+    other_links: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata", server_default="Asia/Kolkata")
     onboarding_completed_at: Mapped[datetime | None]
     billing_passcode_hash: Mapped[str | None] = mapped_column(String(255))

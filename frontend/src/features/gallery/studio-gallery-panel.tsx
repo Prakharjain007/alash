@@ -6,17 +6,12 @@ import {
   Copy,
   Download,
   Eye,
-  FileDown,
-  Images,
   KeyRound,
-  ListChecks,
   MessageCircle,
   RefreshCw,
   ScanFace,
-  Share2,
   ShieldCheck,
   Sparkles,
-  Users,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -24,6 +19,7 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Panel, Section } from "@/components/layout/page";
+import { FlowStep } from "@/components/shared/flow-step";
 import { RowActions } from "@/components/shared/row-actions";
 import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
@@ -42,7 +38,7 @@ import { cn } from "@/lib/utils";
 import { PhoneInput } from "@/components/shared/phone-input";
 
 import { galleryKeys, THEMES, useGallery, useInsights, usePeople, useUpdateGallery } from "./api";
-import { MergedPicks, SelectionProgress, usePicks } from "./selection-panel";
+import { MergedPicks, pickCounts, SelectionProgress, usePicks } from "./selection-panel";
 
 function copy(text: string, what: string) {
   void navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`));
@@ -106,14 +102,14 @@ function Sharing({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
           <p className="text-ink-soft text-sm">
             {g.access_mode === "pin"
               ? g.pin_set
-                ? "The couple opens it with the PIN set on the Access tab."
+                ? "The couple opens it with the PIN from step 1."
                 : ""
-              : "The couple opens it with the album ID and shoot date (Access tab)."}{" "}
+              : "The couple opens it with the album ID and shoot date (step 1)."}{" "}
             Links work until {formatDate(g.expires_at)}.
           </p>
           {needsPin ? (
             <p className="text-warning text-sm">
-              Set a PIN on the Access tab before sharing, or switch to album ID and date there.
+              Set a PIN in step 1 before sharing, or switch to album ID and shoot date there.
             </p>
           ) : null}
         </div>
@@ -128,7 +124,7 @@ function Sharing({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
       <div className="border-line space-y-3 border-t pt-5">
         <div className="bg-champagne-subtle text-ink rounded-lg px-4 py-3 text-sm">
           <span className="font-semibold">To let the family choose photos,</span> send each person their own
-          selection link from <span className="font-medium">Who is choosing</span> below. The links here only
+          selection link in <span className="font-medium">Album selection</span> (step 3). The links here only
           show photos.
         </div>
         <ul className="grid gap-3 sm:grid-cols-3">
@@ -716,40 +712,35 @@ function Downloads({ orderId }: { orderId: string }) {
   );
 }
 
+type StepId = "access" | "share" | "selection" | "picks";
+
 /**
- * The booking page's gallery tabs (S4, S5), one view each so related settings stay together:
- * - gallery: sharing the gallery and who is choosing photos
- * - access: how people get in, what they see and download, protection, selfie search
- * - insights: numbers, people found, downloads and reports
+ * The booking page's gallery work in the order a studio does it, as steps that open in place:
+ * 1. Access and protection: how people get in, what they see and download, selfie search
+ * 2. Sharing: publish the gallery, view-only and guest links, the QR poster
+ * 3. Album selection: the rules, who is choosing (personal links) and their progress
+ * 4. Picks and download: everyone's marks as counts, the Drive copy and reports
+ * Insights (numbers and people found) stay on their own tab.
  */
 export function StudioGalleryPanel({
   orderId,
   clientPhone,
   view,
+  focus,
 }: {
   orderId: string;
   clientPhone: string | null;
-  view: "gallery" | "selection" | "access" | "insights";
+  view: "gallery" | "insights";
+  /** A step to open first (from the address, e.g. a notification); otherwise the next step. */
+  focus?: string | null;
 }) {
   const can = useCan();
-  const gallery = useGallery(orderId, view === "selection");
+  const gallery = useGallery(orderId, view === "gallery");
   const picks = usePicks(orderId);
   if (!can("media.manage")) return null;
-  if (gallery.isPending) return <RowsSkeleton rows={3} />;
+  if (gallery.isPending) return <RowsSkeleton rows={4} />;
   if (gallery.isError) return <ErrorState error={gallery.error} onRetry={() => gallery.refetch()} />;
   const g = gallery.data;
-
-  if (view === "access")
-    return (
-      <Section
-        icon={ShieldCheck}
-        id="g-access"
-        title="Access and protection"
-        description="How clients open the gallery and what viewers and guests can do."
-      >
-        <Access g={g} orderId={orderId} />
-      </Section>
-    );
 
   if (view === "insights")
     return (
@@ -768,62 +759,126 @@ export function StudioGalleryPanel({
       </div>
     );
 
-  if (view === "selection")
-    return (
-      <div className="space-y-section">
-        <Section
-          icon={ListChecks}
-          id="g-progress"
-          title="Album selection"
-          description="The couple and family pick photos for the album with their own links. Their picks come together here."
-        >
-          <SelectionProgress g={g} picks={picks.data} />
-        </Section>
-        <Section
-          icon={Users}
-          id="g-selectors"
-          title="Who is choosing"
-          description="Each selector gets a personal link. Picks are merged for the album."
-        >
-          <Panel>
-            <SelectionRules g={g} orderId={orderId} />
-          </Panel>
-          <Selectors g={g} orderId={orderId} clientPhone={clientPhone} />
-        </Section>
-        <Section
-          icon={Images}
-          id="g-merged"
-          title="Everyone's picks"
-          description="How many photos each selector marked, and the selection as a download from Drive."
-        >
-          <MergedPicks
-            orderId={orderId}
-            picks={picks}
-            driveUrls={g.drive_export_urls}
-            canExport={can("media.manage")}
-          />
-        </Section>
-        <Section
-          icon={FileDown}
-          id="g-downloads"
-          title="Reports"
-          description="The selection as a report or spreadsheet, and who viewed the gallery."
-        >
-          <Downloads orderId={orderId} />
-        </Section>
-      </div>
-    );
+  return <GalleryFlow g={g} orderId={orderId} clientPhone={clientPhone} picks={picks} focus={focus} />;
+}
+
+function GalleryFlow({
+  g,
+  orderId,
+  clientPhone,
+  picks,
+  focus,
+}: {
+  g: S["GalleryOut"];
+  orderId: string;
+  clientPhone: string | null;
+  picks: ReturnType<typeof usePicks>;
+  focus?: string | null;
+}) {
+  const can = useCan();
+  const submitted = g.selectors.filter((x) => x.submitted_at).length;
+  const counts = picks.data ? pickCounts(picks.data) : null;
+  const done: Record<StepId, boolean> = {
+    access: g.access_mode !== "pin" || g.pin_set,
+    share: g.published,
+    selection: g.selectors.length > 0 && submitted === g.selectors.length,
+    picks: g.drive_export_urls.length > 0,
+  };
+  const order: StepId[] = ["access", "share", "selection", "picks"];
+  const next = order.find((id) => !done[id]) ?? "picks";
+  const first = order.includes(focus as StepId) ? (focus as StepId) : next;
+  const [open, setOpen] = useState<Set<StepId>>(() => new Set([first]));
+  const toggle = (id: StepId) =>
+    setOpen((cur) => {
+      const out = new Set(cur);
+      if (out.has(id)) out.delete(id);
+      else out.add(id);
+      return out;
+    });
+  const state = (id: StepId) => (done[id] ? "done" : id === next ? "next" : "waiting");
+
+  const downloads = g.client_downloads || g.guest_downloads ? "downloads on" : "downloads off";
+  const summaries: Record<StepId, string> = {
+    access: [
+      g.access_mode === "pin" ? (g.pin_set ? "PIN set" : "PIN not set yet") : "Album ID and shoot date",
+      g.watermark ? "watermarked" : "no watermark",
+      downloads,
+      g.ai_enabled ? "selfie search on" : "selfie search off",
+    ].join(", "),
+    share: g.published
+      ? `Shared, ${g.photo_count} photos. Links work until ${formatDate(g.expires_at)}.`
+      : `Not shared yet. ${g.photo_count} photos ready.`,
+    selection:
+      g.selectors.length === 0
+        ? "Nobody is choosing yet. Add the couple and family."
+        : `${submitted} of ${g.selectors.length} submitted` +
+          (g.selection_deadline ? `, closes ${formatDate(g.selection_deadline)}` : "") +
+          (g.pick_limit ? `, up to ${g.pick_limit} each` : ""),
+    picks: counts
+      ? `${counts.important} important, ${counts.selected} selected, ${counts.comments} with comments` +
+        (g.drive_export_urls.length ? ". Copied to Drive." : "")
+      : "Counts appear as soon as anyone starts choosing.",
+  };
 
   return (
-    <div className="space-y-section">
-      <Section
-        icon={Share2}
-        id="g-sharing"
+    <div className="space-y-3">
+      <FlowStep
+        id="access"
+        number={1}
+        title="Access and protection"
+        summary={summaries.access}
+        state={state("access")}
+        open={open.has("access")}
+        onToggle={() => toggle("access")}
+      >
+        <Access g={g} orderId={orderId} />
+      </FlowStep>
+      <FlowStep
+        id="gallery"
+        number={2}
         title="Sharing"
-        description="Share the gallery with the couple and send guests the link."
+        summary={summaries.share}
+        state={state("share")}
+        open={open.has("share")}
+        onToggle={() => toggle("share")}
       >
         <Sharing g={g} orderId={orderId} />
-      </Section>
+      </FlowStep>
+      <FlowStep
+        id="selection"
+        number={3}
+        title="Album selection"
+        summary={summaries.selection}
+        state={state("selection")}
+        open={open.has("selection")}
+        onToggle={() => toggle("selection")}
+      >
+        <SelectionProgress g={g} picks={picks.data} />
+        <Panel>
+          <SelectionRules g={g} orderId={orderId} />
+        </Panel>
+        <Selectors g={g} orderId={orderId} clientPhone={clientPhone} />
+      </FlowStep>
+      <FlowStep
+        id="picks"
+        number={4}
+        title="Picks and download"
+        summary={summaries.picks}
+        state={state("picks")}
+        open={open.has("picks")}
+        onToggle={() => toggle("picks")}
+      >
+        <MergedPicks
+          orderId={orderId}
+          picks={picks}
+          driveUrls={g.drive_export_urls}
+          canExport={can("media.manage")}
+        />
+        <div className="space-y-2">
+          <h4 className="text-ink text-subsection font-semibold">Reports</h4>
+          <Downloads orderId={orderId} />
+        </div>
+      </FlowStep>
     </div>
   );
 }

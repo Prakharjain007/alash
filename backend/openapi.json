@@ -4849,6 +4849,47 @@
         "title": "OrderUpdate",
         "type": "object"
       },
+      "OtherLink": {
+        "properties": {
+          "label": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "url": {
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "url"
+        ],
+        "title": "OtherLink",
+        "type": "object"
+      },
+      "OtherLinkOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "url"
+        ],
+        "title": "OtherLinkOut",
+        "type": "object"
+      },
       "OtherMark": {
         "properties": {
           "color": {
@@ -7184,8 +7225,13 @@
         "type": "object"
       },
       "QuotationReviseIn": {
-        "description": "A new version after the quote was sent. `refresh_from_booking` re-reads the functions,\ndates and venues from the booking (prices and items are kept).",
+        "description": "A new version after the quote was sent. `refresh_from_booking` re-reads the functions,\ndates and venues from the booking (prices and items are kept). With `keep_draft`, an unsent\ndraft is kept as its own version too (named by `note`) and editing continues in a copy.",
         "properties": {
+          "keep_draft": {
+            "default": false,
+            "title": "Keep Draft",
+            "type": "boolean"
+          },
           "note": {
             "anyOf": [
               {
@@ -8114,6 +8160,18 @@
       },
       "SocialLink": {
         "properties": {
+          "kind": {
+            "enum": [
+              "whatsapp",
+              "instagram",
+              "facebook",
+              "youtube",
+              "website",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -8124,6 +8182,7 @@
           }
         },
         "required": [
+          "kind",
           "label",
           "url"
         ],
@@ -8358,6 +8417,13 @@
             "title": "Onboarding Completed",
             "type": "boolean"
           },
+          "other_links": {
+            "items": {
+              "$ref": "#/components/schemas/OtherLinkOut"
+            },
+            "title": "Other Links",
+            "type": "array"
+          },
           "phone": {
             "anyOf": [
               {
@@ -8384,6 +8450,17 @@
             ],
             "title": "Website"
           },
+          "whatsapp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp"
+          },
           "youtube": {
             "anyOf": [
               {
@@ -8409,6 +8486,8 @@
           "instagram",
           "facebook",
           "youtube",
+          "whatsapp",
+          "other_links",
           "timezone",
           "onboarding_completed",
           "created_at"
@@ -8691,6 +8770,21 @@
             ],
             "title": "Name"
           },
+          "other_links": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OtherLink"
+                },
+                "maxItems": 5,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Links"
+          },
           "phone": {
             "anyOf": [
               {
@@ -8715,6 +8809,17 @@
               }
             ],
             "title": "Website"
+          },
+          "whatsapp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp"
           },
           "youtube": {
             "anyOf": [

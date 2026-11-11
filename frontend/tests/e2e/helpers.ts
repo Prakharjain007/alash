@@ -134,13 +134,24 @@ export async function createBooking(page: Page, client: string, date = "2026-12-
 }
 
 /** Opens a tab on the booking page (Functions, Photos, Gallery, Money). */
+const GALLERY_STEPS = { Access: "Access and protection", Gallery: "Sharing", Selection: "Album selection" };
+
+/** Opens a booking tab. Access, Gallery (sharing) and Selection are steps of the Gallery tab. */
 export async function openBookingTab(
   page: Page,
   name: "Functions" | "Photos" | "Gallery" | "Selection" | "Access" | "Insights" | "Money",
 ) {
-  await page
-    .getByRole("navigation", { name: "Booking sections" })
-    .getByRole("link", { name, exact: true })
-    .click();
-  if (name !== "Functions") await expect(page).toHaveURL(new RegExp(`tab=${name.toLowerCase()}`));
+  const step = name in GALLERY_STEPS ? GALLERY_STEPS[name as keyof typeof GALLERY_STEPS] : null;
+  const tab = step ? "Gallery" : name;
+  if (!step || !/tab=gallery/.test(page.url())) {
+    await page
+      .getByRole("navigation", { name: "Booking sections" })
+      .getByRole("link", { name: tab, exact: true })
+      .click();
+    if (tab !== "Functions") await expect(page).toHaveURL(new RegExp(`tab=${tab.toLowerCase()}`));
+  }
+  if (step) {
+    const header = page.getByRole("button", { name: step, exact: true });
+    if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
+  }
 }
