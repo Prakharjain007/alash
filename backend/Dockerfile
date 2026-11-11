@@ -4,6 +4,8 @@
 #   Migrate: docker run IMAGE uv run alembic upgrade head
 FROM python:3.14-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
+# The runtime user has no home directory, so uv must not try to create a cache there
+ENV UV_NO_CACHE=1
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
 WORKDIR /app
 
