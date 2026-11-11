@@ -14,7 +14,7 @@ router = APIRouter(prefix="/subscription", tags=["subscription"])
 webhook_router = APIRouter(
     prefix="/webhooks",
     tags=["webhooks"],
-    dependencies=[Depends(rate_limit.limit_by_ip("webhook", limit=600, window_seconds=60))],
+    dependencies=[Depends(rate_limit.ceiling_by_ip("webhook", limit=600, window_seconds=60))],
 )
 
 

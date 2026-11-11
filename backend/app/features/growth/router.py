@@ -20,7 +20,7 @@ from app.features.studios.dependencies import CurrentStudio
 router = APIRouter(tags=["crm and growth"])
 public_router = APIRouter(
     tags=["public"],
-    dependencies=[Depends(rate_limit.limit_by_ip("public-portfolio", limit=300, window_seconds=600))],
+    dependencies=[Depends(rate_limit.ceiling_by_ip("public-portfolio", limit=300, window_seconds=600))],
 )
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

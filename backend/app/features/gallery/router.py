@@ -16,7 +16,7 @@ public_router = APIRouter(
     prefix="/g",
     tags=["public gallery"],
     # per-IP ceiling; generous because a whole venue can share one IP
-    dependencies=[Depends(rate_limit.limit_by_ip("public-gallery", limit=3000, window_seconds=600))],
+    dependencies=[Depends(rate_limit.ceiling_by_ip("public-gallery", limit=3000, window_seconds=600))],
 )
 
 

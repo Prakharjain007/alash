@@ -59,3 +59,7 @@ Thumbs.db
 # Test output
 **/test-results/
 **/playwright-report/
+
+# Copies of installed skills for other AI tools (Claude Code uses .claude/skills)
+.agents/
+.adal/

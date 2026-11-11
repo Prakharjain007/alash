@@ -22,7 +22,7 @@ router = APIRouter(
     prefix="/guest",
     tags=["guest"],
     # per-IP ceiling; generous because a whole venue can share one IP
-    dependencies=[Depends(rate_limit.limit_by_ip("public-guest", limit=2000, window_seconds=600))],
+    dependencies=[Depends(rate_limit.ceiling_by_ip("public-guest", limit=2000, window_seconds=600))],
 )
 studio_router = APIRouter(prefix="/galleries", tags=["galleries"])
 

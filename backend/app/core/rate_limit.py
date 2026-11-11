@@ -111,6 +111,30 @@ def limit_by_ip(scope: str, *, limit: int, window_seconds: int) -> Callable[[Req
     return dependency
 
 
+# Coarse per-IP ceilings on whole public routers live in process memory: no database round trip on
+# every gallery request (the 4G path). Each API process counts on its own, which is fine for a
+# ceiling; limits that must hold across processes (logins, OTPs, wrong codes) use `hit`.
+_LOCAL: dict[tuple[str, int], int] = {}
+
+
+def ceiling_by_ip(scope: str, *, limit: int, window_seconds: int) -> Callable[[Request], Awaitable[None]]:
+    """Dependency factory: an in-memory per-IP request ceiling for a public router."""
+
+    async def dependency(request: Request) -> None:
+        if not get_settings().rate_limit_enabled:
+            return
+        now, window_start = _window(window_seconds)
+        if len(_LOCAL) > 50_000:  # drop finished windows so memory stays bounded
+            for key in [k for k in _LOCAL if k[1] < window_start]:
+                del _LOCAL[key]
+        key = (f"{scope}:{client_ip(request)}", window_start)
+        _LOCAL[key] = _LOCAL.get(key, 0) + 1
+        if _LOCAL[key] > limit:
+            raise RateLimitedError(retry_after_seconds=window_start + window_seconds - now)
+
+    return dependency
+
+
 async def purge_expired(older_than_seconds: int = 86_400) -> int:
     cutoff = int(datetime.now(UTC).timestamp()) - older_than_seconds
     async with get_engine().begin() as conn:
