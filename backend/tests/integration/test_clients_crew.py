@@ -10,7 +10,7 @@ from tests.helpers import (
 
 async def test_client_crud_search_and_pagination(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
-    for name in ("Priya Sharma", "Anita Verma", "Priyanka Rao"):
+    for name in ("Priya Sharma", "Anita Verma", "Priya Verma")  # orders the same in every collation:
         await create_client_record(owner, name)
     page = (await owner.get("/api/v1/clients", params={"q": "priya", "limit": 1})).json()
     assert page["total"] == 2 and len(page["items"]) == 1 and page["items"][0]["full_name"] == "Priya Sharma"
