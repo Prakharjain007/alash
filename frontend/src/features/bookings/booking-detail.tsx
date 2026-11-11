@@ -50,7 +50,7 @@ import { CrewPickerDialog } from "./crew-picker-dialog";
 import { FunctionDialog } from "./function-dialog";
 import { StatusBadge } from "./parts";
 
-type Tab = "functions" | "quotation" | "photos" | "gallery" | "access" | "insights" | "money";
+type Tab = "functions" | "quotation" | "photos" | "gallery" | "selection" | "access" | "insights" | "money";
 
 function crewMessage(booking: S["OrderOut"], fn: S["FunctionOut"]): string {
   const when = [formatDate(fn.event_date), formatTime(fn.start_time)].filter(Boolean).join(", ");
@@ -192,6 +192,13 @@ export function BookingDetail({ id }: { id: string }) {
       tab: "gallery" as const,
       href: `${base}?tab=gallery`,
       label: "Gallery",
+      match: "query" as const,
+      show: can("media.manage"),
+    },
+    {
+      tab: "selection" as const,
+      href: `${base}?tab=selection`,
+      label: "Selection",
       match: "query" as const,
       show: can("media.manage"),
     },
@@ -451,9 +458,18 @@ export function BookingDetail({ id }: { id: string }) {
         {tab === "gallery" ? (
           <section aria-labelledby="gallery">
             <h2 id="gallery" className="sr-only">
-              Gallery and selection
+              Gallery
             </h2>
             <StudioGalleryPanel view="gallery" orderId={booking.id} clientPhone={booking.client.phone} />
+          </section>
+        ) : null}
+
+        {tab === "selection" ? (
+          <section aria-labelledby="selection">
+            <h2 id="selection" className="sr-only">
+              Album selection
+            </h2>
+            <StudioGalleryPanel view="selection" orderId={booking.id} clientPhone={booking.client.phone} />
           </section>
         ) : null}
 

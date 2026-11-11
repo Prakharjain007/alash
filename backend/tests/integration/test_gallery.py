@@ -180,3 +180,72 @@ async def test_couple_link_uses_the_couples_own_number(make_client: ClientFactor
     await owner.patch(f"/api/v1/bookings/{booking['id']}", json={"couple_phone": "9876500002"})
     gallery = (await owner.get(f"/api/v1/galleries/orders/{booking['id']}")).json()
     assert next(s for s in gallery["selectors"] if s["is_primary"])["phone"] == "+919876500002"
+
+
+async def test_two_selectors_merge_reopen_and_deadline(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    gallery, photos = await _gallery_with_photos(owner)
+    order = gallery["order_id"]
+    code = gallery["code"]
+    with_sister = (
+        await owner.post(
+            f"/api/v1/galleries/orders/{order}/selectors",
+            json={"name": "Sister", "phone": "9811122233", "pick_limit": 1},
+        )
+    ).json()
+    sister = next(s for s in with_sister["selectors"] if s["name"] == "Sister")
+    couple = next(s for s in with_sister["selectors"] if s["is_primary"])
+
+    async def open_as(selector: dict) -> Api:  # type: ignore[type-arg]
+        token = parse_qs(urlparse(selector["link"]).query)["s"][0]
+        c = await make_client()
+        r = await c.post(f"/api/v1/g/{code}/access", json={"pin": "2468", "selector_token": token})
+        assert r.status_code == 204, r.text
+        return c
+
+    a, b = await open_as(couple), await open_as(sister)
+    ids = [p["id"] for p in photos]
+    assert (await a.put(f"/api/v1/g/{code}/picks/{ids[0]}", json={"mark": "selected"})).status_code == 200
+    assert (
+        await a.put(f"/api/v1/g/{code}/picks/{ids[1]}", json={"mark": "important", "comment": "Cover"})
+    ).status_code == 200
+    assert (await b.put(f"/api/v1/g/{code}/picks/{ids[0]}", json={"mark": "selected"})).status_code == 200
+    # the sister's own limit (1) applies, not the gallery's (2)
+    over = await b.put(f"/api/v1/g/{code}/picks/{ids[2]}", json={"mark": "selected"})
+    assert over.status_code == 409 and over.json()["error"]["code"] == "pick_limit"
+
+    merged = {m["photo_id"]: m for m in (await owner.get(f"/api/v1/galleries/orders/{order}/picks")).json()}
+    assert {p["selector_name"] for p in merged[ids[0]]["picks"]} == {couple["name"], "Sister"}
+    cover = next(p for p in merged[ids[1]]["picks"] if p["selector_name"] == couple["name"])
+    assert cover["mark"] == "important" and cover["comment"] == "Cover"
+
+    # submit, then the studio reopens it for one more change
+    assert (await b.post(f"/api/v1/g/{code}/submit")).json()["submitted"] is True
+    assert (await b.put(f"/api/v1/g/{code}/picks/{ids[0]}", json={"mark": None})).status_code == 409
+    await owner.put(
+        f"/api/v1/galleries/orders/{order}/selectors/{sister['id']}",
+        params={"reopen": True},
+        json={"name": "Sister", "phone": "9811122233", "pick_limit": 1},
+    )
+    assert (await b.put(f"/api/v1/g/{code}/picks/{ids[0]}", json={"mark": None})).status_code == 200
+
+    # a new link locks out the old one
+    reset = (await owner.post(f"/api/v1/galleries/orders/{order}/selectors/{sister['id']}/reset-link")).json()
+    new_sister = next(s for s in reset["selectors"] if s["id"] == sister["id"])
+    assert new_sister["link"] != sister["link"]
+    old = await make_client()
+    old_token = parse_qs(urlparse(sister["link"]).query)["s"][0]
+    assert (
+        await old.post(f"/api/v1/g/{code}/access", json={"pin": "2468", "selector_token": old_token})
+    ).status_code in (401, 403, 404)
+
+    # past the deadline nobody can change picks
+    await owner.patch(
+        f"/api/v1/galleries/orders/{order}", json={"selection_deadline": "2020-01-01T00:00:00Z"}
+    )
+    assert (await a.get(f"/api/v1/g/{code}")).json()["selection_open"] is False
+    assert (await a.put(f"/api/v1/g/{code}/picks/{ids[2]}", json={"mark": "selected"})).status_code == 409
+
+    # no Drive connected: export reports what it couldn't copy instead of failing
+    export = (await owner.post(f"/api/v1/galleries/orders/{order}/export")).json()
+    assert export["queued"] == 0 and export["skipped_not_in_drive"] >= 1

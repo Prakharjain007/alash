@@ -134,7 +134,7 @@ export async function createBooking(page: Page, client: string, date = "2026-12-
 /** Opens a tab on the booking page (Functions, Photos, Gallery, Money). */
 export async function openBookingTab(
   page: Page,
-  name: "Functions" | "Photos" | "Gallery" | "Access" | "Insights" | "Money",
+  name: "Functions" | "Photos" | "Gallery" | "Selection" | "Access" | "Insights" | "Money",
 ) {
   await page
     .getByRole("navigation", { name: "Booking sections" })

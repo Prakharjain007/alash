@@ -2,9 +2,18 @@
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
+
+
+class Attention(BaseModel):
+    """Things the platform owner should act on; each links to a Studios filter."""
+
+    trials_ending: int  # trial ends within 7 days: follow up to convert
+    past_due: int  # renewal payment failed
+    drive_issue: int  # a studio Drive connection expired or was revoked: uploads can't reach Drive
+    webhooks_failed_7d: int  # Razorpay events that couldn't be applied
 
 
 class Overview(BaseModel):
@@ -12,24 +21,56 @@ class Overview(BaseModel):
     paying: int
     trialing: int
     suspended: int
-    photos: int
-    faces: int
-    guests: int
-    messages_30d: int
+    new_30d: int
+    active_30d: int  # studios with any studio action in the last 30 days
     revenue_30d_paise: int
+    attention: Attention
+
+
+StudioFilter = Literal["trial", "trial_ending", "paying", "past_due", "suspended", "drive_issue"]
 
 
 class StudioRow(BaseModel):
     id: uuid.UUID
     name: str
+    city: str | None
+    owner_name: str | None
     owner_email: str | None
     plan: str
     status: str
     trial_ends_at: datetime | None
+    current_period_end: datetime | None
     ai_credits: int
     photos: int
     suspended: bool
+    drive_issue: bool
+    last_active_at: datetime | None
     created_at: datetime
+
+
+class DriveAccount(BaseModel):
+    email: str | None
+    status: str
+    is_default: bool
+
+
+class StudioUsage(BaseModel):
+    team: int
+    bookings: int
+    upcoming_functions: int
+    live_galleries: int
+    guests: int
+    storage_gb_estimate: float
+
+
+class StudioDetail(BaseModel):
+    studio: StudioRow
+    owner_phone: str | None
+    studio_phone: str | None
+    studio_email: str | None
+    usage: StudioUsage
+    drives: list[DriveAccount]
+    recent: list[AuditRow]
 
 
 class StudioPatch(BaseModel):
@@ -77,15 +118,7 @@ class RefundIn(BaseModel):
     amount_paise: Annotated[int, Field(gt=0)]
 
 
-class UsageDay(BaseModel):
-    day: str
-    photos: int
-    faces: int
-    messages: int
-
-
 class Usage(BaseModel):
-    days: list[UsageDay]
     photos_total: int
     storage_gb_estimate: float
     monthly_cost_estimate_paise: int
@@ -96,6 +129,11 @@ class AuditRow(BaseModel):
     when: datetime
     action: str
     studio_id: uuid.UUID | None
+    studio_name: str | None
     actor_user_id: uuid.UUID | None
+    actor_email: str | None
     entity_type: str | None
     data: dict[str, Any]
+
+
+StudioDetail.model_rebuild()

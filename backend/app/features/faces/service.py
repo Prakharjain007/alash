@@ -315,6 +315,34 @@ async def recluster(db: AsyncSession, order_id: uuid.UUID) -> None:
     _INDEX.pop(str(order_id), None)
 
 
+# Face stamp (count, newest) each event was last grouped at, per process. Grouping is idempotent
+# (names are kept), so another process redoing it once after a restart is harmless.
+_GROUPED: dict[str, tuple[int, datetime | None]] = {}
+
+
+async def ensure_groups(db: AsyncSession, order_id: uuid.UUID) -> None:
+    """Regroups an event's people when faces were added since the last grouping, so guest search
+    always gets the group boost (dark and side-angle shots found through clearer photos of the
+    same person), without the studio having to open the People view first."""
+    model = get_engine().name
+    count, newest = (
+        await db.execute(
+            select(func.count(), func.max(Face.created_at)).where(
+                Face.order_id == order_id, Face.model == model, Face.matchable.is_(True)
+            )
+        )
+    ).one()
+    stamp = (int(count), newest)
+    if count < 2 or _GROUPED.get(str(order_id)) == stamp:
+        return
+    # one regroup per event at a time; a search that can't get the lock uses the current groups
+    locked = await db.scalar(select(func.pg_try_advisory_xact_lock(func.hashtext(f"faces:group:{order_id}"))))
+    if not locked:
+        return
+    await recluster(db, order_id)  # commits, which releases the lock
+    _GROUPED[str(order_id)] = stamp
+
+
 async def guest_photo_ids(db: AsyncSession, guest_id: uuid.UUID) -> set[uuid.UUID]:
     rows = await db.scalars(
         select(GuestMatch.photo_id).where(
@@ -346,6 +374,7 @@ async def match_selfies(db: AsyncSession, guest: Guest, order_id: uuid.UUID, sel
             "We couldn't see a face in the selfie. Try again in good light, facing the camera.",
             code="no_face",
         )
+    await ensure_groups(db, order_id)
     found = await _store_matches(db, guest, order_id, queries)
     queries.clear()
     return found

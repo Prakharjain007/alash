@@ -11,11 +11,13 @@ from app.core.errors import NotFoundError, UnprocessableError
 from app.features.admin import schemas
 from app.features.audit.models import AuditLog
 from app.features.auth.models import User
+from app.features.bookings.models import EventFunction, Order, OrderStatus
 from app.features.faces.models import Face, Guest
-from app.features.media.models import Photo
+from app.features.gallery.models import Gallery
+from app.features.media.models import DriveConnection, DriveStatus, Photo
 from app.features.notifications.models import MessageLog
-from app.features.studios.models import Membership, Studio
-from app.features.subscriptions.models import AiPack, Plan, PlatformPayment, Subscription
+from app.features.studios.models import Membership, MembershipStatus, Studio
+from app.features.subscriptions.models import AiPack, PaymentEvent, Plan, PlatformPayment, Subscription
 from app.features.subscriptions.service import ensure
 from app.integrations import razorpay_client
 
@@ -35,7 +37,8 @@ async def _count(db: AsyncSession, model: Any, *where: Any) -> int:
 
 
 async def overview(db: AsyncSession) -> schemas.Overview:
-    since = _now() - timedelta(days=30)
+    now = _now()
+    since = now - timedelta(days=30)
     revenue = await db.scalar(
         select(
             func.coalesce(func.sum(PlatformPayment.amount_paise - PlatformPayment.refunded_paise), 0)
@@ -44,49 +47,226 @@ async def overview(db: AsyncSession) -> schemas.Overview:
             PlatformPayment.captured_at >= since,
         )
     )
+    active = await db.scalar(
+        select(func.count(func.distinct(AuditLog.studio_id))).where(
+            AuditLog.studio_id.is_not(None), AuditLog.created_at >= since
+        )
+    )
     return schemas.Overview(
         studios=await _count(db, Studio),
         paying=await _count(db, Subscription, Subscription.status == "active"),
         trialing=await _count(db, Subscription, Subscription.status == "trialing"),
         suspended=await _count(db, Studio, Studio.suspended_at.is_not(None)),
-        photos=await _count(db, Photo),
-        faces=await _count(db, Face),
-        guests=await _count(db, Guest),
-        messages_30d=await _count(db, MessageLog, MessageLog.created_at >= since),
+        new_30d=await _count(db, Studio, Studio.created_at >= since),
+        active_30d=int(active or 0),
         revenue_30d_paise=int(revenue or 0),
+        attention=schemas.Attention(
+            trials_ending=await _count(db, Subscription, *_trial_ending(now)),
+            past_due=await _count(db, Subscription, Subscription.status == "past_due"),
+            drive_issue=int(
+                await db.scalar(
+                    select(func.count(func.distinct(DriveConnection.studio_id))).where(
+                        DriveConnection.status == DriveStatus.ERROR
+                    )
+                )
+                or 0
+            ),
+            webhooks_failed_7d=await _count(
+                db,
+                PaymentEvent,
+                PaymentEvent.error.is_not(None),
+                PaymentEvent.created_at >= now - timedelta(days=7),
+            ),
+        ),
     )
 
 
+def _trial_ending(now: datetime) -> tuple[Any, ...]:
+    return (
+        Subscription.status == "trialing",
+        Subscription.trial_ends_at >= now,
+        Subscription.trial_ends_at < now + timedelta(days=7),
+    )
+
+
+async def _rows(db: AsyncSession, studios: list[Studio]) -> list[schemas.StudioRow]:
+    """Rows for many studios with a fixed number of queries (no per-studio round trips)."""
+    if not studios:
+        return []
+    ids = [s.id for s in studios]
+    subs = {}
+    for studio in studios:
+        subs[studio.id] = await ensure(db, studio)  # creates a missing trial subscription
+    plans = {p.id: p.name for p in await db.scalars(select(Plan))}
+    owners = {
+        sid: (name, email)
+        for sid, name, email in await db.execute(
+            select(Membership.studio_id, User.full_name, User.email)
+            .join(User, User.id == Membership.user_id)
+            .where(Membership.studio_id.in_(ids), Membership.role == "owner")
+        )
+    }
+    photos = dict(
+        (
+            await db.execute(
+                select(Photo.studio_id, func.count())
+                .where(Photo.studio_id.in_(ids))
+                .group_by(Photo.studio_id)
+            )
+        )
+        .tuples()
+        .all()
+    )
+    last_active = dict(
+        (
+            await db.execute(
+                select(AuditLog.studio_id, func.max(AuditLog.created_at))
+                .where(AuditLog.studio_id.in_(ids))
+                .group_by(AuditLog.studio_id)
+            )
+        )
+        .tuples()
+        .all()
+    )
+    drive_issue = set(
+        await db.scalars(
+            select(DriveConnection.studio_id).where(
+                DriveConnection.studio_id.in_(ids), DriveConnection.status == DriveStatus.ERROR
+            )
+        )
+    )
+    out = []
+    for studio in studios:
+        sub = subs[studio.id]
+        owner_name, owner_email = owners.get(studio.id, (None, None))
+        out.append(
+            schemas.StudioRow(
+                id=studio.id,
+                name=studio.name,
+                city=studio.city,
+                owner_name=owner_name,
+                owner_email=owner_email,
+                plan=plans.get(sub.plan_id, ""),
+                status=sub.status,
+                trial_ends_at=sub.trial_ends_at,
+                current_period_end=sub.current_period_end,
+                ai_credits=sub.ai_credits,
+                photos=int(photos.get(studio.id, 0)),
+                suspended=studio.suspended_at is not None,
+                drive_issue=studio.id in drive_issue,
+                last_active_at=last_active.get(studio.id),
+                created_at=studio.created_at,
+            )
+        )
+    return out
+
+
 async def _studio_row(db: AsyncSession, studio: Studio) -> schemas.StudioRow:
-    sub = await ensure(db, studio)
-    plan = await db.get_one(Plan, sub.plan_id)
-    owner = await db.scalar(
-        select(User.email)
+    return (await _rows(db, [studio]))[0]
+
+
+async def list_studios(
+    db: AsyncSession, q: str | None, show: schemas.StudioFilter | None = None
+) -> list[schemas.StudioRow]:
+    query = (
+        select(Studio)
+        .outerjoin(Subscription, Subscription.studio_id == Studio.id)
+        .order_by(Studio.created_at.desc())
+        .limit(200)
+    )
+    if q:
+        term = f"%{q.replace('%', '').replace('_', '')}%"
+        owner_match = (
+            select(Membership.studio_id)
+            .join(User, User.id == Membership.user_id)
+            .where(Membership.role == "owner", User.email.ilike(term))
+        )
+        query = query.where(Studio.name.ilike(term) | Studio.city.ilike(term) | Studio.id.in_(owner_match))
+    now = _now()
+    if show == "trial":
+        query = query.where(Subscription.status == "trialing")
+    elif show == "trial_ending":
+        query = query.where(*_trial_ending(now))
+    elif show == "paying":
+        query = query.where(Subscription.status == "active")
+    elif show == "past_due":
+        query = query.where(Subscription.status == "past_due")
+    elif show == "suspended":
+        query = query.where(Studio.suspended_at.is_not(None))
+    elif show == "drive_issue":
+        query = query.where(
+            Studio.id.in_(
+                select(DriveConnection.studio_id).where(DriveConnection.status == DriveStatus.ERROR)
+            )
+        )
+    rows = await _rows(db, list(await db.scalars(query)))
+    await db.commit()  # `ensure` may have created a missing trial subscription
+    return rows
+
+
+async def studio_detail(db: AsyncSession, studio_id: uuid.UUID) -> schemas.StudioDetail:
+    studio = await db.get(Studio, studio_id)
+    if studio is None:
+        raise NotFoundError("Studio not found.")
+    row = await _studio_row(db, studio)
+    await db.commit()
+    now = _now()
+    owner_phone = await db.scalar(
+        select(User.phone)
         .join(Membership, Membership.user_id == User.id)
         .where(Membership.studio_id == studio.id, Membership.role == "owner")
         .limit(1)
     )
-    return schemas.StudioRow(
-        id=studio.id,
-        name=studio.name,
-        owner_email=owner,
-        plan=plan.name,
-        status=sub.status,
-        trial_ends_at=sub.trial_ends_at,
-        ai_credits=sub.ai_credits,
-        photos=await _count(db, Photo, Photo.studio_id == studio.id),
-        suspended=studio.suspended_at is not None,
-        created_at=studio.created_at,
+    drives = await db.scalars(
+        select(DriveConnection)
+        .where(DriveConnection.studio_id == studio.id)
+        .order_by(DriveConnection.is_default.desc())
     )
-
-
-async def list_studios(db: AsyncSession, q: str | None) -> list[schemas.StudioRow]:
-    query = select(Studio).order_by(Studio.created_at.desc()).limit(200)
-    if q:
-        query = query.where(Studio.name.ilike(f"%{q.replace('%', '').replace('_', '')}%"))
-    rows = [await _studio_row(db, studio) for studio in await db.scalars(query)]
-    await db.commit()  # `ensure` may have created a missing trial subscription
-    return rows
+    return schemas.StudioDetail(
+        studio=row,
+        owner_phone=owner_phone,
+        studio_phone=studio.phone,
+        studio_email=studio.email,
+        usage=schemas.StudioUsage(
+            team=await _count(
+                db,
+                Membership,
+                Membership.studio_id == studio.id,
+                Membership.status == MembershipStatus.ACTIVE,
+            ),
+            bookings=await _count(
+                db, Order, Order.studio_id == studio.id, Order.status != OrderStatus.CANCELLED
+            ),
+            upcoming_functions=await _count(
+                db,
+                EventFunction,
+                EventFunction.studio_id == studio.id,
+                EventFunction.event_date >= now.date(),
+            ),
+            live_galleries=await _count(
+                db,
+                Gallery,
+                Gallery.studio_id == studio.id,
+                Gallery.published.is_(True),
+                Gallery.expires_at > now,
+            ),
+            guests=int(
+                await db.scalar(
+                    select(func.count())
+                    .select_from(Guest)
+                    .join(Gallery, Gallery.id == Guest.gallery_id)
+                    .where(Gallery.studio_id == studio.id)
+                )
+                or 0
+            ),
+            storage_gb_estimate=round(row.photos * COST_WEB_COPY_MB / 1024, 2),
+        ),
+        drives=[
+            schemas.DriveAccount(email=d.google_email, status=d.status, is_default=d.is_default)
+            for d in drives
+        ],
+        recent=(await audit_log(db, studio.id, None))[:10],
+    )
 
 
 async def update_studio(
@@ -211,18 +391,8 @@ async def refund(
     return _payment_row(payment, studio_name or "")
 
 
-async def usage(db: AsyncSession, days: int) -> schemas.Usage:
-    since = _now() - timedelta(days=days)
+async def usage(db: AsyncSession) -> schemas.Usage:
 
-    async def per_day(column: Any, *where: Any) -> dict[str, int]:
-        day = func.date_trunc("day", column)
-        rows = await db.execute(select(day, func.count()).where(column >= since, *where).group_by(day))
-        return {d.date().isoformat(): int(n) for d, n in rows}
-
-    photos_by_day = await per_day(Photo.created_at)
-    faces_by_day = await per_day(Face.created_at)
-    messages_by_day = await per_day(MessageLog.created_at, MessageLog.status == "sent")
-    all_days = sorted(set(photos_by_day) | set(faces_by_day) | set(messages_by_day))
     photos_total = await _count(db, Photo, Photo.display_key.is_not(None))
     storage_gb = round(photos_total * COST_WEB_COPY_MB / 1024, 2)
     month_ago = _now() - timedelta(days=30)
@@ -236,15 +406,6 @@ async def usage(db: AsyncSession, days: int) -> schemas.Usage:
         "face_cpu": faces_30 * COST_FACE_CPU_PAISE_PER_1000 // 1000,
     }
     return schemas.Usage(
-        days=[
-            schemas.UsageDay(
-                day=d,
-                photos=photos_by_day.get(d, 0),
-                faces=faces_by_day.get(d, 0),
-                messages=messages_by_day.get(d, 0),
-            )
-            for d in all_days
-        ],
         photos_total=photos_total,
         storage_gb_estimate=storage_gb,
         monthly_cost_estimate_paise=sum(breakdown.values()),
@@ -253,21 +414,33 @@ async def usage(db: AsyncSession, days: int) -> schemas.Usage:
 
 
 async def audit_log(
-    db: AsyncSession, studio_id: uuid.UUID | None, action: str | None
+    db: AsyncSession, studio_id: uuid.UUID | None, action: str | None, sign_ins: bool = False
 ) -> list[schemas.AuditRow]:
-    query = select(AuditLog).order_by(AuditLog.created_at.desc()).limit(300)
+    """Newest first, with the studio and the person who acted. Sign-ins and sign-outs are routine,
+    so they are left out unless asked for (or searched for by action)."""
+    query = (
+        select(AuditLog, Studio.name, User.email)
+        .outerjoin(Studio, Studio.id == AuditLog.studio_id)
+        .outerjoin(User, User.id == AuditLog.actor_user_id)
+        .order_by(AuditLog.created_at.desc())
+        .limit(300)
+    )
     if studio_id:
         query = query.where(AuditLog.studio_id == studio_id)
     if action:
         query = query.where(AuditLog.action.startswith(action))
+    elif not sign_ins:
+        query = query.where(AuditLog.action.not_in(("auth.login", "auth.logout")))
     return [
         schemas.AuditRow(
             when=a.created_at,
             action=a.action,
             studio_id=a.studio_id,
+            studio_name=studio_name,
             actor_user_id=a.actor_user_id,
+            actor_email=email,
             entity_type=a.entity_type,
             data=a.data,
         )
-        for a in await db.scalars(query)
+        for a, studio_name, email in (await db.execute(query)).all()
     ]

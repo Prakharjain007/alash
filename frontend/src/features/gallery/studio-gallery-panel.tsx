@@ -7,7 +7,9 @@ import {
   Download,
   Eye,
   FileDown,
+  Images,
   KeyRound,
+  ListChecks,
   MessageCircle,
   RefreshCw,
   ScanFace,
@@ -40,6 +42,7 @@ import { cn } from "@/lib/utils";
 import { PhoneInput } from "@/components/shared/phone-input";
 
 import { galleryKeys, THEMES, useGallery, useInsights, usePeople, useUpdateGallery } from "./api";
+import { MergedPicks, SelectionProgress, usePicks } from "./selection-panel";
 
 function copy(text: string, what: string) {
   void navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`));
@@ -761,10 +764,11 @@ export function StudioGalleryPanel({
 }: {
   orderId: string;
   clientPhone: string | null;
-  view: "gallery" | "access" | "insights";
+  view: "gallery" | "selection" | "access" | "insights";
 }) {
   const can = useCan();
-  const gallery = useGallery(orderId);
+  const gallery = useGallery(orderId, view === "selection");
+  const picks = usePicks(orderId);
   if (!can("media.manage")) return null;
   if (gallery.isPending) return <RowsSkeleton rows={3} />;
   if (gallery.isError) return <ErrorState error={gallery.error} onRetry={() => gallery.refetch()} />;
@@ -796,11 +800,44 @@ export function StudioGalleryPanel({
         <Section icon={ScanFace} id="g-people" title="People" description="Faces found across the photos.">
           <People orderId={orderId} enabled={g.ai_enabled} />
         </Section>
+      </div>
+    );
+
+  if (view === "selection")
+    return (
+      <div className="space-y-section">
+        <Section
+          icon={ListChecks}
+          id="g-progress"
+          title="Album selection"
+          description="The couple and family pick photos for the album with their own links. Their picks come together here."
+        >
+          <SelectionProgress g={g} picks={picks.data} />
+        </Section>
+        <Section
+          icon={Users}
+          id="g-selectors"
+          title="Who is choosing"
+          description="Each selector gets a personal link. Picks are merged for the album."
+        >
+          <Panel>
+            <SelectionRules g={g} orderId={orderId} />
+          </Panel>
+          <Selectors g={g} orderId={orderId} clientPhone={clientPhone} />
+        </Section>
+        <Section
+          icon={Images}
+          id="g-merged"
+          title="Everyone's picks"
+          description="Each photo with every selector's mark and comment, for building the album."
+        >
+          <MergedPicks orderId={orderId} picks={picks} />
+        </Section>
         <Section
           icon={FileDown}
           id="g-downloads"
-          title="Downloads and reports"
-          description="Selections and views as files, and selected originals to Drive."
+          title="Files and Drive export"
+          description="The selection as a report or spreadsheet, and the selected originals copied to Drive."
         >
           <Downloads orderId={orderId} />
         </Section>
@@ -816,17 +853,6 @@ export function StudioGalleryPanel({
         description="Share the gallery with the couple and send guests the link."
       >
         <Sharing g={g} orderId={orderId} />
-      </Section>
-      <Section
-        icon={Users}
-        id="g-selectors"
-        title="Who is choosing"
-        description="Each selector gets a personal link. Picks are merged for the album."
-      >
-        <Panel>
-          <SelectionRules g={g} orderId={orderId} />
-        </Panel>
-        <Selectors g={g} orderId={orderId} clientPhone={clientPhone} />
       </Section>
     </div>
   );

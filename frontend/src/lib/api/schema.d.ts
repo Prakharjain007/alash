@@ -132,7 +132,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Studio Detail */
+        get: operations["admin_studio_detail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2654,10 +2655,26 @@ export interface components {
              */
             studio_id: string;
         };
+        /**
+         * Attention
+         * @description Things the platform owner should act on; each links to a Studios filter.
+         */
+        Attention: {
+            /** Drive Issue */
+            drive_issue: number;
+            /** Past Due */
+            past_due: number;
+            /** Trials Ending */
+            trials_ending: number;
+            /** Webhooks Failed 7D */
+            webhooks_failed_7d: number;
+        };
         /** AuditRow */
         AuditRow: {
             /** Action */
             action: string;
+            /** Actor Email */
+            actor_email: string | null;
             /** Actor User Id */
             actor_user_id: string | null;
             /** Data */
@@ -2668,6 +2685,8 @@ export interface components {
             entity_type: string | null;
             /** Studio Id */
             studio_id: string | null;
+            /** Studio Name */
+            studio_name: string | null;
             /**
              * When
              * Format: date-time
@@ -2984,6 +3003,15 @@ export interface components {
         DownloadOut: {
             /** Url */
             url: string;
+        };
+        /** DriveAccount */
+        DriveAccount: {
+            /** Email */
+            email: string | null;
+            /** Is Default */
+            is_default: boolean;
+            /** Status */
+            status: string;
         };
         /** DriveAccountOut */
         DriveAccountOut: {
@@ -4194,16 +4222,13 @@ export interface components {
         };
         /** Overview */
         Overview: {
-            /** Faces */
-            faces: number;
-            /** Guests */
-            guests: number;
-            /** Messages 30D */
-            messages_30d: number;
+            /** Active 30D */
+            active_30d: number;
+            attention: components["schemas"]["Attention"];
+            /** New 30D */
+            new_30d: number;
             /** Paying */
             paying: number;
-            /** Photos */
-            photos: number;
             /** Revenue 30D Paise */
             revenue_30d_paise: number;
             /** Studios */
@@ -5144,6 +5169,21 @@ export interface components {
             /** Referral Code */
             referral_code?: string | null;
         };
+        /** StudioDetail */
+        StudioDetail: {
+            /** Drives */
+            drives: components["schemas"]["DriveAccount"][];
+            /** Owner Phone */
+            owner_phone: string | null;
+            /** Recent */
+            recent: components["schemas"]["AuditRow"][];
+            studio: components["schemas"]["StudioRow"];
+            /** Studio Email */
+            studio_email: string | null;
+            /** Studio Phone */
+            studio_phone: string | null;
+            usage: components["schemas"]["StudioUsage"];
+        };
         /** StudioOut */
         StudioOut: {
             /** Address */
@@ -5198,20 +5238,30 @@ export interface components {
         StudioRow: {
             /** Ai Credits */
             ai_credits: number;
+            /** City */
+            city: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Current Period End */
+            current_period_end: string | null;
+            /** Drive Issue */
+            drive_issue: boolean;
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** Last Active At */
+            last_active_at: string | null;
             /** Name */
             name: string;
             /** Owner Email */
             owner_email: string | null;
+            /** Owner Name */
+            owner_name: string | null;
             /** Photos */
             photos: number;
             /** Plan */
@@ -5245,6 +5295,21 @@ export interface components {
             website?: string | null;
             /** Youtube */
             youtube?: string | null;
+        };
+        /** StudioUsage */
+        StudioUsage: {
+            /** Bookings */
+            bookings: number;
+            /** Guests */
+            guests: number;
+            /** Live Galleries */
+            live_galleries: number;
+            /** Storage Gb Estimate */
+            storage_gb_estimate: number;
+            /** Team */
+            team: number;
+            /** Upcoming Functions */
+            upcoming_functions: number;
         };
         /** SubscriptionOut */
         SubscriptionOut: {
@@ -5378,25 +5443,12 @@ export interface components {
             cost_breakdown_paise: {
                 [key: string]: number;
             };
-            /** Days */
-            days: components["schemas"]["UsageDay"][];
             /** Monthly Cost Estimate Paise */
             monthly_cost_estimate_paise: number;
             /** Photos Total */
             photos_total: number;
             /** Storage Gb Estimate */
             storage_gb_estimate: number;
-        };
-        /** UsageDay */
-        UsageDay: {
-            /** Day */
-            day: string;
-            /** Faces */
-            faces: number;
-            /** Messages */
-            messages: number;
-            /** Photos */
-            photos: number;
         };
         /** UserOut */
         UserOut: {
@@ -5509,6 +5561,7 @@ export interface operations {
             query?: {
                 studio_id?: string | null;
                 action?: string | null;
+                sign_ins?: boolean;
             };
             header?: never;
             path?: never;
@@ -6189,6 +6242,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string | null;
+                show?: ("trial" | "trial_ending" | "paying" | "past_due" | "suspended" | "drive_issue") | null;
             };
             header?: never;
             path?: never;
@@ -6203,6 +6257,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StudioRow"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    admin_studio_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioDetail"];
                 };
             };
             /** @description Bad Request */
@@ -6361,9 +6500,7 @@ export interface operations {
     };
     admin_usage: {
         parameters: {
-            query?: {
-                days?: number;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;

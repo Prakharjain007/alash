@@ -113,11 +113,51 @@
         "title": "ActiveStudioRequest",
         "type": "object"
       },
+      "Attention": {
+        "description": "Things the platform owner should act on; each links to a Studios filter.",
+        "properties": {
+          "drive_issue": {
+            "title": "Drive Issue",
+            "type": "integer"
+          },
+          "past_due": {
+            "title": "Past Due",
+            "type": "integer"
+          },
+          "trials_ending": {
+            "title": "Trials Ending",
+            "type": "integer"
+          },
+          "webhooks_failed_7d": {
+            "title": "Webhooks Failed 7D",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trials_ending",
+          "past_due",
+          "drive_issue",
+          "webhooks_failed_7d"
+        ],
+        "title": "Attention",
+        "type": "object"
+      },
       "AuditRow": {
         "properties": {
           "action": {
             "title": "Action",
             "type": "string"
+          },
+          "actor_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Email"
           },
           "actor_user_id": {
             "anyOf": [
@@ -159,6 +199,17 @@
             ],
             "title": "Studio Id"
           },
+          "studio_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio Name"
+          },
           "when": {
             "format": "date-time",
             "title": "When",
@@ -169,7 +220,9 @@
           "when",
           "action",
           "studio_id",
+          "studio_name",
           "actor_user_id",
+          "actor_email",
           "entity_type",
           "data"
         ],
@@ -1226,6 +1279,36 @@
           "url"
         ],
         "title": "DownloadOut",
+        "type": "object"
+      },
+      "DriveAccount": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "status",
+          "is_default"
+        ],
+        "title": "DriveAccount",
         "type": "object"
       },
       "DriveAccountOut": {
@@ -4848,24 +4931,19 @@
       },
       "Overview": {
         "properties": {
-          "faces": {
-            "title": "Faces",
+          "active_30d": {
+            "title": "Active 30D",
             "type": "integer"
           },
-          "guests": {
-            "title": "Guests",
-            "type": "integer"
+          "attention": {
+            "$ref": "#/components/schemas/Attention"
           },
-          "messages_30d": {
-            "title": "Messages 30D",
+          "new_30d": {
+            "title": "New 30D",
             "type": "integer"
           },
           "paying": {
             "title": "Paying",
-            "type": "integer"
-          },
-          "photos": {
-            "title": "Photos",
             "type": "integer"
           },
           "revenue_30d_paise": {
@@ -4890,11 +4968,10 @@
           "paying",
           "trialing",
           "suspended",
-          "photos",
-          "faces",
-          "guests",
-          "messages_30d",
-          "revenue_30d_paise"
+          "new_30d",
+          "active_30d",
+          "revenue_30d_paise",
+          "attention"
         ],
         "title": "Overview",
         "type": "object"
@@ -7745,6 +7822,74 @@
         "title": "StudioCreate",
         "type": "object"
       },
+      "StudioDetail": {
+        "properties": {
+          "drives": {
+            "items": {
+              "$ref": "#/components/schemas/DriveAccount"
+            },
+            "title": "Drives",
+            "type": "array"
+          },
+          "owner_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Phone"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/AuditRow"
+            },
+            "title": "Recent",
+            "type": "array"
+          },
+          "studio": {
+            "$ref": "#/components/schemas/StudioRow"
+          },
+          "studio_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio Email"
+          },
+          "studio_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio Phone"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/StudioUsage"
+          }
+        },
+        "required": [
+          "studio",
+          "owner_phone",
+          "studio_phone",
+          "studio_email",
+          "usage",
+          "drives",
+          "recent"
+        ],
+        "title": "StudioDetail",
+        "type": "object"
+      },
       "StudioOut": {
         "properties": {
           "address": {
@@ -7960,15 +8105,54 @@
             "title": "Ai Credits",
             "type": "integer"
           },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
           },
+          "current_period_end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Period End"
+          },
+          "drive_issue": {
+            "title": "Drive Issue",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "last_active_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Active At"
           },
           "name": {
             "title": "Name",
@@ -7984,6 +8168,17 @@
               }
             ],
             "title": "Owner Email"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
           },
           "photos": {
             "title": "Photos",
@@ -8017,13 +8212,18 @@
         "required": [
           "id",
           "name",
+          "city",
+          "owner_name",
           "owner_email",
           "plan",
           "status",
           "trial_ends_at",
+          "current_period_end",
           "ai_credits",
           "photos",
           "suspended",
+          "drive_issue",
+          "last_active_at",
           "created_at"
         ],
         "title": "StudioRow",
@@ -8161,6 +8361,44 @@
           }
         },
         "title": "StudioUpdate",
+        "type": "object"
+      },
+      "StudioUsage": {
+        "properties": {
+          "bookings": {
+            "title": "Bookings",
+            "type": "integer"
+          },
+          "guests": {
+            "title": "Guests",
+            "type": "integer"
+          },
+          "live_galleries": {
+            "title": "Live Galleries",
+            "type": "integer"
+          },
+          "storage_gb_estimate": {
+            "title": "Storage Gb Estimate",
+            "type": "number"
+          },
+          "team": {
+            "title": "Team",
+            "type": "integer"
+          },
+          "upcoming_functions": {
+            "title": "Upcoming Functions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "team",
+          "bookings",
+          "upcoming_functions",
+          "live_galleries",
+          "guests",
+          "storage_gb_estimate"
+        ],
+        "title": "StudioUsage",
         "type": "object"
       },
       "SubscriptionOut": {
@@ -8570,13 +8808,6 @@
             "title": "Cost Breakdown Paise",
             "type": "object"
           },
-          "days": {
-            "items": {
-              "$ref": "#/components/schemas/UsageDay"
-            },
-            "title": "Days",
-            "type": "array"
-          },
           "monthly_cost_estimate_paise": {
             "title": "Monthly Cost Estimate Paise",
             "type": "integer"
@@ -8591,41 +8822,12 @@
           }
         },
         "required": [
-          "days",
           "photos_total",
           "storage_gb_estimate",
           "monthly_cost_estimate_paise",
           "cost_breakdown_paise"
         ],
         "title": "Usage",
-        "type": "object"
-      },
-      "UsageDay": {
-        "properties": {
-          "day": {
-            "title": "Day",
-            "type": "string"
-          },
-          "faces": {
-            "title": "Faces",
-            "type": "integer"
-          },
-          "messages": {
-            "title": "Messages",
-            "type": "integer"
-          },
-          "photos": {
-            "title": "Photos",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "day",
-          "photos",
-          "faces",
-          "messages"
-        ],
-        "title": "UsageDay",
         "type": "object"
       },
       "UserOut": {
@@ -8923,6 +9125,16 @@
                 }
               ],
               "title": "Action"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sign_ins",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Sign Ins",
+              "type": "boolean"
             }
           }
         ],
@@ -9725,6 +9937,30 @@
               ],
               "title": "Q"
             }
+          },
+          {
+            "in": "query",
+            "name": "show",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "trial",
+                    "trial_ending",
+                    "paying",
+                    "past_due",
+                    "suspended",
+                    "drive_issue"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Show"
+            }
           }
         ],
         "responses": {
@@ -9820,6 +10056,107 @@
       }
     },
     "/api/v1/admin/studios/{studio_id}": {
+      "get": {
+        "operationId": "admin_studio_detail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "studio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Studio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Studio Detail",
+        "tags": [
+          "admin"
+        ]
+      },
       "patch": {
         "operationId": "admin_update_studio",
         "parameters": [
@@ -9935,20 +10272,6 @@
     "/api/v1/admin/usage": {
       "get": {
         "operationId": "admin_usage",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "default": 30,
-              "maximum": 90,
-              "minimum": 1,
-              "title": "Days",
-              "type": "integer"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {

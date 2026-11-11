@@ -29,9 +29,17 @@ async def overview(_: Admin, db: DbSession) -> schemas.Overview:
 
 @router.get("/studios", response_model=list[schemas.StudioRow])
 async def studios(
-    _: Admin, db: DbSession, q: Annotated[str | None, Query(max_length=100)] = None
+    _: Admin,
+    db: DbSession,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    show: schemas.StudioFilter | None = None,
 ) -> list[schemas.StudioRow]:
-    return await service.list_studios(db, q)
+    return await service.list_studios(db, q, show)
+
+
+@router.get("/studios/{studio_id}", response_model=schemas.StudioDetail)
+async def studio_detail(studio_id: uuid.UUID, _: Admin, db: DbSession) -> schemas.StudioDetail:
+    return await service.studio_detail(db, studio_id)
 
 
 @router.patch("/studios/{studio_id}", response_model=schemas.StudioRow)
@@ -74,8 +82,8 @@ async def refund(
 
 
 @router.get("/usage", response_model=schemas.Usage)
-async def usage(_: Admin, db: DbSession, days: Annotated[int, Query(ge=1, le=90)] = 30) -> schemas.Usage:
-    return await service.usage(db, days)
+async def usage(_: Admin, db: DbSession) -> schemas.Usage:
+    return await service.usage(db)
 
 
 @router.get("/audit", response_model=list[schemas.AuditRow])
@@ -84,5 +92,6 @@ async def audit_log(
     db: DbSession,
     studio_id: uuid.UUID | None = None,
     action: Annotated[str | None, Query(max_length=80)] = None,
+    sign_ins: bool = False,
 ) -> list[schemas.AuditRow]:
-    return await service.audit_log(db, studio_id, action)
+    return await service.audit_log(db, studio_id, action, sign_ins)

@@ -1,17 +1,9 @@
 "use client";
 
-import {
-  Activity,
-  Banknote,
-  Building2,
-  Calculator,
-  CalendarClock,
-  Gem,
-  History,
-  Sparkles,
-} from "lucide-react";
+import { Banknote, BellRing, Building2, Calculator, Gem, History, Sparkles } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -23,6 +15,7 @@ import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -32,6 +25,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { S } from "@/features/studio-data";
@@ -42,45 +36,141 @@ import { formatDate, formatDateTime, formatPaise, paiseToRupeesInput, rupeesToPa
 const fail = (fallback: string) => (e: unknown) =>
   toast.error(e instanceof ApiError ? (Object.values(e.fieldErrors())[0] ?? e.message) : fallback);
 
+const SHOW_LABELS = {
+  trial: "On trial",
+  trial_ending: "Trial ending this week",
+  paying: "Paying",
+  past_due: "Payment due",
+  suspended: "Suspended",
+  drive_issue: "Drive needs reconnecting",
+} as const;
+type StudioFilter = keyof typeof SHOW_LABELS;
+
 function Overview() {
   const q = useQuery({
     queryKey: ["admin", "overview"],
     queryFn: () => call(api.GET("/api/v1/admin/overview")),
   });
+  const usage = useQuery({
+    queryKey: ["admin", "usage"],
+    queryFn: () => call(api.GET("/api/v1/admin/usage")),
+  });
   if (q.isPending) return <RowsSkeleton rows={2} />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const o = q.data;
+  const u = usage.data;
+  const a = o.attention;
+  const todo = [
+    a.trials_ending
+      ? {
+          href: "/admin?tab=studios&show=trial_ending",
+          text: `${a.trials_ending} trials end this week`,
+          hint: "Follow up so they pick a plan.",
+        }
+      : null,
+    a.past_due
+      ? {
+          href: "/admin?tab=studios&show=past_due",
+          text: `${a.past_due} renewals failed`,
+          hint: "Their payment didn't go through.",
+        }
+      : null,
+    a.drive_issue
+      ? {
+          href: "/admin?tab=studios&show=drive_issue",
+          text: `${a.drive_issue} studios must reconnect Google Drive`,
+          hint: "Originals can't reach their Drive until they do.",
+        }
+      : null,
+    a.webhooks_failed_7d
+      ? {
+          href: "/admin?tab=payments",
+          text: `${a.webhooks_failed_7d} payment updates failed this week`,
+          hint: "Check the payments against Razorpay.",
+        }
+      : null,
+  ].filter((x): x is { href: string; text: string; hint: string } => x !== null);
   return (
-    <div className="space-y-8">
+    <div className="space-y-section">
+      {todo.length > 0 ? (
+        <Section icon={BellRing} id="ad-attention" title="Needs attention">
+          <Panel flush>
+            <ul className="divide-line divide-y">
+              {todo.map((t) => (
+                <li key={t.href + t.text}>
+                  <Link
+                    href={t.href}
+                    className="hover:bg-paper flex flex-wrap items-center justify-between gap-2 px-5 py-3"
+                  >
+                    <span>
+                      <span className="text-ink block text-sm font-medium">{t.text}</span>
+                      <span className="text-ink-soft text-caption">{t.hint}</span>
+                    </span>
+                    <span className="text-burgundy text-sm font-medium">Open</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        </Section>
+      ) : null}
       <Section icon={Building2} id="ad-business" title="Studios and revenue">
         <StatGroup>
-          <Stat label="Studios" value={o.studios} />
-          <Stat label="Paying" value={o.paying} tone="success" />
+          <Stat
+            label="Studios"
+            value={o.studios}
+            hint={o.suspended ? `${o.suspended} suspended` : undefined}
+          />
+          <Stat label="Paying" value={o.paying} featured />
           <Stat label="On trial" value={o.trialing} />
-          <Stat label="Suspended" value={o.suspended} tone={o.suspended ? "danger" : "default"} />
+          <Stat label="New, 30 days" value={o.new_30d} />
+          <Stat label="Active, 30 days" value={o.active_30d} hint="Did any work in the app" />
           <Stat label="Revenue, 30 days" value={formatPaise(o.revenue_30d_paise)} />
         </StatGroup>
       </Section>
-      <Section icon={Activity} id="ad-activity" title="Activity">
-        <StatGroup>
-          <Stat label="Photos" value={o.photos.toLocaleString("en-IN")} />
-          <Stat label="Faces indexed" value={o.faces.toLocaleString("en-IN")} />
-          <Stat label="Guests" value={o.guests.toLocaleString("en-IN")} />
-          <Stat label="Messages, 30 days" value={o.messages_30d.toLocaleString("en-IN")} />
-        </StatGroup>
-      </Section>
+      {u ? (
+        <Section
+          icon={Calculator}
+          id="ad-cost"
+          title="Running costs"
+          description="Estimates from usage. Tune the unit costs from real bills."
+        >
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+            <StatGroup>
+              <Stat label="Monthly cost, estimated" value={formatPaise(u.monthly_cost_estimate_paise)} />
+              <Stat label="Storage, estimated" value={`${u.storage_gb_estimate.toFixed(1)} GB`} />
+            </StatGroup>
+            <Panel flush>
+              <ul className="divide-line divide-y text-sm" aria-label="Cost by item">
+                {Object.entries(u.cost_breakdown_paise).map(([k, v]) => (
+                  <li key={k} className="flex justify-between gap-4 px-5 py-2.5">
+                    <span className="text-ink-soft">{COST_LABELS[k] ?? k}</span>
+                    <span className="text-ink tabular-nums">{formatPaise(v)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          </div>
+        </Section>
+      ) : null}
     </div>
   );
 }
 
+const COST_LABELS: Record<string, string> = {
+  r2_storage: "Photo storage (R2)",
+  whatsapp: "WhatsApp messages",
+  face_cpu: "Face matching (CPU)",
+};
+
 function StudioEditor({
   studio,
   plans,
-  onClose,
+  onSaved,
 }: {
   studio: S["StudioRow"];
   plans: S["PlanIn"][];
-  onClose: () => void;
+  onSaved: () => void;
 }) {
   const qc = useQueryClient();
   const [plan, setPlan] = useState("");
@@ -94,7 +184,10 @@ function StudioEditor({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["admin"] });
       toast.success("Studio updated");
-      onClose();
+      setPlan("");
+      setDays("");
+      setCredits("");
+      onSaved();
     },
     onError: fail("Couldn't update the studio."),
   });
@@ -142,7 +235,7 @@ function StudioEditor({
           />
         </Field>
       </div>
-      <DialogFooter className="justify-between sm:justify-between">
+      <div className="flex flex-wrap justify-between gap-2 pt-2">
         <Button
           type="button"
           variant={studio.suspended ? "outline" : "destructive"}
@@ -154,17 +247,220 @@ function StudioEditor({
         <Button type="submit" disabled={save.isPending || (!plan && !days && !credits)}>
           Save changes
         </Button>
-      </DialogFooter>
+      </div>
     </form>
   );
 }
 
+function StatusBadge({ s }: { s: S["StudioRow"] }) {
+  if (s.suspended) return <Badge variant="danger">Suspended</Badge>;
+  if (s.status === "active") return <Badge variant="success">Paying</Badge>;
+  if (s.status === "trialing") return <Badge variant="info">On trial</Badge>;
+  if (s.status === "past_due") return <Badge variant="warning">Payment due</Badge>;
+  return <Badge variant="neutral">Cancelled</Badge>;
+}
+
+function renewal(s: S["StudioRow"]): string | null {
+  if (s.status === "trialing" && s.trial_ends_at) return `Trial ends ${formatDate(s.trial_ends_at)}`;
+  if (s.current_period_end) return `Renews ${formatDate(s.current_period_end)}`;
+  return null;
+}
+
+function whatsapp(phone: string): string {
+  return `https://wa.me/${phone.replace(/\D/g, "")}`;
+}
+
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-ink-soft text-caption">{label}</dt>
+      <dd className="text-ink text-sm break-words">{children}</dd>
+    </div>
+  );
+}
+
+/** Everything about one studio for support and sales, with the account actions. */
+function StudioPanel({
+  studioId,
+  plans,
+  onClose,
+}: {
+  studioId: string;
+  plans: S["PlanIn"][];
+  onClose: () => void;
+}) {
+  const q = useQuery({
+    queryKey: ["admin", "studio", studioId],
+    queryFn: () =>
+      call(api.GET("/api/v1/admin/studios/{studio_id}", { params: { path: { studio_id: studioId } } })),
+  });
+  const d = q.data;
+  const s = d?.studio;
+  return (
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent side="right" className="bg-surface text-ink w-full gap-0 overflow-y-auto p-0 sm:max-w-lg">
+        <SheetHeader className="border-line border-b px-6 py-5">
+          <SheetTitle>{s?.name ?? "Studio"}</SheetTitle>
+          <SheetDescription>
+            {s ? [s.city, `joined ${formatDate(s.created_at)}`].filter(Boolean).join(", ") : "Loading"}
+          </SheetDescription>
+          {s ? (
+            <div className="flex flex-wrap gap-2 pt-1">
+              <StatusBadge s={s} />
+              <Badge variant="neutral">{s.plan}</Badge>
+              {s.drive_issue ? <Badge variant="warning">Drive needs reconnecting</Badge> : null}
+            </div>
+          ) : null}
+        </SheetHeader>
+        {q.isPending ? (
+          <div className="p-6">
+            <RowsSkeleton rows={4} />
+          </div>
+        ) : null}
+        {q.isError ? (
+          <div className="p-6">
+            <ErrorState error={q.error} onRetry={() => q.refetch()} />
+          </div>
+        ) : null}
+        {d && s ? (
+          <div className="divide-line divide-y">
+            <section className="space-y-3 px-6 py-5" aria-labelledby="ad-contact">
+              <h3 id="ad-contact" className="text-subsection font-semibold">
+                Contact
+              </h3>
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <Fact label="Owner">{s.owner_name ?? "—"}</Fact>
+                <Fact label="Owner email">
+                  {s.owner_email ? (
+                    <a className="text-burgundy hover:underline" href={`mailto:${s.owner_email}`}>
+                      {s.owner_email}
+                    </a>
+                  ) : (
+                    "—"
+                  )}
+                </Fact>
+                <Fact label="Owner phone">
+                  {d.owner_phone ? (
+                    <span className="flex flex-wrap gap-3">
+                      <a className="text-burgundy hover:underline" href={`tel:${d.owner_phone}`}>
+                        {d.owner_phone}
+                      </a>
+                      <a
+                        className="text-burgundy hover:underline"
+                        href={whatsapp(d.owner_phone)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        WhatsApp
+                      </a>
+                    </span>
+                  ) : (
+                    "—"
+                  )}
+                </Fact>
+                <Fact label="Studio phone or email">
+                  {[d.studio_phone, d.studio_email].filter(Boolean).join(", ") || "—"}
+                </Fact>
+              </dl>
+            </section>
+            <section className="space-y-3 px-6 py-5" aria-labelledby="ad-sub">
+              <h3 id="ad-sub" className="text-subsection font-semibold">
+                Subscription
+              </h3>
+              <dl className="grid grid-cols-2 gap-3">
+                <Fact label="Plan">{s.plan}</Fact>
+                <Fact label="Status">{renewal(s) ?? "—"}</Fact>
+                <Fact label="AI event credits">{s.ai_credits}</Fact>
+                <Fact label="Last activity">
+                  {s.last_active_at ? formatDateTime(s.last_active_at) : "None yet"}
+                </Fact>
+              </dl>
+            </section>
+            <section className="space-y-3 px-6 py-5" aria-labelledby="ad-usage">
+              <h3 id="ad-usage" className="text-subsection font-semibold">
+                Usage
+              </h3>
+              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <Fact label="Team members">{d.usage.team}</Fact>
+                <Fact label="Bookings">{d.usage.bookings}</Fact>
+                <Fact label="Upcoming functions">{d.usage.upcoming_functions}</Fact>
+                <Fact label="Live galleries">{d.usage.live_galleries}</Fact>
+                <Fact label="Guests">{d.usage.guests}</Fact>
+                <Fact label="Photos">
+                  {s.photos.toLocaleString("en-IN")} ({d.usage.storage_gb_estimate.toFixed(1)} GB)
+                </Fact>
+              </dl>
+            </section>
+            <section className="space-y-3 px-6 py-5" aria-labelledby="ad-drive">
+              <h3 id="ad-drive" className="text-subsection font-semibold">
+                Google Drive
+              </h3>
+              {d.drives.length === 0 ? (
+                <p className="text-ink-soft text-sm">
+                  Not connected. Originals stay in staging until they connect.
+                </p>
+              ) : (
+                <ul className="space-y-2 text-sm">
+                  {d.drives.map((g, i) => (
+                    <li key={i} className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="min-w-0 break-all">
+                        {g.email ?? "Unknown account"}
+                        {g.is_default ? <span className="text-ink-muted"> (default)</span> : null}
+                      </span>
+                      {g.status === "active" ? (
+                        <Badge variant="success">Connected</Badge>
+                      ) : (
+                        <Badge variant="warning">Needs reconnecting</Badge>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            <section className="space-y-3 px-6 py-5" aria-labelledby="ad-manage">
+              <h3 id="ad-manage" className="text-subsection font-semibold">
+                Manage
+              </h3>
+              <p className="text-ink-soft text-caption">Changes are written to the activity log.</p>
+              <StudioEditor studio={s} plans={plans} onSaved={() => void q.refetch()} />
+            </section>
+            <section className="space-y-3 px-6 py-5" aria-labelledby="ad-recent">
+              <h3 id="ad-recent" className="text-subsection font-semibold">
+                Recent activity
+              </h3>
+              {d.recent.length === 0 ? (
+                <p className="text-ink-soft text-sm">Nothing yet.</p>
+              ) : (
+                <ul className="space-y-2 text-sm">
+                  {d.recent.map((r, i) => (
+                    <li key={i} className="flex flex-wrap justify-between gap-x-3">
+                      <span className="text-ink">{r.action}</span>
+                      <span className="text-ink-muted text-caption">
+                        {formatDateTime(r.when)}
+                        {r.actor_email ? `, ${r.actor_email}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        ) : null}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
 function Studios() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const requested = params.get("show");
+  const show = requested && requested in SHOW_LABELS ? (requested as StudioFilter) : undefined;
   const [q, setQ] = useState("");
-  const [editing, setEditing] = useState<S["StudioRow"] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const list = useQuery({
-    queryKey: ["admin", "studios", q],
-    queryFn: () => call(api.GET("/api/v1/admin/studios", { params: { query: { q: q || undefined } } })),
+    queryKey: ["admin", "studios", q, show],
+    queryFn: () => call(api.GET("/api/v1/admin/studios", { params: { query: { q: q || undefined, show } } })),
   });
   const plans = useQuery({
     queryKey: ["admin", "plans"],
@@ -175,20 +471,42 @@ function Studios() {
       icon={Building2}
       id="ad-studios"
       title="Studios"
-      description="Every studio on the platform, newest first."
+      description="Every studio on the platform, newest first. Open one for contact details, usage and actions."
     >
-      <Input
-        type="search"
-        aria-label="Search studios"
-        placeholder="Search by studio name"
-        className="max-w-sm"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="search"
+          aria-label="Search studios"
+          placeholder="Studio, city or owner email"
+          className="max-w-sm"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <NativeSelect
+          aria-label="Show"
+          className="w-auto"
+          value={show ?? ""}
+          onChange={(e) =>
+            router.replace(
+              e.target.value ? `/admin?tab=studios&show=${e.target.value}` : "/admin?tab=studios",
+            )
+          }
+        >
+          <option value="">All studios</option>
+          {Object.entries(SHOW_LABELS).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </NativeSelect>
+      </div>
       {list.isPending ? <RowsSkeleton /> : null}
       {list.isError ? <ErrorState error={list.error} onRetry={() => list.refetch()} /> : null}
       {list.data?.length === 0 ? (
-        <EmptyState title="No studios found" body="Try another name, or clear the search." />
+        <EmptyState
+          title="No studios found"
+          body={show ? "No studio matches this filter right now." : "Try another search, or clear it."}
+        />
       ) : null}
       {list.data?.length ? (
         <Panel flush>
@@ -196,13 +514,12 @@ function Studios() {
             <TableHeader>
               <TableRow>
                 <TableHead>Studio</TableHead>
-                <TableHead>Plan</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="text-right">AI credits</TableHead>
+                <TableHead>Plan</TableHead>
                 <TableHead className="text-right">Photos</TableHead>
-                <TableHead>Joined</TableHead>
+                <TableHead>Last activity</TableHead>
                 <TableHead>
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">Open</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -211,31 +528,26 @@ function Studios() {
                 <TableRow key={s.id}>
                   <TableCell>
                     <p className="text-ink font-medium">{s.name}</p>
-                    <p className="text-ink-muted text-caption">{s.owner_email}</p>
+                    <p className="text-ink-muted text-caption">{s.owner_email ?? "No owner"}</p>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-1.5">
+                      <StatusBadge s={s} />
+                      {s.drive_issue ? <Badge variant="warning">Drive</Badge> : null}
+                    </div>
+                    {renewal(s) ? <p className="text-ink-muted text-caption mt-1">{renewal(s)}</p> : null}
                   </TableCell>
                   <TableCell>{s.plan}</TableCell>
-                  <TableCell>
-                    {s.suspended ? (
-                      <Badge variant="danger">Suspended</Badge>
-                    ) : (
-                      <span className="capitalize">{s.status}</span>
-                    )}
-                    {s.status === "trialing" && s.trial_ends_at ? (
-                      <p className="text-ink-muted text-caption">to {formatDate(s.trial_ends_at)}</p>
-                    ) : null}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">{s.ai_credits}</TableCell>
                   <TableCell className="text-right tabular-nums">
                     {s.photos.toLocaleString("en-IN")}
                   </TableCell>
-                  <TableCell>{formatDate(s.created_at)}</TableCell>
-                  <TableCell className="w-12 text-right">
-                    <RowActions
-                      label={`Actions for ${s.name}`}
-                      actions={[
-                        { label: "Manage plan, credits or suspension", onSelect: () => setEditing(s) },
-                      ]}
-                    />
+                  <TableCell className="whitespace-nowrap">
+                    {s.last_active_at ? formatDate(s.last_active_at) : "—"}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button variant="outline" size="sm" onClick={() => setOpen(s.id)}>
+                      Open
+                    </Button>
                   </TableCell>
                 </TableRow>
               ))}
@@ -243,17 +555,7 @@ function Studios() {
           </Table>
         </Panel>
       ) : null}
-      <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{editing?.name}</DialogTitle>
-            <DialogDescription>Changes are written to the audit log.</DialogDescription>
-          </DialogHeader>
-          {editing ? (
-            <StudioEditor studio={editing} plans={plans.data ?? []} onClose={() => setEditing(null)} />
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      {open ? <StudioPanel studioId={open} plans={plans.data ?? []} onClose={() => setOpen(null)} /> : null}
     </Section>
   );
 }
@@ -596,93 +898,39 @@ function Payments() {
   );
 }
 
-function Usage() {
-  const q = useQuery({
-    queryKey: ["admin", "usage"],
-    queryFn: () => call(api.GET("/api/v1/admin/usage", { params: { query: { days: 30 } } })),
-  });
-  if (q.isPending) return <RowsSkeleton rows={3} />;
-  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-  const u = q.data;
-  const peak = Math.max(1, ...u.days.map((d) => d.photos));
-  return (
-    <div className="space-y-8">
-      <StatGroup>
-        <Stat label="Photos stored (web copies)" value={u.photos_total.toLocaleString("en-IN")} />
-        <Stat label="Storage, estimated" value={`${u.storage_gb_estimate.toFixed(1)} GB`} />
-        <Stat label="Monthly cost, estimated" value={formatPaise(u.monthly_cost_estimate_paise)} />
-      </StatGroup>
-      <Section icon={Calculator} id="ad-cost" title="Cost estimate by item">
-        <Panel flush className="max-w-md">
-          <ul className="divide-line divide-y text-sm">
-            {Object.entries(u.cost_breakdown_paise).map(([k, v]) => (
-              <li key={k} className="flex justify-between gap-4 px-5 py-2.5">
-                <span className="text-ink-soft capitalize">{k.replace(/_/g, " ")}</span>
-                <span className="text-ink tabular-nums">{formatPaise(v)}</span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      </Section>
-      <Section icon={CalendarClock} id="ad-days" title="Last 30 days">
-        <Panel flush>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Day</TableHead>
-                <TableHead>Photos uploaded</TableHead>
-                <TableHead className="text-right">Faces</TableHead>
-                <TableHead className="text-right">Messages</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {u.days.map((d) => (
-                <TableRow key={d.day}>
-                  <TableCell>{formatDate(d.day)}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="bg-champagne h-2 rounded-sm"
-                        style={{ width: `${(d.photos / peak) * 8}rem` }}
-                        aria-hidden
-                      />
-                      <span className="tabular-nums">{d.photos}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">{d.faces}</TableCell>
-                  <TableCell className="text-right tabular-nums">{d.messages}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Panel>
-      </Section>
-    </div>
-  );
-}
-
 function Audit() {
   const [action, setAction] = useState("");
+  const [signIns, setSignIns] = useState(false);
   const q = useQuery({
-    queryKey: ["admin", "audit", action],
+    queryKey: ["admin", "audit", action, signIns],
     queryFn: () =>
-      call(api.GET("/api/v1/admin/audit", { params: { query: { action: action || undefined } } })),
+      call(
+        api.GET("/api/v1/admin/audit", {
+          params: { query: { action: action || undefined, sign_ins: signIns } },
+        }),
+      ),
   });
   return (
     <Section
       icon={History}
       id="ad-audit"
-      title="Audit log"
-      description="Studio and admin actions, newest first."
+      title="Activity log"
+      description="Studio and admin actions, newest first. Sign-ins are hidden unless you ask for them."
     >
-      <Input
-        type="search"
-        aria-label="Filter by action"
-        placeholder="Filter by action, e.g. admin.studio_updated"
-        className="max-w-sm"
-        value={action}
-        onChange={(e) => setAction(e.target.value)}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="search"
+          aria-label="Filter by action"
+          placeholder="Filter by action, e.g. admin.studio_updated"
+          className="max-w-sm"
+          value={action}
+          onChange={(e) => setAction(e.target.value)}
+        />
+        <label className="text-ink-soft flex min-h-9 items-center gap-2 text-sm">
+          <Checkbox checked={signIns} onCheckedChange={(v) => setSignIns(Boolean(v))} />
+          Show sign-ins
+        </label>
+      </div>
       {q.isPending ? <RowsSkeleton /> : null}
       {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : null}
       {q.data?.length === 0 ? (
@@ -698,7 +946,8 @@ function Audit() {
               <TableRow>
                 <TableHead>When</TableHead>
                 <TableHead>Action</TableHead>
-                <TableHead>Entity</TableHead>
+                <TableHead>Studio</TableHead>
+                <TableHead>By</TableHead>
                 <TableHead>Details</TableHead>
               </TableRow>
             </TableHeader>
@@ -707,7 +956,8 @@ function Audit() {
                 <TableRow key={i}>
                   <TableCell className="whitespace-nowrap">{formatDateTime(r.when)}</TableCell>
                   <TableCell>{r.action}</TableCell>
-                  <TableCell>{r.entity_type ?? "—"}</TableCell>
+                  <TableCell>{r.studio_name ?? "—"}</TableCell>
+                  <TableCell className="text-ink-soft">{r.actor_email ?? "System"}</TableCell>
                   <TableCell
                     className="text-ink-soft text-caption max-w-md truncate"
                     title={JSON.stringify(r.data)}
@@ -729,8 +979,7 @@ const TABS = [
   { key: "studios", label: "Studios" },
   { key: "pricing", label: "Plans and packs" },
   { key: "payments", label: "Payments" },
-  { key: "usage", label: "Usage and cost" },
-  { key: "audit", label: "Audit log" },
+  { key: "audit", label: "Activity log" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -744,7 +993,7 @@ export function AdminConsole() {
       <div className="space-y-4">
         <PageHeader
           title="Platform admin"
-          description="Studios, prices, payments and running costs across the whole platform."
+          description="Run the platform: studios and their accounts, prices, payments and running costs."
         />
         <SubNav
           label="Admin sections"
@@ -755,7 +1004,6 @@ export function AdminConsole() {
       {tab === "studios" ? <Studios /> : null}
       {tab === "pricing" ? <Pricing /> : null}
       {tab === "payments" ? <Payments /> : null}
-      {tab === "usage" ? <Usage /> : null}
       {tab === "audit" ? <Audit /> : null}
     </PageContainer>
   );

@@ -165,6 +165,23 @@ async def test_admin_and_privacy(make_client: ClientFactory) -> None:
     ).json()
     assert patched["ai_credits"] == studios[0]["ai_credits"] + 3
     assert (await admin.get("/api/v1/admin/usage")).status_code == 200
+    overview = (await admin.get("/api/v1/admin/overview")).json()
+    assert overview["new_30d"] == 1 and overview["attention"]["past_due"] == 0
+    assert overview["attention"]["trials_ending"] == 0  # a fresh trial lasts longer than a week
+    trials = (await admin.get("/api/v1/admin/studios", params={"show": "trial"})).json()
+    assert [s["name"] for s in trials] == ["Lens & Light Studio"] and trials[0]["owner_name"] == "Rohit Owner"
+    assert (await admin.get("/api/v1/admin/studios", params={"show": "suspended"})).json() == []
+    assert (await admin.get("/api/v1/admin/studios", params={"q": "owner@example"})).json()[0]["name"]
+    detail = (await admin.get(f"/api/v1/admin/studios/{studios[0]['id']}")).json()
+    assert detail["usage"]["team"] == 1 and detail["drives"] == []
+    assert detail["recent"][0]["action"] == "admin.studio_updated"
+    assert (await owner.get(f"/api/v1/admin/studios/{studios[0]['id']}")).status_code == 403
+    audit = (await admin.get("/api/v1/admin/audit")).json()
+    edited = next(r for r in audit if r["action"] == "admin.studio_updated")
+    assert edited["studio_name"] == "Lens & Light Studio" and edited["actor_email"] == "admin@example.com"
+    assert all(not r["action"].startswith("auth.log") for r in audit)  # sign-ins hidden by default
+    with_sign_ins = (await admin.get("/api/v1/admin/audit", params={"sign_ins": True})).json()
+    assert len(with_sign_ins) >= len(audit)
     export = await owner.get("/api/v1/privacy/export")
     names = zipfile.ZipFile(io.BytesIO(export.content)).namelist()
     assert "clients.json" in names and "README.txt" in names

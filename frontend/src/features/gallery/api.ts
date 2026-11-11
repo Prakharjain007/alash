@@ -13,11 +13,13 @@ export const galleryKeys = {
   insights: (orderId: string) => ["gallery", orderId, "insights"] as const,
 };
 
-export function useGallery(orderId: string) {
+/** `live` keeps it current (every 30 s) while a studio watches selectors submit. */
+export function useGallery(orderId: string, live = false) {
   return useQuery({
     queryKey: galleryKeys.gallery(orderId),
     queryFn: () =>
       call(api.GET("/api/v1/galleries/orders/{order_id}", { params: { path: { order_id: orderId } } })),
+    refetchInterval: live ? 30_000 : false,
   });
 }
 
