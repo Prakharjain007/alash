@@ -35,6 +35,10 @@ class BusinessProfile(UUIDPrimaryKey, Timestamps, Base):
     phone: Mapped[str | None] = mapped_column(String(20))
     email: Mapped[str | None] = mapped_column(String(254))
     bank_details: Mapped[str | None] = mapped_column(String(400))
+    # Printed at the end of every quotation made in the app (one point per line); a sent quotation
+    # keeps the wording it was sent with.
+    quote_payment_terms: Mapped[str | None] = mapped_column(Text)
+    quote_terms: Mapped[str | None] = mapped_column(Text)
     invoice_prefix: Mapped[str] = mapped_column(String(20), default="INV-")
     next_invoice_number: Mapped[int] = mapped_column(Integer, default=1)
     receipt_prefix: Mapped[str] = mapped_column(String(20), default="RCPT-")
@@ -120,8 +124,15 @@ class InvoiceRevision(UUIDPrimaryKey, Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
+class QuoteKind(StrEnum):
+    BUILT = "built"  # made in the app's quotation maker; the PDF is rendered from `content`
+    PDF = "pdf"  # uploaded files
+    JPEG = "jpeg"
+    PNG = "png"
+
+
 class Quotation(UUIDPrimaryKey, Timestamps, Base):
-    """A quote the studio designed itself and uploaded as a PDF. New uploads become new versions."""
+    """A quote for a booking: made in the app or uploaded (PDF/JPG/PNG). Every change is a version."""
 
     __tablename__ = "quotations"
 
@@ -130,6 +141,8 @@ class Quotation(UUIDPrimaryKey, Timestamps, Base):
     order_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"))
     title: Mapped[str] = mapped_column(String(160))
     amount_paise: Mapped[int | None] = mapped_column(BigInteger)
+    # The version the family agreed to, fixed when the booking is marked booked.
+    accepted_version: Mapped[int | None] = mapped_column(Integer)
 
     versions: Mapped[list[QuotationVersion]] = relationship(
         lazy="raise",
@@ -144,13 +157,28 @@ class QuotationVersion(UUIDPrimaryKey, Base):
 
     quotation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("quotations.id", ondelete="CASCADE"))
     version: Mapped[int] = mapped_column(Integer)
-    file_key: Mapped[str] = mapped_column(String(300))
-    file_size: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[QuoteKind] = mapped_column(String(8), default=QuoteKind.PDF, server_default="pdf")
+    file_key: Mapped[str | None] = mapped_column(String(300))  # uploads only
+    file_size: Mapped[int] = mapped_column(Integer, default=0)
+    # Built quotes: sections, items, discount, GST, terms, validity (schemas.QuoteContent).
+    content: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    total_paise: Mapped[int | None] = mapped_column(BigInteger)
     note: Mapped[str | None] = mapped_column(String(300))
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Sent = shared with the family. A sent version is never edited; changes make a new version.
+    sent_at: Mapped[datetime | None]
+    # Fingerprint of the booking's details (functions, dates, venues, package) when this version
+    # was made, so the studio is told when the booking changed afterwards.
+    booking_stamp: Mapped[str | None] = mapped_column(String(64))
 
-    __table_args__ = (UniqueConstraint("quotation_id", "version"),)
+    __table_args__ = (
+        UniqueConstraint("quotation_id", "version"),
+        CheckConstraint(
+            "(kind = 'built' AND content IS NOT NULL) OR (kind <> 'built' AND file_key IS NOT NULL)",
+            name="ck_quotation_versions_source",
+        ),
+    )
 
 
 class PaymentMethod(StrEnum):

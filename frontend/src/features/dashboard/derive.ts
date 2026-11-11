@@ -28,6 +28,7 @@ export function relativeDay(today: string, iso: string): string {
 }
 
 export function hasNobody(entry: S["CalendarEntry"]): boolean {
+  if (entry.tentative) return false; // a query isn't staffed until it's booked
   return entry.staff.length + entry.crew.length === 0;
 }
 

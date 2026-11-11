@@ -307,11 +307,7 @@ function Access({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
         />
       </AccessCard>
 
-      <AccessCard
-        icon={Sparkles}
-        title="Guests and portfolio"
-        help="Let guests find their own photos, and show this wedding on your public page."
-      >
+      <AccessCard icon={Sparkles} title="Guests" help="Let guests find their own photos with a selfie.">
         <Toggle
           label="Selfie photo search for guests"
           help={
@@ -322,7 +318,6 @@ function Access({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
           checked={g.ai_enabled}
           onChange={(v) => v && save({ ai_enabled: true }, "Selfie search is on")}
         />
-        <Toggle label="Show on my portfolio" checked={g.featured} onChange={(v) => save({ featured: v })} />
       </AccessCard>
     </div>
   );
@@ -687,28 +682,6 @@ function Insights({ orderId }: { orderId: string }) {
 }
 
 function Downloads({ orderId }: { orderId: string }) {
-  const [exporting, setExporting] = useState(false);
-
-  async function exportDrive() {
-    setExporting(true);
-    try {
-      const r = await call(
-        api.POST("/api/v1/galleries/orders/{order_id}/export", { params: { path: { order_id: orderId } } }),
-      );
-      toast.success(
-        r.queued
-          ? `Copying ${r.queued} originals to Drive's Selected folder`
-          : "No selected photos in Drive yet",
-      );
-      if (r.skipped_not_in_drive)
-        toast.message(`${r.skipped_not_in_drive} selected photos aren't in Drive yet; export again later.`);
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't start the export.");
-    } finally {
-      setExporting(false);
-    }
-  }
-
   return (
     <Panel flush>
       <ul className="divide-line divide-y text-sm">
@@ -737,14 +710,6 @@ function Downloads({ orderId }: { orderId: string }) {
           >
             Views (Excel)
           </a>
-        </li>
-        <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-6">
-          <span className="text-ink-soft">
-            Copies the selected originals into the wedding&apos;s Selected folder.
-          </span>
-          <Button variant="outline" size="sm" disabled={exporting} onClick={exportDrive}>
-            Copy selected originals to Drive
-          </Button>
         </li>
       </ul>
     </Panel>
@@ -829,15 +794,20 @@ export function StudioGalleryPanel({
           icon={Images}
           id="g-merged"
           title="Everyone's picks"
-          description="Each photo with every selector's mark and comment, for building the album."
+          description="How many photos each selector marked, and the selection as a download from Drive."
         >
-          <MergedPicks orderId={orderId} picks={picks} />
+          <MergedPicks
+            orderId={orderId}
+            picks={picks}
+            driveUrls={g.drive_export_urls}
+            canExport={can("media.manage")}
+          />
         </Section>
         <Section
           icon={FileDown}
           id="g-downloads"
-          title="Files and Drive export"
-          description="The selection as a report or spreadsheet, and the selected originals copied to Drive."
+          title="Reports"
+          description="The selection as a report or spreadsheet, and who viewed the gallery."
         >
           <Downloads orderId={orderId} />
         </Section>

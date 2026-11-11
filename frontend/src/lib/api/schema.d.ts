@@ -766,6 +766,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/billing/quotations/build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Build Quotation */
+        post: operations["billing_build_quotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/billing/quotations/upload": {
         parameters: {
             query?: never;
@@ -800,6 +817,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/billing/quotations/{quotation_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Quotation Draft */
+        put: operations["billing_save_quotation_draft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/quotations/{quotation_id}/invoice-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Quotation Invoice Lines */
+        get: operations["billing_quotation_invoice_lines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/quotations/{quotation_id}/revise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revise Quotation */
+        post: operations["billing_revise_quotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/quotations/{quotation_id}/sent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Quotation Sent */
+        post: operations["billing_mark_quotation_sent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/billing/quotations/{quotation_id}/versions": {
         parameters: {
             query?: never;
@@ -811,6 +896,23 @@ export interface paths {
         put?: never;
         /** Add Quotation Version */
         post: operations["billing_add_quotation_version"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/quotations/{quotation_id}/versions/{version}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Quotation File */
+        get: operations["billing_quotation_file"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -957,6 +1059,23 @@ export interface paths {
         head?: never;
         /** Update Booking */
         patch: operations["bookings_update_booking"];
+        trace?: never;
+    };
+    "/api/v1/bookings/{order_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Booking */
+        post: operations["bookings_confirm_booking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/bookings/{order_id}/contacts": {
@@ -2081,41 +2200,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/portfolio": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Portfolio */
-        get: operations["crm_and_growth_get_portfolio"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Portfolio */
-        patch: operations["crm_and_growth_update_portfolio"];
-        trace?: never;
-    };
-    "/api/v1/portfolio/qr.svg": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Portfolio Qr */
-        get: operations["crm_and_growth_portfolio_qr"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/privacy/delete-account": {
         parameters: {
             query?: never;
@@ -2162,57 +2246,6 @@ export interface paths {
         };
         /** Export Studio */
         get: operations["privacy_export_studio"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public/studios/{slug}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Public Portfolio */
-        get: operations["public_public_portfolio"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public/studios/{slug}/enquiries": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Portfolio Enquiry */
-        post: operations["public_portfolio_enquiry"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/referral": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Referral */
-        get: operations["crm_and_growth_referral"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2761,6 +2794,8 @@ export interface components {
             staff: string[];
             /** Start Time */
             start_time: string | null;
+            /** Tentative */
+            tentative: boolean;
             /** Venue */
             venue: string | null;
         };
@@ -2803,6 +2838,11 @@ export interface components {
             staff_membership_id?: string | null;
             /** Staff Name */
             staff_name?: string | null;
+            /**
+             * Tentative
+             * @default false
+             */
+            tentative: boolean;
             /**
              * Type
              * @enum {string}
@@ -2877,19 +2917,6 @@ export interface components {
             notes?: string | null;
             /** Phone */
             phone?: string | null;
-        };
-        /** ConfirmIn */
-        ConfirmIn: {
-            /**
-             * Confirmed
-             * @default []
-             */
-            confirmed: string[];
-            /**
-             * Rejected
-             * @default []
-             */
-            rejected: string[];
         };
         /** ConsentIn */
         ConsentIn: {
@@ -3379,13 +3406,13 @@ export interface components {
             daily_reminders: boolean;
             /** Downloads */
             downloads: number;
+            /** Drive Export Urls */
+            drive_export_urls: string[];
             /**
              * Expires At
              * Format: date-time
              */
             expires_at: string;
-            /** Featured */
-            featured: boolean;
             /** Guest Code */
             guest_code: string;
             /** Guest Downloads */
@@ -3457,8 +3484,6 @@ export interface components {
             daily_reminders?: boolean | null;
             /** Expires At */
             expires_at?: string | null;
-            /** Featured */
-            featured?: boolean | null;
             /** Guest Downloads */
             guest_downloads?: boolean | null;
             /** Instagram Url */
@@ -3503,6 +3528,11 @@ export interface components {
             name: string | null;
             /** Signed In */
             signed_in: boolean;
+            /**
+             * Studio Links
+             * @default []
+             */
+            studio_links: components["schemas"]["SocialLink"][];
             /** Studio Logo Url */
             studio_logo_url: string | null;
             /** Studio Name */
@@ -4079,7 +4109,7 @@ export interface components {
             /** Package Name */
             package_name?: string | null;
             /**
-             * @description confirmed (booked) or quoted (quotation sent, not booked yet)
+             * @description confirmed (booked) or quoted (a query: the family is considering a quotation)
              * @default confirmed
              */
             status: components["schemas"]["OrderStatus"];
@@ -4152,7 +4182,7 @@ export interface components {
          * OrderStatus
          * @enum {string}
          */
-        OrderStatus: "quoted" | "confirmed" | "completed" | "cancelled";
+        OrderStatus: "quoted" | "confirmed" | "completed" | "cancelled" | "declined";
         /** OrderSummary */
         OrderSummary: {
             /**
@@ -4700,55 +4730,6 @@ export interface components {
             /** Status */
             status: string;
         };
-        /** PortfolioGallery */
-        PortfolioGallery: {
-            /** Cover Url */
-            cover_url: string | null;
-            /** Title */
-            title: string;
-        };
-        /** PortfolioOut */
-        PortfolioOut: {
-            /** Bio */
-            bio: string | null;
-            /** Brand Color */
-            brand_color: string | null;
-            /** City */
-            city: string | null;
-            /** Email */
-            email: string | null;
-            /** Enabled */
-            enabled: boolean;
-            /** Facebook */
-            facebook: string | null;
-            /** Galleries */
-            galleries: components["schemas"]["PortfolioGallery"][];
-            /** Instagram */
-            instagram: string | null;
-            /** Logo Url */
-            logo_url: string | null;
-            /** Phone */
-            phone: string | null;
-            /** Slug */
-            slug: string | null;
-            /** Studio Name */
-            studio_name: string;
-            /** Url */
-            url: string | null;
-            /** Website */
-            website: string | null;
-            /** Youtube */
-            youtube: string | null;
-        };
-        /** PortfolioSettings */
-        PortfolioSettings: {
-            /** Bio */
-            bio?: string | null;
-            /** Enabled */
-            enabled?: boolean | null;
-            /** Slug */
-            slug?: string | null;
-        };
         /** ProfileIn */
         ProfileIn: {
             /** Address */
@@ -4783,6 +4764,10 @@ export interface components {
             next_receipt_number: number;
             /** Phone */
             phone?: string | null;
+            /** Quote Payment Terms */
+            quote_payment_terms?: string | null;
+            /** Quote Terms */
+            quote_terms?: string | null;
             /**
              * Receipt Prefix
              * @default RCPT-
@@ -4818,6 +4803,10 @@ export interface components {
             next_receipt_number: number;
             /** Phone */
             phone: string | null;
+            /** Quote Payment Terms */
+            quote_payment_terms: string | null;
+            /** Quote Terms */
+            quote_terms: string | null;
             /** Receipt Prefix */
             receipt_prefix: string;
             /** State Code */
@@ -4868,6 +4857,11 @@ export interface components {
             selection_deadline: string | null;
             /** Selection Open */
             selection_open: boolean;
+            /**
+             * Studio Links
+             * @default []
+             */
+            studio_links: components["schemas"]["SocialLink"][];
             /** Studio Logo Url */
             studio_logo_url: string | null;
             /** Studio Name */
@@ -4915,7 +4909,25 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** QuotationIn */
+        /**
+         * QuotationBuildIn
+         * @description Starts a quotation in the maker, filled in from the booking.
+         */
+        QuotationBuildIn: {
+            /**
+             * Order Id
+             * Format: uuid
+             */
+            order_id: string;
+        };
+        /** QuotationDraftIn */
+        QuotationDraftIn: {
+            content: components["schemas"]["QuoteContent"];
+        };
+        /**
+         * QuotationIn
+         * @description An uploaded quotation (PDF, JPG or PNG).
+         */
         QuotationIn: {
             /** Amount Paise */
             amount_paise?: number | null;
@@ -4935,6 +4947,8 @@ export interface components {
         };
         /** QuotationOut */
         QuotationOut: {
+            /** Accepted Version */
+            accepted_version: number | null;
             /** Amount Paise */
             amount_paise: number | null;
             /**
@@ -4944,6 +4958,7 @@ export interface components {
             client_id: string;
             /** Client Name */
             client_name: string;
+            content: components["schemas"]["QuoteContent"] | null;
             /**
              * Created At
              * Format: date-time
@@ -4951,6 +4966,8 @@ export interface components {
             created_at: string;
             /** Current Version */
             current_version: number;
+            /** Editable */
+            editable: boolean;
             /**
              * Id
              * Format: uuid
@@ -4960,8 +4977,11 @@ export interface components {
             invoice_ids: string[];
             /** Order Id */
             order_id: string | null;
+            /** Out Of Date */
+            out_of_date: string[];
             /** Title */
             title: string;
+            totals: components["schemas"]["QuoteTotals"] | null;
             /**
              * Updated At
              * Format: date-time
@@ -4970,12 +4990,35 @@ export interface components {
             /** Versions */
             versions: components["schemas"]["QuotationVersionOut"][];
         };
+        /**
+         * QuotationReviseIn
+         * @description A new version after the quote was sent. `refresh_from_booking` re-reads the functions,
+         *     dates and venues from the booking (prices and items are kept).
+         */
+        QuotationReviseIn: {
+            /** Note */
+            note?: string | null;
+            /**
+             * Refresh From Booking
+             * @default true
+             */
+            refresh_from_booking: boolean;
+        };
         /** QuotationUploadIn */
         QuotationUploadIn: {
+            /**
+             * Content Type
+             * @default application/pdf
+             * @enum {string}
+             */
+            content_type: "application/pdf" | "image/jpeg" | "image/png";
             /** Size Bytes */
             size_bytes: number;
         };
-        /** QuotationVersionIn */
+        /**
+         * QuotationVersionIn
+         * @description A revised upload.
+         */
         QuotationVersionIn: {
             /** Amount Paise */
             amount_paise?: number | null;
@@ -4995,21 +5038,181 @@ export interface components {
             download_url: string;
             /** File Size */
             file_size: number;
+            kind: components["schemas"]["QuoteKind"];
             /** Note */
             note: string | null;
+            /** Sent At */
+            sent_at: string | null;
+            /** Total Paise */
+            total_paise: number | null;
             /** Version */
             version: number;
         };
-        /** ReferralOut */
-        ReferralOut: {
-            /** Code */
-            code: string;
-            /** Link */
-            link: string;
-            /** Paying */
-            paying: number;
-            /** Referred */
-            referred: number;
+        /**
+         * QuoteAddOn
+         * @description Priced separately. Listed as optional unless `included` (the family chose it), which adds it
+         *     to the total and to the invoice. `price_paise` is per `unit` (e.g. per sheet, per frame); the
+         *     add-on costs price x quantity.
+         */
+        QuoteAddOn: {
+            /**
+             * Included
+             * @default false
+             */
+            included: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Price Paise
+             * @default 0
+             */
+            price_paise: number;
+            /**
+             * Quantity
+             * @default 1
+             */
+            quantity: number;
+            /** Unit */
+            unit?: string | null;
+        };
+        /** QuoteContent */
+        QuoteContent: {
+            /** Add Ons */
+            add_ons?: components["schemas"]["QuoteAddOn"][];
+            /** Bride Name */
+            bride_name?: string | null;
+            /** Business Profile Id */
+            business_profile_id?: string | null;
+            /** Complimentary */
+            complimentary?: components["schemas"]["QuoteDeliverable"][];
+            /** Deliverables */
+            deliverables?: components["schemas"]["QuoteDeliverable"][];
+            /**
+             * Discount Mode
+             * @default amount
+             * @enum {string}
+             */
+            discount_mode: "amount" | "percent";
+            /**
+             * Discount Paise
+             * @default 0
+             */
+            discount_paise: number;
+            /**
+             * Discount Percent
+             * @default 0
+             */
+            discount_percent: number;
+            /** Groom Name */
+            groom_name?: string | null;
+            /**
+             * Gst Rate
+             * @default 18
+             * @enum {integer}
+             */
+            gst_rate: 0 | 5 | 12 | 18;
+            /** Intro */
+            intro?: string | null;
+            /** Notes */
+            notes?: string[];
+            /**
+             * Package Price Paise
+             * @default 0
+             */
+            package_price_paise: number;
+            /** Payment Terms */
+            payment_terms?: string[];
+            /** Programs */
+            programs?: components["schemas"]["QuoteProgram"][];
+            /** @default exclusive */
+            tax_mode: components["schemas"]["TaxMode"];
+            /** Terms */
+            terms?: string | null;
+            /** Title */
+            title: string;
+            /** Valid Until */
+            valid_until?: string | null;
+            /**
+             * Version
+             * @default 2
+             * @constant
+             */
+            version: 2;
+        };
+        /** QuoteDeliverable */
+        QuoteDeliverable: {
+            /**
+             * Count
+             * @default 1
+             */
+            count: number;
+            /** Name */
+            name: string;
+        };
+        /**
+         * QuoteInvoiceLines
+         * @description Invoice lines from the accepted (or latest) made-in-app version.
+         */
+        QuoteInvoiceLines: {
+            /** Lines */
+            lines: components["schemas"]["LineIn"][];
+            tax_mode: components["schemas"]["TaxMode"];
+        };
+        /**
+         * QuoteKind
+         * @enum {string}
+         */
+        QuoteKind: "built" | "pdf" | "jpeg" | "png";
+        /**
+         * QuoteProgram
+         * @description A function covered. Linked to a booking function: its date, time and venue follow the booking
+         *     while the quote is a draft and are frozen when it is sent.
+         */
+        QuoteProgram: {
+            /** End Date */
+            end_date?: string | null;
+            /** Event Date */
+            event_date?: string | null;
+            /** Function Id */
+            function_id?: string | null;
+            /** Name */
+            name: string;
+            /** Note */
+            note?: string | null;
+            /** Services */
+            services?: components["schemas"]["QuoteService"][];
+            /** Time Label */
+            time_label?: string | null;
+            /** Venue */
+            venue?: string | null;
+        };
+        /**
+         * QuoteService
+         * @description What's included in a program, e.g. 1 x Traditional Photographer.
+         */
+        QuoteService: {
+            /**
+             * Count
+             * @default 1
+             */
+            count: number;
+            /** Name */
+            name: string;
+        };
+        /** QuoteTotals */
+        QuoteTotals: {
+            /** Add Ons Paise */
+            add_ons_paise: number;
+            /** Discount Paise */
+            discount_paise: number;
+            /** Gst Paise */
+            gst_paise: number;
+            /** Package Paise */
+            package_paise: number;
+            /** Taxable Paise */
+            taxable_paise: number;
+            /** Total Paise */
+            total_paise: number;
         };
         /** RefundIn */
         RefundIn: {
@@ -5144,6 +5347,13 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** SocialLink */
+        SocialLink: {
+            /** Label */
+            label: string;
+            /** Url */
+            url: string;
+        };
         /** StaffRef */
         StaffRef: {
             /** Full Name */
@@ -5166,8 +5376,6 @@ export interface components {
         StudioCreate: {
             /** Name */
             name: string;
-            /** Referral Code */
-            referral_code?: string | null;
         };
         /** StudioDetail */
         StudioDetail: {
@@ -5508,6 +5716,38 @@ export interface components {
             method: string;
             /** Upload Url */
             upload_url: string;
+        };
+        /**
+         * ConfirmIn
+         * @description Marks a query as booked: dates and crew are checked again, the advance can be recorded,
+         *     and the quotation the family agreed to is fixed.
+         */
+        app__features__bookings__schemas__ConfirmIn: {
+            /**
+             * Acknowledge Clashes
+             * @default false
+             */
+            acknowledge_clashes: boolean;
+            /** @default cash */
+            advance_method: components["schemas"]["PaymentMethod"];
+            /**
+             * Advance Paise
+             * @default 0
+             */
+            advance_paise: number;
+        };
+        /** ConfirmIn */
+        app__features__faces__schemas__ConfirmIn: {
+            /**
+             * Confirmed
+             * @default []
+             */
+            confirmed: string[];
+            /**
+             * Rejected
+             * @default []
+             */
+            rejected: string[];
         };
         /** VerifyIn */
         app__features__faces__schemas__VerifyIn: {
@@ -10286,6 +10526,93 @@ export interface operations {
             };
         };
     };
+    billing_build_quotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotationBuildIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotationOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     billing_quotation_upload: {
         parameters: {
             query?: never;
@@ -10458,6 +10785,354 @@ export interface operations {
             };
         };
     };
+    billing_save_quotation_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotationDraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotationOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_quotation_invoice_lines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteInvoiceLines"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_revise_quotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotationReviseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotationOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_mark_quotation_sent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotationOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     billing_add_quotation_version: {
         parameters: {
             query?: never;
@@ -10480,6 +11155,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuotationOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_quotation_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quotation_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
                 };
             };
             /** @description Bad Request */
@@ -11419,6 +12180,95 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["OrderUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bookings_confirm_booking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__features__bookings__schemas__ConfirmIn"];
             };
         };
         responses: {
@@ -15060,7 +15910,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ConfirmIn"];
+                "application/json": components["schemas"]["app__features__faces__schemas__ConfirmIn"];
             };
         };
         responses: {
@@ -18122,259 +18972,6 @@ export interface operations {
             };
         };
     };
-    crm_and_growth_get_portfolio: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PortfolioOut"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    crm_and_growth_update_portfolio: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PortfolioSettings"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PortfolioOut"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    crm_and_growth_portfolio_qr: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "image/svg+xml": unknown;
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     privacy_delete_account: {
         parameters: {
             query?: never;
@@ -18557,263 +19154,6 @@ export interface operations {
                 };
                 content: {
                     "application/zip": unknown;
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    public_public_portfolio: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PortfolioOut"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    public_portfolio_enquiry: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EnquiryIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    crm_and_growth_referral: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReferralOut"];
                 };
             };
             /** @description Bad Request */

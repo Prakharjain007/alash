@@ -18,7 +18,7 @@ from app.features.bookings.models import Order
 from app.features.clients.models import Client
 from app.features.gallery import schemas
 from app.features.gallery.images import image_url
-from app.features.gallery.models import Gallery, GalleryView, Mark, Pick, Selector
+from app.features.gallery.models import Gallery, GalleryView, Pick, Selector
 from app.features.media.models import Folder, Photo, PhotoStatus
 from app.features.media.service import ensure_function_folders
 from app.features.studios.dependencies import StudioContext
@@ -124,7 +124,9 @@ async def gallery_out(db: AsyncSession, gallery: Gallery) -> schemas.GalleryOut:
         ).all()
     )
     frontend = get_settings().frontend_url
+    roots = (gallery.export_state or {}).get("roots", {})
     return schemas.GalleryOut(
+        drive_export_urls=[f"https://drive.google.com/drive/folders/{fid}" for fid in roots.values()],
         id=gallery.id,
         order_id=gallery.order_id,
         code=gallery.code,
@@ -147,7 +149,6 @@ async def gallery_out(db: AsyncSession, gallery: Gallery) -> schemas.GalleryOut:
         expires_at=gallery.expires_at,
         instagram_url=gallery.instagram_url,
         ai_enabled=gallery.ai_enabled,
-        featured=gallery.featured,
         view_link=f"{frontend}/g/{gallery.code}",
         guest_link=f"{frontend}/guest/{gallery.guest_code}",
         photo_count=int(photo_count or 0),
@@ -372,22 +373,15 @@ async def report_pdf(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) 
 
 
 async def export_to_drive(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) -> schemas.ExportOut:
+    """Queues the Drive export of the selection (Important, Selected and With comments folders)."""
+    from app.features.gallery.exports import picked_photos
+
     gallery = await get_or_create(db, ctx, order_id)
-    rows = await db.execute(
-        select(Photo.id, Photo.drive_file_id)
-        .join(Pick, Pick.photo_id == Photo.id)
-        .join(Selector, Selector.id == Pick.selector_id)
-        .where(Selector.gallery_id == gallery.id, Pick.mark.in_([Mark.SELECTED, Mark.IMPORTANT]))
-        .distinct()
-    )
-    ready = [pid for pid, file_id in rows if file_id]
-    total = await db.scalar(
-        select(func.count(func.distinct(Pick.photo_id)))
-        .join(Selector, Selector.id == Pick.selector_id)
-        .where(Selector.gallery_id == gallery.id, Pick.mark.in_([Mark.SELECTED, Mark.IMPORTANT]))
-    )
-    skipped = int(total or 0) - len(ready)
-    if ready:
+    picked = await picked_photos(db, gallery.id)
+    ready = [item for item in picked.values() if item.photo.drive_file_id]
+    skipped = len(picked) - len(ready)
+    if ready or (gallery.export_state or {}).get("copies"):
+        # also runs with nothing ready, so photos unmarked since the last export are removed
         await enqueue("selection.export_to_drive", lock=f"export:{gallery.id}", gallery_id=str(gallery.id))
     audit.record(
         db,

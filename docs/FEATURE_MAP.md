@@ -7,7 +7,7 @@ Slices are built in order. Each slice is finished end to end (DB → API → UI 
 | Slice | Scope |
 | --- | --- |
 | S1 Foundation | Repo, core backend, auth (email/password, phone OTP, Google), sessions + CSRF, studios + onboarding, team + roles, clients (records), crew, bookings + functions + POCs + clash check, calendar, audit log, job queue |
-| S2 Billing | Quotation PDFs with versions, invoices (GST presets, numbering, versions), receipts, payments, account book, expenses, order PDF, share links, billing passcode |
+| S2 Billing | Quotations (made in the app or uploaded PDF/JPG/PNG) with versions, invoices (GST presets, numbering, versions), receipts, payments, account book, expenses, order PDF, share links, billing passcode |
 | S3 Drive + upload | Google Drive connect (drive.file), presigned R2 uploads, web copies, Drive forwarding queue, Drive import, folders by function |
 | S4 Gallery + selection | Themes, access (PIN / album ID + date), signed image delivery, selection (swipe, marks, limits, multi-selector, timer, reminders, report, export) |
 | S5 Face AI + guests | Faceprints, guest sign-in, consent, selfie match + liveness, people view, WhatsApp delivery, QR poster, guest downloads |
@@ -32,7 +32,7 @@ Status key: **Built** = implemented and covered by automated tests run locally o
 | C | Account book per client | S2 | `features/billing` | `clients/[id]` | `test_billing.py` | Built |
 | C | Tasks + due reminders | S6 | `features/crm` | `tasks`, client page | `test_business.py`, e2e `studio-business.spec.ts` | Built |
 | C | Excel export (clients, selections, views) | S6 | `features/exports` | clients page, gallery panel | `test_business.py` | Built |
-| C | Enquire leads (gallery, guest page, portfolio) | S6 | `features/crm`, `growth/router.py` | `leads`, Enquire buttons | `test_business.py`, `test_faces.py`, e2e | Built |
+| C | Enquire leads (gallery, guest page, portfolio), Turn into booking (a Query) | S6 | `features/crm`, `growth/router.py` | `leads`, Enquire buttons | `test_business.py`, `test_faces.py`, e2e | Built |
 | D | Order booking (package, amount, advance) | S1/S2 | `features/bookings` | `bookings/new` | `test_bookings.py` | Built |
 | D | Multiple custom-named functions, 1–2 POCs | S1 | `features/bookings` | booking form | `test_bookings.py` | Built |
 | D | Date + crew double-booking warning | S1 | `bookings/service.check_clashes` | clash dialog | `test_bookings.py`, e2e | Built |
@@ -40,7 +40,8 @@ Status key: **Built** = implemented and covered by automated tests run locally o
 | D | Calendar | S1 | `GET /calendar` | `calendar` | `test_bookings.py`, e2e | Built |
 | D | Order PDF, order expenses | S2 | `billing/router.py` | booking detail | `test_billing.py` | Built |
 | D | Unlimited folders, folders per function | S3 | `features/media` | photos panel | `test_media.py` | Built |
-| E | Quotation PDFs with versions + share link | S2 | `features/billing` | `billing/quotations` | `test_billing.py` | Built |
+| E | Quotations: maker pre-filled from the booking, uploads (PDF/JPG/PNG, drag and drop), versions, sent lock, booking-changed warning, agreed version, invoice lines | S2 | `features/billing/documents.py`, `pdf.py` | booking Quotation tab, client page, `billing/quotations` | `test_billing.py`, `test_quotations.py`, `quote-totals.test.ts`, e2e `quotation-flow` | Built |
+| D | Booking stages: Query (tentative dates, Declined) and Booked; Mark as booked re-checks clashes and records the advance | S2 | `features/bookings/service.py` | booking page, calendar, Today | `test_quotations.py`, e2e `quotation-flow` | Built |
 | E | Invoices: GST presets, numbering, revisions, receipts, payments | S2 | `features/billing` | `billing/invoices` | `test_billing.py`, e2e `billing.spec.ts` | Built |
 | E | Billing passcode, relock after 15 idle min or with "Lock billing now" | S2 | `billing` + `AuthSession.billing_unlocked_until` | `BillingGate`, `LockBillingButton` | `test_billing.py::test_passcode_lock`, e2e | Built |
 | F | Presigned upload → web copies (400/2048 WebP) | S3 | `media/processing.py` | photos panel | `test_media.py`, e2e | Built (local storage); R2 needs credentials |

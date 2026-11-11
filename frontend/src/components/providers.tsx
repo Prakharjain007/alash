@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { ApiError } from "@/lib/api/errors";
 
-// Client, guest and portfolio pages have no studio session; a 401 there is handled by the page itself.
+// Client and guest pages have no studio session; a 401 there is handled by the page itself.
 const PUBLIC_PAGES = /^\/(g|guest|p)(\/|$)/;
 
 function redirectOnExpiredSession(error: unknown) {

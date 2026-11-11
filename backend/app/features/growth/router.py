@@ -1,14 +1,11 @@
-"""Routes for CRM (tasks, leads), growth (portfolio, referral, analytics) and Excel exports."""
+"""Routes for CRM (tasks, leads), event analytics and Excel exports."""
 
-import io
 import uuid
 from urllib.parse import quote
 
-import segno
 from fastapi import APIRouter, Depends, Request, Response, status
 
 from app.core import rate_limit
-from app.core.config import get_settings
 from app.core.rate_limit import client_ip
 from app.features.auth.dependencies import DbSession
 from app.features.crm import service as crm
@@ -20,7 +17,7 @@ from app.features.studios.dependencies import CurrentStudio
 router = APIRouter(tags=["crm and growth"])
 public_router = APIRouter(
     tags=["public"],
-    dependencies=[Depends(rate_limit.ceiling_by_ip("public-portfolio", limit=300, window_seconds=600))],
+    dependencies=[Depends(rate_limit.ceiling_by_ip("public-enquire", limit=300, window_seconds=600))],
 )
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -83,38 +80,7 @@ async def convert_lead(lead_id: uuid.UUID, studio: CurrentStudio, db: DbSession)
     return await crm.convert_lead(db, studio, lead_id)
 
 
-# --- portfolio, referral, analytics, exports --------------------------------------------------
-
-
-@router.get("/portfolio", response_model=growth.PortfolioOut)
-async def get_portfolio(studio: CurrentStudio, db: DbSession) -> growth.PortfolioOut:
-    return await growth.get_portfolio(db, studio)
-
-
-@router.patch("/portfolio", response_model=growth.PortfolioOut)
-async def update_portfolio(
-    body: growth.PortfolioSettings, studio: CurrentStudio, db: DbSession
-) -> growth.PortfolioOut:
-    return await growth.update_portfolio(db, studio, body)
-
-
-@router.get(
-    "/portfolio/qr.svg",
-    response_class=Response,
-    responses={200: {"content": {"image/svg+xml": {}}}},
-)
-async def portfolio_qr(studio: CurrentStudio, db: DbSession) -> Response:
-    portfolio = await growth.get_portfolio(db, studio)
-    buffer = io.BytesIO()
-    segno.make(portfolio.url or get_settings().frontend_url, error="m").save(
-        buffer, kind="svg", scale=8, border=2, dark="#1b2340"
-    )
-    return Response(content=buffer.getvalue(), media_type="image/svg+xml")
-
-
-@router.get("/referral", response_model=growth.ReferralOut)
-async def referral(studio: CurrentStudio, db: DbSession) -> growth.ReferralOut:
-    return await growth.referral(db, studio)
+# --- analytics and exports --------------------------------------------------
 
 
 @router.get("/analytics/orders/{order_id}", response_model=growth.EventInsights)
@@ -145,19 +111,7 @@ async def export_views(order_id: uuid.UUID, studio: CurrentStudio, db: DbSession
     return _xlsx("gallery-activity.xlsx", await exports.views_xlsx(db, studio, order_id))
 
 
-# --- public: portfolio and Enquire --------------------------------------------------------------
-
-
-@public_router.get("/public/studios/{slug}", response_model=growth.PortfolioOut)
-async def public_portfolio(slug: str, db: DbSession) -> growth.PortfolioOut:
-    return await growth.public_portfolio(db, slug)
-
-
-@public_router.post("/public/studios/{slug}/enquiries", status_code=status.HTTP_202_ACCEPTED)
-async def portfolio_enquiry(slug: str, body: crm.EnquiryIn, request: Request, db: DbSession) -> Response:
-    studio = await growth.published_studio(db, slug)
-    await crm.record_enquiry(db, studio, body, "portfolio", slug, client_ip(request))
-    return Response(status_code=status.HTTP_202_ACCEPTED)
+# --- public: Enquire buttons --------------------------------------------------------------
 
 
 @public_router.post("/g/{code}/enquire", status_code=status.HTTP_202_ACCEPTED)

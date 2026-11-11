@@ -69,3 +69,49 @@ export const PACKAGE_NAMES = [
   "Premium",
   "Destination",
 ] as const;
+
+/** What a program can include (quotation maker: "1 - Candid Photographer"). */
+export const QUOTE_SERVICES = [
+  "Traditional Photographer",
+  "Traditional Videographer",
+  "Candid Photographer",
+  "Cinematographer",
+  "Drone",
+  "Live camera (streaming)",
+  "Wall LED screen",
+  "LED photo frame gallery",
+  "Photo booth",
+  "Same-day edit",
+  "Assistant",
+] as const;
+
+/** What the family receives after the wedding (deliverables and complimentary items). */
+export const QUOTE_DELIVERABLES = [
+  "Digital wedding pictures (RAW)",
+  "Edited photos",
+  "Mixed program video (approx. 3 hours)",
+  "Full program highlights (approx. 7-8 min)",
+  "Couple song (approx. 3-4 min)",
+  "Teaser (approx. 1 min)",
+  "Instagram reels",
+  "3D album (40 sheets, 250 photos) with combo album box",
+  "Couple album (20 sheets)",
+  "Mini album",
+  "Wedding invitation",
+  "Framed wedding photo (16x24 inch)",
+  "Framed wedding photo (24x36 inch)",
+  "Pen drive with all photos and videos",
+] as const;
+
+/** Add-on names offered as quick picks; the studio sets every price. */
+export const QUOTE_ADD_ONS = [
+  "Extra program (photo + video)",
+  "Pre-wedding (photos only)",
+  "Pre-wedding (photos + video)",
+  "Extra album sheets",
+  "LED photo gallery (24x36 inch)",
+  "Wall LED (8x12 ft)",
+  "4K live camera",
+  "Drone",
+  "Same-day edit",
+] as const;

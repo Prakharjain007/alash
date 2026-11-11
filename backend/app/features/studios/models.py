@@ -27,13 +27,6 @@ class Studio(UUIDPrimaryKey, Timestamps, Base):
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata", server_default="Asia/Kolkata")
     onboarding_completed_at: Mapped[datetime | None]
     billing_passcode_hash: Mapped[str | None] = mapped_column(String(255))
-    slug: Mapped[str | None] = mapped_column(String(60), unique=True)  # public portfolio address
-    portfolio_enabled: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
-    portfolio_bio: Mapped[str | None] = mapped_column(String(1000))
-    referral_code: Mapped[str | None] = mapped_column(String(12), unique=True)
-    referred_by_studio_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("studios.id", ondelete="SET NULL")
-    )
     suspended_at: Mapped[datetime | None]
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 

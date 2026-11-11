@@ -112,7 +112,6 @@ class Settings(BaseSettings):
     razorpay_key_secret: SecretStr | None = None
     razorpay_webhook_secret: SecretStr | None = None
     trial_days: int = 14
-    referral_bonus_days: int = 15
     platform_legal_name: str = "Studio Platform"
     platform_gstin: str | None = None
     platform_state_code: str = "23"

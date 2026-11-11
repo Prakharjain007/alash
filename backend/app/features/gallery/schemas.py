@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, HttpUrl, StringConstraints
 
 from app.features.auth.schemas import Phone
 from app.features.gallery.models import AccessMode, Mark, Theme, Visibility
+from app.features.studios.links import SocialLink
 
 Pin = Annotated[str, StringConstraints(pattern=r"^\d{4,6}$")]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -34,7 +35,6 @@ class GallerySettingsIn(BaseModel):
     expires_at: datetime | None = None
     instagram_url: HttpUrl | None = None
     ai_enabled: bool | None = Field(default=None, description="Turning on uses one AI event credit")
-    featured: bool | None = None
 
 
 class SelectorIn(BaseModel):
@@ -84,13 +84,14 @@ class GalleryOut(BaseModel):
     expires_at: datetime
     instagram_url: str | None
     ai_enabled: bool
-    featured: bool
     view_link: str
     guest_link: str
     photo_count: int
     selectors: list[SelectorOut]
     views: int
     downloads: int
+    # The selection's Selected folder in each Google account it was exported to (download from there).
+    drive_export_urls: list[str]
 
 
 class PickSummary(BaseModel):
@@ -161,6 +162,7 @@ class PublicGallery(BaseModel):
     can_download: bool
     instagram_url: str | None
     studio_phone: str | None
+    studio_links: list[SocialLink] = []
     me: Me | None
     folders: list[PublicFolder]
 

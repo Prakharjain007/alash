@@ -1,9 +1,10 @@
-"""Quotations (uploaded PDFs with versions), rendered documents and login-free share links."""
+"""Quotations (made in the app or uploaded, with versions), rendered documents and share links."""
 
+import hashlib
 import secrets
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select, update
@@ -11,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
-from app.core.errors import NotFoundError, UnprocessableError
+from app.core.errors import ConflictError, NotFoundError, UnprocessableError
 from app.features.audit import service as audit
 from app.features.billing import pdf, schemas
 from app.features.billing import service as billing
@@ -22,12 +23,15 @@ from app.features.billing.models import (
     Payment,
     Quotation,
     QuotationVersion,
+    QuoteKind,
     ShareDocument,
     ShareLink,
+    TaxMode,
 )
 from app.features.bookings.models import EventFunction, FunctionCrew, Order
 from app.features.clients.models import Client
 from app.features.studios.dependencies import StudioContext
+from app.features.studios.links import social_links
 from app.integrations.storage import get_storage
 
 QUOTE_MAX_BYTES = 10 * 1024 * 1024
@@ -46,12 +50,27 @@ class Document:
 
 
 # --- quotations -----------------------------------------------------------------------------
+#
+# A booking has one quotation with numbered versions. A version is either an upload (PDF, JPG,
+# PNG) or made in the app (content rendered to PDF on demand). The latest made-in-app version is
+# a draft until it is shared: drafts are edited in place and read the booking's functions, dates
+# and venues live; sharing freezes them. After that, changes become a new version, and the studio
+# is told when the booking changes after the latest version was made.
+
+_UPLOAD_TYPES: dict[str, tuple[QuoteKind, str, tuple[bytes, ...]]] = {
+    "application/pdf": (QuoteKind.PDF, "pdf", (b"%PDF-",)),
+    "image/jpeg": (QuoteKind.JPEG, "jpg", (b"\xff\xd8\xff",)),
+    "image/png": (QuoteKind.PNG, "png", (b"\x89PNG",)),
+}
+_KIND_BY_EXT = {ext: (kind, magic) for kind, ext, magic in _UPLOAD_TYPES.values()}
+QUOTE_VALID_DAYS = 15
 
 
 def quotation_upload(ctx: StudioContext, data: schemas.QuotationUploadIn) -> schemas.UploadTicket:
     billing.require_manage(ctx)
-    key = f"studios/{ctx.studio_id}/quotations/{uuid.uuid4().hex}.pdf"
-    signed = get_storage().presign_upload(key, "application/pdf", QUOTE_MAX_BYTES)
+    _, ext, _ = _UPLOAD_TYPES[data.content_type]
+    key = f"studios/{ctx.studio_id}/quotations/{uuid.uuid4().hex}.{ext}"
+    signed = get_storage().presign_upload(key, data.content_type, QUOTE_MAX_BYTES)
     return schemas.UploadTicket(
         key=key,
         upload_url=signed.url,
@@ -61,30 +80,276 @@ def quotation_upload(ctx: StudioContext, data: schemas.QuotationUploadIn) -> sch
     )
 
 
-async def _verify_pdf(ctx: StudioContext, key: str) -> int:
-    if not key.startswith(f"studios/{ctx.studio_id}/quotations/"):
+async def _verify_upload(ctx: StudioContext, key: str) -> tuple[QuoteKind, int]:
+    prefix = f"studios/{ctx.studio_id}/quotations/"
+    ext = key.rsplit(".", 1)[-1] if "." in key else ""
+    if not key.startswith(prefix) or ext not in _KIND_BY_EXT:
         raise UnprocessableError("Upload not found.", code="invalid_upload")
+    kind, magic = _KIND_BY_EXT[ext]
     storage = get_storage()
     info = await storage.head(key)
     if info is None:
         raise UnprocessableError("Upload not found. Please upload the file again.", code="invalid_upload")
-    if info.size > QUOTE_MAX_BYTES or not (await storage.read_prefix(key, 5)).startswith(b"%PDF-"):
+    head = await storage.read_prefix(key, 8)
+    if info.size > QUOTE_MAX_BYTES or not any(head.startswith(m) for m in magic):
         await storage.delete(key)
-        raise UnprocessableError("The quotation must be a PDF under 10 MB.", code="invalid_pdf")
-    return info.size
+        raise UnprocessableError(
+            "The quotation must be a PDF, JPG or PNG under 10 MB.", code="invalid_quote_file"
+        )
+    return kind, info.size
+
+
+# --- booking details used by quotations
+
+
+@dataclass
+class _Booking:
+    order: Order
+    functions: list[EventFunction]
+    stamp: str
+
+
+def _time_label(fn: EventFunction) -> str | None:
+    if fn.start_time and fn.end_time:
+        return f"{fn.start_time:%H:%M} to {fn.end_time:%H:%M}"
+    if fn.start_time:
+        return f"from {fn.start_time:%H:%M}"
+    return None
+
+
+def _stamp(order: Order, functions: list[EventFunction]) -> str:
+    parts = [order.title, order.package_name or ""]
+    for fn in functions:
+        parts += [str(fn.id), fn.name, fn.event_date.isoformat(), _time_label(fn) or "", fn.venue or ""]
+    return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()
+
+
+async def _booking(db: AsyncSession, studio_id: uuid.UUID, order_id: uuid.UUID | None) -> _Booking | None:
+    if order_id is None:
+        return None
+    order = await db.scalar(select(Order).where(Order.id == order_id, Order.studio_id == studio_id))
+    if order is None:
+        return None
+    functions = list(
+        await db.scalars(
+            select(EventFunction)
+            .where(EventFunction.order_id == order_id)
+            .order_by(EventFunction.event_date, EventFunction.position)
+        )
+    )
+    return _Booking(order, functions, _stamp(order, functions))
+
+
+def _with_booking(content: schemas.QuoteContent, booking: _Booking) -> schemas.QuoteContent:
+    """Programs linked to the booking take its current date, time and venue (names and what's
+    included stay as the studio wrote them). A function added to the booking is added as a program;
+    a program whose function was removed stays (unlinked) if it lists anything, else it goes."""
+    now = {fn.id: fn for fn in booking.functions}
+    seen: set[uuid.UUID] = set()
+    programs: list[schemas.QuoteProgram] = []
+    for prog in content.programs:
+        fn = now.get(prog.function_id) if prog.function_id else None
+        if fn is not None:
+            seen.add(fn.id)
+            programs.append(
+                prog.model_copy(
+                    update={
+                        "event_date": fn.event_date,
+                        "end_date": None,
+                        "time_label": _time_label(fn),
+                        "venue": fn.venue,
+                    }
+                )
+            )
+        elif prog.function_id is None:
+            programs.append(prog)
+        elif prog.services or prog.note:
+            programs.append(prog.model_copy(update={"function_id": None}))
+    for fn in booking.functions:
+        if fn.id not in seen:
+            programs.append(
+                schemas.QuoteProgram(
+                    function_id=fn.id,
+                    name=fn.name,
+                    event_date=fn.event_date,
+                    time_label=_time_label(fn),
+                    venue=fn.venue,
+                )
+            )
+    programs.sort(key=lambda p: (p.event_date is None, p.event_date or date.max))
+    return content.model_copy(update={"programs": programs})
+
+
+def _changes(content: schemas.QuoteContent, booking: _Booking) -> list[str]:
+    """What changed in the booking since this content was frozen, in the studio's words."""
+    out: list[str] = []
+    then = {p.function_id: p for p in content.programs if p.function_id}
+    now = {fn.id: fn for fn in booking.functions}
+    for fid, fn in now.items():
+        old = then.get(fid)
+        if old is None:
+            out.append(f"{fn.name} on {fn.event_date:%d %b} was added")
+            continue
+        if old.event_date != fn.event_date:
+            out.append(f"{fn.name} moved to {fn.event_date:%d %b %Y}")
+        if (old.time_label or None) != _time_label(fn):
+            out.append(f"{fn.name} time changed")
+        if (old.venue or None) != (fn.venue or None):
+            out.append(f"{fn.name} venue changed")
+    for fid, old in then.items():
+        if fid not in now:
+            out.append(f"{old.name} was removed")
+    return out
+
+
+def quote_totals(content: schemas.QuoteContent) -> schemas.QuoteTotals:
+    """One price for the whole event, less the discount, plus the add-ons the family chose; GST on
+    top, inside, or none."""
+    add_ons = sum(a.amount_paise for a in content.add_ons if a.included)
+    net = content.package_price_paise - content.discount_paise + add_ons
+    rate = content.gst_rate
+    if content.tax_mode == TaxMode.NONE or rate == 0:
+        taxable, tax, total = net, 0, net
+    elif content.tax_mode == TaxMode.EXCLUSIVE:
+        tax = (2 * net * rate + 100) // 200  # round half up
+        taxable, total = net, net + tax
+    else:
+        taxable = (2 * net * 100 + (100 + rate)) // (2 * (100 + rate))
+        tax, total = net - taxable, net
+    return schemas.QuoteTotals(
+        package_paise=content.package_price_paise,
+        discount_paise=content.discount_paise,
+        add_ons_paise=add_ons,
+        taxable_paise=taxable,
+        gst_paise=tax,
+        total_paise=total,
+    )
+
+
+def quote_problems(content: schemas.QuoteContent) -> list[str]:
+    """What a quotation still needs before it can be sent (drafts may be incomplete)."""
+    problems: list[str] = []
+    if not content.programs:
+        problems.append("add at least one program")
+    if content.package_price_paise <= 0:
+        problems.append("set the package price")
+    if any(not p.services for p in content.programs):
+        problems.append("list what's included in every program")
+    return problems
+
+
+def _couple(title: str) -> tuple[str | None, str | None]:
+    """'Priya & Arjun wedding' -> ('Priya', 'Arjun'); a starting guess the studio can change."""
+    head = title.rsplit(" wedding", 1)[0] if title.lower().endswith(" wedding") else title
+    for sep in (" & ", " and ", " weds ", " + "):
+        if sep in head:
+            bride, groom = head.split(sep, 1)
+            return bride.strip()[:80] or None, groom.strip()[:80] or None
+    return None, None
+
+
+async def _starting_content(db: AsyncSession, ctx: StudioContext, booking: _Booking) -> schemas.QuoteContent:
+    """A first draft from the booking: its functions as programs, the booking's total as the
+    package price, and GST set from the letterhead."""
+    profile = await billing.default_profile(db, ctx)
+    registered = bool(profile.gstin)
+    order = booking.order
+    bride, groom = _couple(order.title)
+    content = schemas.QuoteContent(
+        title=f"Quotation for {order.title}",
+        bride_name=bride,
+        groom_name=groom,
+        package_price_paise=order.total_amount_paise or 0,
+        gst_rate=18 if registered else 0,
+        tax_mode=TaxMode.EXCLUSIVE if registered else TaxMode.NONE,
+        valid_until=_now().date() + timedelta(days=QUOTE_VALID_DAYS),
+    )
+    return _with_booking(content, booking)
+
+
+def _latest(q: Quotation) -> QuotationVersion:
+    return max(q.versions, key=lambda v: v.version)
+
+
+def _legacy_content(raw: dict[str, Any]) -> dict[str, Any]:
+    """Drafts made before the package-style maker (sections with priced items) as programs with
+    their items listed, and the item total as the package price."""
+    programs, price = [], 0
+    for sec in raw.get("sections", []):
+        items = sec.get("items", [])
+        price += sum(int(i.get("quantity", 1)) * int(i.get("unit_price_paise", 0)) for i in items)
+        programs.append(
+            {
+                "function_id": sec.get("function_id"),
+                "name": sec.get("title") or "Program",
+                "event_date": sec.get("event_date"),
+                "time_label": sec.get("time_label"),
+                "venue": sec.get("venue"),
+                "services": [
+                    {"count": int(i.get("quantity", 1)), "name": str(i.get("description", ""))[:120]}
+                    for i in items
+                    if i.get("description")
+                ],
+            }
+        )
+    return {
+        "title": raw.get("title") or "Quotation",
+        "intro": raw.get("intro"),
+        "programs": programs,
+        "package_price_paise": price,
+        "discount_paise": min(int(raw.get("discount_paise", 0)), price),
+        "gst_rate": raw.get("gst_rate", 18),
+        "tax_mode": raw.get("tax_mode", "exclusive"),
+        "terms": raw.get("terms"),
+        "valid_until": raw.get("valid_until"),
+    }
+
+
+def _content_of(v: QuotationVersion) -> schemas.QuoteContent | None:
+    if v.content is None:
+        return None
+    raw = v.content if v.content.get("version") == 2 else _legacy_content(v.content)
+    return schemas.QuoteContent.model_validate(raw)
+
+
+def _file_url(q: Quotation, v: QuotationVersion) -> str:
+    if v.kind == QuoteKind.BUILT:
+        base = get_settings().api_public_url.rstrip("/")
+        return f"{base}/api/v1/billing/quotations/{q.id}/versions/{v.version}/file"
+    assert v.file_key is not None
+    return get_storage().presign_download(v.file_key, 900)
 
 
 async def _quotation_out(db: AsyncSession, q: Quotation) -> schemas.QuotationOut:
     client_name = await db.scalar(select(Client.full_name).where(Client.id == q.client_id)) or ""
     invoice_ids = list(await db.scalars(select(Invoice.id).where(Invoice.quotation_id == q.id)))
-    storage = get_storage()
+    latest = _latest(q)
+    editable = latest.kind == QuoteKind.BUILT and latest.sent_at is None
+    booking = await _booking(db, q.studio_id, q.order_id)
+    content = _content_of(latest)
+    if content is not None and editable and booking is not None:
+        content = _with_booking(content, booking)  # drafts follow the booking
+    out_of_date: list[str] = []
+    if (
+        booking is not None
+        and not editable
+        and latest.booking_stamp
+        and latest.booking_stamp != booking.stamp
+    ):
+        frozen = _content_of(latest)
+        out_of_date = (_changes(frozen, booking) if frozen else []) or [
+            "The booking changed after this quotation"
+        ]
     versions = [
         schemas.QuotationVersionOut(
             version=v.version,
+            kind=v.kind,
             file_size=v.file_size,
             note=v.note,
             created_at=v.created_at,
-            download_url=storage.presign_download(v.file_key, 900),
+            sent_at=v.sent_at,
+            total_paise=v.total_paise,
+            download_url=_file_url(q, v),
         )
         for v in sorted(q.versions, key=lambda v: v.version, reverse=True)
     ]
@@ -95,9 +360,14 @@ async def _quotation_out(db: AsyncSession, q: Quotation) -> schemas.QuotationOut
         client_name=client_name,
         order_id=q.order_id,
         amount_paise=q.amount_paise,
-        current_version=max(v.version for v in q.versions),
+        current_version=latest.version,
+        accepted_version=q.accepted_version,
         versions=versions,
         invoice_ids=invoice_ids,
+        editable=editable,
+        content=content,
+        totals=quote_totals(content) if content else None,
+        out_of_date=out_of_date,
         created_at=q.created_at,
         updated_at=q.updated_at,
     )
@@ -115,9 +385,32 @@ async def _load_quotation(db: AsyncSession, ctx: StudioContext, quotation_id: uu
     return q
 
 
+async def _order_quotation(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) -> Quotation | None:
+    return await db.scalar(
+        select(Quotation)
+        .where(Quotation.studio_id == ctx.studio_id, Quotation.order_id == order_id)
+        .options(selectinload(Quotation.versions))
+        .order_by(Quotation.created_at)
+        .limit(1)
+    )
+
+
+def _audit(db: AsyncSession, ctx: StudioContext, action: str, q: Quotation, **data: Any) -> None:
+    audit.record(
+        db,
+        action,
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="quotation",
+        entity_id=q.id,
+        data=data or None,
+    )
+
+
 async def create_quotation(
     db: AsyncSession, ctx: StudioContext, data: schemas.QuotationIn
 ) -> schemas.QuotationOut:
+    """An uploaded quotation. On a booking that already has one, the upload becomes its next version."""
     billing.require_manage(ctx)
     client = await db.scalar(
         select(Client).where(Client.id == data.client_id, Client.studio_id == ctx.studio_id)
@@ -132,7 +425,15 @@ async def create_quotation(
         )
     ):
         raise UnprocessableError("Booking not found for this client.", code="invalid_order")
-    size = await _verify_pdf(ctx, data.key)
+    if data.order_id and (existing := await _order_quotation(db, ctx, data.order_id)):
+        return await add_quotation_version(
+            db,
+            ctx,
+            existing.id,
+            schemas.QuotationVersionIn(key=data.key, note=data.note, amount_paise=data.amount_paise),
+        )
+    kind, size = await _verify_upload(ctx, data.key)
+    booking = await _booking(db, ctx.studio_id, data.order_id)
     q = Quotation(
         studio_id=ctx.studio_id,
         client_id=client.id,
@@ -142,19 +443,18 @@ async def create_quotation(
     )
     q.versions = [
         QuotationVersion(
-            version=1, file_key=data.key, file_size=size, note=data.note, uploaded_by=ctx.user.id
+            version=1,
+            kind=kind,
+            file_key=data.key,
+            file_size=size,
+            note=data.note,
+            uploaded_by=ctx.user.id,
+            booking_stamp=booking.stamp if booking else None,
         )
     ]
     db.add(q)
     await db.flush()
-    audit.record(
-        db,
-        "quotation.created",
-        actor_user_id=ctx.user.id,
-        studio_id=ctx.studio_id,
-        entity_type="quotation",
-        entity_id=q.id,
-    )
+    _audit(db, ctx, "quotation.created", q, source="upload")
     await db.commit()
     return await _quotation_out(db, await _load_quotation(db, ctx, q.id))
 
@@ -162,32 +462,270 @@ async def create_quotation(
 async def add_quotation_version(
     db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID, data: schemas.QuotationVersionIn
 ) -> schemas.QuotationOut:
-    """A revised PDF replaces the shared one; older versions stay in history for the studio."""
+    """A revised upload becomes the shared version; older versions stay in the history."""
     billing.require_manage(ctx)
     q = await _load_quotation(db, ctx, quotation_id)
-    size = await _verify_pdf(ctx, data.key)
+    kind, size = await _verify_upload(ctx, data.key)
+    booking = await _booking(db, ctx.studio_id, q.order_id)
     q.versions.append(
         QuotationVersion(
-            version=max(v.version for v in q.versions) + 1,
+            version=_latest(q).version + 1,
+            kind=kind,
             file_key=data.key,
             file_size=size,
             note=data.note,
             uploaded_by=ctx.user.id,
+            booking_stamp=booking.stamp if booking else None,
         )
     )
     if data.amount_paise is not None:
         q.amount_paise = data.amount_paise
     q.updated_at = _now()
-    audit.record(
-        db,
-        "quotation.revised",
-        actor_user_id=ctx.user.id,
-        studio_id=ctx.studio_id,
-        entity_type="quotation",
-        entity_id=q.id,
-    )
+    _audit(db, ctx, "quotation.revised", q, source="upload")
     await db.commit()
     return await _quotation_out(db, await _load_quotation(db, ctx, q.id))
+
+
+async def build_quotation(
+    db: AsyncSession, ctx: StudioContext, data: schemas.QuotationBuildIn
+) -> schemas.QuotationOut:
+    """Starts a quotation in the maker from the booking. If the booking already has a quotation
+    (made or uploaded), this adds a made-in-app draft as its next version."""
+    billing.require_manage(ctx)
+    booking = await _booking(db, ctx.studio_id, data.order_id)
+    if booking is None:
+        raise NotFoundError("Booking not found.")
+    existing = await _order_quotation(db, ctx, data.order_id)
+    if existing is not None and _latest(existing).kind == QuoteKind.BUILT:
+        if _latest(existing).sent_at is None:
+            return await _quotation_out(db, existing)  # a draft is already open
+        return await revise_quotation(db, ctx, existing.id, schemas.QuotationReviseIn())
+    content = await _starting_content(db, ctx, booking)
+    totals = quote_totals(content)
+    version = QuotationVersion(
+        kind=QuoteKind.BUILT,
+        content=content.model_dump(mode="json"),
+        total_paise=totals.total_paise,
+        uploaded_by=ctx.user.id,
+        booking_stamp=booking.stamp,
+    )
+    if existing is None:
+        q = Quotation(
+            studio_id=ctx.studio_id,
+            client_id=booking.order.client_id,
+            order_id=booking.order.id,
+            title=content.title,
+            amount_paise=totals.total_paise or None,
+        )
+        version.version = 1
+        q.versions = [version]
+        db.add(q)
+        await db.flush()
+        _audit(db, ctx, "quotation.created", q, source="maker")
+    else:
+        q = existing
+        version.version = _latest(q).version + 1
+        q.versions.append(version)
+        q.updated_at = _now()
+        _audit(db, ctx, "quotation.revised", q, source="maker")
+    await db.commit()
+    return await _quotation_out(db, await _load_quotation(db, ctx, q.id))
+
+
+async def save_draft(
+    db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID, data: schemas.QuotationDraftIn
+) -> schemas.QuotationOut:
+    billing.require_manage(ctx)
+    q = await _load_quotation(db, ctx, quotation_id)
+    latest = _latest(q)
+    if latest.kind != QuoteKind.BUILT or latest.sent_at is not None:
+        raise ConflictError(
+            "This version was already sent. Start a revision to change it.", code="quotation_sent"
+        )
+    booking = await _booking(db, ctx.studio_id, q.order_id)
+    content = _with_booking(data.content, booking) if booking else data.content
+    totals = quote_totals(content)
+    latest.content = content.model_dump(mode="json")
+    latest.total_paise = totals.total_paise
+    latest.booking_stamp = booking.stamp if booking else None
+    q.title = content.title
+    q.amount_paise = totals.total_paise or None
+    q.updated_at = _now()
+    await db.commit()
+    return await _quotation_out(db, await _load_quotation(db, ctx, q.id))
+
+
+async def revise_quotation(
+    db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID, data: schemas.QuotationReviseIn
+) -> schemas.QuotationOut:
+    """A new made-in-app draft after the latest version was sent: items and prices are carried
+    over (from the last made-in-app version, or the booking if there is none)."""
+    billing.require_manage(ctx)
+    q = await _load_quotation(db, ctx, quotation_id)
+    latest = _latest(q)
+    if latest.kind == QuoteKind.BUILT and latest.sent_at is None:
+        return await _quotation_out(db, q)  # the draft is already open
+    booking = await _booking(db, ctx.studio_id, q.order_id)
+    last_built = max(
+        (v for v in q.versions if v.kind == QuoteKind.BUILT), key=lambda v: v.version, default=None
+    )
+    content = _content_of(last_built) if last_built else None
+    if content is None:
+        if booking is None:
+            raise UnprocessableError(
+                "Link this quotation to a booking to make it in the app.", code="no_booking"
+            )
+        content = await _starting_content(db, ctx, booking)
+    elif booking is not None and data.refresh_from_booking:
+        content = _with_booking(content, booking)
+    totals = quote_totals(content)
+    q.versions.append(
+        QuotationVersion(
+            version=latest.version + 1,
+            kind=QuoteKind.BUILT,
+            content=content.model_dump(mode="json"),
+            total_paise=totals.total_paise,
+            note=data.note,
+            uploaded_by=ctx.user.id,
+            booking_stamp=booking.stamp if booking else None,
+        )
+    )
+    q.updated_at = _now()
+    _audit(db, ctx, "quotation.revised", q, source="maker")
+    await db.commit()
+    return await _quotation_out(db, await _load_quotation(db, ctx, q.id))
+
+
+def lines_of(text: str | None) -> list[str]:
+    """One point per non-empty line, without any bullet the studio typed."""
+    out = []
+    for line in (text or "").splitlines():
+        line = line.strip().lstrip("\u2022*-\u2013\u00b7").strip()
+        if line:
+            out.append(line)
+    return out
+
+
+async def _quote_profile(
+    db: AsyncSession, studio_id: uuid.UUID, content: schemas.QuoteContent | None = None
+) -> BusinessProfile | None:
+    """The letterhead chosen in the maker, or the studio's default one."""
+    chosen = content.business_profile_id if content else None
+    query = select(BusinessProfile).where(BusinessProfile.studio_id == studio_id)
+    if chosen is not None:
+        found = await db.scalar(query.where(BusinessProfile.id == chosen))
+        if found is not None:
+            return found
+    return await db.scalar(
+        query.order_by(BusinessProfile.is_default.desc(), BusinessProfile.created_at).limit(1)
+    )
+
+
+def _with_policy(content: schemas.QuoteContent, profile: BusinessProfile | None) -> schemas.QuoteContent:
+    """A draft prints the studio's current payment policy and terms (from the business profile);
+    drafts made before these moved to the profile keep their own until the profile has some."""
+    if profile is None:
+        return content
+    update: dict[str, Any] = {}
+    if profile.quote_payment_terms:
+        update["payment_terms"] = [x[:300] for x in lines_of(profile.quote_payment_terms)][:20]
+    if profile.quote_terms:
+        update["terms"] = profile.quote_terms
+    return content.model_copy(update=update) if update else content
+
+
+async def _freeze_sent(db: AsyncSession, q: Quotation) -> None:
+    """Marks the latest version as sent; a made-in-app version keeps the booking details, payment
+    policy and terms it was sent with, and must be complete."""
+    latest = _latest(q)
+    if latest.sent_at is not None:
+        return
+    booking = await _booking(db, q.studio_id, q.order_id)
+    if latest.kind == QuoteKind.BUILT:
+        content = _content_of(latest)
+        if content is not None:
+            if booking is not None:
+                content = _with_booking(content, booking)
+            problems = quote_problems(content)
+            if problems:
+                raise UnprocessableError(
+                    "Finish the quotation before sending it: " + ", ".join(problems) + ".",
+                    code="quotation_incomplete",
+                )
+            content = _with_policy(content, await _quote_profile(db, q.studio_id, content))
+            latest.content = content.model_dump(mode="json")
+            latest.total_paise = quote_totals(content).total_paise
+    if booking is not None:
+        latest.booking_stamp = booking.stamp
+    latest.sent_at = _now()
+
+
+async def mark_sent(db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID) -> schemas.QuotationOut:
+    """For quotes sent outside the app (printed, emailed): freezes the latest version."""
+    billing.require_manage(ctx)
+    q = await _load_quotation(db, ctx, quotation_id)
+    await _freeze_sent(db, q)
+    _audit(db, ctx, "quotation.sent", q, version=_latest(q).version)
+    await db.commit()
+    return await _quotation_out(db, await _load_quotation(db, ctx, q.id))
+
+
+async def accept_for_order(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) -> int | None:
+    """When a booking is confirmed: the latest sent version (or the latest) is the agreed quote."""
+    q = await _order_quotation(db, ctx, order_id)
+    if q is None:
+        return None
+    sent = [v for v in q.versions if v.sent_at is not None]
+    agreed = max(sent or q.versions, key=lambda v: v.version)
+    if agreed.sent_at is None:
+        await _freeze_sent(db, q)
+    q.accepted_version = agreed.version
+    _audit(db, ctx, "quotation.accepted", q, version=agreed.version)
+    return agreed.version
+
+
+async def invoice_lines(
+    db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID
+) -> schemas.QuoteInvoiceLines:
+    """Invoice lines from the agreed (else latest) made-in-app version: the package (after the
+    discount) and each add-on the family chose."""
+    billing.require_manage(ctx)
+    q = await _load_quotation(db, ctx, quotation_id)
+    built = [v for v in q.versions if v.kind == QuoteKind.BUILT]
+    chosen = next((v for v in built if v.version == q.accepted_version), None) or max(
+        built, key=lambda v: v.version, default=None
+    )
+    content = _content_of(chosen) if chosen else None
+    if content is None:
+        raise UnprocessableError(
+            "This quotation was uploaded, so it has no items to copy.", code="quotation_not_itemised"
+        )
+    rate = content.gst_rate if content.tax_mode != TaxMode.NONE else 0
+    names = ", ".join(p.name for p in content.programs)
+    package = f"{content.title}" + (f" ({names})" if names else "")
+    lines: list[schemas.LineIn] = []
+    if content.package_price_paise - content.discount_paise > 0:
+        lines.append(
+            schemas.LineIn(
+                description=package[:300],
+                unit_price_paise=content.package_price_paise - content.discount_paise,
+                gst_rate=rate,
+            )
+        )
+    for add in content.add_ons:
+        if add.included and add.price_paise > 0:
+            label = f"{add.name} ({add.unit})" if add.unit else add.name
+            lines.append(
+                schemas.LineIn(
+                    description=label[:300],
+                    quantity=add.quantity,
+                    unit_price_paise=add.price_paise,
+                    gst_rate=rate,
+                )
+            )
+    if not lines:
+        raise UnprocessableError("The quotation has no price to invoice.", code="quotation_not_itemised")
+    return schemas.QuoteInvoiceLines(tax_mode=content.tax_mode, lines=lines)
 
 
 async def get_quotation(
@@ -214,10 +752,13 @@ async def list_quotations(
     return [await _quotation_out(db, q) for q in rows]
 
 
-# --- rendered documents ---------------------------------------------------------------------
+# --- rendered documents ------------------------------------------------------------------
 
 
-def _letterhead(p: BusinessProfile) -> pdf.Letterhead:
+async def _letterhead(db: AsyncSession, p: BusinessProfile) -> pdf.Letterhead:
+    from app.features.studios.models import Studio
+
+    studio = await db.get_one(Studio, p.studio_id)
     return pdf.Letterhead(
         name=p.name,
         address=p.address,
@@ -226,6 +767,7 @@ def _letterhead(p: BusinessProfile) -> pdf.Letterhead:
         gstin=p.gstin,
         state_code=p.state_code,
         bank_details=p.bank_details,
+        links=[(x.label, x.url) for x in social_links(studio)],
     )
 
 
@@ -242,7 +784,7 @@ async def _invoice_document(db: AsyncSession, studio_id: uuid.UUID, invoice_id: 
     paid = (await billing.paid_by_invoice(db, [inv.id])).get(inv.id, 0)
     content = pdf.invoice_pdf(
         pdf.InvoiceData(
-            letterhead=_letterhead(profile),
+            letterhead=await _letterhead(db, profile),
             number=inv.number,
             issue_date=inv.issue_date,
             due_date=inv.due_date,
@@ -291,7 +833,7 @@ async def _receipt_document(db: AsyncSession, studio_id: uuid.UUID, payment_id: 
     title = await db.scalar(select(Order.title).where(Order.id == pay.order_id)) if pay.order_id else None
     content = pdf.receipt_pdf(
         pdf.ReceiptData(
-            letterhead=_letterhead(profile),
+            letterhead=await _letterhead(db, profile),
             number=pay.receipt_number,
             paid_on=pay.paid_on,
             client_name=client.full_name,
@@ -336,7 +878,7 @@ async def _order_document(db: AsyncSession, ctx_or_studio: StudioContext, order_
     ]
     content = pdf.order_pdf(
         pdf.OrderData(
-            letterhead=_letterhead(profile),
+            letterhead=await _letterhead(db, profile),
             title=order.title,
             client_name=order.client.full_name,
             client_phone=order.client.phone,
@@ -356,19 +898,107 @@ async def _order_document(db: AsyncSession, ctx_or_studio: StudioContext, order_
     return Document(filename=f"booking-{order.id.hex[:8]}.pdf", content=content)
 
 
-async def _quotation_document(db: AsyncSession, studio_id: uuid.UUID, quotation_id: uuid.UUID) -> Document:
-    version = await db.scalar(
+async def _quotation_document(
+    db: AsyncSession, studio_id: uuid.UUID, quotation_id: uuid.UUID, version: int | None = None
+) -> Document:
+    """The latest version (or a given one): made-in-app versions are rendered, uploads redirected."""
+    query = (
         select(QuotationVersion)
         .join(Quotation, Quotation.id == QuotationVersion.quotation_id)
         .where(Quotation.id == quotation_id, Quotation.studio_id == studio_id)
-        .order_by(QuotationVersion.version.desc())
-        .limit(1)
     )
-    if version is None:
+    if version is not None:
+        query = query.where(QuotationVersion.version == version)
+    v = await db.scalar(query.order_by(QuotationVersion.version.desc()).limit(1))
+    if v is None:
         raise NotFoundError("Quotation not found.")
-    return Document(
-        filename="quotation.pdf", redirect_url=get_storage().presign_download(version.file_key, 300)
+    if v.kind != QuoteKind.BUILT:
+        assert v.file_key is not None
+        ext = v.file_key.rsplit(".", 1)[-1]
+        return Document(
+            filename=f"quotation.{ext}", redirect_url=get_storage().presign_download(v.file_key, 300)
+        )
+    q = await db.get_one(Quotation, quotation_id)
+    content = _content_of(v)
+    assert content is not None
+    booking = await _booking(db, studio_id, q.order_id)
+    if v.sent_at is None and booking is not None:
+        content = _with_booking(content, booking)
+    totals = quote_totals(content)
+    client = await db.get_one(Client, q.client_id)
+    profile = await _quote_profile(db, studio_id, content)
+    if v.sent_at is None:
+        content = _with_policy(content, profile)
+    if profile is not None:
+        letterhead = await _letterhead(db, profile)
+    else:
+        from app.features.studios.models import Studio
+
+        studio = await db.get_one(Studio, studio_id)
+        letterhead = pdf.Letterhead(
+            name=studio.name,
+            address=studio.address,
+            phone=studio.phone,
+            email=studio.email,
+            gstin=None,
+            state_code=None,
+            bank_details=None,
+            links=[(x.label, x.url) for x in social_links(studio)],
+        )
+    data = pdf.QuoteData(
+        letterhead=letterhead,
+        title=content.title,
+        client_name=client.full_name,
+        client_phone=client.phone,
+        bride_name=content.bride_name,
+        groom_name=content.groom_name,
+        version=v.version,
+        issued_on=(v.sent_at or v.created_at).date(),
+        valid_until=content.valid_until,
+        intro=content.intro,
+        programs=[
+            pdf.QuoteProgramData(
+                name=p.name,
+                when=_when(p),
+                venue=p.venue,
+                services=[f"{x.count} - {x.name}" for x in p.services],
+                note=p.note,
+            )
+            for p in content.programs
+        ],
+        deliverables=[f"{d.count} - {d.name}" for d in content.deliverables],
+        complimentary=[f"{d.count} - {d.name}" for d in content.complimentary],
+        package_paise=totals.package_paise,
+        discount_paise=totals.discount_paise,
+        discount_percent=content.discount_percent,
+        chosen_add_ons=[(a.name, a.unit, a.price_paise, a.quantity) for a in content.add_ons if a.included],
+        optional_add_ons=[
+            (a.name, a.unit, a.price_paise, a.quantity) for a in content.add_ons if not a.included
+        ],
+        gst_rate=content.gst_rate,
+        tax_mode=content.tax_mode,
+        gst_paise=totals.gst_paise,
+        total_paise=totals.total_paise,
+        notes=content.notes,
+        payment_terms=content.payment_terms,
+        terms=lines_of(content.terms),
     )
+    return Document(filename=f"quotation-v{v.version}.pdf", content=pdf.quotation_pdf(data))
+
+
+def _when(p: schemas.QuoteProgram) -> str:
+    if p.event_date and p.end_date and p.end_date != p.event_date:
+        day = f"{pdf.fmt_date(p.event_date)} to {pdf.fmt_date(p.end_date)}"
+    else:
+        day = pdf.fmt_date(p.event_date) if p.event_date else "Date to be decided"
+    return ", ".join(x for x in (day, p.time_label) if x)
+
+
+async def quotation_file(
+    db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID, version: int
+) -> Document:
+    billing.require_read(ctx)
+    return await _quotation_document(db, ctx.studio_id, quotation_id, version)
 
 
 async def render(
@@ -421,6 +1051,12 @@ async def create_share(db: AsyncSession, ctx: StudioContext, data: schemas.Share
     billing.require_manage(ctx)
     if not await _document_exists(db, ctx, data.document_type, data.document_id):
         raise NotFoundError("Document not found.")
+    if data.document_type == ShareDocument.QUOTATION:
+        q = await _load_quotation(db, ctx, data.document_id)
+        if _latest(q).sent_at is None:
+            await _freeze_sent(db, q)
+            _audit(db, ctx, "quotation.sent", q, version=_latest(q).version)
+            await db.commit()
     link = await db.scalar(
         select(ShareLink).where(
             ShareLink.studio_id == ctx.studio_id,

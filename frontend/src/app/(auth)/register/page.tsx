@@ -10,7 +10,6 @@ import { Field } from "@/components/shared/form-layout";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { RememberReferral } from "@/features/growth/referral";
 import { useAfterSignIn } from "@/features/auth/use-after-sign-in";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
@@ -114,7 +113,6 @@ function RegisterForm() {
 export default function RegisterPage() {
   return (
     <Suspense>
-      <RememberReferral />
       <RegisterForm />
     </Suspense>
   );

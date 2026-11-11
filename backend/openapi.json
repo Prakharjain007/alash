@@ -430,6 +430,10 @@
             ],
             "title": "Start Time"
           },
+          "tentative": {
+            "title": "Tentative",
+            "type": "boolean"
+          },
           "venue": {
             "anyOf": [
               {
@@ -453,7 +457,8 @@
           "end_time",
           "venue",
           "crew",
-          "staff"
+          "staff",
+          "tentative"
         ],
         "title": "CalendarEntry",
         "type": "object"
@@ -585,6 +590,11 @@
               }
             ],
             "title": "Staff Name"
+          },
+          "tentative": {
+            "default": false,
+            "title": "Tentative",
+            "type": "boolean"
           },
           "type": {
             "enum": [
@@ -885,30 +895,6 @@
           }
         },
         "title": "ClientUpdate",
-        "type": "object"
-      },
-      "ConfirmIn": {
-        "properties": {
-          "confirmed": {
-            "default": [],
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Confirmed",
-            "type": "array"
-          },
-          "rejected": {
-            "default": [],
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Rejected",
-            "type": "array"
-          }
-        },
-        "title": "ConfirmIn",
         "type": "object"
       },
       "ConsentIn": {
@@ -2525,14 +2511,17 @@
             "title": "Downloads",
             "type": "integer"
           },
+          "drive_export_urls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Drive Export Urls",
+            "type": "array"
+          },
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
-          },
-          "featured": {
-            "title": "Featured",
-            "type": "boolean"
           },
           "guest_code": {
             "title": "Guest Code",
@@ -2663,13 +2652,13 @@
           "expires_at",
           "instagram_url",
           "ai_enabled",
-          "featured",
           "view_link",
           "guest_link",
           "photo_count",
           "selectors",
           "views",
-          "downloads"
+          "downloads",
+          "drive_export_urls"
         ],
         "title": "GalleryOut",
         "type": "object"
@@ -2753,17 +2742,6 @@
               }
             ],
             "title": "Expires At"
-          },
-          "featured": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Featured"
           },
           "guest_downloads": {
             "anyOf": [
@@ -2963,6 +2941,14 @@
           "signed_in": {
             "title": "Signed In",
             "type": "boolean"
+          },
+          "studio_links": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SocialLink"
+            },
+            "title": "Studio Links",
+            "type": "array"
           },
           "studio_logo_url": {
             "anyOf": [
@@ -4488,7 +4474,7 @@
           "status": {
             "$ref": "#/components/schemas/OrderStatus",
             "default": "confirmed",
-            "description": "confirmed (booked) or quoted (quotation sent, not booked yet)"
+            "description": "confirmed (booked) or quoted (a query: the family is considering a quotation)"
           },
           "title": {
             "maxLength": 160,
@@ -4691,7 +4677,8 @@
           "quoted",
           "confirmed",
           "completed",
-          "cancelled"
+          "cancelled",
+          "declined"
         ],
         "title": "OrderStatus",
         "type": "string"
@@ -6350,242 +6337,6 @@
         "title": "PlatformPaymentOut",
         "type": "object"
       },
-      "PortfolioGallery": {
-        "properties": {
-          "cover_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "cover_url"
-        ],
-        "title": "PortfolioGallery",
-        "type": "object"
-      },
-      "PortfolioOut": {
-        "properties": {
-          "bio": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bio"
-          },
-          "brand_color": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Brand Color"
-          },
-          "city": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "City"
-          },
-          "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          },
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "facebook": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Facebook"
-          },
-          "galleries": {
-            "items": {
-              "$ref": "#/components/schemas/PortfolioGallery"
-            },
-            "title": "Galleries",
-            "type": "array"
-          },
-          "instagram": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Instagram"
-          },
-          "logo_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Logo Url"
-          },
-          "phone": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phone"
-          },
-          "slug": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Slug"
-          },
-          "studio_name": {
-            "title": "Studio Name",
-            "type": "string"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
-          },
-          "website": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Website"
-          },
-          "youtube": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Youtube"
-          }
-        },
-        "required": [
-          "slug",
-          "enabled",
-          "bio",
-          "url",
-          "studio_name",
-          "logo_url",
-          "brand_color",
-          "city",
-          "phone",
-          "email",
-          "website",
-          "instagram",
-          "facebook",
-          "youtube",
-          "galleries"
-        ],
-        "title": "PortfolioOut",
-        "type": "object"
-      },
-      "PortfolioSettings": {
-        "properties": {
-          "bio": {
-            "anyOf": [
-              {
-                "maxLength": 1000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bio"
-          },
-          "enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Enabled"
-          },
-          "slug": {
-            "anyOf": [
-              {
-                "pattern": "^[a-z0-9](?:[a-z0-9-]{1,58}[a-z0-9])?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Slug"
-          }
-        },
-        "title": "PortfolioSettings",
-        "type": "object"
-      },
       "ProfileIn": {
         "properties": {
           "address": {
@@ -6676,6 +6427,30 @@
               }
             ],
             "title": "Phone"
+          },
+          "quote_payment_terms": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Payment Terms"
+          },
+          "quote_terms": {
+            "anyOf": [
+              {
+                "maxLength": 6000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Terms"
           },
           "receipt_prefix": {
             "default": "RCPT-",
@@ -6784,6 +6559,28 @@
             ],
             "title": "Phone"
           },
+          "quote_payment_terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Payment Terms"
+          },
+          "quote_terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Terms"
+          },
           "receipt_prefix": {
             "title": "Receipt Prefix",
             "type": "string"
@@ -6809,6 +6606,8 @@
           "phone",
           "email",
           "bank_details",
+          "quote_payment_terms",
+          "quote_terms",
           "invoice_prefix",
           "next_invoice_number",
           "receipt_prefix",
@@ -6951,6 +6750,14 @@
           "selection_open": {
             "title": "Selection Open",
             "type": "boolean"
+          },
+          "studio_links": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SocialLink"
+            },
+            "title": "Studio Links",
+            "type": "array"
           },
           "studio_logo_url": {
             "anyOf": [
@@ -7148,7 +6955,35 @@
         "title": "PublicPhotoPage",
         "type": "object"
       },
+      "QuotationBuildIn": {
+        "description": "Starts a quotation in the maker, filled in from the booking.",
+        "properties": {
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "title": "QuotationBuildIn",
+        "type": "object"
+      },
+      "QuotationDraftIn": {
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/QuoteContent"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "QuotationDraftIn",
+        "type": "object"
+      },
       "QuotationIn": {
+        "description": "An uploaded quotation (PDF, JPG or PNG).",
         "properties": {
           "amount_paise": {
             "anyOf": [
@@ -7214,6 +7049,17 @@
       },
       "QuotationOut": {
         "properties": {
+          "accepted_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Version"
+          },
           "amount_paise": {
             "anyOf": [
               {
@@ -7234,6 +7080,16 @@
             "title": "Client Name",
             "type": "string"
           },
+          "content": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuoteContent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -7242,6 +7098,10 @@
           "current_version": {
             "title": "Current Version",
             "type": "integer"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -7268,9 +7128,26 @@
             ],
             "title": "Order Id"
           },
+          "out_of_date": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Out Of Date",
+            "type": "array"
+          },
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuoteTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "updated_at": {
             "format": "date-time",
@@ -7293,16 +7170,55 @@
           "order_id",
           "amount_paise",
           "current_version",
+          "accepted_version",
           "versions",
           "invoice_ids",
+          "editable",
+          "content",
+          "totals",
+          "out_of_date",
           "created_at",
           "updated_at"
         ],
         "title": "QuotationOut",
         "type": "object"
       },
+      "QuotationReviseIn": {
+        "description": "A new version after the quote was sent. `refresh_from_booking` re-reads the functions,\ndates and venues from the booking (prices and items are kept).",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "refresh_from_booking": {
+            "default": true,
+            "title": "Refresh From Booking",
+            "type": "boolean"
+          }
+        },
+        "title": "QuotationReviseIn",
+        "type": "object"
+      },
       "QuotationUploadIn": {
         "properties": {
+          "content_type": {
+            "default": "application/pdf",
+            "enum": [
+              "application/pdf",
+              "image/jpeg",
+              "image/png"
+            ],
+            "title": "Content Type",
+            "type": "string"
+          },
           "size_bytes": {
             "exclusiveMinimum": 0.0,
             "maximum": 10485760.0,
@@ -7317,6 +7233,7 @@
         "type": "object"
       },
       "QuotationVersionIn": {
+        "description": "A revised upload.",
         "properties": {
           "amount_paise": {
             "anyOf": [
@@ -7370,6 +7287,9 @@
             "title": "File Size",
             "type": "integer"
           },
+          "kind": {
+            "$ref": "#/components/schemas/QuoteKind"
+          },
           "note": {
             "anyOf": [
               {
@@ -7381,6 +7301,29 @@
             ],
             "title": "Note"
           },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "total_paise": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Paise"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -7388,40 +7331,462 @@
         },
         "required": [
           "version",
+          "kind",
           "file_size",
           "note",
           "created_at",
+          "sent_at",
+          "total_paise",
           "download_url"
         ],
         "title": "QuotationVersionOut",
         "type": "object"
       },
-      "ReferralOut": {
+      "QuoteAddOn": {
+        "description": "Priced separately. Listed as optional unless `included` (the family chose it), which adds it\nto the total and to the invoice. `price_paise` is per `unit` (e.g. per sheet, per frame); the\nadd-on costs price x quantity.",
         "properties": {
-          "code": {
-            "title": "Code",
+          "included": {
+            "default": false,
+            "title": "Included",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
             "type": "string"
           },
-          "link": {
-            "title": "Link",
-            "type": "string"
-          },
-          "paying": {
-            "title": "Paying",
+          "price_paise": {
+            "default": 0,
+            "maximum": 10000000000.0,
+            "minimum": 0.0,
+            "title": "Price Paise",
             "type": "integer"
           },
-          "referred": {
-            "title": "Referred",
+          "quantity": {
+            "default": 1,
+            "maximum": 999.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "QuoteAddOn",
+        "type": "object"
+      },
+      "QuoteContent": {
+        "properties": {
+          "add_ons": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteAddOn"
+            },
+            "maxItems": 40,
+            "title": "Add Ons",
+            "type": "array"
+          },
+          "bride_name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bride Name"
+          },
+          "business_profile_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Profile Id"
+          },
+          "complimentary": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteDeliverable"
+            },
+            "maxItems": 20,
+            "title": "Complimentary",
+            "type": "array"
+          },
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteDeliverable"
+            },
+            "maxItems": 40,
+            "title": "Deliverables",
+            "type": "array"
+          },
+          "discount_mode": {
+            "default": "amount",
+            "enum": [
+              "amount",
+              "percent"
+            ],
+            "title": "Discount Mode",
+            "type": "string"
+          },
+          "discount_paise": {
+            "default": 0,
+            "maximum": 10000000000.0,
+            "minimum": 0.0,
+            "title": "Discount Paise",
+            "type": "integer"
+          },
+          "discount_percent": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Discount Percent",
+            "type": "number"
+          },
+          "groom_name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groom Name"
+          },
+          "gst_rate": {
+            "default": 18,
+            "enum": [
+              0,
+              5,
+              12,
+              18
+            ],
+            "title": "Gst Rate",
+            "type": "integer"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro"
+          },
+          "notes": {
+            "items": {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Notes",
+            "type": "array"
+          },
+          "package_price_paise": {
+            "default": 0,
+            "maximum": 10000000000.0,
+            "minimum": 0.0,
+            "title": "Package Price Paise",
+            "type": "integer"
+          },
+          "payment_terms": {
+            "items": {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Payment Terms",
+            "type": "array"
+          },
+          "programs": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteProgram"
+            },
+            "maxItems": 30,
+            "title": "Programs",
+            "type": "array"
+          },
+          "tax_mode": {
+            "$ref": "#/components/schemas/TaxMode",
+            "default": "exclusive"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "maxLength": 6000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 2,
+            "title": "Title",
+            "type": "string"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          },
+          "version": {
+            "const": 2,
+            "default": 2,
+            "title": "Version",
             "type": "integer"
           }
         },
         "required": [
-          "code",
-          "link",
-          "referred",
-          "paying"
+          "title"
         ],
-        "title": "ReferralOut",
+        "title": "QuoteContent",
+        "type": "object"
+      },
+      "QuoteDeliverable": {
+        "properties": {
+          "count": {
+            "default": 1,
+            "maximum": 999.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "QuoteDeliverable",
+        "type": "object"
+      },
+      "QuoteInvoiceLines": {
+        "description": "Invoice lines from the accepted (or latest) made-in-app version.",
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineIn"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "tax_mode": {
+            "$ref": "#/components/schemas/TaxMode"
+          }
+        },
+        "required": [
+          "tax_mode",
+          "lines"
+        ],
+        "title": "QuoteInvoiceLines",
+        "type": "object"
+      },
+      "QuoteKind": {
+        "enum": [
+          "built",
+          "pdf",
+          "jpeg",
+          "png"
+        ],
+        "title": "QuoteKind",
+        "type": "string"
+      },
+      "QuoteProgram": {
+        "description": "A function covered. Linked to a booking function: its date, time and venue follow the booking\nwhile the quote is a draft and are frozen when it is sent.",
+        "properties": {
+          "end_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "event_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Date"
+          },
+          "function_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Function Id"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteService"
+            },
+            "maxItems": 30,
+            "title": "Services",
+            "type": "array"
+          },
+          "time_label": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Label"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "QuoteProgram",
+        "type": "object"
+      },
+      "QuoteService": {
+        "description": "What's included in a program, e.g. 1 x Traditional Photographer.",
+        "properties": {
+          "count": {
+            "default": 1,
+            "maximum": 999.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "QuoteService",
+        "type": "object"
+      },
+      "QuoteTotals": {
+        "properties": {
+          "add_ons_paise": {
+            "title": "Add Ons Paise",
+            "type": "integer"
+          },
+          "discount_paise": {
+            "title": "Discount Paise",
+            "type": "integer"
+          },
+          "gst_paise": {
+            "title": "Gst Paise",
+            "type": "integer"
+          },
+          "package_paise": {
+            "title": "Package Paise",
+            "type": "integer"
+          },
+          "taxable_paise": {
+            "title": "Taxable Paise",
+            "type": "integer"
+          },
+          "total_paise": {
+            "title": "Total Paise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_paise",
+          "discount_paise",
+          "add_ons_paise",
+          "taxable_paise",
+          "gst_paise",
+          "total_paise"
+        ],
+        "title": "QuoteTotals",
         "type": "object"
       },
       "RefundIn": {
@@ -7747,6 +8112,24 @@
         "title": "ShareOut",
         "type": "object"
       },
+      "SocialLink": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "url"
+        ],
+        "title": "SocialLink",
+        "type": "object"
+      },
       "StaffRef": {
         "properties": {
           "full_name": {
@@ -7802,18 +8185,6 @@
             "minLength": 2,
             "title": "Name",
             "type": "string"
-          },
-          "referral_code": {
-            "anyOf": [
-              {
-                "maxLength": 12,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Referral Code"
           }
         },
         "required": [
@@ -8971,6 +9342,53 @@
           "expires_in"
         ],
         "title": "UploadTicket",
+        "type": "object"
+      },
+      "app__features__bookings__schemas__ConfirmIn": {
+        "description": "Marks a query as booked: dates and crew are checked again, the advance can be recorded,\nand the quotation the family agreed to is fixed.",
+        "properties": {
+          "acknowledge_clashes": {
+            "default": false,
+            "title": "Acknowledge Clashes",
+            "type": "boolean"
+          },
+          "advance_method": {
+            "$ref": "#/components/schemas/PaymentMethod",
+            "default": "cash"
+          },
+          "advance_paise": {
+            "default": 0,
+            "maximum": 10000000000.0,
+            "minimum": 0.0,
+            "title": "Advance Paise",
+            "type": "integer"
+          }
+        },
+        "title": "ConfirmIn",
+        "type": "object"
+      },
+      "app__features__faces__schemas__ConfirmIn": {
+        "properties": {
+          "confirmed": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Confirmed",
+            "type": "array"
+          },
+          "rejected": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Rejected",
+            "type": "array"
+          }
+        },
+        "title": "ConfirmIn",
         "type": "object"
       },
       "app__features__faces__schemas__VerifyIn": {
@@ -15028,6 +15446,107 @@
         ]
       }
     },
+    "/api/v1/billing/quotations/build": {
+      "post": {
+        "operationId": "billing_build_quotation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotationBuildIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Build Quotation",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/v1/billing/quotations/upload": {
       "post": {
         "operationId": "billing_quotation_upload",
@@ -15232,6 +15751,438 @@
         ]
       }
     },
+    "/api/v1/billing/quotations/{quotation_id}/draft": {
+      "put": {
+        "operationId": "billing_save_quotation_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotationDraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Save Quotation Draft",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/quotations/{quotation_id}/invoice-lines": {
+      "get": {
+        "operationId": "billing_quotation_invoice_lines",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteInvoiceLines"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Quotation Invoice Lines",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/quotations/{quotation_id}/revise": {
+      "post": {
+        "operationId": "billing_revise_quotation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotationReviseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Revise Quotation",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/quotations/{quotation_id}/sent": {
+      "post": {
+        "operationId": "billing_mark_quotation_sent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Mark Quotation Sent",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/v1/billing/quotations/{quotation_id}/versions": {
       "post": {
         "operationId": "billing_add_quotation_version",
@@ -15340,6 +16291,114 @@
           }
         },
         "summary": "Add Quotation Version",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/quotations/{quotation_id}/versions/{version}/file": {
+      "get": {
+        "operationId": "billing_quotation_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Quotation File",
         "tags": [
           "billing"
         ]
@@ -16583,6 +17642,119 @@
           }
         },
         "summary": "Update Booking",
+        "tags": [
+          "bookings"
+        ]
+      }
+    },
+    "/api/v1/bookings/{order_id}/confirm": {
+      "post": {
+        "operationId": "bookings_confirm_booking",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__features__bookings__schemas__ConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Confirm Booking",
         "tags": [
           "bookings"
         ]
@@ -21143,7 +22315,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConfirmIn"
+                "$ref": "#/components/schemas/app__features__faces__schemas__ConfirmIn"
               }
             }
           },
@@ -24824,283 +25996,6 @@
         ]
       }
     },
-    "/api/v1/portfolio": {
-      "get": {
-        "operationId": "crm_and_growth_get_portfolio",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PortfolioOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          }
-        },
-        "summary": "Get Portfolio",
-        "tags": [
-          "crm and growth"
-        ]
-      },
-      "patch": {
-        "operationId": "crm_and_growth_update_portfolio",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PortfolioSettings"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PortfolioOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          }
-        },
-        "summary": "Update Portfolio",
-        "tags": [
-          "crm and growth"
-        ]
-      }
-    },
-    "/api/v1/portfolio/qr.svg": {
-      "get": {
-        "operationId": "crm_and_growth_portfolio_qr",
-        "responses": {
-          "200": {
-            "content": {
-              "image/svg+xml": {}
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          }
-        },
-        "summary": "Portfolio Qr",
-        "tags": [
-          "crm and growth"
-        ]
-      }
-    },
     "/api/v1/privacy/delete-account": {
       "post": {
         "operationId": "privacy_delete_account",
@@ -25364,309 +26259,6 @@
         "summary": "Export Studio",
         "tags": [
           "privacy"
-        ]
-      }
-    },
-    "/api/v1/public/studios/{slug}": {
-      "get": {
-        "operationId": "public_public_portfolio",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "title": "Slug",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PortfolioOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          }
-        },
-        "summary": "Public Portfolio",
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/v1/public/studios/{slug}/enquiries": {
-      "post": {
-        "operationId": "public_portfolio_enquiry",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "title": "Slug",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EnquiryIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          }
-        },
-        "summary": "Portfolio Enquiry",
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/v1/referral": {
-      "get": {
-        "operationId": "crm_and_growth_referral",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReferralOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          }
-        },
-        "summary": "Referral",
-        "tags": [
-          "crm and growth"
         ]
       }
     },

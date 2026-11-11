@@ -30,6 +30,7 @@ from app.features.gallery import schemas
 from app.features.gallery.images import image_url
 from app.features.gallery.models import Gallery, GalleryView, Mark, Pick, Selector, Visibility
 from app.features.media.models import Folder, Photo, PhotoStatus
+from app.features.studios.links import social_links
 from app.features.studios.models import Studio
 from app.integrations.storage import get_storage
 
@@ -248,6 +249,7 @@ async def gallery_meta(db: AsyncSession, code: str, request: Request) -> schemas
         can_download=can_download,
         instagram_url=g.instagram_url,
         studio_phone=studio.phone,
+        studio_links=social_links(studio),
         me=me,
         folders=folders,
     )

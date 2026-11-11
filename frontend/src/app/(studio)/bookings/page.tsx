@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/features/auth/me-context";
-import { StatusBadge } from "@/features/bookings/parts";
+import { STATUS_LABEL, StatusBadge } from "@/features/bookings/parts";
 import { useBookings, type S } from "@/features/studio-data";
 import { formatDate, formatPaise } from "@/lib/format";
 
@@ -66,11 +66,12 @@ export default function BookingsPage() {
               setOffset(0);
             }}
           >
-            <option value="">All statuses</option>
-            <option value="quoted">Quotation sent</option>
-            <option value="confirmed">Confirmed</option>
-            <option value="completed">Completed</option>
-            <option value="cancelled">Cancelled</option>
+            <option value="">All stages</option>
+            {(Object.keys(STATUS_LABEL) as S["OrderStatus"][]).map((value) => (
+              <option key={value} value={value}>
+                {STATUS_LABEL[value]}
+              </option>
+            ))}
           </NativeSelect>
         </div>
 

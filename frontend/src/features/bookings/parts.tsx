@@ -71,6 +71,7 @@ export function ClashList({ clashes, className }: { clashes: S["Clash"][]; class
   if (clashes.length === 0) return null;
   const people = clashes.filter((c) => c.type !== "date");
   const dates = clashes.filter((c) => c.type === "date");
+  const firm = clashes.filter((c) => !c.tentative);
   return (
     <div
       role="status"
@@ -78,7 +79,11 @@ export function ClashList({ clashes, className }: { clashes: S["Clash"][]; class
     >
       <p className="text-warning flex items-center gap-1.5 font-medium">
         <AlertTriangle className="size-4" aria-hidden />
-        {people.length > 0 ? "Double-booked" : "Another booking that day"}
+        {firm.some((c) => c.type !== "date")
+          ? "Double-booked"
+          : firm.length > 0
+            ? "Another booking that day"
+            : "A query is on the same day"}
       </p>
       <ul className="text-ink mt-1 space-y-0.5">
         {[...people, ...dates].map((clash, i) => (
@@ -86,6 +91,7 @@ export function ClashList({ clashes, className }: { clashes: S["Clash"][]; class
             key={`${clash.type}-${clash.other_order_id}-${clash.crew_member_id ?? clash.staff_membership_id ?? i}`}
           >
             {formatDate(clash.event_date)}: {describe(clash)}
+            {clash.tentative ? <span className="text-ink-soft"> (query, tentative)</span> : null}
           </li>
         ))}
       </ul>
@@ -93,18 +99,21 @@ export function ClashList({ clashes, className }: { clashes: S["Clash"][]; class
   );
 }
 
-const STATUS_LABEL: Record<S["OrderStatus"], string> = {
-  quoted: "Quotation sent",
-  confirmed: "Confirmed",
+/** Stage names and colours, used everywhere a booking's stage shows (badges carry text and a dot). */
+export const STATUS_LABEL: Record<S["OrderStatus"], string> = {
+  quoted: "Query",
+  confirmed: "Booked",
   completed: "Completed",
   cancelled: "Cancelled",
+  declined: "Declined",
 };
 
-const STATUS_VARIANT: Record<S["OrderStatus"], "success" | "neutral" | "danger" | "info"> = {
-  quoted: "info",
+export const STATUS_VARIANT: Record<S["OrderStatus"], "success" | "neutral" | "warning" | "info"> = {
+  quoted: "warning",
   confirmed: "success",
-  completed: "neutral",
-  cancelled: "danger",
+  completed: "info",
+  cancelled: "neutral",
+  declined: "neutral",
 };
 
 export function StatusBadge({ status }: { status: S["OrderStatus"] }) {

@@ -28,6 +28,7 @@ import { useCan } from "@/features/auth/me-context";
 import { displayPhone } from "@/features/clients/people";
 import { useCrew, useDeleteCrew, useSaveCrew, type S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
+import { useFormDraft } from "@/lib/form-draft";
 import { formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { PhoneInput } from "@/components/shared/phone-input";
@@ -76,6 +77,7 @@ function CrewForm({ onOpenChange, member }: CrewDialogProps) {
       notes: member?.notes ?? "",
     },
   });
+  const draft = useFormDraft(`crew:${member?.id ?? "new"}`, form);
 
   const onSubmit = form.handleSubmit(async (v) => {
     setError(null);
@@ -91,6 +93,7 @@ function CrewForm({ onOpenChange, member }: CrewDialogProps) {
         },
       });
       toast.success(member ? "Crew member updated" : "Crew member added");
+      draft.saved();
       onOpenChange(false);
     } catch (e) {
       if (e instanceof ApiError && e.fieldErrors().phone)
@@ -159,7 +162,14 @@ function CrewForm({ onOpenChange, member }: CrewDialogProps) {
         </Field>
       </form>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            draft.discard();
+            onOpenChange(false);
+          }}
+        >
           Cancel
         </Button>
         <Button type="submit" form="crew-form" disabled={form.formState.isSubmitting}>

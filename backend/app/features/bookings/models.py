@@ -12,11 +12,17 @@ from app.features.studios.models import Membership
 
 
 class OrderStatus(StrEnum):
-    # Quotation sent over WhatsApp, waiting for the family to book (owner request, 2026-11-10).
+    # "Query" in the app: the family is considering a quotation. Its dates are tentative: they
+    # show on the calendar and warn, but never block crew (owner request, 2026-11-11).
     QUOTED = "quoted"
     CONFIRMED = "confirmed"
     COMPLETED = "completed"
     CANCELLED = "cancelled"
+    DECLINED = "declined"  # a query the family turned down; kept apart from real cancellations
+
+
+# Stages that no longer hold dates or crew.
+CLOSED_STATUSES = (OrderStatus.CANCELLED, OrderStatus.DECLINED)
 
 
 class Order(UUIDPrimaryKey, Timestamps, Base):

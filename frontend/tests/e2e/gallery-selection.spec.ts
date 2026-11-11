@@ -82,11 +82,23 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
   await page.reload();
   const sel = page.locator('section[aria-labelledby="selection"]');
   await expect(sel.getByText("1 of 1")).toBeVisible();
-  const merged = sel.getByRole("list", { name: "Merged picks" });
-  await expect(merged.getByRole("listitem").filter({ hasText: /IMG_000/ })).toHaveCount(2);
-  await expect(merged.getByText("Important")).toHaveCount(1);
-  await sel.getByLabel("Show photos").selectOption("important");
-  await expect(merged.getByRole("listitem").filter({ hasText: /IMG_000/ })).toHaveCount(1);
+  // Everyone's picks shows counts only (no photos) and the selection as a Drive download.
+  const picks = sel.getByRole("region", { name: "Everyone's picks" });
+  await expect(picks.getByRole("img")).toHaveCount(0);
+  for (const label of ["Important", "Selected"]) {
+    await expect(
+      picks
+        .locator("dl > div")
+        .filter({ hasText: new RegExp(`^${label}`) })
+        .first(),
+    ).toContainText("1");
+  }
+  await expect(picks.getByRole("heading", { name: "Download the selection" })).toBeVisible();
+  // No Google Drive is connected in tests: the copy reports that nothing is in Drive yet.
+  await picks.getByRole("button", { name: "Copy to Drive" }).click();
+  await expect(
+    page.getByText(/aren't in Drive yet|None of these photos are in Drive yet/).first(),
+  ).toBeVisible();
 
   // The studio sees the submitted picks and a notification.
   await page.goto(`${bookingUrl}?tab=selection`);

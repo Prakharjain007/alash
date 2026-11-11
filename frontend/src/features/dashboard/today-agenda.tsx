@@ -122,7 +122,10 @@ function AgendaItem({ e, showCrewGaps }: { e: S["CalendarEntry"]; showCrewGaps: 
         >
           {e.function_name}
         </Link>
-        <p className="text-ink-soft text-sm">{e.order_title}</p>
+        <p className="text-ink-soft flex flex-wrap items-center gap-2 text-sm">
+          {e.order_title}
+          {e.tentative ? <Badge variant="warning">Tentative</Badge> : null}
+        </p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           {e.venue ? (
             <span className="text-ink-soft inline-flex items-center gap-1">

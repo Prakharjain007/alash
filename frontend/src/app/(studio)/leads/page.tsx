@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { PageContainer, PageHeader, Panel } from "@/components/layout/page";
@@ -35,12 +36,23 @@ export default function LeadsPage() {
   const leads = useLeads();
   const update = useUpdateLead();
   const convert = useConvertLead();
+  const router = useRouter();
+  const canBook = can("bookings.write");
 
   async function setStatus(lead: S["LeadOut"], status: Status) {
     try {
       await update.mutateAsync({ id: lead.id, status });
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't update the enquiry.");
+      toast.error(e instanceof ApiError ? e.message : "Couldn't update the lead.");
+    }
+  }
+  /** Makes the client (if needed) and opens a new Query booking for them. */
+  async function toBooking(lead: S["LeadOut"]) {
+    try {
+      const done = lead.client_id ? lead : await convert.mutateAsync(lead.id);
+      router.push(`/bookings/new?client=${done.client_id}&stage=query`);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't add the client.");
     }
   }
   async function makeClient(lead: S["LeadOut"]) {
@@ -55,14 +67,14 @@ export default function LeadsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Enquiries"
-        description="People who tapped Enquire in a gallery, on the guest page or on your portfolio."
+        title="Leads"
+        description="People who tapped Enquire in a gallery or on the guest page. Turn one into a booking to send them a quotation."
       />
       {leads.isPending ? <RowsSkeleton /> : null}
       {leads.isError ? <ErrorState error={leads.error} onRetry={() => leads.refetch()} /> : null}
       {leads.data?.length === 0 ? (
         <EmptyState
-          title="No enquiries yet"
+          title="No leads yet"
           body="Every gallery and guest page has an Enquire button. New enquiries also show in the bell."
         />
       ) : null}
@@ -141,23 +153,30 @@ export default function LeadsPage() {
                       )}
                     </TableCell>
                     <TableCell className="text-right align-top">
-                      {l.client_id ? (
-                        <Link
-                          className={buttonVariants({ variant: "ghost", size: "sm" })}
-                          href={`/clients/${l.client_id}`}
-                        >
-                          Open client
-                        </Link>
-                      ) : writable ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={convert.isPending}
-                          onClick={() => makeClient(l)}
-                        >
-                          Add as client
-                        </Button>
-                      ) : null}
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        {writable && canBook ? (
+                          <Button size="sm" disabled={convert.isPending} onClick={() => toBooking(l)}>
+                            Turn into booking
+                          </Button>
+                        ) : null}
+                        {l.client_id ? (
+                          <Link
+                            className={buttonVariants({ variant: "ghost", size: "sm" })}
+                            href={`/clients/${l.client_id}`}
+                          >
+                            Open client
+                          </Link>
+                        ) : writable ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={convert.isPending}
+                            onClick={() => makeClient(l)}
+                          >
+                            Add as client
+                          </Button>
+                        ) : null}
+                      </div>
                     </TableCell>
                   </TableRow>
                 );

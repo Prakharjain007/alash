@@ -158,7 +158,14 @@ function useLiveClashes(functions: BookingValues["functions"]): S["Clash"][] {
   return result.signature === signature ? result.clashes : [];
 }
 
-export function BookingForm() {
+export function BookingForm({
+  initialClientId,
+  initialStage = "confirmed",
+}: {
+  /** From "Turn into booking" on Leads, or "New booking" on a client. */
+  initialClientId?: string;
+  initialStage?: "confirmed" | "quoted";
+} = {}) {
   const router = useRouter();
   const refresh = useRefreshBookings();
   const can = useCan();
@@ -173,9 +180,9 @@ export function BookingForm() {
   const form = useForm<BookingValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      client_id: "",
+      client_id: initialClientId ?? "",
       title: "",
-      status: "confirmed",
+      status: initialStage,
       package_name: "Custom",
       couple_phone: "",
       total: "",
@@ -195,6 +202,23 @@ export function BookingForm() {
     const all = [...extraClients, ...(clients.data?.items ?? [])];
     return all.filter((c, i) => all.findIndex((x) => x.id === c.id) === i);
   }, [clients.data, extraClients]);
+  // Opened for a given client (from Leads or a client page): make sure they're in the list and chosen.
+  useEffect(() => {
+    if (!initialClientId) return;
+    let live = true;
+    call(api.GET("/api/v1/clients/{client_id}", { params: { path: { client_id: initialClientId } } }))
+      .then((c) => {
+        if (live) setExtraClients((prev) => (prev.some((x) => x.id === c.id) ? prev : [c, ...prev]));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [initialClientId]);
+  useEffect(() => {
+    if (initialClientId && clientOptions.some((c) => c.id === initialClientId))
+      form.setValue("client_id", initialClientId);
+  }, [initialClientId, clientOptions, form]);
   const crewPeople = (crew.data ?? []).map((c) => ({ id: c.id, name: c.name, detail: c.role }));
   const staffPeople = (members.data ?? []).map((m) => ({
     id: m.id,
@@ -231,8 +255,14 @@ export function BookingForm() {
     try {
       const booking = await call(api.POST("/api/v1/bookings", { body: toPayload(values, acknowledge) }));
       refresh(booking);
-      toast.success("Booking saved");
-      router.push(`/bookings/${booking.id}`);
+      if (booking.status === "quoted") {
+        // A query's next step is the quotation: open it straight away.
+        toast.success("Query saved. Make or upload the quotation.");
+        router.push(`/bookings/${booking.id}?tab=quotation`);
+      } else {
+        toast.success("Booking saved");
+        router.push(`/bookings/${booking.id}`);
+      }
     } catch (e) {
       if (e instanceof ApiError && e.code === "booking_clash") {
         setPendingClashes(e.clashes());
@@ -302,8 +332,12 @@ export function BookingForm() {
               <div className="grid gap-2 sm:grid-cols-2">
                 {(
                   [
-                    ["confirmed", "Booked", "The family has confirmed. Dates are blocked."],
-                    ["quoted", "Quotation sent", "Not booked yet. Send the quotation, mark it booked later."],
+                    ["confirmed", "Booked", "The family has confirmed. Dates and crew are held."],
+                    [
+                      "quoted",
+                      "Query",
+                      "Not booked yet. Next, make or upload the quotation. Dates show as tentative.",
+                    ],
                   ] as const
                 ).map(([value, title, help]) => (
                   <label
@@ -432,7 +466,7 @@ export function BookingForm() {
                         </Button>
                       ) : null}
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-[1.5fr_1fr_1fr]">
+                    <div className="grid gap-4 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]">
                       <Field
                         label="Date"
                         required
@@ -514,7 +548,10 @@ export function BookingForm() {
             description="Up to two people the crew can call, e.g. the bride's brother."
           >
             {contacts.fields.map((field, index) => (
-              <div key={field.id} className="grid items-start gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]">
+              <div
+                key={field.id}
+                className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
+              >
                 <Field
                   label="Name"
                   required

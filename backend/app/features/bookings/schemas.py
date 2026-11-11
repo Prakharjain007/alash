@@ -60,7 +60,7 @@ class OrderCreate(BaseModel):
     advance_method: PaymentMethod = PaymentMethod.CASH
     status: OrderStatus = Field(
         default=OrderStatus.CONFIRMED,
-        description="confirmed (booked) or quoted (quotation sent, not booked yet)",
+        description="confirmed (booked) or quoted (a query: the family is considering a quotation)",
     )
     notes: Notes | None = None
     contacts: Annotated[list[ContactIn], Field(max_length=2)] = Field(default_factory=list)
@@ -72,7 +72,7 @@ class OrderCreate(BaseModel):
         if self.advance_paise > self.total_amount_paise:
             raise ValueError("Advance can't be more than the total amount")
         if self.status not in (OrderStatus.CONFIRMED, OrderStatus.QUOTED):
-            raise ValueError("A new booking is either booked or has a quotation sent")
+            raise ValueError("A new booking is either booked or a query")
         return self
 
 
@@ -133,6 +133,8 @@ class Clash(BaseModel):
     crew_member_name: str | None = None
     staff_membership_id: uuid.UUID | None = None
     staff_name: str | None = None
+    # The other booking is still a query: shown for information, never blocks.
+    tentative: bool = False
 
 
 class AvailabilityOut(BaseModel):
@@ -219,3 +221,13 @@ class CalendarEntry(BaseModel):
     venue: str | None
     crew: list[str]
     staff: list[str]
+    tentative: bool  # the booking is still a query
+
+
+class ConfirmIn(BaseModel):
+    """Marks a query as booked: dates and crew are checked again, the advance can be recorded,
+    and the quotation the family agreed to is fixed."""
+
+    acknowledge_clashes: bool = False
+    advance_paise: Annotated[int, Field(ge=0, le=100_000_000_00)] = 0
+    advance_method: PaymentMethod = PaymentMethod.CASH

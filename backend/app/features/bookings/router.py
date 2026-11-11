@@ -60,6 +60,13 @@ async def update_booking(
     return await service.update_order(db, studio, order_id, body)
 
 
+@router.post("/bookings/{order_id}/confirm", response_model=schemas.OrderOut)
+async def confirm_booking(
+    order_id: uuid.UUID, body: schemas.ConfirmIn, studio: CurrentStudio, db: DbSession
+) -> schemas.OrderOut:
+    return await service.confirm_order(db, studio, order_id, body)
+
+
 @router.put("/bookings/{order_id}/contacts", response_model=schemas.OrderOut)
 async def replace_contacts(
     order_id: uuid.UUID, body: schemas.ContactsReplace, studio: CurrentStudio, db: DbSession

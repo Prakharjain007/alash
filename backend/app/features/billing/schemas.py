@@ -10,6 +10,7 @@ from app.features.billing.models import (
     ExpenseCategory,
     InvoiceStatus,
     PaymentMethod,
+    QuoteKind,
     ShareDocument,
     TaxMode,
 )
@@ -44,6 +45,11 @@ class ProfileIn(BaseModel):
     phone: Phone | None = None
     email: EmailStr | None = None
     bank_details: Annotated[str, StringConstraints(strip_whitespace=True, max_length=400)] | None = None
+    # Printed on quotations, one point per line.
+    quote_payment_terms: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = (
+        None
+    )
+    quote_terms: Annotated[str, StringConstraints(strip_whitespace=True, max_length=6000)] | None = None
     invoice_prefix: Prefix = "INV-"
     next_invoice_number: Annotated[int, Field(ge=1, le=9_999_999)] = 1
     receipt_prefix: Prefix = "RCPT-"
@@ -70,6 +76,8 @@ class ProfileOut(BaseModel):
     phone: str | None
     email: str | None
     bank_details: str | None
+    quote_payment_terms: str | None
+    quote_terms: str | None
     invoice_prefix: str
     next_invoice_number: int
     receipt_prefix: str
@@ -260,8 +268,12 @@ class ExpenseOut(BaseModel):
 # --- quotations ----------------------------------------------------------------------------
 
 
+QuoteFileType = Literal["application/pdf", "image/jpeg", "image/png"]
+
+
 class QuotationUploadIn(BaseModel):
     size_bytes: Annotated[int, Field(gt=0, le=10_485_760)]
+    content_type: QuoteFileType = "application/pdf"
 
 
 class UploadTicket(BaseModel):
@@ -273,6 +285,8 @@ class UploadTicket(BaseModel):
 
 
 class QuotationIn(BaseModel):
+    """An uploaded quotation (PDF, JPG or PNG)."""
+
     client_id: uuid.UUID
     order_id: uuid.UUID | None = None
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=160)]
@@ -282,16 +296,142 @@ class QuotationIn(BaseModel):
 
 
 class QuotationVersionIn(BaseModel):
+    """A revised upload."""
+
     key: Annotated[str, StringConstraints(max_length=300)]
     note: Text300 | None = None
     amount_paise: Paise | None = None
 
 
+# --- quotation maker ---------------------------------------------------------------------
+#
+# Shaped like a studio's package: the programs covered (each with what's included, e.g.
+# "1 - Candid Photographer"), deliverables, one price for the whole event with a discount, add-ons
+# priced separately, notes, payment terms and terms and conditions. Drafts may be incomplete;
+# a quotation must be complete before it is sent (see documents.quote_problems).
+
+Name120 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Line300 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+Money = Annotated[int, Field(ge=0, le=100_000_000_00)]
+Count = Annotated[int, Field(ge=1, le=999)]
+
+
+class QuoteService(BaseModel):
+    """What's included in a program, e.g. 1 x Traditional Photographer."""
+
+    count: Count = 1
+    name: Name120
+
+
+class QuoteProgram(BaseModel):
+    """A function covered. Linked to a booking function: its date, time and venue follow the booking
+    while the quote is a draft and are frozen when it is sent."""
+
+    function_id: uuid.UUID | None = None
+    name: Name120
+    event_date: date | None = None
+    end_date: date | None = None
+    time_label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] | None = None
+    venue: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+    services: Annotated[list[QuoteService], Field(max_length=30)] = Field(default_factory=list)
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+
+
+class QuoteDeliverable(BaseModel):
+    count: Count = 1
+    name: Line300
+
+
+class QuoteAddOn(BaseModel):
+    """Priced separately. Listed as optional unless `included` (the family chose it), which adds it
+    to the total and to the invoice. `price_paise` is per `unit` (e.g. per sheet, per frame); the
+    add-on costs price x quantity."""
+
+    name: Name120
+    price_paise: Money = 0
+    unit: Annotated[str, StringConstraints(strip_whitespace=True, max_length=30)] | None = None
+    quantity: Annotated[int, Field(ge=1, le=999)] = 1
+    included: bool = False
+
+    @property
+    def amount_paise(self) -> int:
+        return self.price_paise * self.quantity
+
+
+class QuoteContent(BaseModel):
+    version: Literal[2] = 2
+    # The letterhead (business profile) to print it under; none means the studio's default one.
+    business_profile_id: uuid.UUID | None = None
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=160)]
+    bride_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
+    groom_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
+    intro: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+    programs: Annotated[list[QuoteProgram], Field(max_length=30)] = Field(default_factory=list)
+    deliverables: Annotated[list[QuoteDeliverable], Field(max_length=40)] = Field(default_factory=list)
+    complimentary: Annotated[list[QuoteDeliverable], Field(max_length=20)] = Field(default_factory=list)
+    package_price_paise: Money = 0
+    discount_mode: Literal["amount", "percent"] = "amount"
+    discount_paise: Money = 0
+    discount_percent: Annotated[float, Field(ge=0, le=100)] = 0
+    gst_rate: Literal[0, 5, 12, 18] = 18
+    tax_mode: TaxMode = TaxMode.EXCLUSIVE
+    add_ons: Annotated[list[QuoteAddOn], Field(max_length=40)] = Field(default_factory=list)
+    notes: Annotated[list[Line300], Field(max_length=20)] = Field(default_factory=list)
+    # Payment policy and terms come from the business profile and are copied in when the version is
+    # sent, so a sent quotation keeps its wording. The maker doesn't edit them.
+    payment_terms: Annotated[list[Line300], Field(max_length=20)] = Field(default_factory=list)
+    terms: Annotated[str, StringConstraints(strip_whitespace=True, max_length=6000)] | None = None
+    valid_until: date | None = None
+
+    @model_validator(mode="after")
+    def _discount(self) -> QuoteContent:
+        """Keeps the discount amount and percentage in step (of the package price), whichever the
+        studio typed."""
+        price = self.package_price_paise
+        if self.discount_mode == "percent":
+            self.discount_paise = (2 * price * round(self.discount_percent * 100) + 10_000) // 20_000
+        else:
+            if self.discount_paise > price:
+                raise ValueError("The discount can't be more than the package price")
+            self.discount_percent = round(self.discount_paise * 100 / price, 2) if price else 0
+        return self
+
+
+class QuoteTotals(BaseModel):
+    package_paise: int
+    discount_paise: int
+    add_ons_paise: int  # add-ons the family chose (included in the total)
+    taxable_paise: int
+    gst_paise: int
+    total_paise: int
+
+
+class QuotationBuildIn(BaseModel):
+    """Starts a quotation in the maker, filled in from the booking."""
+
+    order_id: uuid.UUID
+
+
+class QuotationDraftIn(BaseModel):
+    content: QuoteContent
+
+
+class QuotationReviseIn(BaseModel):
+    """A new version after the quote was sent. `refresh_from_booking` re-reads the functions,
+    dates and venues from the booking (prices and items are kept)."""
+
+    refresh_from_booking: bool = True
+    note: Text300 | None = None
+
+
 class QuotationVersionOut(BaseModel):
     version: int
+    kind: QuoteKind
     file_size: int
     note: str | None
     created_at: datetime
+    sent_at: datetime | None
+    total_paise: int | None
     download_url: str
 
 
@@ -303,10 +443,26 @@ class QuotationOut(BaseModel):
     order_id: uuid.UUID | None
     amount_paise: int | None
     current_version: int
+    accepted_version: int | None
     versions: list[QuotationVersionOut]
     invoice_ids: list[uuid.UUID]
+    # The latest version is a draft made in the app: it can be edited in place.
+    editable: bool
+    # Content of the latest made-in-app version (for the editor), with live booking details
+    # while it is a draft.
+    content: QuoteContent | None
+    totals: QuoteTotals | None
+    # The booking changed after the latest version was made (only for sent or uploaded versions).
+    out_of_date: list[str]
     created_at: datetime
     updated_at: datetime
+
+
+class QuoteInvoiceLines(BaseModel):
+    """Invoice lines from the accepted (or latest) made-in-app version."""
+
+    tax_mode: TaxMode
+    lines: list[LineIn]
 
 
 # --- share links ---------------------------------------------------------------------------

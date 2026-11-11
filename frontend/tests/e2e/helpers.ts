@@ -41,6 +41,8 @@ export async function registerOwner(page: Page, opts: { name?: string; studio?: 
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Add your logo" })).toBeVisible();
   await page.getByRole("button", { name: "Skip for now" }).click();
+  await expect(page.getByRole("heading", { name: "Where can clients follow you?" })).toBeVisible();
+  await page.getByRole("button", { name: "Skip for now" }).click();
   await page.getByRole("button", { name: "Go to my studio" }).click();
   await expect(page).toHaveURL(/\/dashboard/);
   return email;

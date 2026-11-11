@@ -203,6 +203,12 @@ class DriveClient:
         )
         return str(response.json()["id"])
 
+    async def trash(self, file_id: str) -> None:
+        """Moves a file the app created to the Drive bin (the studio can still restore it)."""
+        await self._request(
+            "PATCH", f"{API}/files/{file_id}", params={"fields": "id"}, json={"trashed": True}
+        )
+
     async def file_meta(self, file_id: str) -> dict[str, object]:
         response = await self._request(
             "GET", f"{API}/files/{file_id}", params={"fields": "id,name,mimeType,size"}

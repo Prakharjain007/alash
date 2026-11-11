@@ -1,19 +1,391 @@
 "use client";
 
+import { AlertTriangle, FilePlus2, MessageCircle, PenLine } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
+import { toast } from "sonner";
 
 import { Panel, Section } from "@/components/layout/page";
+import { FileDrop } from "@/components/shared/file-drop";
+import { RowActions } from "@/components/shared/row-actions";
+import { ErrorState, RowsSkeleton } from "@/components/shared/states";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useCan } from "@/features/auth/me-context";
 import type { S } from "@/features/studio-data";
+import { api } from "@/lib/api/client";
+import { ApiError, call } from "@/lib/api/errors";
+import { formatDate, formatDateTime, formatPaise } from "@/lib/format";
 
-import { useLockStatus } from "./api";
-import { QuotationList } from "./quotation-list";
+import {
+  QUOTE_FILE_ACCEPT,
+  quoteFileError,
+  uploadQuotationFile,
+  useBuildQuotation,
+  useLockStatus,
+  useMarkQuoteSent,
+  useQuotations,
+  useRefreshBilling,
+  useReviseQuotation,
+} from "./api";
+import { QuoteMaker } from "./quote-editor";
+import { quoteProblems } from "./quote-totals";
+import { kindLabel, quoteStatus } from "./quote-status";
+import { ShareDialog } from "./share-button";
 
-/** The booking's own quotation: upload, send on WhatsApp, revise, and turn into an invoice. */
+/** Uploads a PDF/JPG/PNG to this booking's quotation (the first upload creates it). */
+function useUploadToBooking(booking: S["OrderOut"]) {
+  const refresh = useRefreshBilling();
+  const [busy, setBusy] = useState(false);
+  async function upload(file: File) {
+    const bad = quoteFileError(file);
+    if (bad) return void toast.error(bad);
+    setBusy(true);
+    try {
+      const key = await uploadQuotationFile(file);
+      const q = await call(
+        api.POST("/api/v1/billing/quotations", {
+          body: {
+            client_id: booking.client.id,
+            order_id: booking.id,
+            title: `Quotation for ${booking.title}`,
+            key,
+            amount_paise: booking.total_amount_paise || null,
+            note: file.name.slice(0, 300),
+          },
+        }),
+      );
+      refresh();
+      toast.success(
+        q.current_version > 1 ? `Uploaded as version ${q.current_version}` : "Quotation uploaded",
+      );
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "The upload didn't finish. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { upload, busy };
+}
+
+function Start({ booking, onOpenMaker }: { booking: S["OrderOut"]; onOpenMaker: () => void }) {
+  const build = useBuildQuotation();
+  const { upload, busy } = useUploadToBooking(booking);
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <Panel className="flex flex-col gap-3">
+        <span className="bg-champagne-subtle text-burgundy flex size-10 items-center justify-center rounded-xl">
+          <PenLine className="size-5" aria-hidden />
+        </span>
+        <div>
+          <h3 className="text-subsection font-semibold">Make a quotation</h3>
+          <p className="text-ink-soft mt-1 text-sm">
+            Starts with this booking&apos;s {booking.functions.length}{" "}
+            {booking.functions.length === 1 ? "function" : "functions"}, dates and venues, and the package
+            price. Add what&apos;s included and the prices, then send it as a PDF.
+          </p>
+        </div>
+        <Button
+          className="mt-auto w-fit"
+          disabled={build.isPending}
+          onClick={() =>
+            build.mutate(booking.id, {
+              onSuccess: onOpenMaker,
+              onError: (e) =>
+                toast.error(e instanceof ApiError ? e.message : "Couldn't start the quotation."),
+            })
+          }
+        >
+          {build.isPending ? "Starting…" : "Make quotation"}
+        </Button>
+      </Panel>
+      <Panel className="flex flex-col gap-3">
+        <span className="bg-champagne-subtle text-burgundy flex size-10 items-center justify-center rounded-xl">
+          <FilePlus2 className="size-5" aria-hidden />
+        </span>
+        <div>
+          <h3 className="text-subsection font-semibold">Upload one you already have</h3>
+          <p className="text-ink-soft mt-1 text-sm">
+            Designed in Canva or Word, or a photo of a printed quote.
+          </p>
+        </div>
+        <FileDrop
+          accept={QUOTE_FILE_ACCEPT}
+          label="Drop the quotation here, or choose a file"
+          hint="PDF, JPG or PNG, up to 10 MB"
+          busy={busy}
+          onFile={(f) => void upload(f)}
+          className="mt-auto"
+        />
+      </Panel>
+    </div>
+  );
+}
+
+function Versions({ q }: { q: S["QuotationOut"] }) {
+  return (
+    <Panel flush>
+      <ul className="divide-line divide-y" aria-label="Versions">
+        {q.versions.map((v) => (
+          <li
+            key={v.version}
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3"
+          >
+            <div className="min-w-0">
+              <p className="text-ink text-sm font-medium">
+                Version {v.version}
+                <span className="text-ink-soft font-normal">, {kindLabel(v.kind)}</span>
+              </p>
+              <p className="text-ink-muted text-caption">
+                {v.sent_at
+                  ? `Sent ${formatDateTime(v.sent_at)}`
+                  : `Made ${formatDateTime(v.created_at)}, not sent`}
+                {v.note ? `. ${v.note}` : ""}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              {q.accepted_version === v.version ? <Badge variant="success">Agreed</Badge> : null}
+              {v.total_paise ? (
+                <span className="text-ink text-sm tabular-nums">{formatPaise(v.total_paise)}</span>
+              ) : null}
+              <a
+                href={v.download_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonVariants({ variant: "ghost", size: "sm" })}
+              >
+                Open
+              </a>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+function Current({
+  booking,
+  q,
+  onOpenMaker,
+}: {
+  booking: S["OrderOut"];
+  q: S["QuotationOut"];
+  onOpenMaker: () => void;
+}) {
+  const can = useCan();
+  const manage = can("billing.manage");
+  const refresh = useRefreshBilling();
+  const revise = useReviseQuotation(q.id);
+  const markSent = useMarkQuoteSent(q.id);
+  const build = useBuildQuotation();
+  const { upload, busy } = useUploadToBooking(booking);
+  const [sharing, setSharing] = useState(false);
+  // A draft made in the app must be complete before it can be sent (the server checks too).
+  const problems =
+    q.editable && q.content
+      ? quoteProblems({
+          programs: (q.content.programs ?? []).map((p) => ({ services: p.services ?? [] })),
+          packagePaise: q.content.package_price_paise ?? 0,
+        })
+      : [];
+  const status = quoteStatus(q);
+  const latest = q.versions[0];
+  const booked = booking.status === "confirmed" || booking.status === "completed";
+  const fail = (fallback: string) => (e: unknown) =>
+    toast.error(e instanceof ApiError ? e.message : fallback);
+
+  return (
+    <div className="space-y-4">
+      <Panel className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 space-y-1">
+            <h3 className="font-display text-ink text-2xl leading-tight font-semibold">{q.title}</h3>
+            <p className="flex flex-wrap items-center gap-2 text-sm">
+              <Badge variant={status.variant}>{status.label}</Badge>
+              <span className="text-ink-soft">
+                Version {q.current_version}, {kindLabel(latest.kind).toLowerCase()}
+              </span>
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="font-display text-ink text-3xl font-semibold tabular-nums">
+              {formatPaise(q.totals?.total_paise ?? q.amount_paise)}
+            </p>
+            {q.content?.valid_until ? (
+              <p className="text-ink-muted text-caption">Valid until {formatDate(q.content.valid_until)}</p>
+            ) : null}
+          </div>
+        </div>
+        {q.out_of_date.length > 0 ? (
+          <div
+            role="status"
+            className="border-warning/30 bg-warning-subtle rounded-lg border px-3 py-2 text-sm"
+          >
+            <p className="text-warning flex items-center gap-1.5 font-medium">
+              <AlertTriangle className="size-4" aria-hidden />
+              The booking changed after this quotation was sent
+            </p>
+            <ul className="text-ink mt-1 list-disc space-y-0.5 pl-5">
+              {q.out_of_date.map((c) => (
+                <li key={c}>{c}</li>
+              ))}
+            </ul>
+            {manage ? (
+              <Button
+                size="sm"
+                className="mt-2"
+                disabled={revise.isPending}
+                onClick={() =>
+                  revise.mutate("Booking changed", {
+                    onSuccess: (r) => {
+                      toast.success(`Version ${r.current_version} started with the new details`);
+                      onOpenMaker();
+                    },
+                    onError: fail("Couldn't start the update."),
+                  })
+                }
+              >
+                Update quotation
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {manage ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {q.editable ? (
+              <Button onClick={onOpenMaker}>
+                <PenLine className="size-4" aria-hidden /> Open quotation maker
+              </Button>
+            ) : null}
+            <Button
+              variant={q.editable ? "outline" : "default"}
+              disabled={problems.length > 0}
+              onClick={() => setSharing(true)}
+            >
+              <MessageCircle className="size-4" aria-hidden />
+              {latest.sent_at ? "Send again on WhatsApp" : "Send on WhatsApp"}
+            </Button>
+            <a
+              href={latest.download_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              {q.editable ? "Preview PDF" : "Open"}
+            </a>
+            {!q.editable && latest.kind === "built" && q.out_of_date.length === 0 ? (
+              <Button
+                variant="outline"
+                disabled={revise.isPending}
+                onClick={() =>
+                  revise.mutate(null, {
+                    onSuccess: (r) => {
+                      toast.success(`Version ${r.current_version} started`);
+                      onOpenMaker();
+                    },
+                    onError: fail("Couldn't start a revision."),
+                  })
+                }
+              >
+                Revise
+              </Button>
+            ) : null}
+            {latest.kind !== "built" ? (
+              <Button
+                variant="outline"
+                disabled={build.isPending}
+                onClick={() =>
+                  build.mutate(booking.id, {
+                    onSuccess: onOpenMaker,
+                    onError: fail("Couldn't start the quotation."),
+                  })
+                }
+              >
+                Make it in the app
+              </Button>
+            ) : null}
+            {booked ? (
+              <Link
+                href={`/billing/invoices/new?client=${booking.client.id}&order=${booking.id}&quotation=${q.id}`}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Create invoice
+              </Link>
+            ) : null}
+            <RowActions
+              label="More quotation actions"
+              actions={[
+                {
+                  label: "Mark as sent (shared another way)",
+                  hidden: Boolean(latest.sent_at),
+                  onSelect: () =>
+                    markSent.mutate(undefined, {
+                      onSuccess: () => toast.success("Marked as sent. This version is now locked."),
+                      onError: fail("Couldn't mark it as sent."),
+                    }),
+                },
+              ]}
+            />
+          </div>
+        ) : null}
+        {manage && q.editable ? (
+          <p className="text-ink-muted text-caption">
+            Sending locks this version. Changes after that become version {q.current_version + 1}, and the
+            link always shows the latest.
+          </p>
+        ) : null}
+      </Panel>
+
+      {manage && q.editable && problems.length > 0 ? (
+        <p className="text-ink-soft text-sm" role="status">
+          Before sending: {problems.join(", ").toLowerCase()}. Open the quotation maker to finish it.
+        </p>
+      ) : null}
+
+      <Section
+        id="bq-versions"
+        title="Versions"
+        description="Every version is kept. The family's link shows the newest one."
+      >
+        {manage ? (
+          <FileDrop
+            accept={QUOTE_FILE_ACCEPT}
+            label="Drop a revised file to add it as the next version"
+            hint="PDF, JPG or PNG, up to 10 MB"
+            busy={busy}
+            onFile={(f) => void upload(f)}
+          />
+        ) : null}
+        <Versions q={q} />
+      </Section>
+
+      {sharing ? (
+        <ShareDialog
+          type="quotation"
+          id={q.id}
+          title={q.title}
+          phone={booking.couple_phone ?? booking.client.phone}
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setSharing(false);
+              refresh();
+            }
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** The booking's quotation: make it in the app or upload one, send it, revise it, invoice from it. */
 export function BookingQuotation({ booking }: { booking: S["OrderOut"] }) {
   const can = useCan();
   const lock = useLockStatus(can("finance.read"));
   const unlocked = Boolean(lock.data && (!lock.data.passcode_set || lock.data.unlocked_until));
+  const quotes = useQuotations({ order_id: booking.id }, can("finance.read") && unlocked);
+  const [makerOpen, setMakerOpen] = useState(false);
   if (!can("finance.read")) return null;
   if (lock.isPending) return null;
   if (!unlocked)
@@ -28,21 +400,34 @@ export function BookingQuotation({ booking }: { booking: S["OrderOut"] }) {
         </p>
       </Panel>
     );
+  const q = quotes.data?.[0];
+  const canMake = can("billing.manage");
+  const description =
+    booking.status === "quoted"
+      ? "This booking is a query. Send the quotation; when the family agrees, use Mark as booked at the top."
+      : "Optional for a booked wedding. Add one any time; every version is kept.";
   return (
-    <Section
-      id="bq"
-      title="Quotation"
-      description={
-        booking.status === "quoted"
-          ? "Send the quotation on WhatsApp. When the family confirms, use Mark as booked at the top."
-          : "The quotation for this wedding. The link you send always shows the latest version."
-      }
-    >
-      <QuotationList
-        clientId={booking.client.id}
-        orderId={booking.id}
-        phone={booking.couple_phone ?? booking.client.phone}
-      />
+    <Section id="bq" title="Quotation" description={description}>
+      {quotes.isPending ? <RowsSkeleton rows={3} /> : null}
+      {quotes.isError ? <ErrorState error={quotes.error} onRetry={() => quotes.refetch()} /> : null}
+      {quotes.data && !q ? (
+        can("billing.manage") ? (
+          <Start booking={booking} onOpenMaker={() => setMakerOpen(true)} />
+        ) : (
+          <Panel>
+            <p className="text-ink-soft text-sm">No quotation yet.</p>
+          </Panel>
+        )
+      ) : null}
+      {q ? <Current booking={booking} q={q} onOpenMaker={() => setMakerOpen(true)} /> : null}
+      {canMake && q && q.editable && q.content ? (
+        <QuoteMaker
+          key={`${q.id}-${q.current_version}`}
+          quotation={q}
+          open={makerOpen}
+          onOpenChange={setMakerOpen}
+        />
+      ) : null}
     </Section>
   );
 }

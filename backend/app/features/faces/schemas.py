@@ -6,6 +6,7 @@ from typing import Annotated
 from pydantic import BaseModel, StringConstraints
 
 from app.features.auth.schemas import Phone
+from app.features.studios.links import SocialLink
 
 
 class GuestEvent(BaseModel):
@@ -21,6 +22,7 @@ class GuestEvent(BaseModel):
     downloads: bool
     instagram_url: str | None
     studio_phone: str | None
+    studio_links: list[SocialLink] = []
 
 
 class OtpIn(BaseModel):

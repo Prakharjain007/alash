@@ -31,6 +31,7 @@ import {
   usePayments,
   useProfiles,
   useQuotation,
+  useQuoteInvoiceLines,
   useRefreshBilling,
   useStates,
 } from "./api";
@@ -182,11 +183,30 @@ export function InvoiceForm({
 
   // From a quotation ("Create invoice" on the booking's Quotation tab): bill what was quoted.
   const quotation = useQuotation(creating ? defaults?.quotationId : undefined);
+  // A quotation made in the app brings its items (the agreed version's, discount spread over them).
+  const itemised = Boolean(quotation.data?.versions.some((v) => v.kind === "built"));
+  const quoteLines = useQuoteInvoiceLines(defaults?.quotationId, creating && itemised);
   const quoteFilled = useRef(false);
   useEffect(() => {
     if (!creating || quoteFilled.current || !quotation.data) return;
     const current = form.getValues("lines");
     if (current.length !== 1 || current[0].description || current[0].price) return;
+    if (itemised) {
+      if (!quoteLines.data) return; // wait for the items
+      quoteFilled.current = true;
+      form.setValue("tax_mode", quoteLines.data.tax_mode);
+      form.setValue(
+        "lines",
+        quoteLines.data.lines.map((li) => ({
+          description: li.description,
+          sac_code: PHOTOGRAPHY_SAC,
+          quantity: li.quantity ?? 1,
+          price: paiseToRupeesInput(li.unit_price_paise),
+          gst_rate: li.gst_rate ?? 18,
+        })),
+      );
+      return;
+    }
     const amount = quotation.data.amount_paise ?? booking.data?.total_amount_paise ?? null;
     if (quotation.data.amount_paise === null && !booking.data && values.order_id) return; // wait for the booking
     quoteFilled.current = true;

@@ -131,6 +131,8 @@ def profile_out(p: BusinessProfile) -> schemas.ProfileOut:
         phone=p.phone,
         email=p.email,
         bank_details=p.bank_details,
+        quote_payment_terms=p.quote_payment_terms,
+        quote_terms=p.quote_terms,
         invoice_prefix=p.invoice_prefix,
         next_invoice_number=p.next_invoice_number,
         receipt_prefix=p.receipt_prefix,

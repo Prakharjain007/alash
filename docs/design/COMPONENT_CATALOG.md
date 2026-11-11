@@ -16,6 +16,7 @@ component only when two or more features need it, and list it here.
 | Settings layout | — | `app/(studio)/settings/layout.tsx` side list |
 | `BrandLockup` (`brand.tsx`) | `onDark?, size?: sm\|md\|lg, href?` | Platform mark + wordmark: sign-in, onboarding, invite, landing, sidebar foot, phone top bar |
 | `KalashGlyph` | `className` | The platform mark alone (`currentColor`): champagne on oxblood, champagne-deep on light |
+| `FileDrop` (`shared/file-drop.tsx`) | `accept, label, hint?, onFile, busy?, disabled?` | Drop zone that is also a file button (keyboard and phone friendly). Quotation uploads |
 | `PoweredBy` | `className` | "Made with Kalash" credit at the foot of client gallery, guest and portfolio pages; inherits the page colour |
 
 ## Data display — `src/components/shared/`, `src/components/ui/`

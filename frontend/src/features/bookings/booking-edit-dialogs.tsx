@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useRefreshBookings, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
+import { useFormDraft } from "@/lib/form-draft";
 import { ApiError, call } from "@/lib/api/errors";
 import { paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 import { PhoneInput } from "@/components/shared/phone-input";
@@ -52,6 +53,7 @@ function BookingDetailsDialogBody({
     },
     resolver: zodResolver(detailsSchema),
   });
+  const draft = useFormDraft(`booking-details:${booking.id}`, form);
 
   const onSubmit = form.handleSubmit(async (v) => {
     setError(null);
@@ -70,6 +72,7 @@ function BookingDetailsDialogBody({
       );
       refresh(updated);
       toast.success("Booking updated");
+      draft.saved();
       onOpenChange(false);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't save the changes.");
@@ -140,7 +143,14 @@ function BookingDetailsDialogBody({
         </div>
       </form>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            draft.discard();
+            onOpenChange(false);
+          }}
+        >
           Cancel
         </Button>
         <Button type="submit" form="details-form" disabled={form.formState.isSubmitting}>
@@ -196,6 +206,7 @@ function ContactsDialogBody({
     },
     resolver: zodResolver(contactsSchema),
   });
+  const draft = useFormDraft(`booking-contacts:${booking.id}`, form);
   const list = useFieldArray({ control: form.control, name: "contacts" });
 
   const onSubmit = form.handleSubmit(async ({ contacts }) => {
@@ -209,6 +220,7 @@ function ContactsDialogBody({
       );
       refresh(updated);
       toast.success("Contacts updated");
+      draft.saved();
       onOpenChange(false);
     } catch (e) {
       if (e instanceof ApiError) {
@@ -230,7 +242,10 @@ function ContactsDialogBody({
           </Alert>
         ) : null}
         {list.fields.map((field, index) => (
-          <div key={field.id} className="grid items-start gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]">
+          <div
+            key={field.id}
+            className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
+          >
             <div>
               <Label required htmlFor={`cd-${index}-name`}>
                 Name
@@ -286,7 +301,14 @@ function ContactsDialogBody({
         ) : null}
       </form>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            draft.discard();
+            onOpenChange(false);
+          }}
+        >
           Cancel
         </Button>
         <Button type="submit" form="contacts-form" disabled={form.formState.isSubmitting}>

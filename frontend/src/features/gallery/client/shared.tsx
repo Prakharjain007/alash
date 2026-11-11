@@ -111,7 +111,7 @@ export function EnquireButton({
 }: {
   post: (body: object) => Promise<unknown>;
   studioName: string;
-  /** True where enquiring is the page's main action (the portfolio page). */
+  /** True where enquiring is the page's main action. */
   primary?: boolean;
   className?: string;
 }) {

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { createBooking, registerOwner } from "./helpers";
 
-test("owner manages tasks, the portfolio page, enquiries and sees their plan", async ({ page, browser }) => {
+test("owner manages tasks, enquiries and sees their plan", async ({ page, browser }) => {
   await registerOwner(page, { studio: "Golden Hour Films" });
   await createBooking(page, "Sana Khan");
 
@@ -12,6 +12,18 @@ test("owner manages tasks, the portfolio page, enquiries and sees their plan", a
     "href",
     "/api/v1/exports/clients.xlsx",
   );
+  // A modal closed without saving keeps what was typed; Cancel clears it.
+  await page.getByRole("button", { name: "Add client" }).first().click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Meera Joshi");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Add client" }).first().click();
+  await expect(page.getByRole("dialog").getByLabel("Name")).toHaveValue("Meera Joshi");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Add client" }).first().click();
+  await expect(page.getByRole("dialog").getByLabel("Name")).toHaveValue("");
+  await page.keyboard.press("Escape");
+
   await page.getByRole("link", { name: "Sana Khan" }).click();
   const tasks = page.locator('section[aria-labelledby="c-tasks"]');
   await tasks.getByRole("button", { name: "Add task" }).click();
@@ -29,27 +41,25 @@ test("owner manages tasks, the portfolio page, enquiries and sees their plan", a
   await page.getByRole("tab", { name: "All, including done" }).click();
   await expect(page.getByText("Send the album proof")).toBeVisible();
 
-  // Publish the portfolio and receive an enquiry from it.
-  await page.goto("/settings/portfolio");
-  await page.getByLabel("Publish my portfolio page").check();
-  await page.getByLabel("Page address").fill("golden-hour-films");
-  await page.getByLabel("About the studio").fill("Wedding films from Pune.");
-  await page.getByRole("button", { name: "Save portfolio" }).click();
-  await expect(page.getByRole("link", { name: /\/p\/golden-hour-films$/ })).toBeVisible();
-  await expect(page.getByLabel("Your referral link")).toHaveValue(/\/register\?ref=/);
-
+  // A guest taps Enquire on the event page; it reaches the studio as a lead.
+  await page.goto("/bookings");
+  await page
+    .getByRole("link", { name: /Sana Khan/ })
+    .first()
+    .click();
+  const code = (
+    await page
+      .getByText(/Event code/)
+      .first()
+      .innerText()
+  ).match(/\d+/)?.[0];
+  expect(code).toBeTruthy();
   const visitor = await (await browser.newContext()).newPage();
-  await visitor.goto("/p/golden-hour-films");
-  await expect(visitor.getByRole("heading", { name: "Golden Hour Films" })).toBeVisible();
-  await expect(visitor.getByText("Wedding films from Pune.")).toBeVisible();
-  await visitor.getByRole("button", { name: "Enquire" }).click();
-  const form = visitor.getByRole("dialog");
-  await form.getByRole("button", { name: "Send enquiry" }).click();
-  await expect(form.getByText("Enter your name")).toBeVisible();
-  await form.getByLabel("Your name").fill("Farhan");
-  await form.getByLabel("Email").fill("farhan@example.com");
-  await form.getByRole("button", { name: "Send enquiry" }).click();
-  await expect(visitor.getByText(/will get back to you/)).toBeVisible();
+  await visitor.goto("/");
+  const sent = await visitor.request.post(`/api/v1/guest/${code}/enquire`, {
+    data: { name: "Farhan", email: "farhan@example.com", message: "Our wedding in March" },
+  });
+  expect(sent.status()).toBe(202);
 
   await page.reload();
   await page

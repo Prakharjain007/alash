@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useCrew, useMembers, useRefreshBookings, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
+import { useFormDraft } from "@/lib/form-draft";
 import { ApiError, call } from "@/lib/api/errors";
 import { ChoiceSelect } from "@/components/shared/choice-select";
 import { WEDDING_FUNCTIONS } from "@/lib/choices";
@@ -69,6 +70,7 @@ function FunctionDialogBody({
     },
     resolver: zodResolver(schema),
   });
+  const draft = useFormDraft(`function:${orderId}:${fn?.id ?? "new"}`, form);
 
   async function save(values: Values, acknowledge: boolean) {
     setError(null);
@@ -99,6 +101,7 @@ function FunctionDialogBody({
           );
       refresh(booking);
       toast.success(fn ? "Function updated" : "Function added");
+      draft.saved();
       onOpenChange(false);
     } catch (e) {
       if (e instanceof ApiError && e.code === "booking_clash") setClashes(e.clashes());
@@ -218,7 +221,14 @@ function FunctionDialogBody({
         {clashes ? <ClashList clashes={clashes} /> : null}
       </form>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            draft.discard();
+            onOpenChange(false);
+          }}
+        >
           Cancel
         </Button>
         {clashes ? (

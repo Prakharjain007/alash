@@ -14,7 +14,6 @@ ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=3
 
 class StudioCreate(BaseModel):
     name: StudioName
-    referral_code: Annotated[str, StringConstraints(max_length=12)] | None = None
 
 
 class StudioUpdate(BaseModel):

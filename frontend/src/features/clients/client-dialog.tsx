@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useSaveClient, type S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
+import { useFormDraft } from "@/lib/form-draft";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { mobile, toLocalMobile } from "@/lib/phone";
 
@@ -57,6 +58,7 @@ function ClientDialogBody({
     },
     resolver: zodResolver(schema),
   });
+  const draft = useFormDraft(`client:${client?.id ?? "new"}`, form);
 
   const onSubmit = form.handleSubmit(async (values) => {
     setError(null);
@@ -73,6 +75,7 @@ function ClientDialogBody({
       });
       toast.success(client ? "Client updated" : "Client added");
       onSaved?.(saved);
+      draft.saved();
       onOpenChange(false);
     } catch (e) {
       if (e instanceof ApiError) {
@@ -138,7 +141,14 @@ function ClientDialogBody({
         </Field>
       </form>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            draft.discard();
+            onOpenChange(false);
+          }}
+        >
           Cancel
         </Button>
         <Button type="submit" form="client-form" disabled={form.formState.isSubmitting}>

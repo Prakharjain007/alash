@@ -140,7 +140,7 @@ export default function StudioSettingsPage() {
     <>
       <PageHeader
         title="Studio profile"
-        description="Your studio's name, logo and contact details. Clients see them on galleries, quotes, invoices and your portfolio page."
+        description="Your studio's name, logo and contact details. Clients see them on galleries, quotes and invoices."
       />
 
       <Section icon={Image} id="logo" title="Logo" description="Saved as soon as it uploads.">
@@ -185,7 +185,7 @@ export default function StudioSettingsPage() {
           icon={AtSign}
           id="contact"
           title="Contact and social links"
-          description="How clients and guests reach you. Shown on galleries and your portfolio page."
+          description="How clients and guests reach you. Your social links are clickable on quotations, invoices, galleries and guest photo pages."
         >
           <Panel className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">{CONTACT.map(input)}</div>

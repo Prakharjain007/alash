@@ -25,6 +25,7 @@ from app.features.gallery.service import get_or_create
 from app.features.media.models import Photo
 from app.features.notifications.service import send
 from app.features.studios.dependencies import StudioContext
+from app.features.studios.links import social_links
 from app.features.studios.models import Studio
 from app.integrations import google
 from app.integrations.storage import get_storage
@@ -80,6 +81,7 @@ def event_info(gallery: Gallery, studio: Studio, guest: Guest | None) -> schemas
         downloads=gallery.guest_downloads,
         instagram_url=gallery.instagram_url,
         studio_phone=studio.phone,
+        studio_links=social_links(studio),
     )
 
 

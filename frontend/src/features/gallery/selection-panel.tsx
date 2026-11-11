@@ -1,35 +1,21 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { toast } from "sonner";
 
 import { Panel } from "@/components/layout/page";
 import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Button, buttonVariants } from "@/components/ui/button";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { call } from "@/lib/api/errors";
+import { ApiError, call } from "@/lib/api/errors";
 import { formatDate } from "@/lib/format";
-import { cn } from "@/lib/utils";
 
 import { galleryKeys } from "./api";
 
-const MARK_LABEL: Record<S["Mark"], string> = {
-  selected: "Selected",
-  important: "Important",
-  removed: "Remove",
-};
-
 type Filter = "all" | "important" | "removed" | "disagree" | "comments";
-
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: "all", label: "Every marked photo" },
-  { value: "important", label: "Marked important" },
-  { value: "removed", label: "Marked remove" },
-  { value: "disagree", label: "Selectors disagree" },
-  { value: "comments", label: "With comments" },
-];
 
 function marked(p: S["PhotoPicks"]) {
   return p.picks.filter((x) => x.mark);
@@ -47,7 +33,7 @@ function matches(p: S["PhotoPicks"], f: Filter): boolean {
   return picks.length > 0 || p.picks.some((x) => x.comment);
 }
 
-/** Where the selection stands: who has submitted and how many photos are in. */
+/** Where the selection stands: who has submitted, how many photos are in, and the deadline. */
 export function SelectionProgress({
   g,
   picks,
@@ -57,8 +43,6 @@ export function SelectionProgress({
 }) {
   const submitted = g.selectors.filter((s) => s.submitted_at).length;
   const kept = picks?.filter((p) => marked(p).some((x) => x.mark !== "removed")).length;
-  const important = picks?.filter((p) => marked(p).some((x) => x.mark === "important")).length;
-  const removed = picks?.filter((p) => marked(p).some((x) => x.mark === "removed")).length;
   const closed = g.selection_deadline && new Date(g.selection_deadline) < new Date();
   return (
     <StatGroup>
@@ -76,12 +60,6 @@ export function SelectionProgress({
         label="Photos picked"
         value={kept ?? "…"}
         hint={g.pick_limit ? `Package allows ${g.pick_limit} per selector` : "No pick limit"}
-      />
-      <Stat label="Marked important" value={important ?? "…"} />
-      <Stat
-        label="Marked remove"
-        value={removed ?? "…"}
-        hint="Web copies are deleted after selection closes"
       />
       <Stat
         label={closed ? "Closed on" : "Closes on"}
@@ -103,99 +81,112 @@ export function usePicks(orderId: string) {
   });
 }
 
-/** Every selector's marks side by side, for building the album. */
-export function MergedPicks({ orderId, picks }: { orderId: string; picks: ReturnType<typeof usePicks> }) {
-  const [filter, setFilter] = useState<Filter>("all");
-  if (picks.isPending) return <RowsSkeleton rows={3} />;
+type Counts = { important: number; selected: number; comments: number; removed: number; disagree: number };
+
+/** The same sorting as the Drive export: Important wins over Selected; comments go in their own folder. */
+export function pickCounts(picks: S["PhotoPicks"][]): Counts {
+  const c: Counts = { important: 0, selected: 0, comments: 0, removed: 0, disagree: 0 };
+  for (const p of picks) {
+    const marks = new Set(marked(p).map((x) => x.mark));
+    if (marks.has("important")) c.important += 1;
+    else if (marks.has("selected")) c.selected += 1;
+    if (p.picks.some((x) => x.comment?.trim())) c.comments += 1;
+    if (marks.has("removed")) c.removed += 1;
+    if (matches(p, "disagree")) c.disagree += 1;
+  }
+  return c;
+}
+
+/**
+ * Everyone's marks as numbers, and the selection as a download. The originals are copied inside the
+ * studio's Google Drive into Selected/Important, Selected/Selected and Selected/With comments (with
+ * Comments.txt), split by function, so the studio downloads the whole folder from Drive.
+ */
+export function MergedPicks({
+  orderId,
+  picks,
+  driveUrls,
+  canExport,
+}: {
+  orderId: string;
+  picks: ReturnType<typeof usePicks>;
+  driveUrls: string[];
+  canExport: boolean;
+}) {
+  const refresh = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  if (picks.isPending) return <RowsSkeleton rows={2} />;
   if (picks.isError) return <ErrorState error={picks.error} onRetry={() => picks.refetch()} />;
-  const rows = picks.data.filter((p) => matches(p, filter));
-  const any = picks.data.some((p) => matches(p, "all"));
-  if (!any)
+  const c = pickCounts(picks.data);
+  if (c.important + c.selected + c.comments + c.removed === 0)
     return (
       <EmptyState
         title="Nothing picked yet"
-        body="Marks appear here as soon as anyone starts choosing. Send the selectors their links from the list above."
+        body="Counts appear here as soon as anyone starts choosing. Send the selectors their links from the list above."
       />
     );
+
+  async function exportToDrive() {
+    setBusy(true);
+    try {
+      const r = await call(
+        api.POST("/api/v1/galleries/orders/{order_id}/export", { params: { path: { order_id: orderId } } }),
+      );
+      await refresh.invalidateQueries({ queryKey: galleryKeys.gallery(orderId) });
+      if (r.queued) toast.success(`Copying ${r.queued} photos into the Selected folder in Drive`);
+      else toast.message("None of these photos are in Drive yet. Try again once uploads finish.");
+      if (r.queued && r.skipped_not_in_drive)
+        toast.message(`${r.skipped_not_in_drive} photos aren't in Drive yet; copy again later to add them.`);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't start the copy.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <div className="space-y-4" data-order={orderId}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <NativeSelect
-          aria-label="Show photos"
-          className="w-auto"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value as Filter)}
-        >
-          {FILTERS.map((f) => (
-            <option key={f.value} value={f.value}>
-              {f.label}
-            </option>
-          ))}
-        </NativeSelect>
-        <p className="text-ink-soft text-sm tabular-nums">
-          {rows.length} {rows.length === 1 ? "photo" : "photos"}
-        </p>
-      </div>
-      {rows.length === 0 ? (
-        <Panel>
-          <p className="text-ink-soft text-sm">No photo matches this filter.</p>
-        </Panel>
-      ) : (
-        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Merged picks">
-          {rows.map((p) => (
-            <li
-              key={p.photo_id}
-              className="bg-surface border-line shadow-card flex gap-3 overflow-hidden rounded-2xl border p-3"
+    <div className="space-y-4">
+      <StatGroup>
+        <Stat label="Important" value={c.important} featured hint="Marked important by anyone" />
+        <Stat label="Selected" value={c.selected} hint="Selected, not important" />
+        <Stat label="With comments" value={c.comments} hint="Comments are listed in Comments.txt" />
+        <Stat label="Marked remove" value={c.removed} hint="Not copied" />
+        <Stat
+          label="Selectors disagree"
+          value={c.disagree}
+          tone={c.disagree ? "warning" : "default"}
+          hint="Kept by one, removed by another"
+        />
+      </StatGroup>
+      <Panel className="flex flex-wrap items-center justify-between gap-4">
+        <div className="max-w-prose min-w-0 space-y-1">
+          <h3 className="text-subsection font-semibold">Download the selection</h3>
+          <p className="text-ink-soft text-sm">
+            Copies the originals into the wedding&apos;s{" "}
+            <span className="text-ink font-medium">Selected</span> folder in Drive, sorted into Important,
+            Selected and With comments (with a Comments.txt), each split by function. Then download the folder
+            from Drive. Copy again after changes: Drive follows the latest picks.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {driveUrls.map((url, i) => (
+            <a
+              key={url}
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({ variant: "outline" })}
             >
-              {p.thumb_url ? (
-                // eslint-disable-next-line @next/next/no-img-element -- signed, short-lived URL from the API
-                <img
-                  src={p.thumb_url}
-                  alt=""
-                  loading="lazy"
-                  className="bg-surface-sunken size-20 shrink-0 rounded-lg object-cover"
-                />
-              ) : (
-                <div className="bg-surface-sunken size-20 shrink-0 rounded-lg" aria-hidden />
-              )}
-              <div className="min-w-0 space-y-1.5">
-                <p className="text-ink truncate text-sm font-medium" title={p.filename}>
-                  {p.filename}
-                </p>
-                <ul className="space-y-1">
-                  {p.picks
-                    .filter((x) => x.mark || x.comment)
-                    .map((x) => (
-                      <li key={x.selector_id} className="text-caption flex flex-wrap items-center gap-x-1.5">
-                        <span
-                          className="size-2 shrink-0 rounded-full"
-                          style={{ background: x.color }}
-                          aria-hidden
-                        />
-                        <span className="text-ink-soft">{x.selector_name}:</span>
-                        <span
-                          className={cn(
-                            "font-medium",
-                            x.mark === "removed"
-                              ? "text-danger"
-                              : x.mark === "important"
-                                ? "text-burgundy"
-                                : "text-ink",
-                          )}
-                        >
-                          {x.mark ? MARK_LABEL[x.mark] : "Comment"}
-                        </span>
-                        {x.comment ? (
-                          <span className="text-ink-soft w-full truncate">“{x.comment}”</span>
-                        ) : null}
-                      </li>
-                    ))}
-                </ul>
-              </div>
-            </li>
+              Open in Drive{driveUrls.length > 1 ? ` (${i + 1})` : ""}
+            </a>
           ))}
-        </ul>
-      )}
+          {canExport ? (
+            <Button disabled={busy} onClick={() => void exportToDrive()}>
+              {busy ? "Starting…" : driveUrls.length ? "Copy again to Drive" : "Copy to Drive"}
+            </Button>
+          ) : null}
+        </div>
+      </Panel>
     </div>
   );
 }

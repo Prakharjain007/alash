@@ -34,7 +34,7 @@ class Task(UUIDPrimaryKey, Timestamps, Base):
 
 
 class Lead(UUIDPrimaryKey, Base):
-    """An enquiry from a gallery or the portfolio's Enquire button (PRD C, L)."""
+    """An enquiry from the Enquire button in a gallery or on the guest page (PRD C)."""
 
     __tablename__ = "leads"
 
@@ -44,7 +44,7 @@ class Lead(UUIDPrimaryKey, Base):
     email: Mapped[str | None] = mapped_column(String(254))
     event_date: Mapped[str | None] = mapped_column(String(20))
     message: Mapped[str | None] = mapped_column(Text)
-    source: Mapped[str] = mapped_column(String(20))  # gallery | portfolio | guest
+    source: Mapped[str] = mapped_column(String(20))  # gallery | guest (portfolio on older leads)
     source_ref: Mapped[str | None] = mapped_column(String(60))
     status: Mapped[str] = mapped_column(String(12), default="new")  # new | contacted | converted | closed
     client_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("clients.id", ondelete="SET NULL"))

@@ -4,6 +4,7 @@ import { AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
+import { Badge } from "@/components/ui/badge";
 import { PageContainer, PageHeader, Panel } from "@/components/layout/page";
 import { EmptyState, ErrorState } from "@/components/shared/states";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -161,10 +162,16 @@ export default function CalendarPage() {
                       <li key={e.function_id}>
                         <Link
                           href={`/bookings/${e.order_id}`}
-                          title={`${e.function_name}: ${e.order_title}`}
-                          className="bg-oxblood text-paper hover:bg-oxblood-hover text-caption block truncate rounded-md px-1.5 py-1"
+                          title={`${e.function_name}: ${e.order_title}${e.tentative ? " (tentative, a query)" : ""}`}
+                          className={cn(
+                            "text-caption block truncate rounded-md px-1.5 py-1",
+                            e.tentative
+                              ? "border-warning/60 bg-warning-subtle text-ink hover:bg-warning-subtle/70 border border-dashed"
+                              : "bg-oxblood text-paper hover:bg-oxblood-hover",
+                          )}
                         >
-                          {e.function_name}: {e.order_title}
+                          {e.function_name}
+                          {e.tentative ? " (tentative)" : ""}: {e.order_title}
                         </Link>
                       </li>
                     ))}
@@ -205,7 +212,8 @@ export default function CalendarPage() {
                               className="text-ink font-medium after:absolute after:inset-0"
                             >
                               {e.function_name}: {e.order_title}
-                            </Link>
+                            </Link>{" "}
+                            {e.tentative ? <Badge variant="warning">Tentative</Badge> : null}
                             <p className="text-ink-soft text-sm">
                               {[formatTime(e.start_time), e.venue].filter(Boolean).join(", ") ||
                                 "Time and venue not set"}

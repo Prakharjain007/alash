@@ -76,6 +76,7 @@ Build order is slices S1–S6 in `docs/FEATURE_MAP.md`. S1–S6 are built and te
 - Originals/RAW live permanently in the **studio's own Google Drive**. Use the `drive.file` scope only (app-created folders) to avoid restricted-scope review.
 - Drive folders mirror the wedding and its function names. Exports go to `/<Wedding>/Selected/<Function>/`.
 - **Upload pipeline (TF2):** browser → R2 staging (hours) → in parallel: 400 px thumb + 2048 px display copy (AVIF/WebP) to R2/CDN · face AI reads the **original** (2048 px is too small for back-row faces) · forward the original to Drive (resumable, exponential backoff). Delete staging **only after Drive confirms**.
+- Selection export: originals are copied inside the studio's Drive into `/<Wedding>/Selected/{Important,Selected,With comments}/<Function>/` plus `Comments.txt`; re-export follows changed picks (stale copies go to the Drive bin). The studio downloads the folder from Drive; no ZIP of originals goes through our servers.
 - Drive limit: 750 GB/day per user. Queue Drive work per studio and spread it across days. On quota errors, pause and resume the next day, and notify the studio.
 - Watermarks are applied on the fly, never stored as separate copies.
 - Delete display copies of "Remove"-marked photos after selection closes. Free-plan galleries last 30 days. On expiry, delete web copies and faceprints; originals stay in Drive.
@@ -92,7 +93,8 @@ Build order is slices S1–S6 in `docs/FEATURE_MAP.md`. S1–S6 are built and te
 - A wedding has 1–2 **POCs** (name, phone, relation), shown on every function.
 - **Crew** is a studio-owned master list (name, role, phone, rate). Crew are assigned to functions but are never users.
 - Booking saves run a **date and crew clash check** that warns but doesn't block.
-- Quotation (V1) = an uploaded PDF with version history; the share link always shows the latest. Invoices are built in-app with GST presets (18/12/5%, inclusive, exclusive or none), custom numbering and versions.
+- Bookings have two stages: **Query** (dates tentative: shown and warned, never block crew; can be Declined) and **Booked**. Mark as booked re-checks clashes, records the advance and fixes the agreed quotation version.
+- Quotation (owner decision 2026-11-11, extends the V1 PRD): one per booking with numbered versions, either made in the app's quotation maker (a large window that autosaves; package-style: programs with what's included as counts, deliverables, complimentary items, one price for the event with a discount in % or ₹, add-ons with their own prices, notes, bride and groom names; the payment policy and T&C come from the billing profile and print only in the PDF, frozen when sent; PDF rendered by the server) or uploaded (PDF/JPG/PNG). Drafts follow the booking; sending freezes a version; later booking changes are flagged, never silently applied. No templates and no e-signing. The share link always shows the latest. Invoices are built in-app with GST presets (18/12/5%, inclusive, exclusive or none), custom numbering and versions.
 - Billing screens sit behind a billing passcode that relocks after 15 minutes idle.
 - Selection: Selected / Important / Remove per selector, a pick limit per package, multiple selectors with a merge view, a timer, daily WhatsApp reminders, and 1-year validity.
 - Gallery access: PIN, or album ID + shoot date. Visibility is private or face-only.

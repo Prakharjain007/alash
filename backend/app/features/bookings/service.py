@@ -24,6 +24,7 @@ from app.features.billing import service as billing
 from app.features.billing.schemas import PaymentIn
 from app.features.bookings import schemas
 from app.features.bookings.models import (
+    CLOSED_STATUSES,
     EventFunction,
     FunctionCrew,
     FunctionStaff,
@@ -98,12 +99,13 @@ async def find_clashes(
             EventFunction.event_date,
             Order.id.label("order_id"),
             Order.title,
+            Order.status,
         )
         .join(Order, Order.id == EventFunction.order_id)
         .where(
             EventFunction.studio_id == studio_id,
             EventFunction.event_date.in_(dates),
-            Order.status != OrderStatus.CANCELLED,
+            Order.status.not_in(CLOSED_STATUSES),
         )
     )
     if exclude_order_id is not None:
@@ -140,6 +142,7 @@ async def find_clashes(
                 "other_order_id": other.order_id,
                 "other_order_title": other.title,
                 "other_function_name": other.name,
+                "tentative": other.status == OrderStatus.QUOTED,
             }
             clashes.append(schemas.Clash(type="date", **base))
             for crew_id in slot.crew_ids:
@@ -166,7 +169,8 @@ async def find_clashes(
 
 
 def _raise_if_unacknowledged(clashes: list[schemas.Clash], acknowledged: bool) -> None:
-    if clashes and not acknowledged:
+    """Clashes with booked work need a confirmation; clashes with queries only inform."""
+    if any(not c.tentative for c in clashes) and not acknowledged:
         raise ConflictError(
             "This booking clashes with other bookings. Review the clashes and confirm to continue.",
             code="booking_clash",
@@ -567,7 +571,10 @@ async def update_order(
         if primary is not None:
             client = await db.get_one(Client, order.client_id)
             primary.phone = order.couple_phone or client.phone
-    action = "booking.cancelled" if changes.get("status") == OrderStatus.CANCELLED else "booking.updated"
+    action = {
+        OrderStatus.CANCELLED: "booking.cancelled",
+        OrderStatus.DECLINED: "booking.declined",
+    }.get(changes.get("status"), "booking.updated")  # type: ignore[arg-type]
     audit.record(
         db,
         action,
@@ -745,20 +752,20 @@ async def calendar(
     if end < start or end - start > timedelta(days=MAX_CALENDAR_DAYS):
         raise UnprocessableError(f"Choose a range of up to {MAX_CALENDAR_DAYS} days.", code="invalid_range")
     query = (
-        select(EventFunction, Order.title, Client.full_name)
+        select(EventFunction, Order.title, Client.full_name, Order.status)
         .join(Order, Order.id == EventFunction.order_id)
         .join(Client, Client.id == Order.client_id)
         .where(
             EventFunction.studio_id == ctx.studio_id,
             EventFunction.event_date.between(start, end),
-            Order.status != OrderStatus.CANCELLED,
+            Order.status.not_in(CLOSED_STATUSES),
         )
         .order_by(EventFunction.event_date, EventFunction.start_time.nulls_last(), EventFunction.position)
     )
     if not _sees_all(ctx):
         query = query.where(EventFunction.id.in_(_assigned_function_ids(ctx)))
     rows = (await db.execute(query)).all()
-    ids = [fn.id for fn, _, _ in rows]
+    ids = [fn.id for fn, *_ in rows]
     crew: dict[uuid.UUID, list[str]] = defaultdict(list)
     staff: dict[uuid.UUID, list[str]] = defaultdict(list)
     if ids:
@@ -789,6 +796,71 @@ async def calendar(
             venue=fn.venue,
             crew=crew[fn.id],
             staff=staff[fn.id],
+            tentative=status == OrderStatus.QUOTED,
         )
-        for fn, title, client_name in rows
+        for fn, title, client_name, status in rows
     ]
+
+
+# --- query to booked ------------------------------------------------------------------------
+
+
+class _FunctionSlot:
+    def __init__(self, fn: EventFunction) -> None:
+        self.event_date = fn.event_date
+        self.crew_ids = [link.crew_member_id for link in fn.crew_links]
+        self.staff_ids = [link.membership_id for link in fn.staff_links]
+
+
+async def confirm_order(
+    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, data: schemas.ConfirmIn
+) -> schemas.OrderOut:
+    """The family said yes. Dates and crew may have been taken while they decided, so clashes
+    are checked again; the advance can be recorded; the agreed quotation version is fixed."""
+    order = await _order_for_write(db, ctx, order_id)
+    if order.status != OrderStatus.QUOTED:
+        raise ConflictError("Only a query can be marked booked.", code="not_a_query")
+    functions = list(
+        await db.scalars(
+            select(EventFunction)
+            .where(EventFunction.order_id == order.id)
+            .options(selectinload(EventFunction.crew_links), selectinload(EventFunction.staff_links))
+        )
+    )
+    clashes = await find_clashes(
+        db,
+        ctx.studio_id,
+        [(_FunctionSlot(fn), fn.name) for fn in functions],
+        exclude_order_id=order.id,
+    )
+    _raise_if_unacknowledged(clashes, data.acknowledge_clashes)
+    if data.advance_paise > 0:
+        await billing.record_payment(
+            db,
+            ctx,
+            PaymentIn(
+                order_id=order.id,
+                amount_paise=data.advance_paise,
+                method=data.advance_method,
+                paid_on=datetime.now(UTC).date(),
+                notes="Advance at booking",
+            ),
+            commit=False,
+        )
+    order.status = OrderStatus.CONFIRMED
+    from app.features.billing import documents
+
+    accepted = (
+        await documents.accept_for_order(db, ctx, order.id) if ctx.can(Capability.BILLING_MANAGE) else None
+    )
+    audit.record(
+        db,
+        "booking.confirmed",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="order",
+        entity_id=order.id,
+        data={"accepted_quotation_version": accepted, "advance_paise": data.advance_paise},
+    )
+    await db.commit()
+    return await get_order(db, ctx, order.id, clashes)

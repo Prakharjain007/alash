@@ -11,7 +11,7 @@ from app.core.errors import NotFoundError, UnprocessableError
 from app.features.admin import schemas
 from app.features.audit.models import AuditLog
 from app.features.auth.models import User
-from app.features.bookings.models import EventFunction, Order, OrderStatus
+from app.features.bookings.models import CLOSED_STATUSES, EventFunction, Order
 from app.features.faces.models import Face, Guest
 from app.features.gallery.models import Gallery
 from app.features.media.models import DriveConnection, DriveStatus, Photo
@@ -235,7 +235,7 @@ async def studio_detail(db: AsyncSession, studio_id: uuid.UUID) -> schemas.Studi
                 Membership.status == MembershipStatus.ACTIVE,
             ),
             bookings=await _count(
-                db, Order, Order.studio_id == studio.id, Order.status != OrderStatus.CANCELLED
+                db, Order, Order.studio_id == studio.id, Order.status.not_in(CLOSED_STATUSES)
             ),
             upcoming_functions=await _count(
                 db,

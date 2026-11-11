@@ -7,6 +7,7 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { FileDrop } from "@/components/shared/file-drop";
 import { Field } from "@/components/shared/form-layout";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -22,8 +23,10 @@ import {
 import { DatePicker } from "@/components/shared/date-picker";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 import { useClients, useCrew, useMembers, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
+import { useFormDraft } from "@/lib/form-draft";
 import { ApiError, call } from "@/lib/api/errors";
 import { formatPaise, paiseToRupeesInput, rupeesToPaise, toIsoDate } from "@/lib/format";
 import { PhoneInput } from "@/components/shared/phone-input";
@@ -33,7 +36,9 @@ import {
   billingKeys,
   CATEGORY_LABELS,
   METHOD_LABELS,
-  uploadQuotationPdf,
+  quoteFileError,
+  QUOTE_FILE_ACCEPT,
+  uploadQuotationFile,
   useInvoices,
   useRecordPayment,
   useRefreshBilling,
@@ -81,6 +86,10 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
       notes: "",
     },
   });
+  const draft = useFormDraft(
+    `payment:${context.invoiceId ?? context.orderId ?? context.clientId ?? "new"}`,
+    form,
+  );
   const onSubmit = form.handleSubmit(async (v) => {
     if (needsClient && !v.client_id)
       return form.setError("client_id", { message: "Choose the client who paid" });
@@ -97,6 +106,7 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
         notes: v.notes.trim() || null,
       });
       toast.success(`Payment recorded. Receipt ${p.receipt_number}`);
+      draft.saved();
       onOpenChange(false);
     } catch (e) {
       setError(errorText(e, "Couldn't record the payment."));
@@ -214,7 +224,14 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
         </Field>
       </form>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            draft.discard();
+            onOpenChange(false);
+          }}
+        >
           Cancel
         </Button>
         <Button type="submit" form="payment-form" disabled={form.formState.isSubmitting}>
@@ -268,6 +285,7 @@ function ExpenseForm({
       notes: expense?.notes ?? "",
     },
   });
+  const draft = useFormDraft(`expense:${expense?.id ?? orderId ?? "new"}`, form);
   const category = useWatch({ control: form.control, name: "category" });
   const onSubmit = form.handleSubmit(async (v) => {
     setError(null);
@@ -295,6 +313,7 @@ function ExpenseForm({
       }
       refresh();
       toast.success(expense ? "Expense updated" : "Expense added");
+      draft.saved();
       onOpenChange(false);
     } catch (e) {
       setError(errorText(e, "Couldn't save the expense."));
@@ -389,7 +408,14 @@ function ExpenseForm({
         </Field>
       </form>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            draft.discard();
+            onOpenChange(false);
+          }}
+        >
           Cancel
         </Button>
         <Button type="submit" form="expense-form" disabled={form.formState.isSubmitting}>
@@ -436,16 +462,17 @@ function QuotationForm({
       note: "",
     },
   });
+  const draft = useFormDraft(`quotation:${quotation?.id ?? orderId ?? clientId ?? "new"}`, form);
   const onSubmit = form.handleSubmit(async (v) => {
     setError(null);
-    if (!file) return setError("Choose the quotation PDF.");
-    if (file.type !== "application/pdf" || file.size > 10 * 1024 * 1024)
-      return setError("Use a PDF under 10 MB.");
+    if (!file) return setError("Choose the quotation file.");
+    const bad = quoteFileError(file);
+    if (bad) return setError(bad);
     if (!quotation && !v.client_id) return form.setError("client_id", { message: "Choose a client" });
     if (!quotation && v.title.length < 2)
       return form.setError("title", { message: "Give the quotation a name" });
     try {
-      const key = await uploadQuotationPdf(file);
+      const key = await uploadQuotationFile(file);
       const amountPaise = v.amount.trim() ? rupeesToPaise(v.amount) : null;
       if (quotation) {
         await call(
@@ -471,6 +498,7 @@ function QuotationForm({
         toast.success("Quotation uploaded");
       }
       refresh();
+      draft.saved();
       onOpenChange(false);
     } catch (e) {
       setError(errorText(e, "The upload didn't finish. Try again."));
@@ -483,7 +511,7 @@ function QuotationForm({
         <DialogDescription>
           {quotation
             ? "The share link shows the new version. Earlier versions stay in the history."
-            : "A PDF under 10 MB. You can share a link to it and upload revisions later."}
+            : "A PDF, JPG or PNG under 10 MB. You can share a link to it and upload revisions later."}
         </DialogDescription>
       </DialogHeader>
       <form id="quote-form" noValidate className="space-y-4" onSubmit={onSubmit}>
@@ -509,14 +537,15 @@ function QuotationForm({
             <Input id="q-title" placeholder="e.g. Gold wedding package" {...form.register("title")} />
           </Field>
         ) : null}
-        <Field label="PDF" htmlFor="q-file">
-          <Input
-            id="q-file"
-            type="file"
-            accept="application/pdf"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-        </Field>
+        <FileDrop
+          accept={QUOTE_FILE_ACCEPT}
+          label={file ? file.name : "Drop the quotation here, or choose a file"}
+          hint="PDF, JPG or PNG, up to 10 MB"
+          onFile={(f) => {
+            setError(quoteFileError(f));
+            setFile(f);
+          }}
+        />
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
             label="Quoted amount (₹, optional)"
@@ -531,7 +560,14 @@ function QuotationForm({
         </div>
       </form>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            draft.discard();
+            onOpenChange(false);
+          }}
+        >
           Cancel
         </Button>
         <Button type="submit" form="quote-form" disabled={form.formState.isSubmitting}>
@@ -564,6 +600,8 @@ const profileSchema = z.object({
   phone: optionalMobile,
   email: z.union([z.literal(""), z.email("Enter a valid email")]),
   bank_details: z.string().max(400),
+  quote_payment_terms: z.string().max(2000, "Keep the payment policy under 2,000 characters"),
+  quote_terms: z.string().max(6000, "Keep the terms under 6,000 characters"),
   invoice_prefix: z.string().regex(/^[A-Za-z0-9/\-_.]{0,20}$/, "Letters, numbers and / - _ . only"),
   next_invoice_number: z.coerce.number().int().min(1),
   receipt_prefix: z.string().regex(/^[A-Za-z0-9/\-_.]{0,20}$/, "Letters, numbers and / - _ . only"),
@@ -586,6 +624,8 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
       phone: toLocalMobile(profile?.phone),
       email: profile?.email ?? "",
       bank_details: profile?.bank_details ?? "",
+      quote_payment_terms: profile?.quote_payment_terms ?? "",
+      quote_terms: profile?.quote_terms ?? "",
       invoice_prefix: profile?.invoice_prefix ?? "INV-",
       next_invoice_number: profile?.next_invoice_number ?? 1,
       receipt_prefix: profile?.receipt_prefix ?? "RCPT-",
@@ -593,6 +633,7 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
       is_default: profile?.is_default ?? false,
     },
   });
+  const draft = useFormDraft(`profile:${profile?.id ?? "new"}`, form);
   const isDefault = useWatch({ control: form.control, name: "is_default" });
   const onSubmit = form.handleSubmit(async (v) => {
     setError(null);
@@ -604,6 +645,8 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
       phone: v.phone.trim() || null,
       email: v.email || null,
       bank_details: v.bank_details.trim() || null,
+      quote_payment_terms: v.quote_payment_terms.trim() || null,
+      quote_terms: v.quote_terms.trim() || null,
     };
     try {
       if (profile) {
@@ -618,6 +661,7 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
       }
       await qc.invalidateQueries({ queryKey: billingKeys.profiles });
       toast.success("Letterhead saved");
+      draft.saved();
       onOpenChange(false);
     } catch (e) {
       setError(errorText(e, "Couldn't save the letterhead."));
@@ -670,6 +714,22 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
         <Field label="Bank or UPI details printed on invoices" htmlFor="pf-bank">
           <Input id="pf-bank" {...form.register("bank_details")} />
         </Field>
+        <Field
+          label="Payment policy on quotations"
+          htmlFor="pf-pay-policy"
+          hint="One point per line, e.g. Booking time: 25%. A sent quotation keeps the wording it was sent with."
+          error={errors.quote_payment_terms?.message}
+        >
+          <Textarea id="pf-pay-policy" rows={4} {...form.register("quote_payment_terms")} />
+        </Field>
+        <Field
+          label="Terms and conditions on quotations"
+          htmlFor="pf-terms"
+          hint="One point per line. Printed at the end of every quotation PDF."
+          error={errors.quote_terms?.message}
+        >
+          <Textarea id="pf-terms" rows={6} {...form.register("quote_terms")} />
+        </Field>
         <div className="grid gap-4 sm:grid-cols-4">
           <Field label="Invoice prefix" htmlFor="pf-inv-prefix" error={errors.invoice_prefix?.message}>
             <Input id="pf-inv-prefix" {...form.register("invoice_prefix")} />
@@ -686,11 +746,18 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
         </div>
         <label className="text-ink flex items-center gap-2 text-sm">
           <Checkbox checked={isDefault} onCheckedChange={(v) => form.setValue("is_default", Boolean(v))} />
-          Use by default for new invoices and receipts
+          Use by default for quotations, invoices and receipts
         </label>
       </form>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            draft.discard();
+            onOpenChange(false);
+          }}
+        >
           Cancel
         </Button>
         <Button type="submit" form="profile-form" disabled={form.formState.isSubmitting}>

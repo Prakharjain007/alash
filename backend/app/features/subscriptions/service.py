@@ -141,7 +141,7 @@ async def ensure(db: AsyncSession, studio: Studio) -> Subscription:
         db.add(plan)
         await db.flush()
     settings = get_settings()
-    days = settings.trial_days + (settings.referral_bonus_days if studio.referred_by_studio_id else 0)
+    days = settings.trial_days
     # Parallel requests (e.g. several uploads at once) can all get here: insert once, then read.
     await db.execute(
         pg_insert(Subscription)
@@ -337,7 +337,6 @@ async def _capture(db: AsyncSession, payment: PlatformPayment, payment_id: str) 
 
 async def _activate(db: AsyncSession, sub: Subscription, payment_id: str | None) -> None:
     plan = await db.get_one(Plan, sub.pending_plan_id or sub.plan_id)
-    first_payment = sub.status != "active"
     sub.plan_id, sub.pending_plan_id, sub.status = plan.id, None, "active"
     base = max(sub.current_period_end or _now(), _now())
     sub.current_period_end = base + (timedelta(days=365) if plan.interval == "year" else timedelta(days=31))
@@ -358,33 +357,6 @@ async def _activate(db: AsyncSession, sub: Subscription, payment_id: str | None)
         db.add(payment)
         await db.flush()
         await _capture(db, payment, payment_id)
-    if first_payment:
-        await _reward_referrer(db, sub.studio_id)
-
-
-async def _reward_referrer(db: AsyncSession, studio_id: uuid.UUID) -> None:
-    studio = await db.get_one(Studio, studio_id)
-    if not studio.referred_by_studio_id:
-        return
-    referrer = await db.get(Studio, studio.referred_by_studio_id)
-    if referrer is None:
-        return
-    sub = await ensure(db, referrer)
-    bonus = timedelta(days=30)
-    if sub.status == "active" and sub.current_period_end:
-        sub.current_period_end += bonus
-    elif sub.trial_ends_at:
-        sub.trial_ends_at = max(sub.trial_ends_at, _now()) + bonus
-    from app.features.notifications.service import notify
-
-    notify(
-        db,
-        referrer.id,
-        "referral_reward",
-        f"{studio.name} joined with your referral",
-        "30 days were added to your plan.",
-        "/settings/plan",
-    )
 
 
 async def verify(db: AsyncSession, ctx: StudioContext, data: VerifyIn) -> SubscriptionOut:

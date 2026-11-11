@@ -14,6 +14,7 @@ from app.features.auth.models import User
 from app.features.subscriptions.models import Plan, PlatformPayment, Subscription
 from tests.conftest import ClientFactory
 from tests.helpers import booking_payload, create_client_record, owner_with_studio, register
+from tests.integration.test_gallery import _gallery_with_photos
 
 
 async def test_trial_plans_and_limits(make_client: ClientFactory) -> None:
@@ -108,7 +109,7 @@ async def test_pack_purchase_verify_and_webhook_idempotency(make_client: ClientF
         assert len(list(await db.scalars(select(PlatformPayment)))) == 1
 
 
-async def test_crm_portfolio_enquiry_exports(make_client: ClientFactory) -> None:
+async def test_crm_enquiry_exports(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
     client_id = await create_client_record(owner)
     task = (
@@ -122,14 +123,10 @@ async def test_crm_portfolio_enquiry_exports(make_client: ClientFactory) -> None
         )
     ).json()
     assert task["overdue"] is True and task["client_name"] == "Priya Sharma"
-    portfolio = (
-        await owner.patch("/api/v1/portfolio", json={"enabled": True, "bio": "Weddings across MP"})
-    ).json()
+    gallery, _ = await _gallery_with_photos(owner)
     visitor = await make_client()
-    public = (await visitor.get(f"/api/v1/public/studios/{portfolio['slug']}")).json()
-    assert public["bio"] == "Weddings across MP"
     sent = await visitor.post(
-        f"/api/v1/public/studios/{portfolio['slug']}/enquiries",
+        f"/api/v1/g/{gallery['code']}/enquire",
         json={"name": "Neha", "phone": "9800012345", "message": "December wedding in Indore"},
     )
     assert sent.status_code == 202
@@ -142,11 +139,6 @@ async def test_crm_portfolio_enquiry_exports(make_client: ClientFactory) -> None
         "Priya Sharma",
         "Neha",
     }
-    referral = (await owner.get("/api/v1/referral")).json()
-    newcomer = await make_client()
-    await register(newcomer, "new@example.com")
-    await newcomer.post("/api/v1/studios", json={"name": "New Studio", "referral_code": referral["code"]})
-    assert (await owner.get("/api/v1/referral")).json()["referred"] == 1
 
 
 async def test_admin_and_privacy(make_client: ClientFactory) -> None:

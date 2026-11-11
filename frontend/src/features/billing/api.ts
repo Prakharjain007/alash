@@ -208,13 +208,84 @@ export function useRecordPayment() {
 }
 
 /** Uploads a PDF straight to storage with a signed URL and returns its key. */
-export async function uploadQuotationPdf(file: File): Promise<string> {
+export const QUOTE_FILE_ACCEPT = "application/pdf,image/jpeg,image/png";
+const QUOTE_FILE_TYPES = ["application/pdf", "image/jpeg", "image/png"] as const;
+type QuoteFileType = (typeof QUOTE_FILE_TYPES)[number];
+
+/** Why a file can't be a quotation, or null when it can (PDF, JPG or PNG under 10 MB). */
+export function quoteFileError(file: File): string | null {
+  if (!QUOTE_FILE_TYPES.includes(file.type as QuoteFileType)) return "Use a PDF, JPG or PNG file.";
+  if (file.size > 10 * 1024 * 1024) return "The file must be under 10 MB.";
+  return null;
+}
+
+/** Uploads a quotation file straight to storage and returns its key. */
+export async function uploadQuotationFile(file: File): Promise<string> {
   const ticket = await call(
-    api.POST("/api/v1/billing/quotations/upload", { body: { size_bytes: file.size } }),
+    api.POST("/api/v1/billing/quotations/upload", {
+      body: { size_bytes: file.size, content_type: file.type as QuoteFileType },
+    }),
   );
   const put = await fetch(ticket.upload_url, { method: ticket.method, headers: ticket.headers, body: file });
   if (!put.ok) throw new Error("upload failed");
   return ticket.key;
+}
+
+function useQuoteMutation<TArgs>(fn: (args: TArgs) => Promise<S["QuotationOut"]>) {
+  const refresh = useRefreshBilling();
+  return useMutation({ mutationFn: fn, onSuccess: () => refresh() });
+}
+
+/** Starts the quotation maker for a booking (or opens its draft). */
+export function useBuildQuotation() {
+  return useQuoteMutation((orderId: string) =>
+    call(api.POST("/api/v1/billing/quotations/build", { body: { order_id: orderId } })),
+  );
+}
+
+export function useSaveQuoteDraft(quotationId: string) {
+  return useQuoteMutation((content: S["QuoteContent"]) =>
+    call(
+      api.PUT("/api/v1/billing/quotations/{quotation_id}/draft", {
+        params: { path: { quotation_id: quotationId } },
+        body: { content },
+      }),
+    ),
+  );
+}
+
+export function useReviseQuotation(quotationId: string) {
+  return useQuoteMutation((note: string | null) =>
+    call(
+      api.POST("/api/v1/billing/quotations/{quotation_id}/revise", {
+        params: { path: { quotation_id: quotationId } },
+        body: { refresh_from_booking: true, note },
+      }),
+    ),
+  );
+}
+
+export function useMarkQuoteSent(quotationId: string) {
+  return useQuoteMutation(() =>
+    call(
+      api.POST("/api/v1/billing/quotations/{quotation_id}/sent", {
+        params: { path: { quotation_id: quotationId } },
+      }),
+    ),
+  );
+}
+
+export function useQuoteInvoiceLines(quotationId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ["billing", "quotation-lines", quotationId],
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/billing/quotations/{quotation_id}/invoice-lines", {
+          params: { path: { quotation_id: quotationId! } },
+        }),
+      ),
+    enabled: Boolean(quotationId) && enabled,
+  });
 }
 
 export const METHOD_LABELS: Record<S["PaymentMethod"], string> = {

@@ -57,7 +57,7 @@ const GROUPS: NavGroup[] = [
     label: "People",
     items: [
       { href: "/clients", label: "Clients", icon: Contact, needs: ["clients.read"] },
-      { href: "/leads", label: "Enquiries", icon: Inbox, needs: ["clients.read"] },
+      { href: "/leads", label: "Leads", icon: Inbox, needs: ["clients.read"] },
       { href: "/crew", label: "Crew", icon: Camera, needs: ["crew.read"] },
       { href: "/team", label: "Team", icon: Users },
     ],

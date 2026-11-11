@@ -75,3 +75,25 @@ page width tokens; FormSections for long forms; StatGroup for figures; shared st
   theme); the platform credit inherits the page colour at 70% opacity so it never competes. It can be
   hidden for paid plans later.
 
+## 2026-11-11 — Query and Booked stages, quotation maker
+- **Stage colours (existing tokens only):** Query = warning badge, and on the calendar a dashed warning-tinted
+  chip marked "tentative"; Booked = success; Completed = info; Cancelled and Declined = neutral. Badges always
+  carry the word, so colour is never the only signal.
+- **Quotation tab:** one oxblood primary per state ("Make quotation" before there is one, "Send on WhatsApp"
+  after). Uploads use `FileDrop` (a drop zone that is also a button, for phones). A sent version is locked;
+  "Update quotation" sits inside the amber booking-changed notice so the fix is next to the problem.
+- **Client page:** grouped by booking (card per booking with stage, quotation status and a drop zone), instead
+  of separate flat lists of bookings and quotations.
+- **Leads:** the "Enquiries" page is now "Leads", so it doesn't collide with the Query stage.
+
+## 2026-11-12 — Package-style quotation maker; selection counts and Drive download
+- **Maker in a large dialog** (`QuoteMaker`, `sm:max-w-6xl`): the form on the left, the total and a
+  "Before sending" checklist pinned on the right. It autosaves a moment after each change and on any close
+  (Esc, outside click, "Save and close"), so leaving midway loses nothing.
+- **Structure follows how studios quote**: programs (function dropdown + custom name) with "count - service"
+  lines and +/- steppers, deliverables (drag or arrows to reorder), one price for the event, discount as %
+  or ₹ (each updates the other), add-ons with "+" to add and "−" to remove and "Family chose it" to put one
+  in the total. Notes, payment terms and T&C print only in the PDF. Payment terms are text, never tracked.
+- **Everyone's picks shows numbers, not photos** (Important, Selected, With comments, Marked remove,
+  Selectors disagree). The download is the Drive export, sorted into the same folders.
+

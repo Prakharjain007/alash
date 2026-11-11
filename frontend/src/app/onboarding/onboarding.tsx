@@ -15,7 +15,6 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Me } from "@/features/auth/me-context";
-import { clearReferral, takeReferral } from "@/features/growth/referral";
 import { useDriveStatus } from "@/features/media/api";
 import { LogoUpload } from "@/features/studio/logo-upload";
 import { keys, useStudio } from "@/features/studio-data";
@@ -23,7 +22,7 @@ import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 
-const STEPS = ["Name your studio", "Add your logo", "Google Drive"] as const;
+const STEPS = ["Name your studio", "Add your logo", "Social accounts", "Google Drive"] as const;
 
 const nameSchema = z.object({ name: z.string().trim().min(2, "Use at least 2 characters").max(120) });
 
@@ -32,15 +31,14 @@ export function Onboarding({ me }: { me: Me }) {
   const [step, setStep] = useState(me.active_studio ? 1 : 0);
   const [error, setError] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
-  // Only once a studio exists (step 3); the endpoint needs one.
-  const drive = useDriveStatus(step === 2);
+  // Only once a studio exists (the last step); the endpoint needs one.
+  const drive = useDriveStatus(step === 3);
   const form = useForm<z.infer<typeof nameSchema>>({ resolver: zodResolver(nameSchema) });
 
   const createStudio = form.handleSubmit(async ({ name }) => {
     setError(null);
     try {
-      await call(api.POST("/api/v1/studios", { body: { name, referral_code: takeReferral() } }));
-      clearReferral();
+      await call(api.POST("/api/v1/studios", { body: { name } }));
       setStep(1);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't create the studio.");
@@ -100,7 +98,9 @@ export function Onboarding({ me }: { me: Me }) {
 
           {step === 1 ? <LogoStep onNext={() => setStep(2)} /> : null}
 
-          {step === 2 ? (
+          {step === 2 ? <SocialStep onNext={() => setStep(3)} /> : null}
+
+          {step === 3 ? (
             <div className="space-y-6">
               <StepHeading
                 title="Your originals stay in your Drive"
@@ -127,7 +127,7 @@ export function Onboarding({ me }: { me: Me }) {
   );
 }
 
-/** Three real steps in order, so they are numbered; finished steps show a tick. */
+/** Four real steps in order, so they are numbered; finished steps show a tick. */
 function StepIndicator({ step }: { step: number }) {
   return (
     <ol className="flex items-start" aria-label="Setup steps">
@@ -197,5 +197,73 @@ function LogoStep({ onNext }: { onNext: () => void }) {
         </Button>
       </div>
     </div>
+  );
+}
+
+const link = z.union([z.literal(""), z.url("Enter a full link starting with https://")]);
+const socialSchema = z.object({ instagram: link, facebook: link, youtube: link, website: link });
+type Social = z.infer<typeof socialSchema>;
+const SOCIAL: { name: keyof Social; label: string; placeholder: string }[] = [
+  { name: "instagram", label: "Instagram", placeholder: "https://instagram.com/yourstudio" },
+  { name: "facebook", label: "Facebook", placeholder: "https://facebook.com/yourstudio" },
+  { name: "youtube", label: "YouTube", placeholder: "https://youtube.com/@yourstudio" },
+  { name: "website", label: "Website", placeholder: "https://" },
+];
+
+/** Optional: the studio's accounts, linked on quotations, invoices, galleries and guest pages. */
+function SocialStep({ onNext }: { onNext: () => void }) {
+  const qc = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const form = useForm<Social>({
+    resolver: zodResolver(socialSchema),
+    defaultValues: { instagram: "", facebook: "", youtube: "", website: "" },
+  });
+  const errors = form.formState.errors;
+  const save = form.handleSubmit(async (v) => {
+    setError(null);
+    const body = Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim())) as Partial<Social>;
+    if (Object.keys(body).length === 0) return onNext();
+    try {
+      const studio = await call(api.PATCH("/api/v1/studios/current", { body }));
+      qc.setQueryData(keys.studio, studio);
+      onNext();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't save the links.");
+    }
+  });
+  return (
+    <form onSubmit={save} className="space-y-6" noValidate>
+      <StepHeading
+        title="Where can clients follow you?"
+        body="Optional. Your accounts become clickable links on quotations, invoices, galleries and guest photo pages. You can change them later in Settings."
+      />
+      {error ? (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      <div className="grid gap-4">
+        {SOCIAL.map((f) => (
+          <Field key={f.name} label={f.label} htmlFor={`social-${f.name}`} error={errors[f.name]?.message}>
+            <Input
+              id={`social-${f.name}`}
+              type="url"
+              inputMode="url"
+              placeholder={f.placeholder}
+              aria-invalid={Boolean(errors[f.name])}
+              {...form.register(f.name)}
+            />
+          </Field>
+        ))}
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button type="button" size="lg" variant="ghost" onClick={onNext}>
+          Skip for now
+        </Button>
+        <Button type="submit" size="lg" disabled={form.formState.isSubmitting}>
+          {form.formState.isSubmitting ? "Saving…" : "Continue"}
+        </Button>
+      </div>
+    </form>
   );
 }

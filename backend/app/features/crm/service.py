@@ -1,4 +1,4 @@
-"""CRM: tasks with reminders, and leads from Enquire buttons (galleries, portfolio, guest app)."""
+"""CRM: tasks with reminders, and leads from Enquire buttons (galleries, guest app)."""
 
 import uuid
 from datetime import UTC, datetime, timedelta

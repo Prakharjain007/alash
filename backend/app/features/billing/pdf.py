@@ -1,10 +1,10 @@
-"""Server-rendered PDFs: tax invoice, payment receipt and booking (order) summary.
+"""Server-rendered PDFs: tax invoice, payment receipt, booking (order) summary and quotation.
 
 Built with ReportLab's standard fonts, which lack the ₹ glyph, so amounts print as "Rs.",
 the usual form on Indian invoices.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from io import BytesIO
 
@@ -61,6 +61,12 @@ class Letterhead:
     gstin: str | None
     state_code: str | None
     bank_details: str | None
+    links: list[tuple[str, str]] = field(default_factory=list)  # label, url (studio social accounts)
+
+
+def _link(label: str, url: str) -> str:
+    href = _esc(url).replace('"', "&quot;")
+    return f'<a href="{href}" color="#713f49"><u>{_esc(label)}</u></a>'
 
 
 def _header(lh: Letterhead, title: str, meta: list[tuple[str, str]]) -> list[object]:
@@ -73,6 +79,8 @@ def _header(lh: Letterhead, title: str, meta: list[tuple[str, str]]) -> list[obj
     if lh.gstin:
         state = gst.STATES.get(lh.state_code or "", "")
         left.append(Paragraph(f"GSTIN {lh.gstin} ({state})", SMALL))
+    if lh.links:
+        left.append(Paragraph(" | ".join(_link(label, url) for label, url in lh.links), SMALL))
     right = [Paragraph(f"<b>{title}</b>", ParagraphStyle("t", parent=RIGHT, fontSize=14, leading=18))]
     right += [Paragraph(f"{_esc(k)}: <b>{_esc(v)}</b>", RIGHT) for k, v in meta]
     table = Table([[left, right]], colWidths=[105 * mm, 75 * mm])
@@ -339,4 +347,165 @@ def order_pdf(d: OrderData) -> bytes:
     story.append(t)
     if d.notes:
         story += [Spacer(1, 5 * mm), Paragraph(f"<b>Notes</b><br/>{_esc(d.notes)}", BODY)]
+    return _build(story, d.title)
+
+
+@dataclass
+class QuoteProgramData:
+    name: str
+    when: str  # "28 Nov 2026 to 29 Nov 2026, from 10:00" or ""
+    venue: str | None
+    services: list[str]  # "1 - Candid Photographer"
+    note: str | None
+
+
+@dataclass
+class QuoteData:
+    letterhead: Letterhead
+    title: str
+    client_name: str
+    client_phone: str | None
+    bride_name: str | None
+    groom_name: str | None
+    version: int
+    issued_on: date
+    valid_until: date | None
+    intro: str | None
+    programs: list[QuoteProgramData]
+    deliverables: list[str]
+    complimentary: list[str]
+    package_paise: int
+    discount_paise: int
+    discount_percent: float
+    chosen_add_ons: list[tuple[str, str | None, int, int]]  # name, unit, price per unit, quantity
+    optional_add_ons: list[tuple[str, str | None, int, int]]
+    gst_rate: int
+    tax_mode: str
+    gst_paise: int
+    total_paise: int
+    notes: list[str]
+    payment_terms: list[str]
+    terms: list[str]
+
+
+def _bullets(lines: list[str]) -> Paragraph:
+    return Paragraph("<br/>".join(f"&bull; {_esc(x)}" for x in lines), BODY)
+
+
+def _price(unit: str | None, price: int, qty: int) -> str:
+    each = rupees(price) + (f" {unit}" if unit else "")
+    return f"{qty} x {each}" if qty > 1 else each
+
+
+def _add_on(name: str, unit: str | None, price: int, qty: int) -> str:
+    line = f"{name}: {_price(unit, price, qty)}"
+    return f"{line} = {rupees(price * qty)}" if qty > 1 else line
+
+
+def quotation_pdf(d: QuoteData) -> bytes:
+    """A studio package quotation: who it's for, the programs covered with what's included, the
+    deliverables, one price for the event, add-ons, notes, payment terms and terms."""
+    meta = [("Date", fmt_date(d.issued_on))]
+    if d.version > 1:
+        meta.append(("Revision", str(d.version)))
+    if d.valid_until:
+        meta.append(("Valid until", fmt_date(d.valid_until)))
+    story = _header(d.letterhead, "QUOTATION", meta)
+    heading = ParagraphStyle("qh", parent=BODY, fontSize=11.5, leading=15, spaceBefore=4, spaceAfter=3)
+    story.append(
+        Paragraph(f"<b>{_esc(d.title)}</b>", ParagraphStyle("qt", parent=BODY, fontSize=13, leading=17))
+    )
+    who = [
+        f"Prepared for <b>{_esc(d.client_name)}</b>" + (f", {_esc(d.client_phone)}" if d.client_phone else "")
+    ]
+    couple = [x for x in ((d.bride_name, "Bride"), (d.groom_name, "Groom")) if x[0]]
+    if couple:
+        who.append(" &nbsp; ".join(f"{label}: <b>{_esc(name)}</b>" for name, label in couple))
+    story += [Paragraph("<br/>".join(who), BODY), Spacer(1, 4 * mm)]
+    if d.intro:
+        story += [Paragraph(_esc(d.intro), BODY), Spacer(1, 4 * mm)]
+
+    if d.programs:
+        story.append(Paragraph("<b>Programs covered</b>", heading))
+        cells = []
+        for prog in d.programs:
+            lines = [f"<b>{_esc(prog.name)}</b>"]
+            details = ", ".join(x for x in (prog.when, prog.venue) if x)
+            if details:
+                lines.append(f"<font size=8.5 color='#5c524c'>{_esc(details)}</font>")
+            lines += [_esc(x) for x in prog.services]
+            if prog.note:
+                lines.append(f"<i>{_esc(prog.note)}</i>")
+            cells.append(Paragraph("<br/>".join(lines), BODY))
+        rows = [cells[i : i + 2] + [""] * (2 - len(cells[i : i + 2])) for i in range(0, len(cells), 2)]
+        grid = Table(rows, colWidths=[90 * mm, 90 * mm])
+        grid.setStyle(
+            TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LINEBELOW", (0, 0), (-1, -1), 0.4, LINE),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ]
+            )
+        )
+        story += [grid, Spacer(1, 4 * mm)]
+
+    if d.deliverables:
+        story += [Paragraph("<b>Deliverables</b>", heading), _bullets(d.deliverables), Spacer(1, 4 * mm)]
+    if d.complimentary:
+        story += [Paragraph("<b>Complimentary</b>", heading), _bullets(d.complimentary), Spacer(1, 4 * mm)]
+
+    story.append(Paragraph("<b>Quotation</b>", heading))
+    money: list[tuple[str, int]] = [("Package price", d.package_paise)]
+    if d.discount_paise:
+        pct = f"{d.discount_percent:g}%"
+        money.append((f"Discount ({pct})", -d.discount_paise))
+    for name, unit, price, qty in d.chosen_add_ons:
+        detail = _price(unit, price, qty) if qty > 1 or unit else ""
+        money.append((f"Add-on: {name}" + (f" ({detail})" if detail else ""), price * qty))
+    if d.tax_mode == "exclusive" and d.gst_rate:
+        money.append((f"GST {d.gst_rate}%", d.gst_paise))
+    money.append(("Total", d.total_paise))
+    t = Table([[k, rupees(v)] for k, v in money], colWidths=[125 * mm, 40 * mm], hAlign="LEFT")
+    t.setStyle(
+        TableStyle(
+            [
+                ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+                ("TEXTCOLOR", (0, 0), (-1, -1), INK),
+                ("FONT", (0, -1), (-1, -1), "Helvetica-Bold", 12),
+                ("LINEABOVE", (0, -1), (-1, -1), 0.8, INK),
+                ("TOPPADDING", (0, -1), (-1, -1), 5),
+            ]
+        )
+    )
+    story.append(t)
+    if d.tax_mode == "inclusive" and d.gst_rate:
+        story.append(Paragraph(f"The price includes GST at {d.gst_rate}% ({rupees(d.gst_paise)}).", SMALL))
+    elif d.tax_mode == "none" or not d.gst_rate:
+        story.append(Paragraph("No GST is charged on this quotation.", SMALL))
+    if d.optional_add_ons:
+        story += [
+            Spacer(1, 4 * mm),
+            Paragraph(
+                "<b>Add-ons</b> <font size=8.5 color='#5c524c'>(not included in the price above)</font>",
+                heading,
+            ),
+            _bullets([_add_on(*a) for a in d.optional_add_ons]),
+        ]
+    if d.notes:
+        story += [Spacer(1, 4 * mm), Paragraph("<b>Notes</b>", heading), _bullets(d.notes)]
+    if d.payment_terms:
+        story += [Spacer(1, 4 * mm), Paragraph("<b>Payment policy</b>", heading), _bullets(d.payment_terms)]
+    if d.terms:
+        story += [Spacer(1, 4 * mm), Paragraph("<b>Terms and conditions</b>", heading), _bullets(d.terms)]
+    if d.letterhead.bank_details:
+        story += [
+            Spacer(1, 5 * mm),
+            Paragraph(f"<b>Payment details</b><br/>{_esc(d.letterhead.bank_details)}", BODY),
+        ]
+    footer = "This is a quotation, not a tax invoice."
+    if d.valid_until:
+        footer += f" Valid until {fmt_date(d.valid_until)}."
+    story += [Spacer(1, 10 * mm), Paragraph(footer, SMALL)]
     return _build(story, d.title)

@@ -63,6 +63,7 @@ describe("ClashList", () => {
     other_order_id: "o1",
     other_order_title: "Mehta wedding",
     other_function_name: "Wedding",
+    tentative: false,
   };
 
   it("leads with people double-booked, then same-day bookings", () => {

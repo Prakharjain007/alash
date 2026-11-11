@@ -21,9 +21,6 @@ async def create_studio(db: AsyncSession, ctx: SessionContext, data: schemas.Stu
     studio = Studio(name=data.name, created_by=ctx.user.id)
     db.add(studio)
     await db.flush()
-    from app.features.growth.service import apply_referral
-
-    await apply_referral(db, studio, data.referral_code)
     db.add(Membership(studio_id=studio.id, user_id=ctx.user.id, role=Role.OWNER))
     ctx.session.active_studio_id = studio.id
     audit.record(

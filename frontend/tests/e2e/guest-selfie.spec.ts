@@ -95,7 +95,7 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await expect(guest.getByText("Done. We've deleted your details for this event.")).toBeVisible();
   await expect(guest.getByRole("button", { name: "Send code on WhatsApp" })).toBeVisible();
 
-  // The enquiry lands in the studio's Enquiries list.
+  // The enquiry lands in the studio's Leads list.
   await page.goto("/leads");
   await expect(page.getByRole("cell", { name: /Ishaan/ })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Guest selfie page" })).toBeVisible();

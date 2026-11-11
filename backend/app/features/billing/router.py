@@ -302,6 +302,48 @@ async def add_quotation_version(
     return await documents.add_quotation_version(db, ctx, quotation_id, body)
 
 
+@router.post("/quotations/build", response_model=schemas.QuotationOut, status_code=status.HTTP_201_CREATED)
+async def build_quotation(
+    body: schemas.QuotationBuildIn, ctx: Billing, db: DbSession
+) -> schemas.QuotationOut:
+    return await documents.build_quotation(db, ctx, body)
+
+
+@router.put("/quotations/{quotation_id}/draft", response_model=schemas.QuotationOut)
+async def save_quotation_draft(
+    quotation_id: uuid.UUID, body: schemas.QuotationDraftIn, ctx: Billing, db: DbSession
+) -> schemas.QuotationOut:
+    return await documents.save_draft(db, ctx, quotation_id, body)
+
+
+@router.post("/quotations/{quotation_id}/revise", response_model=schemas.QuotationOut)
+async def revise_quotation(
+    quotation_id: uuid.UUID, body: schemas.QuotationReviseIn, ctx: Billing, db: DbSession
+) -> schemas.QuotationOut:
+    return await documents.revise_quotation(db, ctx, quotation_id, body)
+
+
+@router.post("/quotations/{quotation_id}/sent", response_model=schemas.QuotationOut)
+async def mark_quotation_sent(quotation_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.QuotationOut:
+    return await documents.mark_sent(db, ctx, quotation_id)
+
+
+@router.get("/quotations/{quotation_id}/invoice-lines", response_model=schemas.QuoteInvoiceLines)
+async def quotation_invoice_lines(
+    quotation_id: uuid.UUID, ctx: Billing, db: DbSession
+) -> schemas.QuoteInvoiceLines:
+    return await documents.invoice_lines(db, ctx, quotation_id)
+
+
+@router.get(
+    "/quotations/{quotation_id}/versions/{version}/file",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def quotation_file(quotation_id: uuid.UUID, version: int, ctx: Billing, db: DbSession) -> Response:
+    return _pdf_response(await documents.quotation_file(db, ctx, quotation_id, version), inline=True)
+
+
 # --- booking PDF and share links ------------------------------------------------------------
 
 

@@ -157,7 +157,7 @@ export default function BillingSettingsPage() {
     <>
       <PageHeader
         title="Billing and invoices"
-        description="Letterheads for invoices and receipts, and the passcode that guards billing pages."
+        description="Letterheads for quotations, invoices and receipts, and the passcode that guards billing pages."
       />
       <BillingGate>
         <div className="space-y-8">

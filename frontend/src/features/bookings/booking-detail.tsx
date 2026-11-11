@@ -48,6 +48,7 @@ import { formatDate, formatPaise, formatTime, toIsoDate, whatsappLink } from "@/
 import { BookingDetailsDialog, ContactsDialog } from "./booking-edit-dialogs";
 import { CrewPickerDialog } from "./crew-picker-dialog";
 import { FunctionDialog } from "./function-dialog";
+import { MarkBookedDialog } from "./mark-booked-dialog";
 import { StatusBadge } from "./parts";
 
 type Tab = "functions" | "quotation" | "photos" | "gallery" | "selection" | "access" | "insights" | "money";
@@ -160,8 +161,9 @@ export function BookingDetail({ id }: { id: string }) {
   const [fnDialog, setFnDialog] = useState<{ open: boolean; fn?: S["FunctionOut"] }>({ open: false });
   const [crewFor, setCrewFor] = useState<S["FunctionOut"] | null>(null);
   const [confirm, setConfirm] = useState<
-    { kind: "cancel" } | { kind: "delete-fn"; fn: S["FunctionOut"] } | null
+    { kind: "cancel" } | { kind: "decline" } | { kind: "delete-fn"; fn: S["FunctionOut"] } | null
   >(null);
+  const [markingBooked, setMarkingBooked] = useState(false);
 
   if (query.isPending) return <RowsSkeleton rows={6} />;
   if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
@@ -235,11 +237,13 @@ export function BookingDetail({ id }: { id: string }) {
         ),
       );
       toast.success(
-        status === "cancelled"
-          ? "Booking cancelled"
-          : status === "completed"
-            ? "Marked as completed"
-            : "Booking reopened",
+        {
+          cancelled: "Booking cancelled",
+          declined: "Marked as declined. Its dates are free again.",
+          completed: "Marked as completed",
+          quoted: "Reopened as a query",
+          confirmed: "Booking reopened",
+        }[status],
       );
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't update the booking.");
@@ -286,11 +290,15 @@ export function BookingDetail({ id }: { id: string }) {
                 </Button>
                 {booking.status === "quoted" ? (
                   <>
-                    <Button variant="destructive" onClick={() => setConfirm({ kind: "cancel" })}>
-                      Cancel booking
+                    <Button variant="outline" onClick={() => setConfirm({ kind: "decline" })}>
+                      Family declined
                     </Button>
-                    <Button onClick={() => setStatus("confirmed")}>Mark as booked</Button>
+                    <Button onClick={() => setMarkingBooked(true)}>Mark as booked</Button>
                   </>
+                ) : booking.status === "declined" ? (
+                  <Button variant="outline" onClick={() => setStatus("quoted")}>
+                    Reopen as query
+                  </Button>
                 ) : booking.status === "confirmed" ? (
                   <>
                     <Button variant="outline" onClick={() => setStatus("completed")}>
@@ -532,12 +540,16 @@ export function BookingDetail({ id }: { id: string }) {
             <AlertDialogTitle>
               {confirm?.kind === "cancel"
                 ? "Cancel this booking?"
-                : `Remove ${confirm?.kind === "delete-fn" ? confirm.fn.name : ""}?`}
+                : confirm?.kind === "decline"
+                  ? "Did the family decline?"
+                  : `Remove ${confirm?.kind === "delete-fn" ? confirm.fn.name : ""}?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirm?.kind === "cancel"
                 ? "Its dates free up for other bookings. You can reopen it later."
-                : "The function and its crew assignments are removed from this booking."}
+                : confirm?.kind === "decline"
+                  ? "The query closes and its tentative dates free up. It stays in your records as declined, apart from cancelled bookings, and you can reopen it."
+                  : "The function and its crew assignments are removed from this booking."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -548,14 +560,25 @@ export function BookingDetail({ id }: { id: string }) {
                 const current = confirm;
                 setConfirm(null);
                 if (current?.kind === "cancel") void setStatus("cancelled");
+                if (current?.kind === "decline") void setStatus("declined");
                 if (current?.kind === "delete-fn") void deleteFunction(current.fn);
               }}
             >
-              {confirm?.kind === "cancel" ? "Cancel booking" : "Remove function"}
+              {confirm?.kind === "cancel"
+                ? "Cancel booking"
+                : confirm?.kind === "decline"
+                  ? "Mark declined"
+                  : "Remove function"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <MarkBookedDialog
+        booking={booking}
+        open={markingBooked}
+        onOpenChange={setMarkingBooked}
+        onBooked={(b) => refresh(b)}
+      />
     </PageContainer>
   );
 }

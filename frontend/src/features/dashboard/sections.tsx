@@ -122,7 +122,8 @@ export function TodaySection({
                   <div className="min-w-0">
                     <Link href={`/bookings/${e.order_id}`} className={ROW_LINK}>
                       {e.function_name}: {e.order_title}
-                    </Link>
+                    </Link>{" "}
+                    {e.tentative ? <Badge variant="warning">Tentative</Badge> : null}
                     <p className="text-ink-soft text-sm">
                       {[e.end_time ? `Until ${formatTime(e.end_time)}` : "", e.venue]
                         .filter(Boolean)

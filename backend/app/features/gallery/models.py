@@ -68,9 +68,6 @@ class Gallery(UUIDPrimaryKey, Timestamps, Base):
     ai_enabled: Mapped[bool] = mapped_column(
         default=False, server_default=text("false")
     )  # uses an AI event credit
-    featured: Mapped[bool] = mapped_column(
-        default=False, server_default=text("false")
-    )  # shown on the portfolio
     # Drive folder ids created for selection exports, and copies already made (photo id -> file id)
     export_state: Mapped[dict[str, Any]] = mapped_column(
         JSONB, default=dict, server_default=text("'{}'::jsonb")

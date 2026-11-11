@@ -28,6 +28,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { PoweredBy } from "@/components/layout/brand";
+import { StudioLinks } from "@/components/shared/studio-links";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -167,7 +168,12 @@ function AccessGate({
           </Button>
         </form>
       </main>
-      <PoweredBy className="mt-auto text-[var(--g-soft)]" />
+      <StudioLinks
+        studioName={meta.studio_name}
+        links={meta.studio_links}
+        className="mt-auto text-[var(--g-soft)]"
+      />
+      <PoweredBy className="text-[var(--g-soft)]" />
     </div>
   );
 }
@@ -737,6 +743,11 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
             </Button>
           </div>
         ) : null}
+        <StudioLinks
+          studioName={meta.studio_name}
+          links={meta.studio_links}
+          className="text-[var(--g-soft)]"
+        />
         <PoweredBy className="text-[var(--g-soft)]" />
       </main>
       {me?.kind === "selector" ? (
