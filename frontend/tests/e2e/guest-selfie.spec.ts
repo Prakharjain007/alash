@@ -39,7 +39,13 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
 
   // The venue poster shows the event code guests type in.
   await page.goto(`${bookingUrl}/poster`);
-  const eventCode = (await page.locator("article p.font-display").innerText()).trim();
+  // The poster has other large lines too; the event code is the one that is six digits.
+  const eventCode = (
+    await page
+      .locator("article p.font-display")
+      .filter({ hasText: /^\s*\d{6}\s*$/ })
+      .innerText()
+  ).trim();
   expect(eventCode).toMatch(/^\d{6}$/);
 
   const guest = await (await browser.newContext()).newPage();
