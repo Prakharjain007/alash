@@ -45,7 +45,14 @@ def _now() -> datetime:
 
 
 def cookie_name(code: str) -> str:
+    """The gallery's own access (couple, family, viewers)."""
     return f"g_{code}"
+
+
+def guest_cookie_name(code: str) -> str:
+    """Guest selfie sign-in, kept apart so a guest session never narrows the gallery to one
+    person's photos or hides a selection link's PIN screen in the same browser."""
+    return f"gu_{code}"
 
 
 @dataclass
@@ -78,12 +85,12 @@ async def load(db: AsyncSession, code: str, request: Request) -> Access:
                 access.kind, access.selector = "selector", selector
         elif kind == "viewer":
             access.kind = "viewer"
-        elif kind == "guest" and payload.get("u"):
-            access.kind, access.guest_id = "guest", uuid.UUID(str(payload["u"]))
     return access
 
 
-def grant(response: Response, gallery: Gallery, payload: dict[str, object]) -> None:
+def grant(
+    response: Response, gallery: Gallery, payload: dict[str, object], *, cookie: str | None = None
+) -> None:
     settings = get_settings()
     token = security.sign_payload(
         settings.secret_key.get_secret_value(),
@@ -91,7 +98,7 @@ def grant(response: Response, gallery: Gallery, payload: dict[str, object]) -> N
         ttl_seconds=COOKIE_TTL,
     )
     response.set_cookie(
-        cookie_name(gallery.code),
+        cookie or cookie_name(gallery.code),
         token,
         max_age=COOKIE_TTL,
         httponly=True,
@@ -184,8 +191,14 @@ async def visible_photo_ids(db: AsyncSession, access: Access) -> set[uuid.UUID] 
     return None
 
 
-async def gallery_meta(db: AsyncSession, code: str, request: Request) -> schemas.PublicGallery:
+async def gallery_meta(
+    db: AsyncSession, code: str, request: Request, selector_token: str | None = None
+) -> schemas.PublicGallery:
     access = await load(db, code, request)
+    if selector_token and not (access.selector and access.selector.token == selector_token):
+        # A personal selection link always opens as that person: ask for the PIN with the link,
+        # even if this browser already viewed the gallery some other way.
+        access.kind, access.selector = None, None
     g, studio = access.gallery, access.studio
     has_access = access.kind is not None
     folders: list[schemas.PublicFolder] = []

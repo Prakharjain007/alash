@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Panel } from "@/components/layout/page";
+import { DateTimePicker } from "@/components/shared/date-picker";
 import { Field } from "@/components/shared/form-layout";
 import { RowActions } from "@/components/shared/row-actions";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
@@ -90,7 +91,7 @@ function TaskForm({
           maxLength={200}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="Call the family about the album design"
+          placeholder="e.g. Call the family about the album design"
         />
       </Field>
       <Field label="Notes" htmlFor="task-notes">
@@ -98,7 +99,7 @@ function TaskForm({
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Due (IST)" htmlFor="task-due">
-          <Input id="task-due" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
+          <DateTimePicker id="task-due" value={due} onChange={setDue} timeLabel="Due time (IST)" />
         </Field>
         <Field label="Assign to" htmlFor="task-assignee">
           <NativeSelect id="task-assignee" value={assignee} onChange={(e) => setAssignee(e.target.value)}>

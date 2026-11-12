@@ -17,8 +17,10 @@ async def list_clients(
     db: DbSession,
     page: Annotated[PageParams, Depends(page_params)],
     q: Annotated[str | None, Query(max_length=100)] = None,
+    stage: service.Stage | None = None,
 ) -> Page[schemas.ClientOut]:
-    return await service.list_clients(db, studio, page, q)
+    """`stage` keeps clients with a booked booking, a query, a cancelled or declined one, or none."""
+    return await service.list_clients(db, studio, page, q, stage)
 
 
 @router.post("", response_model=schemas.ClientOut, status_code=status.HTTP_201_CREATED)

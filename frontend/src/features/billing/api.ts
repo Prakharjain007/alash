@@ -9,6 +9,7 @@ import { call } from "@/lib/api/errors";
 export const billingKeys = {
   all: ["billing"] as const,
   lock: ["billing", "lock"] as const,
+  settings: ["billing", "settings"] as const,
   profiles: ["billing", "profiles"] as const,
   states: ["billing", "states"] as const,
   summary: (start: string, end: string) => ["billing", "summary", start, end] as const,
@@ -38,6 +39,21 @@ export function useLockStatus(enabled = true) {
     queryKey: billingKeys.lock,
     queryFn: () => call(api.GET("/api/v1/billing/lock")),
     enabled,
+  });
+}
+
+export function useBillingSettings() {
+  return useQuery({
+    queryKey: billingKeys.settings,
+    queryFn: () => call(api.GET("/api/v1/billing/settings")),
+  });
+}
+
+export function useSaveBillingSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: S["BillingSettings"]) => call(api.PUT("/api/v1/billing/settings", { body })),
+    onSuccess: (data) => qc.setQueryData(billingKeys.settings, data),
   });
 }
 

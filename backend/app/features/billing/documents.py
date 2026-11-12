@@ -120,7 +120,8 @@ def _time_label(fn: EventFunction) -> str | None:
 def _stamp(order: Order, functions: list[EventFunction]) -> str:
     parts = [order.title, order.package_name or ""]
     for fn in functions:
-        parts += [str(fn.id), fn.name, fn.event_date.isoformat(), _time_label(fn) or "", fn.venue or ""]
+        day = fn.event_date.isoformat() if fn.event_date else ""
+        parts += [str(fn.id), fn.name, day, _time_label(fn) or "", fn.venue or ""]
     return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()
 
 
@@ -188,10 +189,14 @@ def _changes(content: schemas.QuoteContent, booking: _Booking) -> list[str]:
     for fid, fn in now.items():
         old = then.get(fid)
         if old is None:
-            out.append(f"{fn.name} on {fn.event_date:%d %b} was added")
+            out.append(f"{fn.name}" + (f" on {fn.event_date:%d %b}" if fn.event_date else "") + " was added")
             continue
         if old.event_date != fn.event_date:
-            out.append(f"{fn.name} moved to {fn.event_date:%d %b %Y}")
+            out.append(
+                f"{fn.name} moved to {fn.event_date:%d %b %Y}"
+                if fn.event_date
+                else f"{fn.name}'s date is now to be decided"
+            )
         if (old.time_label or None) != _time_label(fn):
             out.append(f"{fn.name} time changed")
         if (old.venue or None) != (fn.venue or None):
@@ -255,16 +260,40 @@ async def _starting_content(db: AsyncSession, ctx: StudioContext, booking: _Book
     registered = bool(profile.gstin)
     order = booking.order
     bride, groom = _couple(order.title)
+    package = None
+    if order.package_id:
+        from app.features.packages.models import StudioPackage
+
+        package = await db.scalar(
+            select(StudioPackage).where(
+                StudioPackage.id == order.package_id, StudioPackage.studio_id == ctx.studio_id
+            )
+        )
     content = schemas.QuoteContent(
         title=f"Quotation for {order.title}",
         bride_name=bride,
         groom_name=groom,
-        package_price_paise=order.total_amount_paise or 0,
+        package_price_paise=order.total_amount_paise or (package.price_paise if package else 0),
+        deliverables=package.deliverables if package else [],
+        complimentary=package.complimentary if package else [],
+        add_ons=package.add_ons if package else [],
+        intro=package.description if package else None,
         gst_rate=18 if registered else 0,
         tax_mode=TaxMode.EXCLUSIVE if registered else TaxMode.NONE,
         valid_until=_now().date() + timedelta(days=QUOTE_VALID_DAYS),
     )
-    return _with_booking(content, booking)
+    content = _with_booking(content, booking)
+    if package and package.services:
+        # What the package includes, at every function that doesn't list anything yet.
+        services = [schemas.QuoteService.model_validate(x) for x in package.services]
+        content = content.model_copy(
+            update={
+                "programs": [
+                    p if p.services else p.model_copy(update={"services": services}) for p in content.programs
+                ]
+            }
+        )
+    return content
 
 
 def _latest(q: Quotation) -> QuotationVersion:
@@ -696,16 +725,38 @@ async def invoice_lines(
     """Invoice lines from the agreed (else latest) made-in-app version: the package (after the
     discount) and each add-on the family chose."""
     billing.require_manage(ctx)
-    q = await _load_quotation(db, ctx, quotation_id)
-    built = [v for v in q.versions if v.kind == QuoteKind.BUILT]
-    chosen = next((v for v in built if v.version == q.accepted_version), None) or max(
-        built, key=lambda v: v.version, default=None
-    )
-    content = _content_of(chosen) if chosen else None
+    content = agreed_content(await _load_quotation(db, ctx, quotation_id))
     if content is None:
         raise UnprocessableError(
             "This quotation was uploaded, so it has no items to copy.", code="quotation_not_itemised"
         )
+    lines = content_lines(content)
+    if not lines:
+        raise UnprocessableError("The quotation has no price to invoice.", code="quotation_not_itemised")
+    return schemas.QuoteInvoiceLines(tax_mode=content.tax_mode, lines=lines)
+
+
+def agreed_content(q: Quotation) -> schemas.QuoteContent | None:
+    """The agreed (else latest) made-in-app version's content; None for uploaded quotations."""
+    built = [v for v in q.versions if v.kind == QuoteKind.BUILT]
+    chosen = next((v for v in built if v.version == q.accepted_version), None) or max(
+        built, key=lambda v: v.version, default=None
+    )
+    return _content_of(chosen) if chosen else None
+
+
+async def order_quote_content(
+    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID
+) -> tuple[uuid.UUID | None, schemas.QuoteContent | None]:
+    """The booking's quotation id and its agreed made-in-app content (either may be None)."""
+    q = await _order_quotation(db, ctx, order_id)
+    if q is None:
+        return None, None
+    return q.id, agreed_content(q)
+
+
+def content_lines(content: schemas.QuoteContent) -> list[schemas.LineIn]:
+    """Invoice lines for a quotation: the package (after the discount) and each chosen add-on."""
     rate = content.gst_rate if content.tax_mode != TaxMode.NONE else 0
     names = ", ".join(p.name for p in content.programs)
     package = f"{content.title}" + (f" ({names})" if names else "")
@@ -729,9 +780,7 @@ async def invoice_lines(
                     gst_rate=rate,
                 )
             )
-    if not lines:
-        raise UnprocessableError("The quotation has no price to invoice.", code="quotation_not_itemised")
-    return schemas.QuoteInvoiceLines(tax_mode=content.tax_mode, lines=lines)
+    return lines
 
 
 async def get_quotation(
@@ -875,7 +924,8 @@ async def _order_document(db: AsyncSession, ctx_or_studio: StudioContext, order_
     functions = [
         pdf.OrderFunctionData(
             name=f.name,
-            when=pdf.fmt_date(f.event_date)
+            when=(pdf.fmt_date(f.event_date) or "Date to be decided")
+            + (" (tentative)" if f.date_tentative else "")
             + (f" {f.start_time.strftime('%I:%M %p').lstrip('0')}" if f.start_time else ""),
             venue=f.venue,
             crew=", ".join(link.crew_member.name for link in f.crew_links),

@@ -1,6 +1,6 @@
 "use client";
 
-import { LockKeyhole, Stamp } from "lucide-react";
+import { LockKeyhole, ReceiptText, Stamp } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -13,8 +13,16 @@ import { Field, FormActions } from "@/components/shared/form-layout";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { billingKeys, useLockStatus, useProfiles, useStates } from "@/features/billing/api";
+import {
+  billingKeys,
+  useBillingSettings,
+  useLockStatus,
+  useProfiles,
+  useSaveBillingSettings,
+  useStates,
+} from "@/features/billing/api";
 import { BillingGate } from "@/features/billing/billing-gate";
 import { ProfileDialog } from "@/features/billing/dialogs";
 import type { S } from "@/features/studio-data";
@@ -85,6 +93,59 @@ function PasscodeForm({ isSet }: { isSet: boolean }) {
         </Button>
       </FormActions>
     </form>
+  );
+}
+
+function AutomaticInvoices() {
+  const settings = useBillingSettings();
+  const save = useSaveBillingSettings();
+  const on = settings.data?.auto_invoice_on_booking ?? false;
+  return (
+    <Section
+      icon={ReceiptText}
+      id="automatic-invoices"
+      title="Automatic invoices"
+      description="Bill bookings without making each invoice by hand."
+    >
+      <Panel>
+        {settings.isPending ? <RowsSkeleton rows={1} /> : null}
+        {settings.isError ? <ErrorState error={settings.error} onRetry={() => settings.refetch()} /> : null}
+        {settings.data ? (
+          <label className="flex items-start gap-3">
+            <Checkbox
+              className="mt-0.5"
+              checked={on}
+              disabled={save.isPending}
+              onCheckedChange={(v) =>
+                save.mutate(
+                  { auto_invoice_on_booking: Boolean(v) },
+                  {
+                    onSuccess: (d) =>
+                      toast.success(
+                        d.auto_invoice_on_booking
+                          ? "Automatic invoices turned on"
+                          : "Automatic invoices turned off",
+                      ),
+                    onError: (e) =>
+                      toast.error(e instanceof ApiError ? e.message : "Couldn't save the setting."),
+                  },
+                )
+              }
+            />
+            <span className="space-y-1">
+              <span className="text-ink block text-sm font-medium">
+                Create the invoice when a booking is marked booked
+              </span>
+              <span className="text-ink-soft block text-sm">
+                It uses the default letterhead and the agreed quotation&apos;s items, or one line for the
+                booking total. Payments for the booking count towards it as you record them, and if the
+                booking total changes the invoice is revised, until you edit the invoice yourself.
+              </span>
+            </span>
+          </label>
+        ) : null}
+      </Panel>
+    </Section>
   );
 }
 
@@ -162,6 +223,7 @@ export default function BillingSettingsPage() {
       <BillingGate>
         <div className="space-y-8">
           <Letterheads />
+          <AutomaticInvoices />
           <Section icon={LockKeyhole} id="passcode" title="Billing passcode">
             <Panel>
               {lock.data ? <PasscodeForm isSet={lock.data.passcode_set} /> : <RowsSkeleton rows={2} />}

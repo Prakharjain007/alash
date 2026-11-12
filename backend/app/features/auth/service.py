@@ -406,6 +406,18 @@ def _user_out(user: User) -> schemas.UserOut:
     )
 
 
+async def _letterhead_ready(db: AsyncSession, studio_id: uuid.UUID) -> bool:
+    from app.features.billing.models import BusinessProfile
+
+    return bool(
+        await db.scalar(
+            select(BusinessProfile.id)
+            .where(BusinessProfile.studio_id == studio_id, BusinessProfile.state_code.is_not(None))
+            .limit(1)
+        )
+    )
+
+
 async def build_me(db: AsyncSession, user: User, active_studio_id: object) -> schemas.MeOut:
     active = None
     if active_studio_id is not None:
@@ -429,6 +441,7 @@ async def build_me(db: AsyncSession, user: User, active_studio_id: object) -> sc
                 role=role,
                 capabilities=capabilities_for(role),
                 onboarding_completed=studio.onboarding_completed_at is not None,
+                letterhead_ready=await _letterhead_ready(db, studio.id),
             )
     return schemas.MeOut(
         user=_user_out(user),

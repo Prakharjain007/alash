@@ -28,7 +28,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { PoweredBy } from "@/components/layout/brand";
-import { StudioLinks } from "@/components/shared/studio-links";
+import { StudioLinkIcons } from "@/components/shared/studio-links";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,10 +49,16 @@ const PRIMARY = "bg-[var(--g-ink)] text-[var(--g-bg)] hover:bg-[var(--g-ink)]/90
 /** Light-on-dark controls inside the full-screen photo viewer. */
 const ON_DARK = "text-white hover:bg-white/10 hover:text-white";
 
-function useMeta(code: string) {
+/** `selectorToken` makes a personal selection link open as that person, whatever this browser saw before. */
+function useMeta(code: string, selectorToken?: string | null) {
   return useQuery({
-    queryKey: ["g", code],
-    queryFn: () => call(api.GET("/api/v1/g/{code}", { params: { path: { code } } })),
+    queryKey: ["g", code, selectorToken ?? null],
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/g/{code}", {
+          params: { path: { code }, query: { s: selectorToken ?? undefined } },
+        }),
+      ),
     retry: false,
   });
 }
@@ -100,6 +106,11 @@ function AccessGate({
     >
       <header className="mx-auto w-full max-w-md px-5">
         <BrandBar name={meta.studio_name} logoUrl={meta.studio_logo_url} brandColor={meta.brand_color} />
+        <StudioLinkIcons
+          studioName={meta.studio_name}
+          links={meta.studio_links}
+          className="justify-center pb-2 text-[var(--g-soft)]"
+        />
       </header>
       <main id="main" className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 pt-4 pb-12">
         <form onSubmit={submit} className="space-y-6">
@@ -168,12 +179,7 @@ function AccessGate({
           </Button>
         </form>
       </main>
-      <StudioLinks
-        studioName={meta.studio_name}
-        links={meta.studio_links}
-        className="mt-auto text-[var(--g-soft)]"
-      />
-      <PoweredBy className="text-[var(--g-soft)]" />
+      <PoweredBy className="mt-auto text-[var(--g-soft)]" />
     </div>
   );
 }
@@ -416,7 +422,7 @@ function Viewer({
           >
             <Input
               aria-label="Comment for the studio"
-              placeholder="Note for the studio (e.g. remove the red cast)"
+              placeholder="e.g. Remove the red cast in this one"
               value={comment}
               className="h-11 border-white/30 bg-transparent text-white placeholder:text-white/50"
               onChange={(e) => setComment(e.target.value)}
@@ -512,7 +518,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
             })),
           },
       );
-      qc.setQueryData<S["PublicGallery"]>(["g", code], (m) =>
+      qc.setQueriesData<S["PublicGallery"]>({ queryKey: ["g", code] }, (m) =>
         m && m.me ? { ...m, me: { ...m.me, picked: result.picked } } : m,
       );
       if (comment !== undefined) toast.success("Note saved");
@@ -546,7 +552,10 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
   async function submit() {
     try {
       const me = await call(api.POST("/api/v1/g/{code}/submit", { params: { path: { code } } }));
-      qc.setQueryData<S["PublicGallery"]>(["g", code], (m) => m && { ...m, me, selection_open: false });
+      qc.setQueriesData<S["PublicGallery"]>(
+        { queryKey: ["g", code] },
+        (m) => m && { ...m, me, selection_open: false },
+      );
       toast.success("Thank you. The studio has your selection.");
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't submit.");
@@ -586,6 +595,11 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
         ) : null}
         <div className="space-y-1.5 pt-5 pb-4">
           <h1 className="text-title font-semibold text-balance">{meta.title}</h1>
+          <StudioLinkIcons
+            studioName={meta.studio_name}
+            links={meta.studio_links}
+            className="pb-1 text-[var(--g-soft)]"
+          />
           {me?.kind === "selector" ? (
             <p className="text-sm text-[var(--g-soft)]">
               Hi {me.name}.{" "}
@@ -743,11 +757,6 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
             </Button>
           </div>
         ) : null}
-        <StudioLinks
-          studioName={meta.studio_name}
-          links={meta.studio_links}
-          className="text-[var(--g-soft)]"
-        />
         <PoweredBy className="text-[var(--g-soft)]" />
       </main>
       {me?.kind === "selector" ? (
@@ -827,7 +836,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
 
 export function GalleryApp({ code }: { code: string }) {
   const selectorToken = useSearchParams().get("s");
-  const meta = useMeta(code);
+  const meta = useMeta(code, selectorToken);
   if (meta.isPending)
     return (
       <main

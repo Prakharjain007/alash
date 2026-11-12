@@ -51,18 +51,14 @@ test("billing is passcode-locked; owner raises a GST invoice and records a payme
   await dialog.getByRole("button", { name: "Record payment" }).click();
   await expect(page.getByText(/^Paid$/).first()).toBeVisible();
 
-  // From the booking: the invoice is filled from the booking and counts the advance already received.
+  // Marking the booking as booked already made its invoice, and the advance counts towards it.
   await page.goto(bookingUrl);
   await openBookingTab(page, "Money");
-  await page.getByRole("link", { name: "Create invoice" }).click();
-  await expect(page.getByLabel("Description").first()).toHaveValue(/Wedding photography: Tara Mehta wedding/);
-  await expect(page.getByLabel("Price (₹)").first()).toHaveValue("250000");
-  const received = page.getByRole("list", { name: "Payments received" });
-  await expect(received.getByRole("checkbox")).toBeChecked();
-  await expect(page.getByText("₹50,000").first()).toBeVisible();
-  await page.getByRole("button", { name: "Create invoice" }).click();
+  await page.getByRole("link", { name: "INV-0001", exact: true }).click();
   await expect(page).toHaveURL(/\/billing\/invoices\/[0-9a-f-]{36}$/);
+  await expect(page.getByText("Made automatically")).toBeVisible();
   await expect(page.getByText("Part paid").first()).toBeVisible();
+  await expect(page.getByText("₹50,000").first()).toBeVisible();
 
   // A payment recorded on the Billing page is for the client's booking, so the booking counts it.
   await page.goto("/billing");

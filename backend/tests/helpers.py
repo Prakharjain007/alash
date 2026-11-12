@@ -117,3 +117,9 @@ def booking_payload(client_id: str, **overrides: Any) -> dict[str, Any]:
     }
     payload.update(overrides)
     return payload
+
+
+async def manual_invoicing(owner: Any) -> None:
+    """Turns off automatic invoices, for tests of invoices made by hand."""
+    res = await owner.put("/api/v1/billing/settings", json={"auto_invoice_on_booking": False})
+    assert res.status_code == 200, res.text

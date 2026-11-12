@@ -2,7 +2,7 @@ import uuid
 from datetime import date, time
 from enum import StrEnum
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, SmallInteger, String, Text
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, SmallInteger, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, Timestamps, UUIDPrimaryKey
@@ -37,6 +37,10 @@ class Order(UUIDPrimaryKey, Timestamps, Base):
     # The couple's own WhatsApp number, for their album selection link. The client (who booked)
     # may be a parent; the 1-2 day-of contacts (POCs) are separate.
     couple_phone: Mapped[str | None] = mapped_column(String(20))
+    couple_phone_2: Mapped[str | None] = mapped_column(String(20))  # the other partner's mobile
+    package_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("studio_packages.id", ondelete="SET NULL")
+    )  # the premade package it was sold as (its name is kept in package_name)
     total_amount_paise: Mapped[int] = mapped_column(BigInteger)
     status: Mapped[OrderStatus] = mapped_column(String(20), default=OrderStatus.CONFIRMED)
     notes: Mapped[str | None] = mapped_column(Text)
@@ -75,7 +79,9 @@ class EventFunction(UUIDPrimaryKey, Timestamps, Base):
     studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
     order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(80))
-    event_date: Mapped[date]
+    event_date: Mapped[date | None]  # None: date to be decided
+    # The date is pencilled in, not fixed: shown as tentative and its clashes only warn.
+    date_tentative: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     start_time: Mapped[time | None]
     end_time: Mapped[time | None]
     venue: Mapped[str | None] = mapped_column(String(300))

@@ -23,7 +23,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useCan } from "@/features/auth/me-context";
 import { ClientDialog } from "@/features/clients/client-dialog";
 import { displayPhone } from "@/features/clients/people";
-import { useClients, useDeleteClient, type S } from "@/features/studio-data";
+import { useClients, useDeleteClient, type ClientStage, type S } from "@/features/studio-data";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Badge } from "@/components/ui/badge";
 import { ApiError } from "@/lib/api/errors";
 
 const PAGE = 25;
@@ -34,7 +36,8 @@ export default function ClientsPage() {
   const [offset, setOffset] = useState(0);
   const [dialog, setDialog] = useState<{ open: boolean; client?: S["ClientOut"] }>({ open: false });
   const [deleting, setDeleting] = useState<S["ClientOut"] | null>(null);
-  const query = useClients(q, offset, PAGE);
+  const [stage, setStage] = useState<ClientStage | "all">("all");
+  const query = useClients(q, offset, PAGE, stage === "all" ? undefined : stage);
   const remove = useDeleteClient();
   const writable = can("clients.write");
 
@@ -81,12 +84,34 @@ export default function ClientsPage() {
               setOffset(0);
             }}
           />
+          <Tabs
+            value={stage}
+            onValueChange={(v) => {
+              setStage(v as ClientStage | "all");
+              setOffset(0);
+            }}
+          >
+            <TabsList aria-label="Clients by booking stage">
+              <TabsTrigger value="all">All</TabsTrigger>
+              <TabsTrigger value="booked">Booked</TabsTrigger>
+              <TabsTrigger value="query">Queries</TabsTrigger>
+              <TabsTrigger value="cancelled">Cancelled</TabsTrigger>
+              <TabsTrigger value="none">No bookings</TabsTrigger>
+            </TabsList>
+          </Tabs>
         </div>
         {query.isPending ? <RowsSkeleton /> : null}
         {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
         {query.data?.items.length === 0 ? (
-          q ? (
-            <EmptyState title="No clients match" body="Check the spelling or search by mobile number." />
+          q || stage !== "all" ? (
+            <EmptyState
+              title="No clients match"
+              body={
+                stage !== "all"
+                  ? "Nobody in this group. Pick All to see every client."
+                  : "Check the spelling or search by mobile number."
+              }
+            />
           ) : (
             <EmptyState
               title="No clients yet"
@@ -121,6 +146,21 @@ export default function ClientsPage() {
                         <Link href={`/clients/${c.id}`} className="hover:underline">
                           {c.full_name}
                         </Link>
+                        <span className="mt-1 flex flex-wrap gap-1">
+                          {c.booked ? (
+                            <Badge variant="success">{c.booked > 1 ? `${c.booked} booked` : "Booked"}</Badge>
+                          ) : null}
+                          {c.queries ? (
+                            <Badge variant="warning">
+                              {c.queries > 1 ? `${c.queries} queries` : "Query"}
+                            </Badge>
+                          ) : null}
+                          {c.closed ? (
+                            <Badge variant="neutral">
+                              {c.closed > 1 ? `${c.closed} cancelled` : "Cancelled"}
+                            </Badge>
+                          ) : null}
+                        </span>
                       </TableCell>
                       <TableCell className="tabular-nums">
                         {c.phone ? (

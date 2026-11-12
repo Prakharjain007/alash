@@ -64,9 +64,21 @@ class Letterhead:
     links: list[tuple[str, str]] = field(default_factory=list)  # label, url (studio social accounts)
 
 
+def _readable(url: str) -> str:
+    """What a reader can type from a printed page: "instagram.com/yourstudio", or the WhatsApp number."""
+    if url.startswith("https://wa.me/"):
+        digits = url.removeprefix("https://wa.me/")
+        if digits.startswith("91") and len(digits) == 12:
+            return f"+91 {digits[2:]}"
+        return f"+{digits}"
+    text = url.split("://", 1)[-1].removeprefix("www.").rstrip("/")
+    return text if len(text) <= 48 else text[:47] + "…"
+
+
 def _link(label: str, url: str) -> str:
+    """A clickable link that still reads on paper: "Instagram instagram.com/yourstudio"."""
     href = _esc(url).replace('"', "&quot;")
-    return f'<a href="{href}" color="#713f49"><u>{_esc(label)}</u></a>'
+    return f'{_esc(label)} <a href="{href}" color="#713f49"><u>{_esc(_readable(url))}</u></a>'
 
 
 def _header(lh: Letterhead, title: str, meta: list[tuple[str, str]]) -> list[object]:
@@ -79,8 +91,8 @@ def _header(lh: Letterhead, title: str, meta: list[tuple[str, str]]) -> list[obj
     if lh.gstin:
         state = gst.STATES.get(lh.state_code or "", "")
         left.append(Paragraph(f"GSTIN {lh.gstin} ({state})", SMALL))
-    if lh.links:
-        left.append(Paragraph(" | ".join(_link(label, url) for label, url in lh.links), SMALL))
+    for label, url in lh.links:
+        left.append(Paragraph(_link(label, url), SMALL))
     right = [Paragraph(f"<b>{title}</b>", ParagraphStyle("t", parent=RIGHT, fontSize=14, leading=18))]
     right += [Paragraph(f"{_esc(k)}: <b>{_esc(v)}</b>", RIGHT) for k, v in meta]
     table = Table([[left, right]], colWidths=[105 * mm, 75 * mm])

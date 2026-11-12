@@ -20,10 +20,13 @@ export function SubNav({
   items,
   label,
   className,
+  prominent = false,
 }: {
   items: SubNavItem[];
   label: string;
   className?: string;
+  /** A bolder bar for a record's main sections (the booking page): filled pill on the active tab. */
+  prominent?: boolean;
 }) {
   const pathname = usePathname();
   const params = useSearchParams();
@@ -38,6 +41,35 @@ export function SubNav({
     if (item.match === "exact") return pathname === path;
     return pathname === path || pathname.startsWith(`${path}/`);
   }
+
+  if (prominent)
+    return (
+      <nav
+        aria-label={label}
+        className={cn("bg-surface border-line shadow-card rounded-2xl border p-1.5", className)}
+      >
+        <ul className="flex [scrollbar-width:none] gap-1 overflow-x-auto">
+          {items.map((item, i) => {
+            const active = isActive(item, i);
+            return (
+              <li key={item.href} className="shrink-0">
+                <Link
+                  href={item.href}
+                  scroll={item.match !== "query"}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "block rounded-xl px-4 py-2.5 text-base font-semibold whitespace-nowrap transition-colors",
+                    active ? "bg-oxblood text-paper" : "text-ink-soft hover:bg-surface-sunken hover:text-ink",
+                  )}
+                >
+                  {item.label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    );
 
   return (
     <nav aria-label={label} className={cn("border-line -mx-4 border-b px-4 sm:mx-0 sm:px-0", className)}>

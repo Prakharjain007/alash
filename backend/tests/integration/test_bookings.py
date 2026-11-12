@@ -238,46 +238,56 @@ async def test_bookings_isolated_between_studios(make_client: ClientFactory) -> 
     assert (await second.post("/api/v1/bookings", json=booking_payload(client_b))).status_code == 201
 
 
-async def test_crew_cannot_cover_two_functions_of_one_booking_on_the_same_day(
-    make_client: ClientFactory,
-) -> None:
+async def test_same_day_functions_share_crew_unless_times_overlap(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
     client_id = await create_client_record(owner)
     aman = (await owner.post("/api/v1/crew", json={"name": "Aman", "role": "Candid"})).json()["id"]
-    same_day = booking_payload(
-        client_id,
-        functions=[
-            {"name": "Haldi", "event_date": "2026-12-10", "crew_ids": [aman]},
-            {"name": "Mehendi", "event_date": "2026-12-10", "crew_ids": [aman]},
-        ],
-    )
-    blocked = await owner.post("/api/v1/bookings", json=same_day)
-    assert blocked.status_code == 422 and blocked.json()["error"]["code"] == "crew_double_booked"
-    assert "Aman is already on Haldi" in blocked.json()["error"]["message"]
 
-    # Different days are fine; then adding or moving a function onto Aman's day is blocked.
+    # Haldi in the morning and Mehendi in the evening, same day, same crew: a normal wedding day.
     ok = await owner.post(
         "/api/v1/bookings",
         json=booking_payload(
             client_id,
             functions=[
-                {"name": "Haldi", "event_date": "2026-12-10", "crew_ids": [aman]},
-                {"name": "Wedding", "event_date": "2026-12-12", "crew_ids": [aman]},
+                {
+                    "name": "Haldi",
+                    "event_date": "2026-12-10",
+                    "start_time": "09:00",
+                    "end_time": "12:00",
+                    "crew_ids": [aman],
+                },
+                {"name": "Mehendi", "event_date": "2026-12-10", "start_time": "17:00", "crew_ids": [aman]},
+                {"name": "Sangeet", "event_date": "2026-12-10", "crew_ids": [aman]},  # no time yet
             ],
         ),
     )
     assert ok.status_code == 201, ok.text
     booking = ok.json()
+
+    # Overlapping times on the same day are blocked, whether added or moved there.
     added = await owner.post(
         f"/api/v1/bookings/{booking['id']}/functions",
-        json={"name": "Mehendi", "event_date": "2026-12-10", "crew_ids": [aman]},
+        json={
+            "name": "Puja",
+            "event_date": "2026-12-10",
+            "start_time": "11:00",
+            "end_time": "13:00",
+            "crew_ids": [aman],
+        },
     )
     assert added.status_code == 422 and added.json()["error"]["code"] == "crew_double_booked"
-    wedding = next(f for f in booking["functions"] if f["name"] == "Wedding")
+    assert "Aman is on Haldi at the same time as Puja" in added.json()["error"]["message"]
+    mehendi = next(f for f in booking["functions"] if f["name"] == "Mehendi")
     moved = await owner.patch(
-        f"/api/v1/bookings/{booking['id']}/functions/{wedding['id']}", json={"event_date": "2026-12-10"}
+        f"/api/v1/bookings/{booking['id']}/functions/{mehendi['id']}", json={"start_time": "09:00"}
     )
     assert moved.status_code == 422 and moved.json()["error"]["code"] == "crew_double_booked"
+    # Without the shared crew member the same times are fine.
+    other = await owner.post(
+        f"/api/v1/bookings/{booking['id']}/functions",
+        json={"name": "Puja", "event_date": "2026-12-10", "start_time": "11:00", "end_time": "13:00"},
+    )
+    assert other.status_code == 201, other.text
 
 
 async def test_booking_can_start_as_quotation_sent_then_be_booked(make_client: ClientFactory) -> None:

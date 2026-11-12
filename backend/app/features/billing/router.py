@@ -79,6 +79,18 @@ async def set_passcode(
     return await billing.set_passcode(db, studio, session.session, body)
 
 
+@router.get("/settings", response_model=schemas.BillingSettings)
+async def get_settings(ctx: Billing) -> schemas.BillingSettings:
+    return await billing.billing_settings(ctx)
+
+
+@router.put("/settings", response_model=schemas.BillingSettings)
+async def save_settings(
+    body: schemas.BillingSettings, ctx: Billing, db: DbSession
+) -> schemas.BillingSettings:
+    return await billing.save_billing_settings(db, ctx, body)
+
+
 @router.get("/profiles", response_model=list[schemas.ProfileOut])
 async def list_profiles(ctx: Billing, db: DbSession) -> list[schemas.ProfileOut]:
     return await billing.list_profiles(db, ctx)

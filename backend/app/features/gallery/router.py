@@ -107,8 +107,9 @@ async def export(order_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> s
 
 
 @public_router.get("/{code}", response_model=schemas.PublicGallery)
-async def gallery(code: str, request: Request, db: DbSession) -> schemas.PublicGallery:
-    return await public.gallery_meta(db, code, request)
+async def gallery(code: str, request: Request, db: DbSession, s: str | None = None) -> schemas.PublicGallery:
+    """`s` is the selection link's personal token, when the page was opened from one."""
+    return await public.gallery_meta(db, code, request, s)
 
 
 @public_router.post("/{code}/access", status_code=status.HTTP_204_NO_CONTENT)

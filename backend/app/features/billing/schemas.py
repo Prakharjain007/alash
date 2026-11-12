@@ -55,6 +55,12 @@ class ProfileIn(BaseModel):
     receipt_prefix: Prefix = "RCPT-"
     next_receipt_number: Annotated[int, Field(ge=1, le=9_999_999)] = 1
     is_default: bool = False
+    default_tax_mode: TaxMode | None = Field(
+        default=None,
+        description="GST on automatic invoices without an itemised quotation. "
+        "Defaults to exclusive with a GSTIN, otherwise none",
+    )
+    default_gst_rate: Literal[0, 5, 12, 18, 28] = 18
 
     @model_validator(mode="after")
     def _check(self) -> ProfileIn:
@@ -64,6 +70,10 @@ class ProfileIn(BaseModel):
                 raise ValueError("Choose the state this GSTIN is registered in")
             if not gst.valid_gstin(self.gstin, self.state_code):
                 raise ValueError("Enter a valid 15-character GSTIN for the chosen state")
+        if self.default_tax_mode is None:
+            self.default_tax_mode = TaxMode.EXCLUSIVE if self.gstin else TaxMode.NONE
+        if self.default_tax_mode != TaxMode.NONE and not self.state_code:
+            raise ValueError("Choose the state before charging GST on automatic invoices")
         return self
 
 
@@ -83,6 +93,8 @@ class ProfileOut(BaseModel):
     receipt_prefix: str
     next_receipt_number: int
     is_default: bool
+    default_tax_mode: TaxMode
+    default_gst_rate: int
 
 
 # --- lock -----------------------------------------------------------------------------------
@@ -103,6 +115,13 @@ class PasscodeUnlock(BaseModel):
 class LockStatus(BaseModel):
     passcode_set: bool
     unlocked_until: datetime | None
+
+
+class BillingSettings(BaseModel):
+    auto_invoice_on_booking: bool = Field(
+        description="Marking a booking as booked creates its invoice, which follows the booking total "
+        "and collects its payments"
+    )
 
 
 # --- invoices -------------------------------------------------------------------------------
@@ -181,6 +200,8 @@ class InvoiceOut(InvoiceSummary):
     version: int
     lines: list[LineOut]
     created_at: datetime
+    auto_managed: bool = Field(description="Made automatically and not edited by hand since")
+    booking_changed: bool = Field(description="The booking total changed after this invoice was made")
 
 
 class RevisionOut(BaseModel):
@@ -491,7 +512,7 @@ class ShareOut(BaseModel):
 
 class LedgerEntry(BaseModel):
     date: date
-    kind: Literal["invoice", "payment"]
+    kind: Literal["invoice", "booking", "payment"]
     reference: str
     description: str
     debit_paise: int
@@ -504,8 +525,9 @@ class LedgerOut(BaseModel):
     client_id: uuid.UUID
     client_name: str
     invoiced_paise: int
+    agreed_paise: int = Field(description="Agreed totals of booked bookings without an invoice yet")
     received_paise: int
-    balance_paise: int
+    balance_paise: int = Field(description="Negative when the client has paid ahead (in credit)")
     entries: list[LedgerEntry]
 
 

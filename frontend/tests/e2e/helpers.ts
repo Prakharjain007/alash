@@ -33,12 +33,11 @@ export async function registerOwner(page: Page, opts: { name?: string; studio?: 
   const email = uniqueEmail("owner");
   await page.goto("/register");
   await page.getByLabel("Your name").fill(opts.name ?? "Rohit Verma");
+  await page.getByLabel("Studio name").fill(opts.studio ?? "Lens & Light Studio");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/onboarding/);
-  await page.getByLabel("Studio name").fill(opts.studio ?? "Lens & Light Studio");
-  await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Add your logo" })).toBeVisible();
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(page.getByRole("heading", { name: "Where can clients follow you?" })).toBeVisible();

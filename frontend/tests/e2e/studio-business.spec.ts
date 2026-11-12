@@ -29,7 +29,8 @@ test("owner manages tasks, enquiries and sees their plan", async ({ page, browse
   await tasks.getByRole("button", { name: "Add task" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("What needs doing").fill("Send the album proof");
-  await dialog.getByLabel("Due (IST)").fill("2026-01-05T10:00");
+  await dialog.getByLabel("Due (IST)").fill("05/01/2026");
+  await dialog.getByLabel("Due time (IST)").fill("10:00");
   await dialog.getByRole("button", { name: "Add task" }).click();
   await expect(tasks.getByText("Send the album proof")).toBeVisible();
   await expect(tasks.getByText(/Overdue/)).toBeVisible();

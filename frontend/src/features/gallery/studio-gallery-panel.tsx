@@ -19,6 +19,7 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Panel, Section } from "@/components/layout/page";
+import { DateTimePicker } from "@/components/shared/date-picker";
 import { FlowStep } from "@/components/shared/flow-step";
 import { RowActions } from "@/components/shared/row-actions";
 import { Stat, StatGroup } from "@/components/shared/stat";
@@ -362,11 +363,12 @@ function SelectionRules({ g, orderId }: { g: S["GalleryOut"]; orderId: string })
         <div className="space-y-1.5">
           <Label htmlFor="g-deadline">Selection closes</Label>
           <div className="flex gap-2">
-            <Input
+            <DateTimePicker
               id="g-deadline"
-              type="datetime-local"
               value={deadline}
-              onChange={(e) => setDeadline(e.target.value)}
+              onChange={setDeadline}
+              timeLabel="Selection closes at"
+              placeholder="No deadline"
             />
             <Button
               variant="outline"
@@ -392,10 +394,13 @@ function Selectors({
   g,
   orderId,
   clientPhone,
+  secondPhone,
 }: {
   g: S["GalleryOut"];
   orderId: string;
   clientPhone: string | null;
+  /** The couple's second mobile, if the booking has one. */
+  secondPhone?: string | null;
 }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
@@ -462,8 +467,46 @@ function Selectors({
     }
   }
 
+  const message = (link: string) =>
+    `Your photos from ${g.title} are ready to choose: ${link}${g.access_mode === "pin" ? " (we'll share the PIN separately)" : ""}`;
+  const couple = g.selectors.find((s) => s.is_primary);
+
   return (
     <Panel flush>
+      {couple ? (
+        <div className="border-line bg-champagne-subtle flex flex-wrap items-center justify-between gap-3 rounded-t-2xl border-b px-5 py-4 sm:px-6">
+          <div className="min-w-0">
+            <p className="text-ink font-medium">Couple&apos;s selection link</p>
+            <p className="text-ink-soft text-sm">
+              Opens the gallery for {couple.name} to pick Selected, Important and Remove. Family members below
+              get their own links, so everyone&apos;s picks stay separate.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => copy(couple.link, "Selection link")}>
+              <Copy className="size-4" aria-hidden /> Copy selection link
+            </Button>
+            <a
+              className={buttonVariants()}
+              target="_blank"
+              rel="noopener noreferrer"
+              href={wa(couple.phone ?? clientPhone, message(couple.link))}
+            >
+              <MessageCircle className="size-4" aria-hidden /> Send on WhatsApp
+            </a>
+            {secondPhone ? (
+              <a
+                className={buttonVariants({ variant: "outline" })}
+                target="_blank"
+                rel="noopener noreferrer"
+                href={wa(secondPhone, message(couple.link))}
+              >
+                <MessageCircle className="size-4" aria-hidden /> Send to second number
+              </a>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       <ul className="divide-line divide-y">
         {g.selectors.map((s) => (
           <li
@@ -490,20 +533,27 @@ function Selectors({
               </p>
             </div>
             <div className="flex items-center gap-1">
-              <Button variant="ghost" size="sm" onClick={() => copy(s.link, "Link")}>
-                <Copy className="size-3.5" aria-hidden /> Copy link
-              </Button>
-              <a
-                className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-success")}
-                target="_blank"
-                rel="noopener noreferrer"
-                href={wa(
-                  s.phone ?? (s.is_primary ? clientPhone : null),
-                  `Your photos from ${g.title} are ready to choose: ${s.link}${g.access_mode === "pin" ? " (we'll share the PIN separately)" : ""}`,
-                )}
-              >
-                <MessageCircle className="size-3.5" aria-hidden /> WhatsApp
-              </a>
+              {s.is_primary ? null : (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Copy ${s.name}'s selection link`}
+                    onClick={() => copy(s.link, "Selection link")}
+                  >
+                    <Copy className="size-3.5" aria-hidden /> Copy link
+                  </Button>
+                  <a
+                    className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-success")}
+                    aria-label={`Send ${s.name}'s selection link on WhatsApp`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href={wa(s.phone, message(s.link))}
+                  >
+                    <MessageCircle className="size-3.5" aria-hidden /> WhatsApp
+                  </a>
+                </>
+              )}
               <RowActions
                 label={`Actions for ${s.name}`}
                 actions={[
@@ -600,7 +650,7 @@ function People({ orderId, enabled }: { orderId: string; enabled: boolean }) {
             <Input
               aria-label="Name"
               defaultValue={p.name ?? ""}
-              placeholder="Name"
+              placeholder="e.g. Bride's sister"
               className="h-8 text-xs"
               onBlur={(e) => e.target.value !== (p.name ?? "") && void rename(p.id, e.target.value)}
             />
@@ -725,11 +775,14 @@ type StepId = "access" | "share" | "selection" | "picks";
 export function StudioGalleryPanel({
   orderId,
   clientPhone,
+  secondPhone,
   view,
   focus,
 }: {
   orderId: string;
   clientPhone: string | null;
+  /** The couple's second mobile, if the booking has one. */
+  secondPhone?: string | null;
   view: "gallery" | "insights";
   /** A step to open first (from the address, e.g. a notification); otherwise the next step. */
   focus?: string | null;
@@ -759,19 +812,31 @@ export function StudioGalleryPanel({
       </div>
     );
 
-  return <GalleryFlow g={g} orderId={orderId} clientPhone={clientPhone} picks={picks} focus={focus} />;
+  return (
+    <GalleryFlow
+      g={g}
+      orderId={orderId}
+      clientPhone={clientPhone}
+      secondPhone={secondPhone}
+      picks={picks}
+      focus={focus}
+    />
+  );
 }
 
 function GalleryFlow({
   g,
   orderId,
   clientPhone,
+  secondPhone,
   picks,
   focus,
 }: {
   g: S["GalleryOut"];
   orderId: string;
   clientPhone: string | null;
+  /** The couple's second mobile, if the booking has one. */
+  secondPhone?: string | null;
   picks: ReturnType<typeof usePicks>;
   focus?: string | null;
 }) {
@@ -857,7 +922,7 @@ function GalleryFlow({
         <Panel>
           <SelectionRules g={g} orderId={orderId} />
         </Panel>
-        <Selectors g={g} orderId={orderId} clientPhone={clientPhone} />
+        <Selectors g={g} orderId={orderId} clientPhone={clientPhone} secondPhone={secondPhone} />
       </FlowStep>
       <FlowStep
         id="picks"

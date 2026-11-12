@@ -11,6 +11,7 @@ const ITEMS: { href: string; label: string; needs?: Capability }[] = [
   { href: "/settings/studio", label: "Studio profile", needs: "studio.manage" },
   { href: "/settings/plan", label: "Plan and AI credits", needs: "studio.manage" },
   { href: "/settings/drive", label: "Google Drive" },
+  { href: "/settings/packages", label: "Packages", needs: "studio.manage" },
   { href: "/settings/billing", label: "Billing and invoices", needs: "studio.manage" },
   { href: "/settings/data", label: "Data and privacy" },
 ];

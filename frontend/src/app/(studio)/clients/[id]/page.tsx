@@ -62,18 +62,35 @@ function AccountBook({ clientId }: { clientId: string }) {
       {ledger.data ? (
         <>
           <StatGroup>
-            <Stat label="Invoiced" value={formatPaise(ledger.data.invoiced_paise)} />
-            <Stat label="Received" value={formatPaise(ledger.data.received_paise)} tone="success" />
             <Stat
-              label="Balance"
-              value={formatPaise(ledger.data.balance_paise)}
-              tone={ledger.data.balance_paise > 0 ? "warning" : "default"}
+              label="Charged"
+              value={formatPaise(ledger.data.invoiced_paise + ledger.data.agreed_paise)}
+              hint={
+                ledger.data.agreed_paise
+                  ? `${formatPaise(ledger.data.agreed_paise)} agreed on bookings, not invoiced yet`
+                  : "Issued invoices"
+              }
             />
+            <Stat label="Received" value={formatPaise(ledger.data.received_paise)} tone="success" />
+            {ledger.data.balance_paise < 0 ? (
+              <Stat
+                label="In credit"
+                value={formatPaise(-ledger.data.balance_paise)}
+                tone="success"
+                hint="Paid ahead of what's charged so far"
+              />
+            ) : (
+              <Stat
+                label="Balance due"
+                value={formatPaise(ledger.data.balance_paise)}
+                tone={ledger.data.balance_paise > 0 ? "warning" : "default"}
+              />
+            )}
           </StatGroup>
           {ledger.data.entries.length === 0 ? (
             <EmptyState
-              title="No invoices or payments yet"
-              body="Invoices and payments for this client's bookings appear here with a running balance."
+              title="No charges or payments yet"
+              body="Booked bookings, invoices and payments for this client appear here with a running balance."
             />
           ) : (
             <Panel flush>
@@ -98,6 +115,11 @@ function AccountBook({ clientId }: { clientId: string }) {
                           <Link href={`/billing/invoices/${e.document_id}`} className="hover:underline">
                             Invoice {e.reference}
                           </Link>
+                        ) : e.kind === "booking" ? (
+                          <Link href={`/bookings/${e.document_id}?tab=money`} className="hover:underline">
+                            {e.reference}
+                            <span className="text-ink-muted text-caption block">{e.description}</span>
+                          </Link>
                         ) : (
                           <a
                             href={`/api/v1/billing/payments/${e.document_id}/receipt`}
@@ -114,7 +136,9 @@ function AccountBook({ clientId }: { clientId: string }) {
                         {e.credit_paise ? formatPaise(e.credit_paise) : ""}
                       </TableCell>
                       <TableCell className="text-ink text-right font-medium tabular-nums">
-                        {formatPaise(e.balance_paise)}
+                        {e.balance_paise < 0
+                          ? `${formatPaise(-e.balance_paise)} in credit`
+                          : formatPaise(e.balance_paise)}
                       </TableCell>
                     </TableRow>
                   ))}

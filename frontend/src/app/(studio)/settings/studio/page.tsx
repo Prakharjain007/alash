@@ -65,18 +65,30 @@ const LINKS: FieldDef[] = [
     name: "instagram",
     label: "Instagram",
     type: "url",
-    placeholder: "https://instagram.com/…",
+    placeholder: "e.g. https://instagram.com/yourstudio",
     icon: "instagram",
   },
   {
     name: "facebook",
     label: "Facebook",
     type: "url",
-    placeholder: "https://facebook.com/…",
+    placeholder: "e.g. https://facebook.com/yourstudio",
     icon: "facebook",
   },
-  { name: "youtube", label: "YouTube", type: "url", placeholder: "https://youtube.com/…", icon: "youtube" },
-  { name: "website", label: "Website", type: "url", placeholder: "https://", icon: "website" },
+  {
+    name: "youtube",
+    label: "YouTube",
+    type: "url",
+    placeholder: "e.g. https://youtube.com/@yourstudio",
+    icon: "youtube",
+  },
+  {
+    name: "website",
+    label: "Website",
+    type: "url",
+    placeholder: "e.g. https://yourstudio.in",
+    icon: "website",
+  },
 ];
 
 export default function StudioSettingsPage() {
@@ -260,7 +272,7 @@ export default function StudioSettingsPage() {
                     <Input
                       id={`other-${i}-url`}
                       type="url"
-                      placeholder="https://"
+                      placeholder="e.g. https://pinterest.com/yourstudio"
                       {...form.register(`other_links.${i}.url`)}
                     />
                   </Field>

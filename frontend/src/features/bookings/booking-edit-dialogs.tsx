@@ -22,12 +22,16 @@ import { paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { mobile, optionalMobile, toLocalMobile } from "@/lib/phone";
 import { ChoiceSelect } from "@/components/shared/choice-select";
-import { CONTACT_RELATIONS, PACKAGE_NAMES } from "@/lib/choices";
+import { NativeSelect } from "@/components/ui/native-select";
+import { CONTACT_RELATIONS } from "@/lib/choices";
+import { usePackages } from "@/features/packages/api";
 
 const detailsSchema = z.object({
   title: z.string().trim().min(2, "Give the booking a name").max(160),
   package_name: z.string().max(120),
+  package_id: z.string(),
   couple_phone: optionalMobile,
+  couple_phone_2: optionalMobile,
   total: z.string().refine((v) => rupeesToPaise(v) !== null, "Enter an amount in rupees"),
   notes: z.string().max(5000),
 });
@@ -43,11 +47,15 @@ function BookingDetailsDialogBody({
   const refresh = useRefreshBookings();
   const [error, setError] = useState<string | null>(null);
   const showMoney = booking.total_amount_paise !== null;
+  const packages = usePackages();
+  const packageNames = ["Custom", ...(packages.data ?? []).map((p) => p.name)];
   const form = useForm<z.infer<typeof detailsSchema>>({
     defaultValues: {
       title: booking.title,
       package_name: booking.package_name ?? "",
+      package_id: booking.package_id ?? "",
       couple_phone: toLocalMobile(booking.couple_phone),
+      couple_phone_2: toLocalMobile(booking.couple_phone_2),
       total: paiseToRupeesInput(booking.total_amount_paise ?? 0),
       notes: booking.notes ?? "",
     },
@@ -64,7 +72,9 @@ function BookingDetailsDialogBody({
           body: {
             title: v.title,
             package_name: v.package_name.trim() || null,
+            package_id: v.package_id || null,
             couple_phone: v.couple_phone.trim() || null,
+            couple_phone_2: v.couple_phone_2.trim() || null,
             notes: v.notes.trim() || null,
             ...(showMoney ? { total_amount_paise: rupeesToPaise(v.total) ?? 0 } : {}),
           },
@@ -104,15 +114,29 @@ function BookingDetailsDialogBody({
             control={form.control}
             name="package_name"
             render={({ field, fieldState }) => (
-              <ChoiceSelect
+              <NativeSelect
                 id="bd-package"
-                options={PACKAGE_NAMES}
                 value={field.value}
-                onChange={field.onChange}
+                aria-invalid={!!fieldState.error || undefined}
                 onBlur={field.onBlur}
-                invalid={!!fieldState.error}
-                placeholder="No package"
-              />
+                onChange={(e) => {
+                  field.onChange(e.target.value);
+                  form.setValue(
+                    "package_id",
+                    packages.data?.find((x) => x.name === e.target.value)?.id ?? "",
+                  );
+                }}
+              >
+                <option value="">No package</option>
+                {field.value && !packageNames.includes(field.value) ? (
+                  <option value={field.value}>{field.value}</option>
+                ) : null}
+                {packageNames.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </NativeSelect>
             )}
           />
         </div>
@@ -124,6 +148,17 @@ function BookingDetailsDialogBody({
           ) : (
             <p className="text-ink-muted text-caption mt-1">
               Their album selection link goes here. Leave empty to use the client&apos;s mobile.
+            </p>
+          )}
+        </div>
+        <div>
+          <Label htmlFor="bd-couple-2">Second mobile (optional)</Label>
+          <PhoneInput id="bd-couple-2" {...form.register("couple_phone_2")} />
+          {errors.couple_phone_2?.message ? (
+            <FieldError message={errors.couple_phone_2.message} />
+          ) : (
+            <p className="text-ink-muted text-caption mt-1">
+              The partner&apos;s number, so both get the link.
             </p>
           )}
         </div>

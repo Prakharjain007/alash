@@ -29,7 +29,8 @@ class ContactIn(BaseModel):
 
 class FunctionIn(BaseModel):
     name: FunctionName
-    event_date: date
+    event_date: date | None = Field(default=None, description="Leave empty while the date is to be decided")
+    date_tentative: bool = Field(default=False, description="The date is pencilled in, not fixed")
     start_time: time | None = None
     end_time: time | None = None
     venue: Venue | None = None
@@ -53,6 +54,8 @@ class OrderCreate(BaseModel):
     couple_phone: Phone | None = Field(
         default=None, description="The couple's WhatsApp number for their album link (if not the client's)"
     )
+    couple_phone_2: Phone | None = Field(default=None, description="The other partner's WhatsApp number")
+    package_id: uuid.UUID | None = Field(default=None, description="A premade package (Settings, Packages)")
     total_amount_paise: Paise
     advance_paise: Annotated[int, Field(ge=0, le=100_000_000_00)] = Field(
         default=0, description="Recorded as the booking's first payment"
@@ -81,6 +84,8 @@ class OrderUpdate(BaseModel):
     title: Title | None = None
     package_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
     couple_phone: Phone | None = None
+    couple_phone_2: Phone | None = None
+    package_id: uuid.UUID | None = None
     total_amount_paise: Paise | None = None
     notes: Notes | None = None
     status: OrderStatus | None = None
@@ -92,7 +97,8 @@ class FunctionCreate(FunctionIn):
 
 class FunctionUpdate(BaseModel):
     name: FunctionName | None = None
-    event_date: date | None = None
+    event_date: date | None = Field(default=None, description="Send null to make the date to be decided")
+    date_tentative: bool | None = None
     start_time: time | None = None
     end_time: time | None = None
     venue: Venue | None = None
@@ -109,7 +115,8 @@ class ContactsReplace(BaseModel):
 class AvailabilityItem(BaseModel):
     function_id: uuid.UUID | None = None
     name: FunctionName | None = None
-    event_date: date
+    event_date: date | None = None
+    date_tentative: bool = False
     crew_ids: IdList = Field(default_factory=list)
     staff_ids: IdList = Field(default_factory=list)
 
@@ -171,7 +178,8 @@ class ContactOut(BaseModel):
 class FunctionOut(BaseModel):
     id: uuid.UUID
     name: str
-    event_date: date
+    event_date: date | None
+    date_tentative: bool
     start_time: time | None
     end_time: time | None
     venue: str | None
@@ -186,6 +194,8 @@ class OrderOut(BaseModel):
     client: ClientRef
     package_name: str | None
     couple_phone: str | None = Field(default=None, description="Null when the caller can't see contacts")
+    couple_phone_2: str | None = Field(default=None, description="Null when the caller can't see contacts")
+    package_id: uuid.UUID | None = None
     total_amount_paise: int | None = Field(description="Null when the caller can't see finances")
     paid_paise: int | None = Field(description="Sum of payments recorded for this booking")
     balance_paise: int | None
@@ -221,7 +231,7 @@ class CalendarEntry(BaseModel):
     venue: str | None
     crew: list[str]
     staff: list[str]
-    tentative: bool  # the booking is still a query
+    tentative: bool  # the booking is still a query, or this function's date is pencilled in
 
 
 class ConfirmIn(BaseModel):

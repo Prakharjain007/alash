@@ -54,13 +54,20 @@ function CrewPickerBody({
   // Who is already on another booking that day (checked once for every active crew member).
   const busy = useQuery({
     queryKey: ["crew-busy", orderId, fn.id, fn.event_date, people.map((p) => p.id).join(",")],
-    enabled: people.length > 0,
+    enabled: people.length > 0 && Boolean(fn.event_date),
     queryFn: () =>
       call(
         api.POST("/api/v1/bookings/availability", {
           body: {
             exclude_order_id: orderId,
-            functions: [{ function_id: fn.id, event_date: fn.event_date, crew_ids: people.map((p) => p.id) }],
+            functions: [
+              {
+                function_id: fn.id,
+                event_date: fn.event_date,
+                date_tentative: fn.date_tentative,
+                crew_ids: people.map((p) => p.id),
+              },
+            ],
           },
         }),
       ),
@@ -116,7 +123,7 @@ function CrewPickerBody({
       <DialogHeader>
         <DialogTitle>Add crew to {fn.name}</DialogTitle>
         <DialogDescription>
-          {formatDate(fn.event_date)}
+          {fn.event_date ? formatDate(fn.event_date) : "Date to be decided"}
           {fn.venue ? `, ${fn.venue}` : ""}. Tick everyone who is shooting this function.
         </DialogDescription>
       </DialogHeader>

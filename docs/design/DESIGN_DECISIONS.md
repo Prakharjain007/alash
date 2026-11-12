@@ -110,3 +110,16 @@ page width tokens; FormSections for long forms; StatGroup for figures; shared st
 - Social logos come from Simple Icons (CC0) and use `currentColor`, so they follow the studio's gallery
   theme instead of adding brand colours to the palette.
 
+## 2026-11-12: Booking tabs, dates and placeholders
+
+- The booking page's section bar is `SubNav prominent`: a card with the active section as a filled oxblood
+  pill and 16px semibold labels, so the record's main sections can't be missed. Other sub-navigation stays
+  the quieter underline style.
+- Dates are typed day first everywhere: the date field's placeholder always shows `DD/MM/YYYY` (after any
+  custom text such as "To be decided"), slashes are added while typing, plain digits (14012027) are read,
+  and unreadable text gets a one-line hint. Date and time use `DateTimePicker` (the same field plus a time
+  box) instead of the browser's datetime-local box, whose format varies by browser.
+- Example placeholders start with "e.g." ("e.g. 250000", "e.g. https://instagram.com/yourstudio"), so
+  they never read as filled-in values; placeholders that state an empty value ("No deadline", "To be
+  decided") or an action ("Choose a function", "Search…") don't.
+

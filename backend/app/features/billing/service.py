@@ -97,6 +97,29 @@ async def lock_now(db: AsyncSession, session: AuthSession) -> None:
     await db.commit()
 
 
+async def billing_settings(ctx: StudioContext) -> schemas.BillingSettings:
+    require_read(ctx)
+    return schemas.BillingSettings(auto_invoice_on_booking=ctx.studio.auto_invoice_on_booking)
+
+
+async def save_billing_settings(
+    db: AsyncSession, ctx: StudioContext, data: schemas.BillingSettings
+) -> schemas.BillingSettings:
+    require_manage(ctx)
+    ctx.studio.auto_invoice_on_booking = data.auto_invoice_on_booking
+    audit.record(
+        db,
+        "billing.settings_saved",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="studio",
+        entity_id=ctx.studio_id,
+        data={"auto_invoice_on_booking": data.auto_invoice_on_booking},
+    )
+    await db.commit()
+    return await billing_settings(ctx)
+
+
 async def set_passcode(
     db: AsyncSession, ctx: StudioContext, session: AuthSession, data: schemas.PasscodeSet
 ) -> schemas.LockStatus:
@@ -138,6 +161,8 @@ def profile_out(p: BusinessProfile) -> schemas.ProfileOut:
         receipt_prefix=p.receipt_prefix,
         next_receipt_number=p.next_receipt_number,
         is_default=p.is_default,
+        default_tax_mode=TaxMode(p.default_tax_mode),
+        default_gst_rate=p.default_gst_rate,
     )
 
 
@@ -161,6 +186,7 @@ async def default_profile(db: AsyncSession, ctx: StudioContext) -> BusinessProfi
             receipt_prefix="RCPT-",
             next_receipt_number=1,
             is_default=True,
+            default_tax_mode=TaxMode.NONE,  # no GSTIN yet
         )
         db.add(profile)
         await db.flush()
@@ -260,6 +286,12 @@ async def _client(db: AsyncSession, ctx: StudioContext, client_id: uuid.UUID) ->
     return client
 
 
+async def _order_total(db: AsyncSession, order_id: uuid.UUID | None) -> int | None:
+    if order_id is None:
+        return None
+    return await db.scalar(select(Order.total_amount_paise).where(Order.id == order_id))
+
+
 async def _order(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) -> Order:
     order = await db.scalar(select(Order).where(Order.id == order_id, Order.studio_id == ctx.studio_id))
     if order is None:
@@ -289,7 +321,9 @@ def payment_state(invoice: Invoice, paid: int) -> schemas.PaymentState:
     return "paid" if paid >= invoice.total_paise else "partial"
 
 
-def _invoice_out(invoice: Invoice, profile: BusinessProfile, client: Client, paid: int) -> schemas.InvoiceOut:
+def _invoice_out(
+    invoice: Invoice, profile: BusinessProfile, client: Client, paid: int, booking_changed: bool = False
+) -> schemas.InvoiceOut:
     return schemas.InvoiceOut(
         id=invoice.id,
         number=invoice.number,
@@ -313,6 +347,8 @@ def _invoice_out(invoice: Invoice, profile: BusinessProfile, client: Client, pai
         igst_paise=invoice.igst_paise,
         version=invoice.version,
         created_at=invoice.created_at,
+        auto_managed=invoice.auto_managed,
+        booking_changed=booking_changed,
         lines=[
             schemas.LineOut(
                 id=line.id,
@@ -426,7 +462,11 @@ async def get_invoice(db: AsyncSession, ctx: StudioContext, invoice_id: uuid.UUI
     profile = await db.get_one(BusinessProfile, invoice.business_profile_id)
     client = await db.get_one(Client, invoice.client_id)
     paid = (await paid_by_invoice(db, [invoice.id])).get(invoice.id, 0)
-    return _invoice_out(invoice, profile, client, paid)
+    changed = False
+    if invoice.order_id and invoice.status == InvoiceStatus.ISSUED and invoice.source_total_paise is not None:
+        order_total = await db.scalar(select(Order.total_amount_paise).where(Order.id == invoice.order_id))
+        changed = order_total is not None and order_total != invoice.source_total_paise
+    return _invoice_out(invoice, profile, client, paid, changed)
 
 
 async def create_invoice(db: AsyncSession, ctx: StudioContext, data: schemas.InvoiceIn) -> schemas.InvoiceOut:
@@ -446,6 +486,7 @@ async def create_invoice(db: AsyncSession, ctx: StudioContext, data: schemas.Inv
         status=InvoiceStatus.ISSUED,
         notes=data.notes,
         version=1,
+        source_total_paise=await _order_total(db, data.order_id),
     )
     _apply_lines(invoice, data, place, profile.state_code or place)
     db.add(invoice)
@@ -503,6 +544,9 @@ async def update_invoice(
         data.notes,
         invoice.version + 1,
     )
+    # Edited by hand: the studio owns it now, and has seen the booking as it stands.
+    invoice.auto_managed = False
+    invoice.source_total_paise = await _order_total(db, data.order_id)
     _apply_lines(invoice, data, place, profile.state_code or place)
     audit.record(
         db,
@@ -690,6 +734,8 @@ async def record_payment(
     )
     db.add(payment)
     await db.flush()
+    if payment.invoice_id is None and order_id:
+        await auto_link_payment(db, payment)
     audit.record(
         db,
         "payment.recorded",
@@ -707,6 +753,48 @@ async def record_payment(
 async def create_payment(db: AsyncSession, ctx: StudioContext, data: schemas.PaymentIn) -> schemas.PaymentOut:
     payment = await record_payment(db, ctx, data)
     return await _payment_out(db, payment)
+
+
+async def auto_link_payment(db: AsyncSession, payment: Payment) -> None:
+    """A payment for a booking counts towards the booking's invoice when there is exactly one
+    open invoice and the payment fits within what is still due on it."""
+    invoices = list(
+        await db.scalars(
+            select(Invoice).where(
+                Invoice.order_id == payment.order_id,
+                Invoice.client_id == payment.client_id,
+                Invoice.status == InvoiceStatus.ISSUED,
+            )
+        )
+    )
+    if len(invoices) != 1:
+        return
+    invoice = invoices[0]
+    paid = (await paid_by_invoice(db, [invoice.id])).get(invoice.id, 0)
+    if paid + payment.amount_paise <= invoice.total_paise:
+        payment.invoice_id = invoice.id
+
+
+async def link_open_payments(db: AsyncSession, invoice: Invoice) -> None:
+    """Counts the booking's payments that aren't on any invoice towards this one, oldest first,
+    while they fit within its total."""
+    if invoice.order_id is None:
+        return
+    paid = (await paid_by_invoice(db, [invoice.id])).get(invoice.id, 0)
+    for p in await db.scalars(
+        select(Payment)
+        .where(
+            Payment.order_id == invoice.order_id,
+            Payment.client_id == invoice.client_id,
+            Payment.invoice_id.is_(None),
+            Payment.voided_at.is_(None),
+        )
+        .order_by(Payment.paid_on, Payment.created_at)
+    ):
+        if paid + p.amount_paise > invoice.total_paise:
+            break
+        p.invoice_id = invoice.id
+        paid += p.amount_paise
 
 
 async def _get_payment(db: AsyncSession, ctx: StudioContext, payment_id: uuid.UUID) -> Payment:
@@ -998,18 +1086,53 @@ async def list_expenses(
 
 
 async def ledger(db: AsyncSession, ctx: StudioContext, client_id: uuid.UUID) -> schemas.LedgerOut:
-    """The client's account: issued invoices are debits, payments are credits, oldest first."""
+    """The client's account, oldest first. Charges are issued invoices, plus the agreed total of each
+    booked booking that has no invoice yet (so payments against a booking don't read as money owed
+    back). Payments are credits. Queries and cancelled bookings charge nothing."""
     require_read(ctx)
     client = await db.scalar(select(Client).where(Client.id == client_id, Client.studio_id == ctx.studio_id))
     if client is None:
         raise NotFoundError("Client not found.")
-    invoices = await db.scalars(
-        select(Invoice).where(Invoice.client_id == client_id, Invoice.status == InvoiceStatus.ISSUED)
+    invoices = list(
+        await db.scalars(
+            select(Invoice).where(Invoice.client_id == client_id, Invoice.status == InvoiceStatus.ISSUED)
+        )
     )
     payments = await db.scalars(
         select(Payment).where(Payment.client_id == client_id, Payment.voided_at.is_(None))
     )
+    invoiced_orders = {inv.order_id for inv in invoices if inv.order_id}
+    from app.features.bookings.models import Order, OrderStatus
+
+    booked = await db.scalars(
+        select(Order).where(
+            Order.studio_id == ctx.studio_id,
+            Order.client_id == client_id,
+            Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.COMPLETED]),
+            Order.total_amount_paise > 0,
+        )
+    )
     raw: list[tuple[date, int, schemas.LedgerEntry]] = []
+    for order in booked:
+        if order.id in invoiced_orders:
+            continue
+        when = order.created_at.date()
+        raw.append(
+            (
+                when,
+                0,
+                schemas.LedgerEntry(
+                    date=when,
+                    kind="booking",
+                    reference=order.title,
+                    description="Agreed total, not invoiced yet",
+                    debit_paise=order.total_amount_paise or 0,
+                    credit_paise=0,
+                    balance_paise=0,
+                    document_id=order.id,
+                ),
+            )
+        )
     for inv in invoices:
         raw.append(
             (
@@ -1050,14 +1173,16 @@ async def ledger(db: AsyncSession, ctx: StudioContext, client_id: uuid.UUID) -> 
     for _, _, entry in raw:
         balance += entry.debit_paise - entry.credit_paise
         entries.append(entry.model_copy(update={"balance_paise": balance}))
-    invoiced = sum(e.debit_paise for e in entries)
+    invoiced = sum(e.debit_paise for e in entries if e.kind == "invoice")
+    agreed = sum(e.debit_paise for e in entries if e.kind == "booking")
     received = sum(e.credit_paise for e in entries)
     return schemas.LedgerOut(
         client_id=client.id,
         client_name=client.full_name,
         invoiced_paise=invoiced,
+        agreed_paise=agreed,
         received_paise=received,
-        balance_paise=invoiced - received,
+        balance_paise=invoiced + agreed - received,
         entries=entries,
     )
 

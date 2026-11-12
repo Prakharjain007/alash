@@ -22,7 +22,7 @@ export function PhoneInput({ className, onChange, ...props }: Omit<ComponentProp
         type="tel"
         inputMode="numeric"
         autoComplete="tel-national"
-        placeholder="10-digit mobile"
+        placeholder="e.g. 98765 43210"
         data-slot="input"
         {...props}
         onChange={(e) => {

@@ -31,7 +31,7 @@ SELFIE_MAX_BYTES = 6 * 1024 * 1024
 
 async def _signed_in(db: DbSession, request: Request, guest_code: str) -> tuple[Gallery, Studio, Guest]:
     gallery, studio = await guests.get_event(db, guest_code)
-    cookie = request.cookies.get(public.cookie_name(gallery.code), "")
+    cookie = request.cookies.get(public.guest_cookie_name(gallery.code), "")
     guest = guests.require_signed_in(await guests.guest_from_cookie(db, gallery, cookie))
     return gallery, studio, guest
 
@@ -39,7 +39,7 @@ async def _signed_in(db: DbSession, request: Request, guest_code: str) -> tuple[
 @router.get("/{guest_code}", response_model=schemas.GuestEvent)
 async def event(guest_code: str, request: Request, db: DbSession) -> schemas.GuestEvent:
     gallery, studio = await guests.get_event(db, guest_code)
-    cookie = request.cookies.get(public.cookie_name(gallery.code), "")
+    cookie = request.cookies.get(public.guest_cookie_name(gallery.code), "")
     return guests.event_info(gallery, studio, await guests.guest_from_cookie(db, gallery, cookie))
 
 
@@ -63,7 +63,9 @@ async def request_code(guest_code: str, body: schemas.OtpIn, db: DbSession) -> R
 async def verify_code(guest_code: str, body: schemas.VerifyIn, response: Response, db: DbSession) -> Response:
     gallery, _ = await guests.get_event(db, guest_code)
     guest = await guests.verify_code(db, gallery, body)
-    public.grant(response, gallery, {"k": "guest", "u": str(guest.id)})
+    public.grant(
+        response, gallery, {"k": "guest", "u": str(guest.id)}, cookie=public.guest_cookie_name(gallery.code)
+    )
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
 
@@ -83,7 +85,9 @@ async def google_callback(
         return RedirectResponse(f"{frontend}/", status_code=302)
     guest_code, gallery, guest = result
     response = RedirectResponse(f"{frontend}/guest/{guest_code}", status_code=302)
-    public.grant(response, gallery, {"k": "guest", "u": str(guest.id)})
+    public.grant(
+        response, gallery, {"k": "guest", "u": str(guest.id)}, cookie=public.guest_cookie_name(gallery.code)
+    )
     return response
 
 
@@ -143,7 +147,7 @@ async def forget_me(guest_code: str, request: Request, response: Response, db: D
     """Deletes this guest's account and matches (DPDP: right to erasure)."""
     gallery, _, guest = await _signed_in(db, request, guest_code)
     await guests.forget(db, guest)
-    response.delete_cookie(public.cookie_name(gallery.code), path="/")
+    response.delete_cookie(public.guest_cookie_name(gallery.code), path="/")
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
 

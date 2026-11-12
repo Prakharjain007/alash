@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -23,7 +24,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/shared/date-picker";
+import { TimePicker } from "@/components/shared/time-picker";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
@@ -33,11 +36,12 @@ import { ClientDialog } from "@/features/clients/client-dialog";
 import { useClients, useCrew, useMembers, useRefreshBookings, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
-import { formatDate, rupeesToPaise } from "@/lib/format";
+import { formatDate, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
+import { usePackages } from "@/features/packages/api";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { mobile, optionalMobile } from "@/lib/phone";
 import { ChoiceSelect } from "@/components/shared/choice-select";
-import { CONTACT_RELATIONS, PACKAGE_NAMES, WEDDING_FUNCTIONS } from "@/lib/choices";
+import { CONTACT_RELATIONS, WEDDING_FUNCTIONS } from "@/lib/choices";
 
 import { ClashList, PeoplePicker } from "./parts";
 
@@ -46,7 +50,9 @@ const money = z.string().refine((v) => rupeesToPaise(v) !== null, "Enter an amou
 const functionSchema = z
   .object({
     name: z.string().trim().min(1, "Name the function").max(80),
-    event_date: z.string().min(1, "Pick a date"),
+    // Empty while the date is to be decided; tentative = pencilled in, not fixed.
+    event_date: z.string(),
+    date_tentative: z.boolean(),
     start_time: z.string(),
     end_time: z.string(),
     venue: z.string().max(300),
@@ -64,7 +70,9 @@ const schema = z
     title: z.string().trim().min(2, "Give the booking a name").max(160),
     status: z.enum(["confirmed", "quoted"]),
     package_name: z.string().max(120),
+    package_id: z.string(),
     couple_phone: optionalMobile,
+    couple_phone_2: optionalMobile,
     total: money,
     advance: z
       .string()
@@ -92,6 +100,7 @@ export type BookingValues = z.infer<typeof schema>;
 const emptyFunction = (): BookingValues["functions"][number] => ({
   name: "",
   event_date: "",
+  date_tentative: false,
   start_time: "",
   end_time: "",
   venue: "",
@@ -105,7 +114,9 @@ function toPayload(v: BookingValues, acknowledge: boolean): S["OrderCreate"] {
     title: v.title,
     status: v.status,
     package_name: v.package_name.trim() || null,
+    package_id: v.package_id || null,
     couple_phone: v.couple_phone.trim() || null,
+    couple_phone_2: v.couple_phone_2.trim() || null,
     total_amount_paise: rupeesToPaise(v.total) ?? 0,
     advance_paise: rupeesToPaise(v.advance) ?? 0,
     advance_method: v.advance_method,
@@ -114,7 +125,8 @@ function toPayload(v: BookingValues, acknowledge: boolean): S["OrderCreate"] {
     contacts: v.contacts.map((c) => ({ name: c.name, phone: c.phone, relation: c.relation.trim() || null })),
     functions: v.functions.map((f) => ({
       name: f.name,
-      event_date: f.event_date,
+      event_date: f.event_date || null,
+      date_tentative: Boolean(f.event_date) && f.date_tentative,
       start_time: f.start_time || null,
       end_time: f.end_time || null,
       venue: f.venue.trim() || null,
@@ -131,18 +143,21 @@ function useLiveClashes(functions: BookingValues["functions"]): S["Clash"][] {
     clashes: [],
   });
   const signature = JSON.stringify(
-    functions.filter((f) => f.event_date).map((f) => [f.name, f.event_date, f.crew_ids, f.staff_ids]),
+    functions
+      .filter((f) => f.event_date)
+      .map((f) => [f.name, f.event_date, f.crew_ids, f.staff_ids, f.date_tentative]),
   );
   useEffect(() => {
-    const slots = JSON.parse(signature) as [string, string, string[], string[]][];
+    const slots = JSON.parse(signature) as [string, string, string[], string[], boolean][];
     if (slots.length === 0) return;
     const timer = setTimeout(() => {
       call(
         api.POST("/api/v1/bookings/availability", {
           body: {
-            functions: slots.map(([name, event_date, crew_ids, staff_ids]) => ({
+            functions: slots.map(([name, event_date, crew_ids, staff_ids, date_tentative]) => ({
               name: name || null,
               event_date,
+              date_tentative,
               crew_ids,
               staff_ids,
             })),
@@ -184,7 +199,9 @@ export function BookingForm({
       title: "",
       status: initialStage,
       package_name: "Custom",
+      package_id: "",
       couple_phone: "",
+      couple_phone_2: "",
       total: "",
       advance: "",
       advance_method: "upi",
@@ -196,6 +213,8 @@ export function BookingForm({
   const fns = useFieldArray({ control: form.control, name: "functions" });
   const contacts = useFieldArray({ control: form.control, name: "contacts" });
   const watchedFunctions = useWatch({ control: form.control, name: "functions" }) ?? [];
+  const packages = usePackages();
+  const packageNames = ["Custom", ...(packages.data ?? []).map((p) => p.name)];
   const liveClashes = useLiveClashes(watchedFunctions);
 
   const clientOptions = useMemo(() => {
@@ -226,27 +245,38 @@ export function BookingForm({
     detail: m.role,
   }));
 
-  /** One crew member can't cover two functions of this booking on the same date. */
-  function crewTwiceOnADay(values: BookingValues): string | null {
-    const seen = new Map<string, string>();
-    for (const f of values.functions) {
-      if (!f.event_date) continue;
-      for (const id of f.crew_ids) {
-        const key = `${f.event_date}|${id}`;
-        const first = seen.get(key);
-        if (first !== undefined) {
-          const who = crew.data?.find((c) => c.id === id)?.name ?? "A crew member";
-          return `${who} is on both ${first || "a function"} and ${f.name || "another function"} on ${formatDate(f.event_date)}. One crew member can't cover two functions on the same day.`;
+  /**
+   * A crew member can cover several functions on one day (Haldi in the morning, Mehendi in the
+   * evening), but not two whose times overlap. Times are "HH:MM", so they compare as text.
+   */
+  function crewInTwoPlaces(values: Pick<BookingValues, "functions">): string | null {
+    const overlaps = (a: BookingValues["functions"][number], b: BookingValues["functions"][number]) => {
+      if (!a.start_time || !b.start_time) return false;
+      if (a.start_time === b.start_time) return true;
+      if (!a.end_time || !b.end_time) return false;
+      return a.start_time < b.end_time && b.start_time < a.end_time;
+    };
+    const fns = values.functions;
+    for (let i = 0; i < fns.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const [f, g] = [fns[i], fns[j]];
+        if (!f.event_date || f.event_date !== g.event_date || !overlaps(f, g)) continue;
+        const shared = f.crew_ids.find((id) => g.crew_ids.includes(id));
+        if (shared) {
+          const who = crew.data?.find((c) => c.id === shared)?.name ?? "A crew member";
+          return `${who} is on ${g.name || "another function"} at the same time as ${f.name || "this function"} on ${formatDate(f.event_date)}. Change a time or the crew.`;
         }
-        seen.set(key, f.name);
       }
     }
     return null;
   }
 
+  // Shown while the functions are filled in, not only on saving.
+  const liveTwice = crewInTwoPlaces({ functions: watchedFunctions });
+
   async function submit(values: BookingValues, acknowledge: boolean) {
     setError(null);
-    const twice = crewTwiceOnADay(values);
+    const twice = crewInTwoPlaces(values);
     if (twice) {
       setError(twice);
       toast.error(twice);
@@ -358,31 +388,74 @@ export function BookingForm({
                 ))}
               </div>
             </fieldset>
-            <Field label="Package" htmlFor="package_name">
+            <Field
+              label="Package"
+              htmlFor="package_name"
+              hint={
+                packages.data && packages.data.length === 0 ? (
+                  <>
+                    <Link href="/settings/packages" className="text-ink underline underline-offset-4">
+                      Add your packages
+                    </Link>{" "}
+                    to pick them here with their price.
+                  </>
+                ) : (
+                  "Picking one of your packages fills the total; its quotation starts with what it includes."
+                )
+              }
+            >
               <Controller
                 control={form.control}
                 name="package_name"
                 render={({ field, fieldState }) => (
-                  <ChoiceSelect
+                  <NativeSelect
                     id="package_name"
-                    options={PACKAGE_NAMES}
                     value={field.value}
-                    onChange={field.onChange}
+                    aria-invalid={!!fieldState.error || undefined}
                     onBlur={field.onBlur}
-                    invalid={!!fieldState.error}
-                    placeholder="No package"
-                  />
+                    onChange={(e) => {
+                      const name = e.target.value;
+                      field.onChange(name);
+                      const chosen = packages.data?.find((p) => p.name === name);
+                      form.setValue("package_id", chosen?.id ?? "");
+                      if (chosen?.price_paise)
+                        form.setValue("total", paiseToRupeesInput(chosen.price_paise), {
+                          shouldValidate: true,
+                        });
+                    }}
+                  >
+                    <option value="">No package</option>
+                    {/* A package name from before (no longer in the list) still shows. */}
+                    {field.value && !packageNames.includes(field.value) ? (
+                      <option value={field.value}>{field.value}</option>
+                    ) : null}
+                    {packageNames.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </NativeSelect>
                 )}
               />
             </Field>
-            <Field
-              label="Couple's mobile (WhatsApp)"
-              htmlFor="couple_phone"
-              error={errors.couple_phone?.message}
-              hint="Their album selection link goes here. Leave empty to use the client's mobile."
-            >
-              <PhoneInput id="couple_phone" {...form.register("couple_phone")} />
-            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Couple's mobile (WhatsApp)"
+                htmlFor="couple_phone"
+                error={errors.couple_phone?.message}
+                hint="Their album selection link goes here. Empty uses the client's mobile."
+              >
+                <PhoneInput id="couple_phone" {...form.register("couple_phone")} />
+              </Field>
+              <Field
+                label="Second mobile (optional)"
+                htmlFor="couple_phone_2"
+                error={errors.couple_phone_2?.message}
+                hint="The partner's number, so both get the link."
+              >
+                <PhoneInput id="couple_phone_2" {...form.register("couple_phone_2")} />
+              </Field>
+            </div>
             <Field label="Notes" htmlFor="notes" hint="Only your studio sees these.">
               <Textarea id="notes" rows={3} {...form.register("notes")} />
             </Field>
@@ -391,10 +464,15 @@ export function BookingForm({
           <FormSection title="Money" description="The agreed total and any advance already received.">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Total (₹)" required htmlFor="total" error={errors.total?.message}>
-                <Input id="total" inputMode="decimal" placeholder="250000" {...form.register("total")} />
+                <Input id="total" inputMode="decimal" placeholder="e.g. 250000" {...form.register("total")} />
               </Field>
               <Field label="Advance paid (₹)" htmlFor="advance" error={errors.advance?.message}>
-                <Input id="advance" inputMode="decimal" placeholder="50000" {...form.register("advance")} />
+                <Input
+                  id="advance"
+                  inputMode="decimal"
+                  placeholder="e.g. 50000"
+                  {...form.register("advance")}
+                />
               </Field>
               <Field label="Advance paid by" htmlFor="advance_method">
                 <NativeSelect id="advance_method" {...form.register("advance_method")}>
@@ -469,8 +547,8 @@ export function BookingForm({
                     <div className="grid gap-4 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]">
                       <Field
                         label="Date"
-                        required
                         htmlFor={`fn-${index}-date`}
+                        hint="Leave empty if it's not decided yet."
                         error={fnErrors?.event_date?.message}
                       >
                         <Controller
@@ -480,25 +558,65 @@ export function BookingForm({
                             <DatePicker
                               id={`fn-${index}-date`}
                               value={field.value}
+                              placeholder="To be decided"
                               onChange={field.onChange}
                               onBlur={field.onBlur}
                               invalid={!!fieldState.error}
                             />
                           )}
                         />
+                        <label className="text-ink-soft mt-2 flex items-center gap-2 text-sm">
+                          <Controller
+                            control={form.control}
+                            name={`functions.${index}.date_tentative`}
+                            render={({ field }) => (
+                              <Checkbox
+                                checked={field.value}
+                                disabled={!watchedFunctions[index]?.event_date}
+                                onCheckedChange={(v) => field.onChange(Boolean(v))}
+                              />
+                            )}
+                          />
+                          Date is tentative
+                        </label>
                       </Field>
                       <Field label="Starts" htmlFor={`fn-${index}-start`}>
-                        <Input
-                          id={`fn-${index}-start`}
-                          type="time"
-                          {...form.register(`functions.${index}.start_time`)}
+                        <Controller
+                          control={form.control}
+                          name={`functions.${index}.start_time`}
+                          render={({ field }) => (
+                            <TimePicker
+                              id={`fn-${index}-start`}
+                              aria-label="Start time"
+                              value={field.value}
+                              onChange={(v) => {
+                                field.onChange(v);
+                                // Check the pair straight away, so a wrong end time shows (or clears) now.
+                                if (form.getValues(`functions.${index}.end_time`))
+                                  void form.trigger(`functions.${index}.end_time`);
+                              }}
+                              onBlur={field.onBlur}
+                            />
+                          )}
                         />
                       </Field>
                       <Field label="Ends" htmlFor={`fn-${index}-end`} error={fnErrors?.end_time?.message}>
-                        <Input
-                          id={`fn-${index}-end`}
-                          type="time"
-                          {...form.register(`functions.${index}.end_time`)}
+                        <Controller
+                          control={form.control}
+                          name={`functions.${index}.end_time`}
+                          render={({ field, fieldState }) => (
+                            <TimePicker
+                              id={`fn-${index}-end`}
+                              aria-label="End time"
+                              value={field.value}
+                              onChange={(v) => {
+                                field.onChange(v);
+                                void form.trigger(`functions.${index}.end_time`);
+                              }}
+                              onBlur={field.onBlur}
+                              invalid={!!fieldState.error}
+                            />
+                          )}
                         />
                       </Field>
                     </div>
@@ -536,6 +654,14 @@ export function BookingForm({
                 );
               })}
             </ol>
+            {liveTwice ? (
+              <p
+                role="alert"
+                className="border-danger/30 bg-danger-subtle text-danger rounded-lg border px-3 py-2 text-sm"
+              >
+                {liveTwice}
+              </p>
+            ) : null}
             {fns.fields.length < 20 ? (
               <Button type="button" variant="outline" onClick={() => fns.append(emptyFunction())}>
                 <Plus className="size-4" aria-hidden /> Add function

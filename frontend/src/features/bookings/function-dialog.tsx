@@ -2,15 +2,17 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
 import { FieldError } from "@/components/shared/states";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DatePicker } from "@/components/shared/date-picker";
+import { TimePicker } from "@/components/shared/time-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,7 +28,8 @@ import { ClashList, PeoplePicker } from "./parts";
 const schema = z
   .object({
     name: z.string().trim().min(1, "Name the function").max(80),
-    event_date: z.string().min(1, "Pick a date"),
+    event_date: z.string(),
+    date_tentative: z.boolean(),
     start_time: z.string(),
     end_time: z.string(),
     venue: z.string().max(300),
@@ -61,6 +64,7 @@ function FunctionDialogBody({
     defaultValues: {
       name: fn?.name ?? "",
       event_date: fn?.event_date ?? "",
+      date_tentative: fn?.date_tentative ?? false,
       start_time: hhmm(fn?.start_time),
       end_time: hhmm(fn?.end_time),
       venue: fn?.venue ?? "",
@@ -71,12 +75,14 @@ function FunctionDialogBody({
     resolver: zodResolver(schema),
   });
   const draft = useFormDraft(`function:${orderId}:${fn?.id ?? "new"}`, form);
+  const watchedDate = useWatch({ control: form.control, name: "event_date" });
 
   async function save(values: Values, acknowledge: boolean) {
     setError(null);
     const body = {
       name: values.name,
-      event_date: values.event_date,
+      event_date: values.event_date || null,
+      date_tentative: Boolean(values.event_date) && values.date_tentative,
       start_time: values.start_time || null,
       end_time: values.end_time || null,
       venue: values.venue.trim() || null,
@@ -156,9 +162,7 @@ function FunctionDialogBody({
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
-            <Label required htmlFor="fd-date">
-              Date
-            </Label>
+            <Label htmlFor="fd-date">Date</Label>
             <Controller
               control={form.control}
               name={"event_date"}
@@ -166,6 +170,7 @@ function FunctionDialogBody({
                 <DatePicker
                   id="fd-date"
                   value={field.value}
+                  placeholder="To be decided"
                   onChange={field.onChange}
                   onBlur={field.onBlur}
                   invalid={!!fieldState.error}
@@ -173,14 +178,60 @@ function FunctionDialogBody({
               )}
             />
             <FieldError message={errors.event_date?.message} />
+            <label className="text-ink-soft mt-2 flex items-center gap-2 text-sm">
+              <Controller
+                control={form.control}
+                name="date_tentative"
+                render={({ field }) => (
+                  <Checkbox
+                    checked={field.value}
+                    disabled={!watchedDate}
+                    onCheckedChange={(v) => field.onChange(Boolean(v))}
+                  />
+                )}
+              />
+              Date is tentative
+            </label>
           </div>
           <div>
             <Label htmlFor="fd-start">Starts</Label>
-            <Input id="fd-start" type="time" {...form.register("start_time")} />
+            <Controller
+              control={form.control}
+              name="start_time"
+              render={({ field }) => (
+                <TimePicker
+                  id="fd-start"
+                  aria-label="Start time"
+                  value={field.value}
+                  onChange={(v) => {
+                    field.onChange(v);
+                    // Check the pair straight away, so a wrong end time shows (or clears) now.
+                    if (form.getValues("end_time")) void form.trigger("end_time");
+                  }}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
           </div>
           <div>
             <Label htmlFor="fd-end">Ends</Label>
-            <Input id="fd-end" type="time" {...form.register("end_time")} />
+            <Controller
+              control={form.control}
+              name="end_time"
+              render={({ field, fieldState }) => (
+                <TimePicker
+                  id="fd-end"
+                  aria-label="End time"
+                  value={field.value}
+                  onChange={(v) => {
+                    field.onChange(v);
+                    void form.trigger("end_time");
+                  }}
+                  onBlur={field.onBlur}
+                  invalid={!!fieldState.error}
+                />
+              )}
+            />
             <FieldError message={errors.end_time?.message} />
           </div>
         </div>

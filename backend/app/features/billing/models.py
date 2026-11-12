@@ -44,6 +44,13 @@ class BusinessProfile(UUIDPrimaryKey, Timestamps, Base):
     receipt_prefix: Mapped[str] = mapped_column(String(20), default="RCPT-")
     next_receipt_number: Mapped[int] = mapped_column(Integer, default=1)
     is_default: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    # GST used on automatic invoices when the booking has no itemised (made-in-app) quotation.
+    default_tax_mode: Mapped[str] = mapped_column(String(10), default="exclusive", server_default="exclusive")
+    default_gst_rate: Mapped[int] = mapped_column(SmallInteger, default=18, server_default="18")
+
+    __table_args__ = (
+        CheckConstraint("default_gst_rate IN (0, 5, 12, 18, 28)", name="default_gst_rate_allowed"),
+    )
 
 
 class TaxMode(StrEnum):
@@ -82,6 +89,12 @@ class Invoice(UUIDPrimaryKey, Timestamps, Base):
     igst_paise: Mapped[int] = mapped_column(BigInteger)
     total_paise: Mapped[int] = mapped_column(BigInteger)
     version: Mapped[int] = mapped_column(Integer, default=1)
+    # Created when the booking was marked booked and not edited by hand since: it is revised
+    # automatically when the booking total changes.
+    auto_managed: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    # The booking total this invoice was last made from; a different total now means the booking
+    # changed after invoicing.
+    source_total_paise: Mapped[int | None] = mapped_column(BigInteger)
 
     lines: Mapped[list[InvoiceLine]] = relationship(
         lazy="raise",

@@ -368,7 +368,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
           <span className="flex items-center gap-1">
             <Input
               aria-label="New folder name"
-              placeholder="New folder"
+              placeholder="e.g. Haldi"
               value={newFolder}
               className="w-40"
               onChange={(e) => setNewFolder(e.target.value)}

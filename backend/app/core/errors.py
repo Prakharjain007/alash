@@ -134,7 +134,9 @@ def install_error_handlers(app: FastAPI) -> None:
             }
             for err in exc.errors()
         ]
-        return error_response(request, 422, "validation_error", "Some fields are invalid.", details)
+        problems = [_explain(err) for err in exc.errors()[:3]]
+        message = "Check these: " + "; ".join(problems) + "." if problems else "Some fields are invalid."
+        return error_response(request, 422, "validation_error", message, details)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
@@ -152,3 +154,40 @@ def install_error_handlers(app: FastAPI) -> None:
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
         log.exception("unhandled_error", error_type=type(exc).__name__)
         return error_response(request, 500, "internal_error", "Something went wrong on our side.")
+
+
+def _rupees(paise: object) -> str:
+    whole = int(paise) // 100 if isinstance(paise, int | float) else 0
+    digits = str(whole)
+    if len(digits) > 3:  # Indian grouping: 2,50,000
+        head, tail = digits[:-3], digits[-3:]
+        groups: list[str] = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        digits = ",".join([head, *groups, tail]) if head else ",".join([*groups, tail])
+    return f"Rs. {digits}"
+
+
+def _explain(err: Any) -> str:
+    """One validation error in words a studio understands: which field, and what is wrong."""
+    path = [p for p in err.get("loc", ()) if p != "body"]
+    words: list[str] = []
+    for part in path:
+        if isinstance(part, int):
+            words.append(f"{part + 1}")
+        else:
+            words.append(str(part).removesuffix("_paise").replace("_", " "))
+    field = " ".join(words).strip().capitalize() or "A field"
+    msg = str(err.get("msg", "is not valid")).removeprefix("Value error, ")
+    ctx = err.get("ctx") or {}
+    name = str(path[-1]) if path else ""
+    if name.endswith("_paise") and err.get("type") in ("less_than_equal", "less_than") and "le" in ctx:
+        msg = f"can be at most {_rupees(ctx['le'])}"
+    elif name.endswith("_paise") and err.get("type") in ("greater_than_equal", "greater_than"):
+        msg = "can't be negative"
+    elif err.get("type") == "missing":
+        msg = "is required"
+    else:
+        msg = msg[0].lower() + msg[1:] if msg else msg
+    return f"{field} {msg}"

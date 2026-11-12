@@ -166,7 +166,9 @@ export function InvoiceForm({
         gst_rate: 18,
       },
     ]);
-    const fns = b.functions.map((f) => `${f.name} ${formatDate(f.event_date)}`).join(", ");
+    const fns = b.functions
+      .map((f) => `${f.name} ${f.event_date ? formatDate(f.event_date) : "(date to be decided)"}`)
+      .join(", ");
     if (!form.getValues("notes") && fns) form.setValue("notes", `Functions covered: ${fns}.`.slice(0, 500));
   }
 
@@ -646,6 +648,7 @@ export function InvoiceForm({
  */
 function LetterheadStateFix({ profile, states }: { profile: S["ProfileOut"]; states: S["StateOut"][] }) {
   const qc = useQueryClient();
+  const router = useRouter();
   const [code, setCode] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -655,24 +658,17 @@ function LetterheadStateFix({ profile, states }: { profile: S["ProfileOut"]; sta
       await call(
         api.PUT("/api/v1/billing/profiles/{profile_id}", {
           params: { path: { profile_id: profile.id } },
+          // Send the whole letterhead back so nothing else on it is reset.
           body: {
-            name: profile.name,
-            gstin: profile.gstin,
+            ...profile,
             state_code: code,
-            address: profile.address,
-            phone: profile.phone,
-            email: profile.email,
-            bank_details: profile.bank_details,
-            invoice_prefix: profile.invoice_prefix,
-            next_invoice_number: profile.next_invoice_number,
-            receipt_prefix: profile.receipt_prefix,
-            next_receipt_number: profile.next_receipt_number,
-            is_default: profile.is_default,
+            default_gst_rate: profile.default_gst_rate as S["ProfileIn"]["default_gst_rate"],
           },
         }),
       );
       await qc.invalidateQueries({ queryKey: billingKeys.profiles });
       toast.success(`State saved to the letterhead "${profile.name}"`);
+      router.refresh(); // the letterhead reminder reads this from the signed-in studio
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't save the state.");
     } finally {

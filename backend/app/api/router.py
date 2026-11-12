@@ -19,6 +19,7 @@ from app.features.growth.router import public_router as growth_public_router
 from app.features.growth.router import router as growth_router
 from app.features.media.router import router as media_router
 from app.features.notifications.router import router as notifications_router
+from app.features.packages.router import router as packages_router
 from app.features.privacy.router import router as privacy_router
 from app.features.storage_local.router import router as local_storage_router
 from app.features.studios.router import router as studios_router
@@ -41,6 +42,7 @@ def build_api_router(settings: Settings) -> APIRouter:
         clients_router,
         crew_router,
         bookings_router,
+        packages_router,
         billing_router,
         share_router,
         media_router,

@@ -1,7 +1,14 @@
 import { cn } from "@/lib/utils";
 import { formatShortDate } from "@/lib/format";
 
-export type Frame = { key: string; name: string; event_date: string; highlight?: boolean };
+export type Frame = {
+  key: string;
+  name: string;
+  /** Null while the date is to be decided. */
+  event_date: string | null;
+  tentative?: boolean;
+  highlight?: boolean;
+};
 
 /**
  * A wedding's functions as frames on a strip of film: the product's signature element.
@@ -26,13 +33,28 @@ export function FilmStrip({
       className={cn("film-strip", `film-strip--${size}`, className)}
     >
       {frames.map((frame) => {
+        if (!frame.event_date)
+          return (
+            <div
+              role="listitem"
+              key={frame.key}
+              className="film-frame"
+              aria-label={`${frame.name}, date to be decided`}
+            >
+              <span className="film-frame__date">
+                <span className="film-frame__day">TBD</span>
+              </span>
+              <span className="film-frame__meta">Date to be decided</span>
+              <span className="film-frame__name">{frame.name}</span>
+            </div>
+          );
         const date = formatShortDate(frame.event_date);
         return (
           <div
             role="listitem"
             key={frame.key}
             className={cn("film-frame", frame.highlight && "film-frame--next")}
-            aria-label={`${frame.name}, ${date.weekday} ${date.day} ${date.month} ${date.year}`}
+            aria-label={`${frame.name}, ${date.weekday} ${date.day} ${date.month} ${date.year}${frame.tentative ? ", tentative" : ""}`}
           >
             <span className="film-frame__date">
               <span className="film-frame__day">{date.day}</span>
@@ -40,6 +62,7 @@ export function FilmStrip({
             </span>
             <span className="film-frame__meta">
               {date.weekday} {date.year}
+              {frame.tentative ? ", tentative" : ""}
             </span>
             <span className="film-frame__name">{frame.name}</span>
           </div>

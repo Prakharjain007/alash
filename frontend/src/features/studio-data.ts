@@ -14,7 +14,7 @@ export type S = components["schemas"];
 
 export const keys = {
   studio: ["studio"] as const,
-  clients: (q: string, offset: number) => ["clients", q, offset] as const,
+  clients: (q: string, offset: number, stage?: string) => ["clients", q, offset, stage ?? "all"] as const,
   allClients: ["clients"] as const,
   crew: (inactive: boolean) => ["crew", inactive] as const,
   allCrew: ["crew"] as const,
@@ -40,11 +40,13 @@ export function useStudio() {
 
 // --- clients ------------------------------------------------------------------------------
 
-export function useClients(q: string, offset = 0, limit = 25) {
+export type ClientStage = "booked" | "query" | "cancelled" | "none";
+
+export function useClients(q: string, offset = 0, limit = 25, stage?: ClientStage) {
   return useQuery({
-    queryKey: keys.clients(q, offset),
+    queryKey: keys.clients(q, offset, stage),
     queryFn: () =>
-      call(api.GET("/api/v1/clients", { params: { query: { q: q || undefined, offset, limit } } })),
+      call(api.GET("/api/v1/clients", { params: { query: { q: q || undefined, offset, limit, stage } } })),
     placeholderData: keepPreviousData,
   });
 }

@@ -8,7 +8,7 @@ FINANCE_READ; client contact details need CLIENTS_READ.
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Protocol
 
 from sqlalchemy import func, or_, select
@@ -20,6 +20,7 @@ from app.core.pagination import Page, PageParams
 from app.core.permissions import Capability, Role
 from app.features.audit import service as audit
 from app.features.auth.models import User
+from app.features.billing import auto as billing_auto
 from app.features.billing import service as billing
 from app.features.billing.schemas import PaymentIn
 from app.features.bookings import schemas
@@ -54,7 +55,7 @@ _DETAIL_OPTIONS = (
 
 class _Slot(Protocol):
     @property
-    def event_date(self) -> date: ...
+    def event_date(self) -> date | None: ...
     @property
     def crew_ids(self) -> list[uuid.UUID]: ...
     @property
@@ -89,7 +90,8 @@ async def find_clashes(
     exclude_function_ids: Iterable[uuid.UUID] = (),
 ) -> list[schemas.Clash]:
     """Other active bookings on the same dates, and crew or staff double-booked on those dates."""
-    dates = {slot.event_date for slot, _ in slots}
+    # Functions whose date is still to be decided can't clash with anything.
+    dates = {slot.event_date for slot, _ in slots if slot.event_date}
     if not dates:
         return []
     query = (
@@ -97,6 +99,7 @@ async def find_clashes(
             EventFunction.id,
             EventFunction.name,
             EventFunction.event_date,
+            EventFunction.date_tentative,
             Order.id.label("order_id"),
             Order.title,
             Order.status,
@@ -135,14 +138,15 @@ async def find_clashes(
 
     clashes: list[schemas.Clash] = []
     for slot, name in slots:
-        for other in (o for o in others if o.event_date == slot.event_date):
+        pencilled = bool(getattr(slot, "date_tentative", False))
+        for other in (o for o in others if slot.event_date and o.event_date == slot.event_date):
             base = {
                 "event_date": slot.event_date,
                 "function_name": name,
                 "other_order_id": other.order_id,
                 "other_order_title": other.title,
                 "other_function_name": other.name,
-                "tentative": other.status == OrderStatus.QUOTED,
+                "tentative": pencilled or other.date_tentative or other.status == OrderStatus.QUOTED,
             }
             clashes.append(schemas.Clash(type="date", **base))
             for crew_id in slot.crew_ids:
@@ -231,11 +235,23 @@ async def _validate_people(
             raise UnprocessableError("Some team members weren't found.", code="invalid_staff")
 
 
+async def _own_package(
+    db: AsyncSession, ctx: StudioContext, package_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """A package id from the client must be one of this studio's packages."""
+    if package_id is None:
+        return None
+    from app.features.packages.service import get_package
+
+    return (await get_package(db, ctx, package_id)).id
+
+
 def _new_function(ctx: StudioContext, data: schemas.FunctionIn, position: int) -> EventFunction:
     fn = EventFunction(
         studio_id=ctx.studio_id,
         name=data.name,
         event_date=data.event_date,
+        date_tentative=data.date_tentative and data.event_date is not None,
         start_time=data.start_time,
         end_time=data.end_time,
         venue=data.venue,
@@ -264,6 +280,7 @@ def _to_out(
             id=f.id,
             name=f.name,
             event_date=f.event_date,
+            date_tentative=f.date_tentative,
             start_time=f.start_time,
             end_time=f.end_time,
             venue=f.venue,
@@ -300,6 +317,8 @@ def _to_out(
         ),
         package_name=order.package_name,
         couple_phone=order.couple_phone if contact_details else None,
+        couple_phone_2=order.couple_phone_2 if contact_details else None,
+        package_id=order.package_id,
         total_amount_paise=order.total_amount_paise if finance else None,
         paid_paise=paid_paise if finance else None,
         balance_paise=order.total_amount_paise - paid_paise if finance else None,
@@ -442,27 +461,44 @@ async def list_orders(
 # --- write -----------------------------------------------------------------------------------
 
 
-async def _no_crew_twice_on_a_day(
-    db: AsyncSession, slots: Iterable[tuple[date, str, Iterable[uuid.UUID]]]
-) -> None:
-    """Within one booking, a crew member can't be on two functions on the same date (owner rule)."""
-    seen: dict[tuple[date, uuid.UUID], tuple[int, str]] = {}
-    for index, (day, name, crew) in enumerate(slots):
-        for crew_id in set(crew):
-            first_index, first = seen.setdefault((day, crew_id), (index, name))
-            if first_index != index:
-                member = await db.get(CrewMember, crew_id)
+_Slot4 = tuple[date | None, time | None, time | None, str, Iterable[uuid.UUID]]
+
+
+def _overlaps(a_start: time | None, a_end: time | None, b_start: time | None, b_end: time | None) -> bool:
+    """Two functions on one day overlap only when their times say so; without times they don't."""
+    if a_start is None or b_start is None:
+        return False
+    if a_start == b_start:
+        return True
+    if a_end is None or b_end is None:
+        return False
+    return a_start < b_end and b_start < a_end
+
+
+async def _no_crew_in_two_places(db: AsyncSession, slots: Iterable[_Slot4]) -> None:
+    """Within one booking, a crew member can cover several functions on one day (Haldi in the
+    morning, Mehendi in the evening), but not two whose times overlap."""
+    listed = list(slots)
+    for i, (day, start, end, name, crew) in enumerate(listed):
+        if day is None:
+            continue
+        for other_day, o_start, o_end, other_name, other_crew in listed[:i]:
+            if other_day != day or not _overlaps(start, end, o_start, o_end):
+                continue
+            shared = set(crew) & set(other_crew)
+            if shared:
+                member = await db.get(CrewMember, next(iter(shared)))
                 who = member.name if member else "A crew member"
                 raise UnprocessableError(
-                    f"{who} is already on {first} on {day:%d %b %Y}. "
-                    "One crew member can't cover two functions of the same booking on one day.",
+                    f"{who} is on {other_name} at the same time as {name} on {day:%d %b %Y}. "
+                    "Change a time or the crew.",
                     code="crew_double_booked",
                 )
 
 
 async def _other_function_slots(
     db: AsyncSession, order_id: uuid.UUID, except_id: uuid.UUID | None = None
-) -> list[tuple[date, str, list[uuid.UUID]]]:
+) -> list[_Slot4]:
     query = (
         select(EventFunction)
         .where(EventFunction.order_id == order_id)
@@ -471,7 +507,7 @@ async def _other_function_slots(
     if except_id:
         query = query.where(EventFunction.id != except_id)
     return [
-        (f.event_date, f.name, [link.crew_member_id for link in f.crew_links])
+        (f.event_date, f.start_time, f.end_time, f.name, [link.crew_member_id for link in f.crew_links])
         for f in (await db.scalars(query)).all()
     ]
 
@@ -485,7 +521,9 @@ async def create_order(db: AsyncSession, ctx: StudioContext, data: schemas.Order
         {c for f in data.functions for c in f.crew_ids},
         {s for f in data.functions for s in f.staff_ids},
     )
-    await _no_crew_twice_on_a_day(db, [(f.event_date, f.name, f.crew_ids) for f in data.functions])
+    await _no_crew_in_two_places(
+        db, [(f.event_date, f.start_time, f.end_time, f.name, f.crew_ids) for f in data.functions]
+    )
     clashes = await find_clashes(db, ctx.studio_id, [(f, f.name) for f in data.functions])
     _raise_if_unacknowledged(clashes, data.acknowledge_clashes)
     order = Order(
@@ -494,6 +532,8 @@ async def create_order(db: AsyncSession, ctx: StudioContext, data: schemas.Order
         title=data.title,
         package_name=data.package_name,
         couple_phone=data.couple_phone,
+        couple_phone_2=data.couple_phone_2,
+        package_id=await _own_package(db, ctx, data.package_id),
         total_amount_paise=data.total_amount_paise,
         notes=data.notes,
         status=data.status,
@@ -520,6 +560,8 @@ async def create_order(db: AsyncSession, ctx: StudioContext, data: schemas.Order
             ),
             commit=False,
         )
+    if order.status == OrderStatus.CONFIRMED:
+        await billing_auto.on_order_booked(db, ctx, order)
     audit.record(
         db,
         "booking.created",
@@ -547,6 +589,7 @@ async def update_order(
     db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, data: schemas.OrderUpdate
 ) -> schemas.OrderOut:
     order = await _order_for_write(db, ctx, order_id)
+    old_total, old_status = order.total_amount_paise, order.status
     changes = data.model_dump(exclude_unset=True)
     if changes.get("client_id"):
         await _validate_client(db, ctx, changes["client_id"])
@@ -559,6 +602,8 @@ async def update_order(
         ):
             continue
         setattr(order, field, value)
+    if changes.get("package_id"):
+        order.package_id = await _own_package(db, ctx, uuid.UUID(str(changes["package_id"])))
     if "couple_phone" in changes:
         # Keep the couple's album link pointing at the right WhatsApp number.
         from app.features.gallery.models import Gallery, Selector
@@ -571,6 +616,16 @@ async def update_order(
         if primary is not None:
             client = await db.get_one(Client, order.client_id)
             primary.phone = order.couple_phone or client.phone
+    if order.status != old_status and order.status in CLOSED_STATUSES:
+        await billing_auto.on_order_cancelled(db, ctx, order)
+    elif (
+        order.status != old_status
+        and old_status == OrderStatus.QUOTED
+        and order.status == OrderStatus.CONFIRMED
+    ):
+        await billing_auto.on_order_booked(db, ctx, order)
+    elif order.total_amount_paise != old_total and order.status not in CLOSED_STATUSES:
+        await billing_auto.on_order_total_changed(db, ctx, order)
     action = {
         OrderStatus.CANCELLED: "booking.cancelled",
         OrderStatus.DECLINED: "booking.declined",
@@ -593,8 +648,12 @@ async def add_function(
 ) -> schemas.OrderOut:
     order = await _order_for_write(db, ctx, order_id)
     await _validate_people(db, ctx, set(data.crew_ids), set(data.staff_ids))
-    await _no_crew_twice_on_a_day(
-        db, [*await _other_function_slots(db, order.id), (data.event_date, data.name, data.crew_ids)]
+    await _no_crew_in_two_places(
+        db,
+        [
+            *await _other_function_slots(db, order.id),
+            (data.event_date, data.start_time, data.end_time, data.name, data.crew_ids),
+        ],
     )
     clashes = await find_clashes(db, ctx.studio_id, [(data, data.name)], exclude_order_id=order.id)
     _raise_if_unacknowledged(clashes, data.acknowledge_clashes)
@@ -645,27 +704,34 @@ async def update_function(
         else [link.membership_id for link in fn.staff_links]
     )
     await _validate_people(db, ctx, set(data.crew_ids or []), set(data.staff_ids or []))
-    new_date = changes.get("event_date") or fn.event_date
+    new_date = changes.get("event_date", fn.event_date)
+    pencilled = changes.get("date_tentative")
+    if pencilled is None:
+        pencilled = fn.date_tentative
     start = changes.get("start_time", fn.start_time)
     end = changes.get("end_time", fn.end_time)
     if start and end and end <= start:
         raise UnprocessableError("End time must be after start time.", code="invalid_time_range")
-    await _no_crew_twice_on_a_day(
+    await _no_crew_in_two_places(
         db,
         [
             *await _other_function_slots(db, order.id, except_id=fn.id),
-            (new_date, changes.get("name") or fn.name, crew_ids),
+            (new_date, start, end, changes.get("name") or fn.name, crew_ids),
         ],
     )
-    slot = schemas.AvailabilityItem(event_date=new_date, crew_ids=crew_ids, staff_ids=staff_ids)
+    slot = schemas.AvailabilityItem(
+        event_date=new_date, date_tentative=pencilled, crew_ids=crew_ids, staff_ids=staff_ids
+    )
     clashes = await find_clashes(
         db, ctx.studio_id, [(slot, changes.get("name") or fn.name)], exclude_order_id=order.id
     )
     _raise_if_unacknowledged(clashes, data.acknowledge_clashes)
     for field, value in changes.items():
-        if value is None and field in ("name", "event_date"):
+        if value is None and field in ("name", "date_tentative"):
             continue
         setattr(fn, field, value)
+    if fn.event_date is None:
+        fn.date_tentative = False  # nothing to pencil in
     if data.crew_ids is not None:
         keep = set(crew_ids)
         fn.crew_links = [link for link in fn.crew_links if link.crew_member_id in keep] + [
@@ -796,7 +862,7 @@ async def calendar(
             venue=fn.venue,
             crew=crew[fn.id],
             staff=staff[fn.id],
-            tentative=status == OrderStatus.QUOTED,
+            tentative=status == OrderStatus.QUOTED or fn.date_tentative,
         )
         for fn, title, client_name, status in rows
     ]
@@ -808,6 +874,7 @@ async def calendar(
 class _FunctionSlot:
     def __init__(self, fn: EventFunction) -> None:
         self.event_date = fn.event_date
+        self.date_tentative = fn.date_tentative
         self.crew_ids = [link.crew_member_id for link in fn.crew_links]
         self.staff_ids = [link.membership_id for link in fn.staff_links]
 
@@ -853,6 +920,7 @@ async def confirm_order(
     accepted = (
         await documents.accept_for_order(db, ctx, order.id) if ctx.can(Capability.BILLING_MANAGE) else None
     )
+    await billing_auto.on_order_booked(db, ctx, order)
     audit.record(
         db,
         "booking.confirmed",

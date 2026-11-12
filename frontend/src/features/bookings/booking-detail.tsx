@@ -34,6 +34,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { useCan } from "@/features/auth/me-context";
 import { BookingMoney } from "@/features/billing/booking-money";
 import { BookingQuotation } from "@/features/billing/booking-quotation";
@@ -54,7 +55,14 @@ import { StatusBadge } from "./parts";
 type Tab = "functions" | "quotation" | "photos" | "gallery" | "insights" | "money";
 
 function crewMessage(booking: S["OrderOut"], fn: S["FunctionOut"]): string {
-  const when = [formatDate(fn.event_date), formatTime(fn.start_time)].filter(Boolean).join(", ");
+  const when = [
+    fn.event_date
+      ? formatDate(fn.event_date) + (fn.date_tentative ? " (tentative)" : "")
+      : "Date to be decided",
+    formatTime(fn.start_time),
+  ]
+    .filter(Boolean)
+    .join(", ");
   const lines = [`${booking.title}: ${fn.name}`, when, fn.venue ? `Venue: ${fn.venue}` : ""];
   const poc = booking.contacts[0];
   if (poc) lines.push(`Contact: ${poc.name}${poc.relation ? ` (${poc.relation})` : ""} ${poc.phone}`);
@@ -80,7 +88,14 @@ function FunctionRow({
   return (
     <li className="grid gap-x-6 gap-y-3 px-5 py-4 sm:grid-cols-[9rem_1fr_auto] sm:px-6">
       <div>
-        <p className="font-display text-ink text-2xl leading-7 font-semibold">{formatDate(fn.event_date)}</p>
+        {fn.event_date ? (
+          <p className="font-display text-ink text-2xl leading-7 font-semibold">
+            {formatDate(fn.event_date)}
+          </p>
+        ) : (
+          <p className="text-warning text-base leading-7 font-semibold">Date to be decided</p>
+        )}
+        {fn.date_tentative ? <Badge variant="warning">Tentative</Badge> : null}
         <p className="text-ink-soft text-sm">{time || "Time not set"}</p>
       </div>
       <div className="min-w-0 space-y-1">
@@ -170,7 +185,7 @@ export function BookingDetail({ id }: { id: string }) {
   const booking = query.data;
   const writable = can("bookings.write");
   const today = toIsoDate(new Date());
-  const nextUp = booking.functions.find((f) => f.event_date >= today)?.id;
+  const nextUp = booking.functions.find((f) => f.event_date && f.event_date >= today)?.id;
   const hasMoney = booking.total_amount_paise !== null;
 
   const base = `/bookings/${id}`;
@@ -313,6 +328,7 @@ export function BookingDetail({ id }: { id: string }) {
             key: f.id,
             name: f.name,
             event_date: f.event_date,
+            tentative: f.date_tentative,
             highlight: f.id === nextUp,
           }))}
         />
@@ -346,6 +362,7 @@ export function BookingDetail({ id }: { id: string }) {
 
       <div className="space-y-8">
         <SubNav
+          prominent
           label="Booking sections"
           items={tabs.map(({ href, label, match }) => ({ href, label, match }))}
         />
@@ -467,6 +484,7 @@ export function BookingDetail({ id }: { id: string }) {
               view="gallery"
               orderId={booking.id}
               clientPhone={booking.client.phone}
+              secondPhone={booking.couple_phone_2}
               focus={galleryStep}
             />
           </section>

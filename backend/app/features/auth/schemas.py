@@ -91,6 +91,9 @@ class ActiveStudioOut(BaseModel):
     role: Role
     capabilities: list[str]
     onboarding_completed: bool
+    letterhead_ready: bool = Field(
+        description="A letterhead with its state is set up, so invoices and quotations print properly",
+    )
 
 
 class MeOut(BaseModel):

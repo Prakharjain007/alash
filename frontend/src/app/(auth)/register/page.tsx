@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -17,12 +18,15 @@ import { cn } from "@/lib/utils";
 
 const schema = z.object({
   full_name: z.string().trim().min(1, "Enter your name").max(120),
+  studio_name: z.string().trim().max(120),
   email: z.email("Enter a valid email address"),
   password: z.string().min(10, "Use at least 10 characters").max(128),
 });
 
 function RegisterForm() {
   const done = useAfterSignIn();
+  // People joining from a team invitation belong to that studio; they don't start one.
+  const invited = (useSearchParams().get("next") ?? "").startsWith("/invite");
   const [error, setError] = useState<string | null>(null);
   const form = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema) });
   const errors = form.formState.errors;
@@ -30,7 +34,18 @@ function RegisterForm() {
   const onSubmit = form.handleSubmit(async (values) => {
     setError(null);
     try {
-      done(await call(api.POST("/api/v1/auth/register", { body: values })));
+      const { studio_name, ...account } = values;
+      if (!invited && studio_name.length < 2)
+        return form.setError("studio_name", { message: "Enter your studio's name" });
+      const me = await call(api.POST("/api/v1/auth/register", { body: account }));
+      // The studio is made straight away, so setup starts at the logo.
+      if (!invited)
+        try {
+          await call(api.POST("/api/v1/studios", { body: { name: studio_name } }));
+        } catch {
+          // Setup asks for the name again if this didn't go through.
+        }
+      done(me);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't create your account.");
     }
@@ -74,6 +89,25 @@ function RegisterForm() {
             {...form.register("full_name")}
           />
         </Field>
+        {invited ? null : (
+          <Field
+            label="Studio name"
+            required
+            htmlFor="studio_name"
+            hint="Clients see it on galleries, quotations and invoices."
+            error={errors.studio_name?.message}
+          >
+            <Input
+              id="studio_name"
+              autoComplete="organization"
+              placeholder="e.g. Lens & Light Studio"
+              className="h-10"
+              aria-invalid={Boolean(errors.studio_name)}
+              aria-describedby={errors.studio_name ? "studio_name-error" : "studio_name-hint"}
+              {...form.register("studio_name")}
+            />
+          </Field>
+        )}
         <Field label="Email" required htmlFor="email" error={errors.email?.message}>
           <Input
             id="email"

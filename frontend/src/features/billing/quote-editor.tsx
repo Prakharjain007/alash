@@ -26,7 +26,7 @@ import { amountToPercent, percentToAmount, quoteProblems, quoteTotals, type TaxM
 
 // --- the draft the studio edits (rupee strings; converted to paise when saved) -----------------
 
-type Counted = { key: number; count: number; name: string };
+export type Counted = { key: number; count: number; name: string };
 type Program = {
   key: number;
   function_id: string | null;
@@ -95,7 +95,7 @@ function uniqueAddOns(rows: AddOn[]): AddOn[] {
 }
 
 let nextKey = 1;
-const key = () => nextKey++;
+export const key = () => nextKey++;
 
 function fromContent(c: S["QuoteContent"]): Draft {
   return {
@@ -340,13 +340,14 @@ type SaveState =
   { kind: "saved"; at: Date } | { kind: "saving" } | { kind: "pending" } | { kind: "error"; message: string };
 
 /** A reorderable list of counted items (deliverables, complimentary items): drag, arrows, +/- and remove. */
-function CountedList({
+export function CountedList({
   rows,
   onChange,
   listLabel,
   itemLabel,
   noun,
   addLabel,
+  options = QUOTE_DELIVERABLES,
 }: {
   rows: Counted[];
   onChange: (rows: Counted[]) => void;
@@ -354,6 +355,7 @@ function CountedList({
   itemLabel: string;
   noun: string;
   addLabel: string;
+  options?: readonly string[];
 }) {
   const dragFrom = useRef<number | null>(null);
   const move = (from: number, to: number) => {
@@ -392,7 +394,7 @@ function CountedList({
                 id={`qm-cl${d.key}`}
                 value={d.name}
                 onChange={(name) => onChange(rows.map((x) => (x.key === d.key ? { ...x, name } : x)))}
-                options={QUOTE_DELIVERABLES}
+                options={options}
                 placeholder={`Choose a ${noun}`}
                 otherLabel="Something else…"
                 otherPlaceholder="e.g. Teaser (approx. 1 min)"
@@ -583,7 +585,7 @@ export function QuoteMaker({
               >
                 <Input
                   aria-label="Name this version"
-                  placeholder="Name it, e.g. Before discount"
+                  placeholder="e.g. Before discount"
                   className="w-56"
                   maxLength={300}
                   autoFocus
@@ -940,7 +942,7 @@ export function QuoteMaker({
                   <Input
                     id="qm-dpct"
                     inputMode="decimal"
-                    placeholder="0"
+                    placeholder="e.g. 10"
                     value={draft.discountPercent}
                     onChange={(e) => {
                       const v = e.target.value;
@@ -959,7 +961,7 @@ export function QuoteMaker({
                   <Input
                     id="qm-damt"
                     inputMode="decimal"
-                    placeholder="0"
+                    placeholder="e.g. 25000"
                     value={draft.discountAmount}
                     onChange={(e) => {
                       const v = e.target.value;
@@ -1049,13 +1051,13 @@ export function QuoteMaker({
                           <Input
                             aria-label={`${name} price in rupees`}
                             inputMode="decimal"
-                            placeholder="Price (₹)"
+                            placeholder="e.g. 10000"
                             value={a.price}
                             onChange={(e) => patch({ price: e.target.value })}
                           />
                           <Input
                             aria-label={`${name} per`}
-                            placeholder="Per, e.g. sheet"
+                            placeholder="e.g. per sheet"
                             value={a.unit}
                             onChange={(e) => patch({ unit: e.target.value })}
                           />

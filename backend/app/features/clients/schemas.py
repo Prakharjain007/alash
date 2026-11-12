@@ -41,3 +41,7 @@ class ClientOut(BaseModel):
     address: str | None
     notes: str | None
     created_at: datetime
+    # Bookings by stage (filled in on the client list): booked = confirmed or completed.
+    booked: int = 0
+    queries: int = 0
+    closed: int = 0

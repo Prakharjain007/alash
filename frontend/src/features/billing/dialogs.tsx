@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { useRouter } from "next/navigation";
 
 import { FileDrop } from "@/components/shared/file-drop";
 import { Field } from "@/components/shared/form-layout";
@@ -648,11 +649,16 @@ const profileSchema = z.object({
   receipt_prefix: z.string().regex(/^[A-Za-z0-9/\-_.]{0,20}$/, "Letters, numbers and / - _ . only"),
   next_receipt_number: z.coerce.number().int().min(1),
   is_default: z.boolean(),
+  default_tax_mode: z.enum(["exclusive", "inclusive", "none"]),
+  default_gst_rate: z.coerce
+    .number()
+    .pipe(z.union([z.literal(0), z.literal(5), z.literal(12), z.literal(18), z.literal(28)])),
 });
 type ProfileValues = z.input<typeof profileSchema>;
 
 function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOut"] }) {
   const qc = useQueryClient();
+  const router = useRouter();
   const states = useStates();
   const [error, setError] = useState<string | null>(null);
   const form = useForm<ProfileValues, unknown, z.output<typeof profileSchema>>({
@@ -672,10 +678,13 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
       receipt_prefix: profile?.receipt_prefix ?? "RCPT-",
       next_receipt_number: profile?.next_receipt_number ?? 1,
       is_default: profile?.is_default ?? false,
+      default_tax_mode: profile?.default_tax_mode ?? "none",
+      default_gst_rate: profile?.default_gst_rate ?? 18,
     },
   });
   const draft = useFormDraft(`profile:${profile?.id ?? "new"}`, form);
   const isDefault = useWatch({ control: form.control, name: "is_default" });
+  const defaultTaxMode = useWatch({ control: form.control, name: "default_tax_mode" });
   const onSubmit = form.handleSubmit(async (v) => {
     setError(null);
     const body: S["ProfileIn"] = {
@@ -688,6 +697,9 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
       bank_details: v.bank_details.trim() || null,
       quote_payment_terms: v.quote_payment_terms.trim() || null,
       quote_terms: v.quote_terms.trim() || null,
+      default_gst_rate: v.default_gst_rate as S["ProfileIn"]["default_gst_rate"],
+      // A new letterhead left on the default lets the server choose: GST with a GSTIN, else none.
+      default_tax_mode: profile || form.formState.dirtyFields.default_tax_mode ? v.default_tax_mode : null,
     };
     try {
       if (profile) {
@@ -701,7 +713,7 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
         await call(api.POST("/api/v1/billing/profiles", { body }));
       }
       await qc.invalidateQueries({ queryKey: billingKeys.profiles });
-      toast.success("Letterhead saved");
+      router.refresh(); // the letterhead reminder reads this from the signed-in studio
       draft.saved();
       onOpenChange(false);
     } catch (e) {
@@ -771,6 +783,32 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
         >
           <Textarea id="pf-terms" rows={6} {...form.register("quote_terms")} />
         </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label="GST on automatic invoices"
+            htmlFor="pf-default-tax"
+            hint="Used when a booking has no itemised quotation."
+          >
+            <NativeSelect id="pf-default-tax" {...form.register("default_tax_mode")}>
+              <option value="exclusive">Add GST to the booking total</option>
+              <option value="inclusive">Booking total includes GST</option>
+              <option value="none">No GST</option>
+            </NativeSelect>
+          </Field>
+          <Field label="GST rate" htmlFor="pf-default-rate">
+            <NativeSelect
+              id="pf-default-rate"
+              disabled={defaultTaxMode === "none"}
+              {...form.register("default_gst_rate")}
+            >
+              {[0, 5, 12, 18, 28].map((r) => (
+                <option key={r} value={r}>
+                  {r}%
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        </div>
         <div className="grid gap-4 sm:grid-cols-4">
           <Field label="Invoice prefix" htmlFor="pf-inv-prefix" error={errors.invoice_prefix?.message}>
             <Input id="pf-inv-prefix" {...form.register("invoice_prefix")} />
@@ -790,7 +828,7 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
           Use by default for quotations, invoices and receipts
         </label>
       </form>
-      <DialogFooter>
+      <DialogFooter className="bg-surface sticky bottom-0 z-10">
         <Button
           type="button"
           variant="outline"

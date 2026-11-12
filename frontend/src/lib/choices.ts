@@ -59,17 +59,6 @@ export const CONTACT_RELATIONS = [
   "Wedding planner",
 ] as const;
 
-/** Common package names; studios usually price their own. */
-export const PACKAGE_NAMES = [
-  "Custom",
-  "Basic",
-  "Silver",
-  "Gold",
-  "Platinum",
-  "Premium",
-  "Destination",
-] as const;
-
 /** What a program can include (quotation maker: "1 - Candid Photographer"). */
 export const QUOTE_SERVICES = [
   "Traditional Photographer",

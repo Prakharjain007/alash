@@ -175,7 +175,7 @@ export function EnquireButton({
               <Textarea
                 id="enq-msg"
                 rows={3}
-                placeholder="Date, city and the kind of event"
+                placeholder="e.g. 14 Feb, Indore, a wedding with 3 functions"
                 {...form.register("message")}
               />
             </div>

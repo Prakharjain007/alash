@@ -1,4 +1,5 @@
 import uuid
+from typing import Literal
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,11 +18,27 @@ def _escape_like(term: str) -> str:
     return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+Stage = Literal["booked", "query", "cancelled", "none"]
+_STAGES: dict[str, tuple[str, ...]] = {
+    "booked": ("confirmed", "completed"),
+    "query": ("quoted",),
+    "cancelled": ("cancelled", "declined"),
+}
+
+
 async def list_clients(
-    db: AsyncSession, ctx: StudioContext, page: PageParams, q: str | None
+    db: AsyncSession, ctx: StudioContext, page: PageParams, q: str | None, stage: Stage | None = None
 ) -> Page[schemas.ClientOut]:
     ctx.require(Capability.CLIENTS_READ)
+    from app.features.bookings.models import Order
+
     query = select(Client).where(Client.studio_id == ctx.studio_id)
+    if stage == "none":
+        query = query.where(~select(Order.id).where(Order.client_id == Client.id).exists())
+    elif stage:
+        query = query.where(
+            select(Order.id).where(Order.client_id == Client.id, Order.status.in_(_STAGES[stage])).exists()
+        )
     if q:
         pattern = f"%{_escape_like(q.strip())}%"
         query = query.where(
@@ -33,8 +50,22 @@ async def list_clients(
         )
     total = await db.scalar(select(func.count()).select_from(query.subquery()))
     rows = await db.scalars(query.order_by(Client.full_name, Client.id).limit(page.limit).offset(page.offset))
+    clients = list(rows)
+    counts: dict[uuid.UUID, dict[str, int]] = {}
+    if clients:
+        found = await db.execute(
+            select(Order.client_id, Order.status, func.count())
+            .where(Order.client_id.in_([c.id for c in clients]))
+            .group_by(Order.client_id, Order.status)
+        )
+        for client_id, status, n in found:
+            bucket = next((k for k, v in _STAGES.items() if status in v), None)
+            if bucket:
+                key = {"booked": "booked", "query": "queries", "cancelled": "closed"}[bucket]
+                counts.setdefault(client_id, {}).setdefault(key, 0)
+                counts[client_id][key] += n
     return Page(
-        items=[schemas.ClientOut.model_validate(c) for c in rows],
+        items=[schemas.ClientOut.model_validate(c).model_copy(update=counts.get(c.id, {})) for c in clients],
         total=total or 0,
         limit=page.limit,
         offset=page.offset,

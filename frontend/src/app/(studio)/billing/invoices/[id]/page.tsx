@@ -1,6 +1,14 @@
 "use client";
 
-import { Banknote, CircleCheck, History, Hourglass, IndianRupee, ListOrdered } from "lucide-react";
+import {
+  AlertTriangle,
+  Banknote,
+  CircleCheck,
+  History,
+  Hourglass,
+  IndianRupee,
+  ListOrdered,
+} from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
 import { toast } from "sonner";
@@ -90,6 +98,9 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
             <span>{inv.client_name}</span>
             <span>{formatDate(inv.issue_date)}</span>
             {inv.version > 1 ? <span>Version {inv.version}</span> : null}
+            {inv.auto_managed && inv.status === "issued" ? (
+              <Badge variant="neutral">Made automatically</Badge>
+            ) : null}
           </>
         }
         actions={
@@ -121,6 +132,22 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
           </>
         }
       />
+
+      {inv.booking_changed ? (
+        <div
+          role="status"
+          className="border-warning/30 bg-warning-subtle mb-6 rounded-lg border px-4 py-3 text-sm"
+        >
+          <p className="text-warning flex items-center gap-1.5 font-medium">
+            <AlertTriangle className="size-4" aria-hidden />
+            The booking total changed after this invoice was made
+          </p>
+          <p className="text-ink mt-1">
+            This invoice was edited by hand, so it isn&apos;t updated by itself. Revise it if the client
+            should be billed the new total.
+          </p>
+        </div>
+      ) : null}
 
       <StatGroup>
         <Stat featured icon={IndianRupee} label="Total" value={formatPaise(inv.total_paise)} />

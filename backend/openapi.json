@@ -77,6 +77,11 @@
             "title": "Id",
             "type": "string"
           },
+          "letterhead_ready": {
+            "description": "A letterhead with its state is set up, so invoices and quotations print properly",
+            "title": "Letterhead Ready",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -94,7 +99,8 @@
           "name",
           "role",
           "capabilities",
-          "onboarding_completed"
+          "onboarding_completed",
+          "letterhead_ready"
         ],
         "title": "ActiveStudioOut",
         "type": "object"
@@ -270,10 +276,22 @@
             "title": "Crew Ids",
             "type": "array"
           },
+          "date_tentative": {
+            "default": false,
+            "title": "Date Tentative",
+            "type": "boolean"
+          },
           "event_date": {
-            "format": "date",
-            "title": "Event Date",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Date"
           },
           "function_id": {
             "anyOf": [
@@ -310,9 +328,6 @@
             "type": "array"
           }
         },
-        "required": [
-          "event_date"
-        ],
         "title": "AvailabilityItem",
         "type": "object"
       },
@@ -330,6 +345,20 @@
           "clashes"
         ],
         "title": "AvailabilityOut",
+        "type": "object"
+      },
+      "BillingSettings": {
+        "properties": {
+          "auto_invoice_on_booking": {
+            "description": "Marking a booking as booked creates its invoice, which follows the booking total and collects its payments",
+            "title": "Auto Invoice On Booking",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "auto_invoice_on_booking"
+        ],
+        "title": "BillingSettings",
         "type": "object"
       },
       "Body_guest_match": {
@@ -704,6 +733,11 @@
             ],
             "title": "Address"
           },
+          "booked": {
+            "default": 0,
+            "title": "Booked",
+            "type": "integer"
+          },
           "city": {
             "anyOf": [
               {
@@ -714,6 +748,11 @@
               }
             ],
             "title": "City"
+          },
+          "closed": {
+            "default": 0,
+            "title": "Closed",
+            "type": "integer"
           },
           "created_at": {
             "format": "date-time",
@@ -761,6 +800,11 @@
               }
             ],
             "title": "Phone"
+          },
+          "queries": {
+            "default": 0,
+            "title": "Queries",
+            "type": "integer"
           }
         },
         "required": [
@@ -2102,6 +2146,12 @@
             "title": "Crew Ids",
             "type": "array"
           },
+          "date_tentative": {
+            "default": false,
+            "description": "The date is pencilled in, not fixed",
+            "title": "Date Tentative",
+            "type": "boolean"
+          },
           "end_time": {
             "anyOf": [
               {
@@ -2115,9 +2165,17 @@
             "title": "End Time"
           },
           "event_date": {
-            "format": "date",
-            "title": "Event Date",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Leave empty while the date is to be decided",
+            "title": "Event Date"
           },
           "name": {
             "maxLength": 80,
@@ -2173,8 +2231,7 @@
           }
         },
         "required": [
-          "name",
-          "event_date"
+          "name"
         ],
         "title": "FunctionCreate",
         "type": "object"
@@ -2190,6 +2247,12 @@
             "title": "Crew Ids",
             "type": "array"
           },
+          "date_tentative": {
+            "default": false,
+            "description": "The date is pencilled in, not fixed",
+            "title": "Date Tentative",
+            "type": "boolean"
+          },
           "end_time": {
             "anyOf": [
               {
@@ -2203,9 +2266,17 @@
             "title": "End Time"
           },
           "event_date": {
-            "format": "date",
-            "title": "Event Date",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Leave empty while the date is to be decided",
+            "title": "Event Date"
           },
           "name": {
             "maxLength": 80,
@@ -2261,8 +2332,7 @@
           }
         },
         "required": [
-          "name",
-          "event_date"
+          "name"
         ],
         "title": "FunctionIn",
         "type": "object"
@@ -2275,6 +2345,10 @@
             },
             "title": "Crew",
             "type": "array"
+          },
+          "date_tentative": {
+            "title": "Date Tentative",
+            "type": "boolean"
           },
           "end_time": {
             "anyOf": [
@@ -2289,9 +2363,16 @@
             "title": "End Time"
           },
           "event_date": {
-            "format": "date",
-            "title": "Event Date",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Date"
           },
           "id": {
             "format": "uuid",
@@ -2348,6 +2429,7 @@
           "id",
           "name",
           "event_date",
+          "date_tentative",
           "start_time",
           "end_time",
           "venue",
@@ -2381,6 +2463,17 @@
             ],
             "title": "Crew Ids"
           },
+          "date_tentative": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Tentative"
+          },
           "end_time": {
             "anyOf": [
               {
@@ -2403,6 +2496,7 @@
                 "type": "null"
               }
             ],
+            "description": "Send null to make the date to be decided",
             "title": "Event Date"
           },
           "name": {
@@ -3330,6 +3424,16 @@
       },
       "InvoiceOut": {
         "properties": {
+          "auto_managed": {
+            "description": "Made automatically and not edited by hand since",
+            "title": "Auto Managed",
+            "type": "boolean"
+          },
+          "booking_changed": {
+            "description": "The booking total changed after this invoice was made",
+            "title": "Booking Changed",
+            "type": "boolean"
+          },
           "business_profile": {
             "$ref": "#/components/schemas/ProfileOut"
           },
@@ -3487,7 +3591,9 @@
           "igst_paise",
           "version",
           "lines",
-          "created_at"
+          "created_at",
+          "auto_managed",
+          "booking_changed"
         ],
         "title": "InvoiceOut",
         "type": "object"
@@ -3733,6 +3839,7 @@
           "kind": {
             "enum": [
               "invoice",
+              "booking",
               "payment"
             ],
             "title": "Kind",
@@ -3758,7 +3865,13 @@
       },
       "LedgerOut": {
         "properties": {
+          "agreed_paise": {
+            "description": "Agreed totals of booked bookings without an invoice yet",
+            "title": "Agreed Paise",
+            "type": "integer"
+          },
           "balance_paise": {
+            "description": "Negative when the client has paid ahead (in credit)",
             "title": "Balance Paise",
             "type": "integer"
           },
@@ -3791,6 +3904,7 @@
           "client_id",
           "client_name",
           "invoiced_paise",
+          "agreed_paise",
           "received_paise",
           "balance_paise",
           "entries"
@@ -4438,6 +4552,18 @@
             "description": "The couple's WhatsApp number for their album link (if not the client's)",
             "title": "Couple Phone"
           },
+          "couple_phone_2": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The other partner's WhatsApp number",
+            "title": "Couple Phone 2"
+          },
           "functions": {
             "items": {
               "$ref": "#/components/schemas/FunctionIn"
@@ -4458,6 +4584,19 @@
               }
             ],
             "title": "Notes"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A premade package (Settings, Packages)",
+            "title": "Package Id"
           },
           "package_name": {
             "anyOf": [
@@ -4576,6 +4715,18 @@
             "description": "Null when the caller can't see contacts",
             "title": "Couple Phone"
           },
+          "couple_phone_2": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the caller can't see contacts",
+            "title": "Couple Phone 2"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -4603,6 +4754,18 @@
               }
             ],
             "title": "Notes"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Id"
           },
           "package_name": {
             "anyOf": [
@@ -4785,6 +4948,17 @@
             ],
             "title": "Couple Phone"
           },
+          "couple_phone_2": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Couple Phone 2"
+          },
           "notes": {
             "anyOf": [
               {
@@ -4796,6 +4970,18 @@
               }
             ],
             "title": "Notes"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Id"
           },
           "package_name": {
             "anyOf": [
@@ -5117,6 +5303,150 @@
           "on_sale"
         ],
         "title": "PackOut",
+        "type": "object"
+      },
+      "PackageIn": {
+        "properties": {
+          "add_ons": {
+            "description": "Offered as optional add-ons on the quotation",
+            "items": {
+              "$ref": "#/components/schemas/QuoteAddOn"
+            },
+            "maxItems": 40,
+            "title": "Add Ons",
+            "type": "array"
+          },
+          "complimentary": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteDeliverable"
+            },
+            "maxItems": 20,
+            "title": "Complimentary",
+            "type": "array"
+          },
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteDeliverable"
+            },
+            "maxItems": 40,
+            "title": "Deliverables",
+            "type": "array"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "price_paise": {
+            "default": 0,
+            "maximum": 10000000000.0,
+            "minimum": 0.0,
+            "title": "Price Paise",
+            "type": "integer"
+          },
+          "services": {
+            "description": "What's included at every function",
+            "items": {
+              "$ref": "#/components/schemas/QuoteService"
+            },
+            "maxItems": 30,
+            "title": "Services",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PackageIn",
+        "type": "object"
+      },
+      "PackageOut": {
+        "properties": {
+          "add_ons": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteAddOn"
+            },
+            "title": "Add Ons",
+            "type": "array"
+          },
+          "complimentary": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteDeliverable"
+            },
+            "title": "Complimentary",
+            "type": "array"
+          },
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteDeliverable"
+            },
+            "title": "Deliverables",
+            "type": "array"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price_paise": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the caller can't see finances",
+            "title": "Price Paise"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteService"
+            },
+            "title": "Services",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "price_paise",
+          "description",
+          "services",
+          "deliverables",
+          "complimentary",
+          "add_ons"
+        ],
+        "title": "PackageOut",
         "type": "object"
       },
       "Page_ClientOut_": {
@@ -6404,6 +6734,29 @@
             ],
             "title": "Bank Details"
           },
+          "default_gst_rate": {
+            "default": 18,
+            "enum": [
+              0,
+              5,
+              12,
+              18,
+              28
+            ],
+            "title": "Default Gst Rate",
+            "type": "integer"
+          },
+          "default_tax_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxMode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "GST on automatic invoices without an itemised quotation. Defaults to exclusive with a GSTIN, otherwise none"
+          },
           "email": {
             "anyOf": [
               {
@@ -6542,6 +6895,13 @@
             ],
             "title": "Bank Details"
           },
+          "default_gst_rate": {
+            "title": "Default Gst Rate",
+            "type": "integer"
+          },
+          "default_tax_mode": {
+            "$ref": "#/components/schemas/TaxMode"
+          },
           "email": {
             "anyOf": [
               {
@@ -6653,7 +7013,9 @@
           "next_invoice_number",
           "receipt_prefix",
           "next_receipt_number",
-          "is_default"
+          "is_default",
+          "default_tax_mode",
+          "default_gst_rate"
         ],
         "title": "ProfileOut",
         "type": "object"
@@ -16509,6 +16871,196 @@
         ]
       }
     },
+    "/api/v1/billing/settings": {
+      "get": {
+        "operationId": "billing_get_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Get Settings",
+        "tags": [
+          "billing"
+        ]
+      },
+      "put": {
+        "operationId": "billing_save_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Save Settings",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/v1/billing/shares": {
       "get": {
         "operationId": "billing_list_shares",
@@ -18444,6 +18996,7 @@
     },
     "/api/v1/clients": {
       "get": {
+        "description": "`stage` keeps clients with a booked booking, a query, a cancelled or declined one, or none.",
         "operationId": "clients_list_clients",
         "parameters": [
           {
@@ -18461,6 +19014,28 @@
                 }
               ],
               "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "booked",
+                    "query",
+                    "cancelled",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stage"
             }
           },
           {
@@ -19683,6 +20258,7 @@
     },
     "/api/v1/g/{code}": {
       "get": {
+        "description": "`s` is the selection link's personal token, when the page was opened from one.",
         "operationId": "public_gallery_gallery",
         "parameters": [
           {
@@ -19692,6 +20268,22 @@
             "schema": {
               "title": "Code",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "s",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "S"
             }
           }
         ],
@@ -26098,6 +26690,407 @@
         "summary": "Mark Read",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/v1/packages": {
+      "get": {
+        "operationId": "packages_list_packages",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PackageOut"
+                  },
+                  "title": "Response Packages List Packages",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "List Packages",
+        "tags": [
+          "packages"
+        ]
+      },
+      "post": {
+        "operationId": "packages_create_package",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Create Package",
+        "tags": [
+          "packages"
+        ]
+      }
+    },
+    "/api/v1/packages/{package_id}": {
+      "delete": {
+        "operationId": "packages_delete_package",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "package_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Package Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Delete Package",
+        "tags": [
+          "packages"
+        ]
+      },
+      "put": {
+        "operationId": "packages_update_package",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "package_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Package Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Update Package",
+        "tags": [
+          "packages"
         ]
       }
     },

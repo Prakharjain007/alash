@@ -213,10 +213,10 @@ const socialSchema = z.object({
 });
 type Social = z.infer<typeof socialSchema>;
 const SOCIAL: { name: Exclude<keyof Social, "whatsapp">; label: string; placeholder: string }[] = [
-  { name: "instagram", label: "Instagram", placeholder: "https://instagram.com/yourstudio" },
-  { name: "facebook", label: "Facebook", placeholder: "https://facebook.com/yourstudio" },
-  { name: "youtube", label: "YouTube", placeholder: "https://youtube.com/@yourstudio" },
-  { name: "website", label: "Website", placeholder: "https://" },
+  { name: "instagram", label: "Instagram", placeholder: "e.g. https://instagram.com/yourstudio" },
+  { name: "facebook", label: "Facebook", placeholder: "e.g. https://facebook.com/yourstudio" },
+  { name: "youtube", label: "YouTube", placeholder: "e.g. https://youtube.com/@yourstudio" },
+  { name: "website", label: "Website", placeholder: "e.g. https://yourstudio.in" },
 ];
 
 /** Optional: the studio's accounts, linked on quotations, invoices, galleries and guest pages. */

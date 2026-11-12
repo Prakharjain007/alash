@@ -28,3 +28,21 @@ async def test_links_with_kinds_on_the_client_gallery(make_client: ClientFactory
         ("instagram", "https://instagram.com/kesar"),
         ("other", "https://pinterest.com/kesar"),
     ]
+
+
+async def test_selection_link_opens_as_that_person(make_client: ClientFactory) -> None:
+    from urllib.parse import parse_qs, urlparse
+
+    owner = await owner_with_studio(make_client)
+    gallery, _ = await _gallery_with_photos(owner)
+    code = gallery["code"]
+    token = parse_qs(urlparse(gallery["selectors"][0]["link"]).query)["s"][0]
+    browser = await make_client()
+    # This browser first opened the view-only link.
+    await browser.post(f"/api/v1/g/{code}/access", json={"pin": "2468"})
+    assert (await browser.get(f"/api/v1/g/{code}")).json()["has_access"] is True
+    # The personal selection link asks for the PIN again so it opens as the couple, not a viewer.
+    assert (await browser.get(f"/api/v1/g/{code}", params={"s": token})).json()["has_access"] is False
+    await browser.post(f"/api/v1/g/{code}/access", json={"pin": "2468", "selector_token": token})
+    meta = (await browser.get(f"/api/v1/g/{code}", params={"s": token})).json()
+    assert meta["has_access"] is True and meta["me"]["kind"] == "selector"

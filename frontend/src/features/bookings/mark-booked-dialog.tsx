@@ -128,7 +128,7 @@ export function MarkBookedDialog({
                 <Input
                   id="mb-advance"
                   inputMode="decimal"
-                  placeholder="0"
+                  placeholder="e.g. 50000"
                   value={advance}
                   onChange={(e) => setAdvance(e.target.value)}
                 />

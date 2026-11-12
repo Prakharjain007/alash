@@ -1,7 +1,13 @@
 from app.features.billing import gst
 from app.features.billing.models import TaxMode
 from tests.conftest import Api, ClientFactory
-from tests.helpers import add_member, booking_payload, create_client_record, owner_with_studio
+from tests.helpers import (
+    add_member,
+    booking_payload,
+    create_client_record,
+    manual_invoicing,
+    owner_with_studio,
+)
 
 
 def test_gst_math() -> None:
@@ -15,6 +21,7 @@ def test_gst_math() -> None:
 
 
 async def _setup(owner: Api) -> tuple[str, str]:
+    await manual_invoicing(owner)
     profiles = (await owner.get("/api/v1/billing/profiles")).json()
     profile = profiles[0]
     body = {

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { PoweredBy } from "@/components/layout/brand";
-import { StudioLinks } from "@/components/shared/studio-links";
+import { StudioLinkIcons } from "@/components/shared/studio-links";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,11 +56,18 @@ function Shell({ event, step, children }: { event?: Event; step?: number; childr
       <header className="bg-surface border-line border-b">
         <div className="mx-auto max-w-3xl px-4 sm:px-6">
           {event ? (
-            <BrandBar
-              name={event.studio_name}
-              logoUrl={event.studio_logo_url}
-              brandColor={event.brand_color}
-            />
+            <div className="flex flex-wrap items-center justify-between gap-x-3">
+              <BrandBar
+                name={event.studio_name}
+                logoUrl={event.studio_logo_url}
+                brandColor={event.brand_color}
+              />
+              <StudioLinkIcons
+                studioName={event.studio_name}
+                links={event.studio_links}
+                className="text-ink-soft pb-2 sm:pb-0"
+              />
+            </div>
           ) : (
             <div className="h-16" />
           )}
@@ -69,9 +76,6 @@ function Shell({ event, step, children }: { event?: Event; step?: number; childr
       <main id="main" className="mx-auto max-w-3xl space-y-6 px-4 pt-5 pb-28 sm:px-6">
         {step !== undefined ? <Steps current={step} /> : null}
         {children}
-        {event ? (
-          <StudioLinks studioName={event.studio_name} links={event.studio_links} className="text-ink-soft" />
-        ) : null}
         <PoweredBy className="text-ink-muted" />
       </main>
     </div>

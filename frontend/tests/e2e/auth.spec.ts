@@ -32,6 +32,7 @@ test("password reset by email", async ({ page, request }) => {
   const email = uniqueEmail("reset");
   await page.goto("/register");
   await page.getByLabel("Your name").fill("Reset User");
+  await page.getByLabel("Studio name").fill("Reset Studio");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Create account" }).click();
