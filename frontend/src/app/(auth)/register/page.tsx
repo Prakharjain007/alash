@@ -28,7 +28,11 @@ function RegisterForm() {
   // People joining from a team invitation belong to that studio; they don't start one.
   const invited = (useSearchParams().get("next") ?? "").startsWith("/invite");
   const [error, setError] = useState<string | null>(null);
-  const form = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema) });
+  const form = useForm<z.infer<typeof schema>>({
+    resolver: zodResolver(schema),
+    // The studio field is hidden for invited people; it still needs a value to validate.
+    defaultValues: { full_name: "", studio_name: "", email: "", password: "" },
+  });
   const errors = form.formState.errors;
 
   const onSubmit = form.handleSubmit(async (values) => {
