@@ -88,6 +88,7 @@ function Shell({ event, step, children }: { event?: Event; step?: number; childr
             {event.studio_logo_url ? (
               // eslint-disable-next-line @next/next/no-img-element -- signed logo URL
               <img
+                decoding="async"
                 src={event.studio_logo_url}
                 alt={event.studio_name}
                 className="h-12 max-w-[60%] object-contain"
@@ -546,7 +547,13 @@ function PhotoGrid({
             aria-label="Open photo"
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- signed thumbnail */}
-            <img src={p.thumb_url ?? ""} alt="" loading="lazy" className="size-full object-cover" />
+            <img
+              decoding="async"
+              src={p.thumb_url ?? ""}
+              alt=""
+              loading="lazy"
+              className="size-full object-cover"
+            />
           </button>
           {children?.(p)}
         </li>
@@ -740,7 +747,14 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
           </div>
           <div className="flex flex-1 items-center justify-center p-2">
             {/* eslint-disable-next-line @next/next/no-img-element -- signed display copy */}
-            <img src={open.display_url ?? ""} alt="" className="max-h-full max-w-full object-contain" />
+            <img
+              decoding="async"
+              src={open.display_url ?? ""}
+              srcSet={open.screen_url ? `${open.screen_url} 1280w, ${open.display_url} 2048w` : undefined}
+              sizes="100vw"
+              alt=""
+              className="max-h-full max-w-full object-contain"
+            />
           </div>
         </div>
       ) : null}

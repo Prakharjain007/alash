@@ -308,7 +308,12 @@ export function BrandBar({
       <div className={cn("flex min-h-16 items-center justify-between gap-3 py-3", className)}>
         {logoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- signed logo URL
-          <img src={logoUrl} alt={name} className="h-10 max-w-[55%] object-contain object-left" />
+          <img
+            decoding="async"
+            src={logoUrl}
+            alt={name}
+            className="h-10 max-w-[55%] object-contain object-left"
+          />
         ) : (
           <span className="text-subsection truncate font-semibold">{name}</span>
         )}

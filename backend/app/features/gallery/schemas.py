@@ -187,6 +187,7 @@ class PublicPhoto(BaseModel):
     taken_at: datetime | None
     thumb_url: str | None
     display_url: str | None
+    screen_url: str | None  # the display copy scaled to 1280 px, for phones' full view
     my_mark: Mark | None
     my_comment: str | None
     others: list[OtherMark]

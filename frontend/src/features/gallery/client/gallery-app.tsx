@@ -122,6 +122,7 @@ function AccessGate({
         {meta.studio_logo_url ? (
           // eslint-disable-next-line @next/next/no-img-element -- signed logo URL
           <img
+            decoding="async"
             src={meta.studio_logo_url}
             alt={meta.studio_name}
             className="h-12 max-w-[60%] object-contain"
@@ -386,7 +387,14 @@ function Viewer({
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- signed, watermarked gallery image */}
         <img
+          decoding="async"
           src={photo.display_url ?? ""}
+          srcSet={
+            zoom > 1 || !photo.screen_url
+              ? undefined
+              : `${photo.screen_url} 1280w, ${photo.display_url} 2048w`
+          }
+          sizes="100vw"
           alt={photo.filename}
           draggable={!protect}
           className={cn(
@@ -628,6 +636,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
         {meta.cover_url ? (
           // eslint-disable-next-line @next/next/no-img-element -- signed cover URL
           <img
+            decoding="async"
             src={meta.cover_url}
             alt=""
             className="h-56 w-full rounded-2xl bg-[var(--g-tint)] object-cover sm:h-96"
@@ -765,6 +774,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- signed thumbnail */}
                 <img
+                  decoding="async"
                   src={p.thumb_url ?? ""}
                   alt=""
                   loading="lazy"

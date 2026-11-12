@@ -19,7 +19,7 @@ from app.core.permissions import Capability
 from app.features.auth.models import OtpCode
 from app.features.faces import schemas, service
 from app.features.faces.models import Face, Guest, GuestMatch, Person
-from app.features.gallery.images import image_url
+from app.features.gallery.images import SCREEN_EDGE, image_url
 from app.features.gallery.models import Gallery
 from app.features.gallery.service import get_or_create
 from app.features.media.models import Photo
@@ -237,6 +237,7 @@ async def guest_photos(
             id=p.id,
             thumb_url=image_url(p.thumb_key, watermark=wm),
             display_url=image_url(p.display_key, watermark=wm),
+            screen_url=image_url(p.display_key, watermark=wm, width=SCREEN_EDGE),
             download_url=image_url(p.display_key, watermark=wm, download=name)
             if gallery.guest_downloads
             else None,

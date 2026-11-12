@@ -15,7 +15,12 @@ from tests.helpers import PASSWORD, last_message, otp_from, register, token_from
 async def test_sign_up_sends_a_link_that_signs_in(client: Api) -> None:
     sent = await client.post(
         "/api/v1/auth/register",
-        json={"email": "Priya@Example.com", "password": PASSWORD, "full_name": "Priya", "studio_name": "Lens"},
+        json={
+            "email": "Priya@Example.com",
+            "password": PASSWORD,
+            "full_name": "Priya",
+            "studio_name": "Lens",
+        },
     )
     assert sent.status_code == 202
     assert client.cookies.get("sid") is None  # no account or session until the link is opened

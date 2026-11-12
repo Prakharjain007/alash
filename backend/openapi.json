@@ -3151,6 +3151,17 @@
             "title": "Id",
             "type": "string"
           },
+          "screen_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screen Url"
+          },
           "thumb_url": {
             "anyOf": [
               {
@@ -3167,6 +3178,7 @@
           "id",
           "thumb_url",
           "display_url",
+          "screen_url",
           "download_url",
           "confirmed"
         ],
@@ -7353,6 +7365,17 @@
             "title": "Others",
             "type": "array"
           },
+          "screen_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screen Url"
+          },
           "taken_at": {
             "anyOf": [
               {
@@ -7397,6 +7420,7 @@
           "taken_at",
           "thumb_url",
           "display_url",
+          "screen_url",
           "my_mark",
           "my_comment",
           "others"

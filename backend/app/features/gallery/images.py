@@ -1,8 +1,13 @@
 """Gallery image delivery: signed, expiring, cacheable URLs; watermark applied on the fly.
 
 The backend decides who may see a photo and encodes that in an HMAC-signed token (key, size,
-watermark text, expiry). `GET /api/v1/img/{token}` checks the signature only, so Cloudflare can
-cache the response at the edge (ADR 0007, revised: no separate Worker in V1).
+watermark text, expiry). `GET /api/v1/img/{token}.webp` checks the signature only, so Cloudflare can
+cache the response at the edge (ADR 0007, revised: no separate Worker in V1). The `.webp` ending
+matters: Cloudflare caches by file extension unless a cache rule says otherwise, so with it every
+image is cached at the edge by default and repeat views never reach our servers.
+
+Sizes: the stored 400 px thumbnail and 2048 px display copy, plus a 1280 px "screen" size made on
+the fly from the display copy (and then cached at the edge) for phones and small laptops.
 """
 
 import asyncio
@@ -22,6 +27,7 @@ from app.integrations.storage import get_storage
 router = APIRouter(tags=["images"], include_in_schema=False)
 
 URL_TTL = 2 * 86_400
+SCREEN_EDGE = 1280  # full view on phones: sharp at 3x on a 390 px-wide screen
 
 
 def _expiry() -> int:
@@ -30,10 +36,19 @@ def _expiry() -> int:
     return now - now % 86_400 + URL_TTL
 
 
-def image_url(key: str | None, *, watermark: str | None = None, download: str | None = None) -> str | None:
+def image_url(
+    key: str | None,
+    *,
+    watermark: str | None = None,
+    download: str | None = None,
+    width: int | None = None,
+) -> str | None:
+    """A signed link to a stored WebP copy; `width` scales it down on delivery (never up)."""
     if not key:
         return None
     payload: dict[str, object] = {"k": key}
+    if width:
+        payload["s"] = width
     if watermark:
         payload["w"] = watermark[:60]
     if download:
@@ -45,13 +60,14 @@ def image_url(key: str | None, *, watermark: str | None = None, download: str | 
 
     encoded = base64.urlsafe_b64encode(json.dumps(body, separators=(",", ":")).encode()).decode().rstrip("=")
     token = f"{encoded}.{security.hmac_digest(secret, 'img:' + encoded)}"
-    return f"{get_settings().api_public_url.rstrip('/')}/api/v1/img/{token}"
+    return f"{get_settings().api_public_url.rstrip('/')}/api/v1/img/{token}.webp"
 
 
 def _verify(token: str) -> dict[str, object] | None:
     import base64
     import json
 
+    token = token.removesuffix(".webp")  # links from before the extension still work
     try:
         encoded, signature = token.rsplit(".", 1)
     except ValueError:
@@ -73,9 +89,27 @@ def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     return ImageFont.load_default(size=size)
 
 
-def watermark(data: bytes, text: str) -> bytes:
+def render(data: bytes, *, text: str | None = None, width: int | None = None) -> bytes:
+    """Scales the copy down to `width` and/or draws the watermark, in one decode and encode."""
     with Image.open(io.BytesIO(data)) as source:
+        resize = bool(width and max(source.size) > width)
+        if not text and not resize:
+            return data  # already small enough: send the stored copy as it is
+        if resize:
+            source.thumbnail((width, width), Image.Resampling.LANCZOS)  # type: ignore[arg-type]
+        if not text:
+            out = io.BytesIO()
+            source.convert("RGB").save(out, "WEBP", quality=80, method=4)
+            return out.getvalue()
         image = source.convert("RGBA")
+    return _draw_watermark(image, text)
+
+
+def watermark(data: bytes, text: str) -> bytes:
+    return render(data, text=text)
+
+
+def _draw_watermark(image: Image.Image, text: str) -> bytes:
     overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     size = max(14, image.width // 28)
@@ -106,9 +140,12 @@ async def deliver(token: str) -> Response:
         data = await get_storage().get(key)  # one read; a missing key is a 404
     except FileNotFoundError:
         raise NotFoundError() from None
-    if payload.get("w"):
-        # Pillow work takes ~50-150 ms per 2048 px image: keep it off the event loop
-        data = await asyncio.to_thread(watermark, data, str(payload["w"]))
+    text = str(payload["w"]) if payload.get("w") else None
+    width = int(str(payload["s"])) if payload.get("s") else None
+    if text or width:
+        # Pillow work takes ~50-150 ms per 2048 px image: keep it off the event loop. Cloudflare
+        # caches the result, so this runs about once per image per day.
+        data = await asyncio.to_thread(render, data, text=text, width=width)
     headers = {
         "Cache-Control": "public, max-age=86400, immutable",
         "Content-Security-Policy": "default-src 'none'",

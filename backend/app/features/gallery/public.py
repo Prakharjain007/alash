@@ -26,7 +26,7 @@ from app.core.errors import (
 )
 from app.features.bookings.models import EventFunction
 from app.features.gallery import schemas
-from app.features.gallery.images import image_url
+from app.features.gallery.images import SCREEN_EDGE, image_url
 from app.features.gallery.models import Gallery, GalleryView, Mark, Pick, Selector, Visibility
 from app.features.media.models import Folder, Photo, PhotoStatus
 from app.features.notifications.service import notify
@@ -369,6 +369,7 @@ async def photos(
                 taken_at=p.taken_at,
                 thumb_url=image_url(p.thumb_key, watermark=wm),
                 display_url=image_url(p.display_key, watermark=wm),
+                screen_url=image_url(p.display_key, watermark=wm, width=SCREEN_EDGE),
                 my_mark=mine[p.id].mark if p.id in mine else None,
                 my_comment=mine[p.id].comment if p.id in mine else None,
                 others=others.get(p.id, []),

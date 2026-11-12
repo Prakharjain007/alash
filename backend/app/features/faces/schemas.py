@@ -53,6 +53,7 @@ class GuestPhoto(BaseModel):
     id: uuid.UUID
     thumb_url: str | None
     display_url: str | None
+    screen_url: str | None  # the display copy scaled to 1280 px, for phones' full view
     download_url: str | None
     confirmed: bool
 

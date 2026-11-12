@@ -684,6 +684,7 @@ export function FaceCrop({ url, box }: { url: string | null; box: number[] | nul
     <div className="bg-line relative isolate aspect-square overflow-hidden rounded-full select-none [clip-path:circle(50%)]">
       {/* eslint-disable-next-line @next/next/no-img-element -- signed image URL */}
       <img
+        decoding="async"
         src={url}
         alt=""
         loading="lazy"

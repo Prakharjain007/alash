@@ -3778,6 +3778,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Screen Url */
+            screen_url: string | null;
             /** Thumb Url */
             thumb_url: string | null;
         };
@@ -5252,6 +5254,8 @@ export interface components {
             my_mark: components["schemas"]["Mark"] | null;
             /** Others */
             others: components["schemas"]["OtherMark"][];
+            /** Screen Url */
+            screen_url: string | null;
             /** Taken At */
             taken_at: string | null;
             /** Thumb Url */

@@ -253,6 +253,7 @@ function PhotoGrid({ folderId }: { folderId: string }) {
               {p.thumb_url ? (
                 // eslint-disable-next-line @next/next/no-img-element -- signed, short-lived storage URL
                 <img
+                  decoding="async"
                   src={p.thumb_url}
                   alt={p.original_filename}
                   loading="lazy"
