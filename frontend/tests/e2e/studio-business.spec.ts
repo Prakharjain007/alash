@@ -104,7 +104,8 @@ test("owner manages tasks, enquiries and sees their plan", async ({ page, browse
   await expect(remove).toBeEnabled();
   await expect(page.getByRole("button", { name: "Delete my account" })).toBeDisabled();
 
-  // Studio users who aren't platform admins are sent away from /admin.
-  await page.goto("/admin");
-  await expect(page).toHaveURL(/\/dashboard/);
+  // To anyone who isn't a platform admin, /admin looks like a page that doesn't exist.
+  const admin = await page.goto("/admin");
+  expect(admin?.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: "Admin" })).toHaveCount(0);
 });

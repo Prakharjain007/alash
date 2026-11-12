@@ -6,20 +6,23 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
-from app.core.errors import ForbiddenError
+from app.core.errors import NotFoundError
 from app.features.admin import schemas, service
 from app.features.auth.dependencies import CurrentSession, DbSession
 from app.features.auth.models import User
 
 
 async def require_admin(ctx: CurrentSession) -> User:
+    """Anyone who isn't a platform admin gets "not found", so the admin area's routes can't be
+    told apart from ones that don't exist."""
     if not ctx.user.is_superadmin:
-        raise ForbiddenError()
+        raise NotFoundError()
     return ctx.user
 
 
 Admin = Annotated[User, Depends(require_admin)]
-router = APIRouter(prefix="/admin", tags=["admin"])
+# Checked for the whole router as well, so a route added later can't miss it.
+router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 
 
 @router.get("/overview", response_model=schemas.Overview)

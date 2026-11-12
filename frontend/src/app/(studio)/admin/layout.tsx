@@ -1,11 +1,11 @@
-import { redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { getMe } from "@/lib/api/server";
 
-/** Platform admin only. The API enforces this too (require_admin); this just avoids an empty page. */
+/** Platform admin only: anyone else gets "not found", like the API (require_admin). */
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const me = await getMe();
-  if (!me?.user.is_superadmin) redirect("/dashboard");
+  if (!me?.user.is_superadmin) notFound();
   return children;
 }

@@ -143,7 +143,9 @@ async def test_crm_enquiry_exports(make_client: ClientFactory) -> None:
 
 async def test_admin_and_privacy(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
-    assert (await owner.get("/api/v1/admin/overview")).status_code == 403
+    # Studio owners can't tell the admin area exists: every admin route answers "not found".
+    for path in ("/api/v1/admin/overview", "/api/v1/admin/studios", "/api/v1/admin/audit"):
+        assert (await owner.get(path)).status_code == 404
     admin = await make_client()
     await register(admin, "admin@example.com")
     async with session_factory()() as db:
@@ -167,7 +169,7 @@ async def test_admin_and_privacy(make_client: ClientFactory) -> None:
     detail = (await admin.get(f"/api/v1/admin/studios/{studios[0]['id']}")).json()
     assert detail["usage"]["team"] == 1 and detail["drives"] == []
     assert detail["recent"][0]["action"] == "admin.studio_updated"
-    assert (await owner.get(f"/api/v1/admin/studios/{studios[0]['id']}")).status_code == 403
+    assert (await owner.get(f"/api/v1/admin/studios/{studios[0]['id']}")).status_code == 404
     audit = (await admin.get("/api/v1/admin/audit")).json()
     edited = next(r for r in audit if r["action"] == "admin.studio_updated")
     assert edited["studio_name"] == "Lens & Light Studio" and edited["actor_email"] == "admin@example.com"
