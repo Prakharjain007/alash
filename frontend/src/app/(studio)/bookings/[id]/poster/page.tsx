@@ -49,7 +49,7 @@ export default function PosterPage({ params }: { params: Promise<{ id: string }>
           <h1 className="text-title font-semibold text-balance">{g.title}</h1>
         </div>
         <div className={cn(CLIENT_CARD, "space-y-4 px-8 py-7")}>
-          <p className="font-display text-2xl font-semibold">Find yours with a selfie</p>
+          <h2 className="font-display text-2xl font-semibold">Find yours with a selfie</h2>
           {/* eslint-disable-next-line @next/next/no-img-element -- generated QR SVG from the API */}
           <img
             src={`/api/v1/galleries/orders/${id}/qr.svg?target=guest`}

@@ -46,7 +46,8 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await guest.goto("/guest");
   await guest.getByLabel("Event code from the poster").fill(eventCode);
   await guest.getByRole("button", { name: "Continue" }).click();
-  await expect(guest.getByRole("heading", { name: /Find your photos from Kavya Rao wedding/ })).toBeVisible();
+  await expect(guest.getByText("Find your photos", { exact: true })).toBeVisible();
+  await expect(guest.getByRole("heading", { name: "Kavya Rao wedding" })).toBeVisible();
   await guest.getByLabel("Your name").fill("Ishaan");
   await guest.getByLabel("WhatsApp number").fill("9876501234");
   await guest.getByRole("button", { name: "Send code on WhatsApp" }).click();
