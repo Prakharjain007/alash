@@ -17,7 +17,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from app.features.billing import gst
 
-INK = colors.HexColor("#292421")  # Alash Deep Espresso
+INK = colors.HexColor("#292421")  # Studio Slate Deep Espresso
 LINE = colors.HexColor("#dce0e7")
 SOFT = colors.HexColor("#545c75")
 

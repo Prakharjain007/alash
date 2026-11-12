@@ -1,20 +1,20 @@
 ---
-name: alash-design
-description: Use whenever creating, modifying, redesigning, reviewing or optimizing any Alash frontend page, component, form, navigation, layout, CSS, design token or user interaction. Automatically apply the Alash Oxblood Editorial Luxury design system, UX principles, page patterns and component standards.
+name: studio-slate-design
+description: Use whenever creating, modifying, redesigning, reviewing or optimizing any Studio Slate frontend page, component, form, navigation, layout, CSS, design token or user interaction. Automatically apply the Studio Slate Oxblood Editorial Luxury design system, UX principles, page patterns and component standards.
 ---
 
-# Alash design
+# Studio Slate design
 
-Alash (working product name; the UI reads it from `NEXT_PUBLIC_PRODUCT_NAME`) is a web app for Indian
+Studio Slate (working product name; the UI reads it from `NEXT_PUBLIC_PRODUCT_NAME`) is a web app for Indian
 wedding photography studios. It has one design identity, **Oxblood Editorial Luxury**, one visual language
 and one UX philosophy. This skill keeps every frontend change inside that identity, so a page built today
 looks like it was designed by the same team as the rest of the app.
 
 ## Before you write UI
 
-1. **Invoke the `frontend-design` skill** (installed globally) and follow its principles. Alash's brief
-   pins the aesthetic, so frontend-design governs *how* you make choices; the Alash system below governs
-   *which* colours, fonts and components you use. Where they differ, the Alash system wins.
+1. **Invoke the `frontend-design` skill** (installed globally) and follow its principles. Studio Slate's brief
+   pins the aesthetic, so frontend-design governs *how* you make choices; the Studio Slate system below governs
+   *which* colours, fonts and components you use. Where they differ, the Studio Slate system wins.
 2. **Read the source of truth** (short files):
    - `docs/design/DESIGN_SYSTEM.md`: tokens, type, space, shape, non-negotiables
    - `docs/design/PAGE_ARCHITECTURE.md`: IA, templates, and the status of each section on the seven core pages
@@ -69,6 +69,6 @@ Visual detail, with examples, lives in `references/visual-language.md`.
 
 ## Subagents
 
-When you delegate frontend work, tell each subagent to use this skill (`alash-design`) and
+When you delegate frontend work, tell each subagent to use this skill (`studio-slate-design`) and
 `frontend-design`, to read `docs/design/`, to touch only the files it owns, and to report every visible
 name or flow change so tests can be updated. Shared tokens and components are changed by the lead only.

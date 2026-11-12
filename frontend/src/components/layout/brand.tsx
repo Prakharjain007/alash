@@ -4,11 +4,11 @@ import { PRODUCT_NAME } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
 /**
- * The platform mark: a kalash, the brass pot that opens an Indian wedding, drawn as a single line
- * (round body, sacred thread across it, rim and three mango leaves). It takes `currentColor`, so
- * the caller picks the token: champagne on oxblood, champagne-deep on light surfaces.
+ * The platform mark: a film slate (clapperboard), drawn as a single line with the clapper open.
+ * It stands for planning and running shoots. It takes `currentColor`, so the caller picks the
+ * token: champagne on oxblood, champagne-deep on light surfaces.
  */
-export function KalashGlyph({ className }: { className?: string }) {
+export function SlateGlyph({ className }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 32 32"
@@ -20,13 +20,11 @@ export function KalashGlyph({ className }: { className?: string }) {
       aria-hidden
       className={cn("shrink-0", className)}
     >
-      <path d="M16 9.6C14.5 7.3 14.7 4.9 16 3c1.3 1.9 1.5 4.3 0 6.6Z" />
-      <path d="M15.1 9.4c-2.6-.7-4.3-2.4-4.9-4.8 2.3.3 4.1 2 4.9 4.8Z" />
-      <path d="M16.9 9.4c2.6-.7 4.3-2.4 4.9-4.8-2.3.3-4.1 2-4.9 4.8Z" />
-      <path d="M12.4 9.9h7.2" />
-      <path d="M13.5 9.9c0 1.2-.5 1.9-1.2 2.5M18.5 9.9c0 1.2.5 1.9 1.2 2.5" />
-      <path d="M16 12.2c-5.4 0-8.5 3.4-8.5 7.4 0 4.4 4 7.4 8.5 7.4s8.5-3 8.5-7.4c0-4-3.1-7.4-8.5-7.4Z" />
-      <path d="M8.3 17.6c4.6 1.7 10.8 1.7 15.4 0" />
+      <path d="M4.2 10.3 24.8 4.8l.8 2.9L5 13.2Z" />
+      <path d="M11.2 11.5l1.7-3.5M17.8 9.8l1.7-3.6" />
+      <path d="M5 13.2v2.3" />
+      <path d="M5 15.5h22V25a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2Z" />
+      <path d="M5 19h22M11 19l2-3.5M18 19l2-3.5" />
     </svg>
   );
 }
@@ -48,7 +46,7 @@ export function BrandLockup({
 }) {
   const body = (
     <>
-      <KalashGlyph
+      <SlateGlyph
         className={cn(
           size === "sm" ? "size-5" : size === "md" ? "size-7" : "size-9",
           onDark ? "text-champagne" : "text-champagne-deep",
@@ -86,8 +84,8 @@ export function PoweredBy({ className }: { className?: string }) {
         href="/"
         className="inline-flex items-center gap-1.5 opacity-70 transition-opacity hover:opacity-100"
       >
-        <KalashGlyph className="size-4" />
-        <span>Made with {PRODUCT_NAME}</span>
+        <SlateGlyph className="size-4" />
+        <span>Powered by {PRODUCT_NAME}</span>
       </Link>
     </p>
   );

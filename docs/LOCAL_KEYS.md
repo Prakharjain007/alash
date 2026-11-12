@@ -60,7 +60,7 @@ This also answers the open question of whether a Picker folder choice grants `dr
 ```env
 EMAIL_PROVIDER=resend
 RESEND_API_KEY=re_...
-EMAIL_FROM=Kalash <onboarding@resend.dev>
+EMAIL_FROM=Studio Slate <onboarding@resend.dev>
 ```
 
 ## 3. Razorpay (test mode)
@@ -137,5 +137,5 @@ MSG91_OTP_TEMPLATE_ID=...
 
 - `uv run python scripts/seed_catalogue.py` (in `backend/`) fills plan and AI-pack prices from
   `backend/seed/dev_catalogue.json`. Development only; the script refuses other environments.
-- The working product name is set by `NEXT_PUBLIC_PRODUCT_NAME` (frontend, default "Kalash") and `APP_NAME`
+- The product name is set by `NEXT_PUBLIC_PRODUCT_NAME` (frontend, default "Studio Slate") and `APP_NAME`
   (API title). Not final; no trademark check done.

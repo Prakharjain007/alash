@@ -13,7 +13,7 @@ import {
 import { formatPaise } from "@/lib/format";
 
 /**
- * Alash charts. Colours come from tokens only: oxblood for the main series, champagne for the
+ * Studio Slate charts. Colours come from tokens only: oxblood for the main series, champagne for the
  * comparison, burgundy for a line. Axes and grid stay quiet (ink-muted, line). Always paired with a
  * text summary or table elsewhere on the page, so the chart is never the only way to read the data.
  */

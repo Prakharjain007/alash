@@ -8,11 +8,11 @@
 # Traffic: Cloudflare -> cloudflared tunnel -> web:3000 (no open inbound ports), or map web to :80
 # and point a proxied Cloudflare DNS record at the instance. The API is never published: the web
 # container reaches it on the private compose network (Next.js rewrites /api -> api:8000).
-name: alash
+name: studioslate
 
 # One backend image, built by the api service and reused by worker and migrate.
 x-backend: &backend
-  image: alash-backend
+  image: studioslate-backend
   pull_policy: never
   env_file: .env.production
   environment:
@@ -70,8 +70,8 @@ services:
       context: ../frontend
       args:
         API_INTERNAL_URL: http://api:8000
-        NEXT_PUBLIC_PRODUCT_NAME: ${NEXT_PUBLIC_PRODUCT_NAME:-Kalash}
-    image: alash-web
+        NEXT_PUBLIC_PRODUCT_NAME: ${NEXT_PUBLIC_PRODUCT_NAME:-Studio Slate}
+    image: studioslate-web
     environment:
       API_INTERNAL_URL: http://api:8000
     depends_on: [api]

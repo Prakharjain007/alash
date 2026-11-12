@@ -1,6 +1,6 @@
-# Alash design system: Oxblood Editorial Luxury
+# Studio Slate design system: Oxblood Editorial Luxury
 
-The source of truth for how Alash looks. Tokens live in `frontend/src/app/globals.css` and must match
+The source of truth for how Studio Slate looks. Tokens live in `frontend/src/app/globals.css` and must match
 this file. Page structure: `PAGE_ARCHITECTURE.md`. Components: `COMPONENT_CATALOG.md`. Why: `DESIGN_DECISIONS.md`.
 
 **Character:** premium, editorial, warm, photography-led, professionally structured. Minimal but never

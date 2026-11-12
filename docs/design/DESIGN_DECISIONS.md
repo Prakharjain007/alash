@@ -60,7 +60,16 @@ moved into "…" menus; dark-mode leak fixed (`dark:` tied to `.dark` class, `co
 page width tokens; FormSections for long forms; StatGroup for figures; shared states. Details in
 `PAGE_ARCHITECTURE.md`.
 
-## 2026-11-11 — Platform brand: Kalash mark
+## 2026-11-12 — Product name: Studio Slate (final)
+- **Name:** Studio Slate (owner's final decision; replaces the working titles Alash and Kalash). Default in
+  `frontend/src/lib/brand.ts` and backend `PRODUCT_NAME`; the env vars still override it.
+- **Mark:** the kalash pot is replaced by an original single-line film slate (clapperboard) with the
+  clapper open, the symbol of planning and running a shoot, and neutral to region. Same stroke weight,
+  `currentColor` and token rules as before (`SlateGlyph`, `app/icon.svg`, `app/apple-icon.tsx`).
+- **Credit:** client and guest pages say "Powered by Studio Slate"; the studio's brand still leads.
+- The 2026-11-11 entry below is kept for history; its placement and sizing rules still apply.
+
+## 2026-11-11 — Platform brand: Kalash mark (superseded 2026-11-12)
 - **Name:** Kalash (owner's choice; still a working title, changed in one place: `NEXT_PUBLIC_PRODUCT_NAME`
   for the web app, `PRODUCT_NAME` for emails).
 - **Mark:** an original single-line drawing of a kalash, the pot that opens an Indian wedding: round body,

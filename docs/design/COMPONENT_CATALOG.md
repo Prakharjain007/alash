@@ -15,9 +15,9 @@ component only when two or more features need it, and list it here.
 | `SubNav` (`sub-nav.tsx`) | `items: {href,label,match?}[], label` | Tabs as links; `match: "query"` for `?tab=` |
 | Settings layout | — | `app/(studio)/settings/layout.tsx` side list |
 | `BrandLockup` (`brand.tsx`) | `onDark?, size?: sm\|md\|lg, href?` | Platform mark + wordmark: sign-in, onboarding, invite, landing, sidebar foot, phone top bar |
-| `KalashGlyph` | `className` | The platform mark alone (`currentColor`): champagne on oxblood, champagne-deep on light |
+| `SlateGlyph` | `className` | The platform mark (film slate) alone (`currentColor`): champagne on oxblood, champagne-deep on light |
 | `FileDrop` (`shared/file-drop.tsx`) | `accept, label, hint?, onFile, busy?, disabled?` | Drop zone that is also a file button (keyboard and phone friendly). Quotation uploads |
-| `PoweredBy` | `className` | "Made with Kalash" credit at the foot of client gallery, guest and portfolio pages; inherits the page colour |
+| `PoweredBy` | `className` | "Powered by Studio Slate" credit at the foot of client gallery, guest and portfolio pages; inherits the page colour |
 
 ## Data display — `src/components/shared/`, `src/components/ui/`
 
@@ -75,4 +75,4 @@ No global search box (no search endpoint), no dark theme in V1.
 
 `components.json` has the ReUI registry (`@reui`, style `base-nova` = Base UI). Add a stock component with
 `npx shadcn add <name>` and a ReUI one with `npx shadcn add @reui/<name>`; answer **no** when it asks to
-overwrite existing `ui/` files. Then restyle it to Alash tokens and list it here.
+overwrite existing `ui/` files. Then restyle it to Studio Slate tokens and list it here.

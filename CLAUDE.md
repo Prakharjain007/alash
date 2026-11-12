@@ -11,7 +11,7 @@ A web app for Indian wedding/event photography studios. It covers booking, billi
 - **Platform order:** web first → Windows desktop (Tauri 2) later → mobile (React Native/Expo) later. No mobile/Mac work now.
 - **English only.** No i18n scaffolding beyond keeping strings out of logic.
 - **Pricing is not decided.** Never hardcode prices; plans and limits come from config/DB.
-- Product name is a working title. Never copy any competitor's name, logo, copy or visual design.
+- Product name: **Studio Slate** (final, 2026-11-12). Never copy any competitor's name, logo, copy or visual design.
 
 ### Do NOT build (rejected scope)
 Enquiry pipeline, instalment schedules, full shoot-day details (only 1–2 POCs per wedding), production tracker, profit per wedding, contract e-sign, pay-balance-to-unlock, review requests, client portal, crew accept-flow / crew logins, Hindi, per-GB or per-seat pricing, photographer mobile apps, Mac app, desktop sync. Don't add features that aren't in the PRD unless asked.
@@ -114,10 +114,10 @@ Build order is slices S1–S6 in `docs/FEATURE_MAP.md`. S1–S6 are built and te
 
 ## Design (frontend)
 
-Alash has one permanent identity: **Oxblood Editorial Luxury** (oxblood sidebar, warm ivory workspace,
+Studio Slate has one permanent identity: **Oxblood Editorial Luxury** (oxblood sidebar, warm ivory workspace,
 espresso text, champagne used sparingly, Cormorant Garamond titles, Inter for everything operational).
 - `docs/design/` is the source of truth; tokens live in `frontend/src/app/globals.css` and must match it.
-- For any frontend work, use the project skill `alash-design` (`.claude/skills/alash-design/`) **and** the
+- For any frontend work, use the project skill `studio-slate-design` (`.claude/skills/studio-slate-design/`) **and** the
   installed `frontend-design` skill. Path rules in `.claude/rules/frontend-design.md` load automatically.
 - No arbitrary design deviations: no new colours, fonts, radii or shadows in feature code; extend the
   system (tokens + docs + `DESIGN_DECISIONS.md`) or don't.
@@ -132,7 +132,7 @@ Use only these. Invoke the matching skill before that kind of work.
 
 | When | Skill |
 | --- | --- |
-| Any UI page or component | `alash-design` (project), `frontend-design`, `fullstack-dev-skills:nextjs-developer`, `fullstack-dev-skills:react-expert` |
+| Any UI page or component | `studio-slate-design` (project), `frontend-design`, `fullstack-dev-skills:nextjs-developer`, `fullstack-dev-skills:react-expert` |
 | TypeScript types, shared packages | `fullstack-dev-skills:typescript-pro` |
 | FastAPI routes, dependencies, Pydantic | `fullstack-dev-skills:fastapi-expert`, `fullstack-dev-skills:python-pro` |
 | API design / OpenAPI | `fullstack-dev-skills:api-designer` |
@@ -149,7 +149,7 @@ Use only these. Invoke the matching skill before that kind of work.
 | Docs / PDFs / Excel output | `docs`, `pdf`, `xlsx` |
 | New repeatable conventions | `skill-creator` |
 
-Project skills: `alash-design` (frontend design system). Planned custom project skills don't exist yet: prd-writer, fastapi-feature, db-schema, media-pipeline, face-ai, razorpay-payments, gst-invoicing, notifications, google-drive-integration, qa-e2e, devops, compliance. If one is needed, say it's missing and offer to build it.
+Project skills: `studio-slate-design` (frontend design system). Planned custom project skills don't exist yet: prd-writer, fastapi-feature, db-schema, media-pipeline, face-ai, razorpay-payments, gst-invoicing, notifications, google-drive-integration, qa-e2e, devops, compliance. If one is needed, say it's missing and offer to build it.
 
 ## Commands
 
@@ -168,4 +168,3 @@ Project skills: `alash-design` (frontend design system). Planned custom project 
 - Final face model, pending the local training/benchmark results and the InsightFace licence quote.
 - Whether a Google Picker folder selection grants file access under `drive.file`.
 - Plan prices, trial length, AI event pack sizes.
-- Product name.

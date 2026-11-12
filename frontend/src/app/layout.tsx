@@ -7,7 +7,7 @@ import { PRODUCT_NAME } from "@/lib/brand";
 
 import "./globals.css";
 
-/* Alash type: Inter for operational UI, Cormorant Garamond for editorial titles and figures. */
+/* Studio Slate type: Inter for operational UI, Cormorant Garamond for editorial titles and figures. */
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"], display: "swap" });
 const cormorant = Cormorant_Garamond({
   variable: "--font-cormorant",

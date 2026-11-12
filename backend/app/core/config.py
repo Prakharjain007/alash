@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     env: Environment = "development"
-    app_name: str = "Kalash API"
+    app_name: str = "Studio Slate API"
     log_level: str = "INFO"
     log_json: bool = True
 
@@ -46,9 +46,9 @@ class Settings(BaseSettings):
 
     # Messaging
     email_provider: Literal["console", "resend"] = "console"
-    # Platform name shown in emails and messages (working title; the web app reads NEXT_PUBLIC_PRODUCT_NAME)
-    product_name: str = "Kalash"
-    email_from: str = "Kalash <no-reply@localhost>"
+    # Platform name shown in emails and messages (the web app reads NEXT_PUBLIC_PRODUCT_NAME)
+    product_name: str = "Studio Slate"
+    email_from: str = "Studio Slate <no-reply@localhost>"
     resend_api_key: SecretStr | None = None
     sms_provider: Literal["console", "msg91"] = "console"
     msg91_auth_key: SecretStr | None = None

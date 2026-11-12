@@ -1,6 +1,6 @@
 # Page architecture
 
-How Alash is organised and how each kind of page is built. Read with `DESIGN_SYSTEM.md`.
+How Studio Slate is organised and how each kind of page is built. Read with `DESIGN_SYSTEM.md`.
 
 ## Information architecture
 

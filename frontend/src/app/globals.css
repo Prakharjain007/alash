@@ -7,7 +7,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Alash design tokens: Oxblood Editorial Luxury. Source of truth: docs/design/DESIGN_SYSTEM.md.
+ * Studio Slate design tokens: Oxblood Editorial Luxury. Source of truth: docs/design/DESIGN_SYSTEM.md.
  * Brand: oxblood (sidebar, primary actions), espresso ink (text), warm ivory workspace,
  * parchment for quiet fills, champagne as a sparing accent, muted burgundy for focus and links.
  * Never add a colour or font here for a single feature.
@@ -102,7 +102,7 @@
   --radius-xl: calc(var(--radius) * 1.4);
 }
 
-/* shadcn role variables mapped onto the Alash palette */
+/* shadcn role variables mapped onto the Studio Slate palette */
 :root {
   --background: #f7f4ee;
   --foreground: #292421;
