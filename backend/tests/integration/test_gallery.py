@@ -1,3 +1,5 @@
+import io
+import zipfile
 from urllib.parse import parse_qs, urlparse
 
 from tests.conftest import Api, ClientFactory
@@ -66,8 +68,20 @@ async def test_selection_flow(make_client: ClientFactory) -> None:
     assert (await owner.get("/api/v1/notifications")).json()["unread"] == 1
     report = await owner.get(f"/api/v1/galleries/orders/{gallery['order_id']}/report")
     assert report.content.startswith(b"%PDF-")
-    zipped = await client.get(f"/api/v1/g/{code}/zip", params={"marked": True})
-    assert zipped.status_code == 200 and zipped.content[:2] == b"PK"
+    # the ZIP is built by a job (inline in tests) and downloaded from storage, not from the API
+    zipped = (await client.get(f"/api/v1/g/{code}/zip", params={"marked": True})).json()
+    assert zipped["ready"] is True and zipped["photo_count"] >= 1
+    archive = await client.get("/api/v1/" + zipped["url"].split("/api/v1/", 1)[1])
+    assert archive.status_code == 200 and archive.content[:2] == b"PK"
+    assert f"{code}.zip" in archive.headers["content-disposition"]
+    names = zipfile.ZipFile(io.BytesIO(archive.content)).namelist()
+    assert len(names) == zipped["photo_count"]
+    # the same photos reuse the same archive
+    again = (await client.get(f"/api/v1/g/{code}/zip", params={"marked": True})).json()
+    assert (
+        again["url"].split("/api/v1/storage/local/", 1)[0]
+        == zipped["url"].split("/api/v1/storage/local/", 1)[0]
+    )
 
 
 async def test_viewer_is_view_only_and_watermarked(make_client: ClientFactory) -> None:

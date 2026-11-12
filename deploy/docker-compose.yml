@@ -31,9 +31,27 @@ services:
 
   worker:
     <<: *backend
-    # All queues (media, ai, notifications, default) and the periodic tasks. Face detection is
-    # CPU-heavy; move the "ai" queue to its own worker when uploads grow.
-    command: ["uv", "run", "--no-sync", "procrastinate", "--app=app.jobs.app.job_app", "worker", "--concurrency=2"]
+    # Uploads, Drive copies, ZIP builds, messages and the periodic tasks. Face work has its own
+    # worker below, so a big upload's face detection never delays WhatsApp/email or Drive copies.
+    command: ["uv", "run", "--no-sync", "procrastinate", "--app=app.jobs.app.job_app", "worker", "--queues=default,media,notifications", "--concurrency=3"]
+    environment:
+      CLIENT_IP_HEADER: cf-connecting-ip
+      # Jobs hold few connections at once; keep the API the main user of the database's limit.
+      DB_POOL_SIZE: "4"
+      DB_MAX_OVERFLOW: "2"
+    healthcheck:
+      disable: true
+
+  worker-ai:
+    <<: *backend
+    # Face detection and people regrouping: CPU-heavy. Each analysis already uses every core, so
+    # two jobs (one analysing, one downloading the next original) keep the CPU busy. Run more
+    # copies of this service, on other machines, when uploads grow.
+    command: ["uv", "run", "--no-sync", "procrastinate", "--app=app.jobs.app.job_app", "worker", "--queues=ai", "--concurrency=2"]
+    environment:
+      CLIENT_IP_HEADER: cf-connecting-ip
+      DB_POOL_SIZE: "3"
+      DB_MAX_OVERFLOW: "1"
     healthcheck:
       disable: true
     volumes:

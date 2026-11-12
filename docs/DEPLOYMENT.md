@@ -55,7 +55,9 @@ Rollback: redeploy the previous images. Never down-migrate in production; ship a
 - **Client IP:** rate limits use `CLIENT_IP_HEADER=cf-connecting-ip` (set by Cloudflare, not forgeable through the tunnel). Never trust all proxies (`FORWARDED_ALLOW_IPS=*`): clients could forge their IP and skip rate limits.
 - **Face model switch:** after changing `FACE_MODEL_VERSION`, run `uv run python scripts/reindex_faces.py --run` in the api container.
 - **Backups:** RDS automated backups + PITR; a monthly restore drill into staging.
-- **Worker:** run `procrastinate worker` from the same image. Periodic tasks: daily purge, Drive retry for quota-paused uploads, and hourly maintenance (selection reminders, task reminders, gallery expiry, pruning Remove-marked display copies).
+- **Workers:** run `procrastinate worker` from the same image as two services: `worker` (`--queues=default,media,notifications`: uploads, Drive copies, folder ZIPs, messages) and `worker-ai` (`--queues=ai`: face detection and people regrouping), so face work never delays messages. Scale `worker-ai` out for big upload days.
+- **Capacity:** the API runs `API_WORKERS` processes (default 2). Database connections: `API_WORKERS × (DB_POOL_SIZE + DB_MAX_OVERFLOW)` + the workers' pools must stay under the RDS limit (about 80–100 on small instances). Folder ZIPs are built by a job into R2 (`zips/<day>/…`, deleted after 2 days) and downloaded straight from R2, so their bytes never pass through the API or AWS egress.
+- Periodic tasks: daily purge, Drive retry for quota-paused uploads, and hourly maintenance (selection reminders, task reminders, gallery expiry, pruning Remove-marked display copies).
 - **Graceful shutdown:** uvicorn drains in-flight requests on SIGTERM; the lifespan disposes the DB pool; Procrastinate workers finish the current job before exiting.
 
 ## External activation still required

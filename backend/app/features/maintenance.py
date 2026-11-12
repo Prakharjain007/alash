@@ -117,11 +117,13 @@ async def prune_removed_copies() -> int:
 
 async def run_hourly() -> None:
     from app.features.crm.service import task_reminders
+    from app.features.gallery.zips import delete_old_zips
 
     results = {
         "selection_reminders": await selection_reminders(),
         "task_reminders": await task_reminders(),
         "expired_galleries": await expire_galleries(),
         "pruned_copies": await prune_removed_copies(),
+        "old_zips": await delete_old_zips(),
     }
     log.info("hourly_maintenance", **results)

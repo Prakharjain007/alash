@@ -1,5 +1,6 @@
 """Quotations (made in the app or uploaded, with versions), rendered documents and share links."""
 
+import asyncio
 import hashlib
 import secrets
 import uuid
@@ -837,7 +838,8 @@ async def _invoice_document(db: AsyncSession, studio_id: uuid.UUID, invoice_id: 
     profile = await db.get_one(BusinessProfile, inv.business_profile_id)
     client = await db.get_one(Client, inv.client_id)
     paid = (await billing.paid_by_invoice(db, [inv.id])).get(inv.id, 0)
-    content = pdf.invoice_pdf(
+    content = await asyncio.to_thread(
+        pdf.invoice_pdf,
         pdf.InvoiceData(
             letterhead=await _letterhead(db, profile),
             number=inv.number,
@@ -869,7 +871,7 @@ async def _invoice_document(db: AsyncSession, studio_id: uuid.UUID, invoice_id: 
             notes=inv.notes,
             cancelled=inv.status == InvoiceStatus.CANCELLED,
             version=inv.version,
-        )
+        ),
     )
     return Document(filename=f"invoice-{inv.number}.pdf", content=content)
 
@@ -886,7 +888,8 @@ async def _receipt_document(db: AsyncSession, studio_id: uuid.UUID, payment_id: 
         else None
     )
     title = await db.scalar(select(Order.title).where(Order.id == pay.order_id)) if pay.order_id else None
-    content = pdf.receipt_pdf(
+    content = await asyncio.to_thread(
+        pdf.receipt_pdf,
         pdf.ReceiptData(
             letterhead=await _letterhead(db, profile),
             number=pay.receipt_number,
@@ -899,7 +902,7 @@ async def _receipt_document(db: AsyncSession, studio_id: uuid.UUID, payment_id: 
             booking_title=title,
             notes=pay.notes,
             voided=pay.voided_at is not None,
-        )
+        ),
     )
     return Document(filename=f"receipt-{pay.receipt_number}.pdf", content=content)
 
@@ -932,7 +935,8 @@ async def _order_document(db: AsyncSession, ctx_or_studio: StudioContext, order_
         )
         for f in order.functions
     ]
-    content = pdf.order_pdf(
+    content = await asyncio.to_thread(
+        pdf.order_pdf,
         pdf.OrderData(
             letterhead=await _letterhead(db, profile),
             title=order.title,
@@ -948,7 +952,7 @@ async def _order_document(db: AsyncSession, ctx_or_studio: StudioContext, order_
             ],
             notes=order.notes,
             created_on=order.created_at.date(),
-        )
+        ),
     )
     await db.commit()
     return Document(filename=f"booking-{order.id.hex[:8]}.pdf", content=content)
@@ -1039,7 +1043,9 @@ async def _quotation_document(
         payment_terms=content.payment_terms,
         terms=lines_of(content.terms),
     )
-    return Document(filename=f"quotation-v{v.version}.pdf", content=pdf.quotation_pdf(data))
+    return Document(
+        filename=f"quotation-v{v.version}.pdf", content=await asyncio.to_thread(pdf.quotation_pdf, data)
+    )
 
 
 def _when(p: schemas.QuoteProgram) -> str:

@@ -5,9 +5,7 @@ Access is a signed, HttpOnly cookie per gallery: `g_<code>` = {gallery, kind, se
 Selectors (the couple, family) pick; viewers only look; guests (S5) see their own photos.
 """
 
-import io
 import uuid
-import zipfile
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Literal
@@ -493,7 +491,9 @@ async def download(
 
 async def zip_folder(
     db: AsyncSession, code: str, request: Request, folder_id: uuid.UUID | None, marked: bool
-) -> tuple[str, bytes]:
+) -> schemas.ZipOut:
+    """The visitor's ZIP of a folder (or their marked photos): a storage link once it is built,
+    or "not ready" while a background job builds it (see gallery/zips.py)."""
     access = await load(db, code, request)
     _require_access(access)
     if not _can_download(access):
@@ -525,21 +525,17 @@ async def zip_folder(
         raise UnprocessableError(
             f"Download up to {ZIP_LIMIT} photos at a time; choose a folder.", code="zip_too_big"
         )
-    storage = get_storage()
-    buffer = io.BytesIO()
-    from app.features.gallery.images import watermark as apply_watermark
+    from app.features.gallery.zips import LINK_SECONDS, ready_or_queue, zip_key
 
     wm = _watermark(access)
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
-        for i, photo in enumerate(rows, 1):
-            assert photo.display_key
-            data = await storage.get(photo.display_key)
-            if wm:
-                data = apply_watermark(data, wm)
-            archive.writestr(f"{i:04d}-{photo.original_filename.rsplit('.', 1)[0]}.webp", data)
+    photo_ids = [p.id for p in rows]
+    key = zip_key(g.id, photo_ids, wm, datetime.now(UTC))
+    if not await ready_or_queue(key, photo_ids, wm):
+        return schemas.ZipOut(ready=False, photo_count=len(rows))
     db.add(GalleryView(gallery_id=g.id, kind="download", actor=access.kind or "viewer", count=len(rows)))
     await db.commit()
-    return f"{g.code}.zip", buffer.getvalue()
+    url = get_storage().presign_download(key, LINK_SECONDS, filename=f"{g.code}.zip")
+    return schemas.ZipOut(ready=True, url=url, photo_count=len(rows))
 
 
 async def people(db: AsyncSession, code: str, request: Request) -> list[object]:

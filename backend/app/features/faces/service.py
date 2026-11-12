@@ -5,7 +5,10 @@ memory and never stored; searches never cross events; faceprints and guest data 
 when the gallery expires or the booking is deleted (FK cascades).
 """
 
+import asyncio
+import threading
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -18,9 +21,10 @@ from app.core.config import get_settings
 from app.core.errors import UnprocessableError
 from app.database.session import session_factory
 from app.features.faces.models import Face, Guest, GuestMatch, Person
-from app.features.faces.providers import decode, get_engine
+from app.features.faces.providers import DetectedFace, FaceEngine, decode, get_engine
 from app.features.media.models import Photo
 from app.integrations.storage import get_storage
+from app.jobs.queue import enqueue
 
 log = structlog.get_logger(__name__)
 
@@ -35,6 +39,27 @@ def _pack(vector: np.ndarray) -> bytes:
 
 def _unpack(blob: bytes) -> np.ndarray:
     return np.frombuffer(blob, dtype=np.float16).astype(np.float32)
+
+
+# The detector keeps per-call state (its input size), so one analysis runs at a time per process.
+# It runs on a worker thread so the event loop keeps answering other requests meanwhile; ONNX
+# Runtime and OpenCV release the GIL and use every core inside one analysis.
+_ANALYZE_LOCK = threading.Lock()
+
+
+def _analyze_locked(engine: FaceEngine, image: np.ndarray) -> list[DetectedFace]:
+    with _ANALYZE_LOCK:
+        return engine.analyze(image)
+
+
+async def analyze_off_loop(data: bytes) -> list[DetectedFace] | None:
+    """Faces in an encoded image, or None if it can't be decoded. Never blocks the event loop."""
+
+    def run() -> list[DetectedFace] | None:
+        image = decode(data)
+        return None if image is None else _analyze_locked(get_engine(), image)
+
+    return await asyncio.to_thread(run)
 
 
 # --- detection (background job) -------------------------------------------------------------
@@ -55,19 +80,24 @@ async def detect_photo(photo_id: str) -> None:
             return
         # Full-resolution original: staging first, then the studio's Drive. At 2048 px a back-row face
         # is ~12 px (missed); on the 24 MP original it is ~35 px, which FaceFinder's native tiles find.
-        image = decode(await storage.get(photo.staging_key)) if photo.staging_key else None
+        image = (
+            await asyncio.to_thread(decode, await storage.get(photo.staging_key))
+            if photo.staging_key
+            else None
+        )
         if image is None and (data := await download_original(db, photo)) is not None:
-            image = decode(data)
+            image = await asyncio.to_thread(decode, data)
         if image is None and photo.display_key:
             log.warning("faces_on_display_copy", photo_id=photo_id)  # last resort: back rows may be missed
-            image = decode(await storage.get(photo.display_key))
+            image = await asyncio.to_thread(decode, await storage.get(photo.display_key))
         if image is None:
             photo.faces_status = "failed"
             await db.commit()
             return
         height, width = image.shape[:2]
         await db.execute(delete(Face).where(Face.photo_id == photo.id))
-        for face in engine.analyze(image):
+        found = await asyncio.to_thread(_analyze_locked, engine, image)
+        for face in found:
             x, y, w, h = face.box
             db.add(
                 Face(
@@ -103,7 +133,18 @@ class EventIndex:
     maybe: float
 
 
-_INDEX: dict[str, EventIndex] = {}
+# Most recently searched events, per process. Each entry is checked against the database before
+# use (see the stamp in event_index), so processes never serve stale results; the bound keeps
+# memory flat when many events are searched (a 20,000-face event is about 40 MB).
+INDEX_CACHE_EVENTS = 16
+_INDEX: OrderedDict[str, EventIndex] = OrderedDict()
+
+
+def _remember_index(key: str, index: EventIndex) -> None:
+    _INDEX[key] = index
+    _INDEX.move_to_end(key)
+    while len(_INDEX) > INDEX_CACHE_EVENTS:
+        _INDEX.popitem(last=False)
 
 
 def same_photo_similarities(matrix: np.ndarray, photo_ids: list[uuid.UUID]) -> np.ndarray:
@@ -150,6 +191,7 @@ async def event_index(db: AsyncSession, order_id: uuid.UUID) -> EventIndex:
     stamp = (int(stamp_row[0]), stamp_row[1], int(stamp_row[2]))
     cached = _INDEX.get(str(order_id))
     if cached and cached.stamp == stamp:
+        _INDEX.move_to_end(str(order_id))
         return cached
     rows = (
         await db.execute(
@@ -158,12 +200,17 @@ async def event_index(db: AsyncSession, order_id: uuid.UUID) -> EventIndex:
             )
         )
     ).all()
-    matrix = np.stack([_unpack(r.embedding) for r in rows]) if rows else np.zeros((0, 1), np.float32)
     photo_ids = [r.photo_id for r in rows]
     matchable = np.array([bool(r.matchable) for r in rows], bool)
     people = {pid: i for i, pid in enumerate(sorted({r.person_id for r in rows if r.person_id}, key=str))}
     person = np.array([people.get(r.person_id, -1) if r.person_id else -1 for r in rows], np.int64)
-    sure, maybe = calibrate(matrix, photo_ids, matchable)
+    blobs = [r.embedding for r in rows]
+
+    def build() -> tuple[np.ndarray, float, float]:
+        matrix = np.stack([_unpack(b) for b in blobs]) if blobs else np.zeros((0, 1), np.float32)
+        return matrix, *calibrate(matrix, photo_ids, matchable)
+
+    matrix, sure, maybe = await asyncio.to_thread(build)
     index = EventIndex(
         stamp=stamp,
         face_ids=[r.id for r in rows],
@@ -174,7 +221,7 @@ async def event_index(db: AsyncSession, order_id: uuid.UUID) -> EventIndex:
         sure=sure,
         maybe=maybe,
     )
-    _INDEX[str(order_id)] = index
+    _remember_index(str(order_id), index)
     return index
 
 
@@ -229,23 +276,34 @@ def search(index: EventIndex, queries: list[np.ndarray]) -> dict[uuid.UUID, Phot
 # --- people view ----------------------------------------------------------------------------
 
 
+GROUP_BLOCK = 1024
+
+
 def group_people(matrix: np.ndarray, photo_ids: list[uuid.UUID], link: float, k: int = 10) -> list[list[int]]:
     """Mutual nearest neighbours above `link`, merged strongest first; two groups never merge if
     they hold faces from the same photo (one person can't appear twice in a photo)."""
     n = len(matrix)
     if n < 2:
         return [[i] for i in range(n)]
-    sims = matrix @ matrix.T
-    np.fill_diagonal(sims, -2.0)
     kk = min(k, n - 1)
-    nearest = np.argpartition(-sims, kk - 1, axis=1)[:, :kk]
+    # Nearest neighbours a block of rows at a time: the full n x n similarity matrix would need
+    # n^2 x 4 bytes (1.6 GB at 20,000 faces); a block of GROUP_BLOCK rows needs ~80 MB at most.
+    nearest = np.empty((n, kk), np.int64)
+    near_sims = np.empty((n, kk), np.float32)
+    for start in range(0, n, GROUP_BLOCK):
+        block = matrix[start : start + GROUP_BLOCK] @ matrix.T
+        rows = np.arange(len(block))
+        block[rows, start + rows] = -2.0
+        idx = np.argpartition(-block, kk - 1, axis=1)[:, :kk]
+        nearest[start : start + len(block)] = idx
+        near_sims[start : start + len(block)] = np.take_along_axis(block, idx, axis=1)
     neighbours = [set(row.tolist()) for row in nearest]
     edges = sorted(
         (
-            (float(sims[a, b]), a, int(b))
+            (float(near_sims[a, j]), a, int(b))
             for a in range(n)
-            for b in nearest[a]
-            if a < b and sims[a, b] >= link and a in neighbours[b]
+            for j, b in enumerate(nearest[a])
+            if a < b and near_sims[a, j] >= link and a in neighbours[b]
         ),
         reverse=True,
     )
@@ -290,11 +348,15 @@ async def recluster(db: AsyncSession, order_id: uuid.UUID) -> None:
     await db.execute(delete(Person).where(Person.order_id == order_id))
     usable = [f for f in faces if f.matchable]
     if usable:
-        matrix = np.stack([_unpack(f.embedding) for f in usable])
+        blobs = [f.embedding for f in usable]
         photo_ids = [f.photo_id for f in usable]
-        sure, _ = calibrate(matrix, photo_ids, np.ones(len(usable), bool))
-        link = max(get_settings().face_group_link, sure + 0.06)
-        for members in group_people(matrix, photo_ids, link):
+
+        def groups() -> list[list[int]]:
+            matrix = np.stack([_unpack(b) for b in blobs])
+            sure, _ = calibrate(matrix, photo_ids, np.ones(len(blobs), bool))
+            return group_people(matrix, photo_ids, max(get_settings().face_group_link, sure + 0.06))
+
+        for members in await asyncio.to_thread(groups):
             group = [usable[i] for i in sorted(members)]  # quality order: the first is the best cover
             if len({f.photo_id for f in group}) < 2:
                 continue  # one-off faces don't make a person
@@ -315,15 +377,18 @@ async def recluster(db: AsyncSession, order_id: uuid.UUID) -> None:
     _INDEX.pop(str(order_id), None)
 
 
-# Face stamp (count, newest) each event was last grouped at, per process. Grouping is idempotent
-# (names are kept), so another process redoing it once after a restart is harmless.
+# Face stamp (count, newest) each event's regroup was last requested at, per process. Grouping is
+# idempotent (names are kept) and the queue lock merges duplicates, so another process asking again
+# is harmless.
 _GROUPED: dict[str, tuple[int, datetime | None]] = {}
 
 
 async def ensure_groups(db: AsyncSession, order_id: uuid.UUID) -> None:
-    """Regroups an event's people when faces were added since the last grouping, so guest search
-    always gets the group boost (dark and side-angle shots found through clearer photos of the
-    same person), without the studio having to open the People view first."""
+    """Asks for a regroup of an event's people when faces were added since the last request, so
+    guest search gets the group boost (dark and side-angle shots found through clearer photos of
+    the same person) without the studio opening the People view first. Grouping compares every
+    face with its neighbours, which takes seconds on a big wedding, so it runs as a background job;
+    searches meanwhile use the current groups."""
     model = get_engine().name
     count, newest = (
         await db.execute(
@@ -335,12 +400,18 @@ async def ensure_groups(db: AsyncSession, order_id: uuid.UUID) -> None:
     stamp = (int(count), newest)
     if count < 2 or _GROUPED.get(str(order_id)) == stamp:
         return
-    # one regroup per event at a time; a search that can't get the lock uses the current groups
-    locked = await db.scalar(select(func.pg_try_advisory_xact_lock(func.hashtext(f"faces:group:{order_id}"))))
-    if not locked:
-        return
-    await recluster(db, order_id)  # commits, which releases the lock
     _GROUPED[str(order_id)] = stamp
+    await enqueue("faces.regroup_event", lock=f"regroup:{order_id}", order_id=str(order_id))
+
+
+async def regroup_event(order_id: str) -> None:
+    """Background job: regroups one event's people. One regroup per event at a time."""
+    oid = uuid.UUID(order_id)
+    async with session_factory()() as db:
+        locked = await db.scalar(select(func.pg_try_advisory_xact_lock(func.hashtext(f"faces:group:{oid}"))))
+        if not locked:
+            return  # another process is regrouping it now
+        await recluster(db, oid)  # commits, which releases the lock
 
 
 async def guest_photo_ids(db: AsyncSession, guest_id: uuid.UUID) -> set[uuid.UUID]:
@@ -360,11 +431,9 @@ async def guest_photo_ids(db: AsyncSession, guest_id: uuid.UUID) -> set[uuid.UUI
 async def match_selfies(db: AsyncSession, guest: Guest, order_id: uuid.UUID, selfies: list[bytes]) -> int:
     """Embeds 1-2 selfies (front, slight turn), searches this event, stores photo matches.
     The selfie bytes and their embeddings are discarded when this function returns."""
-    engine = get_engine()
     queries: list[np.ndarray] = []
     for data in selfies:
-        image = decode(data)
-        faces = engine.analyze(image) if image is not None else []
+        faces = await analyze_off_loop(data) or []
         if faces:
             largest = max(faces, key=lambda f: f.box[2] * f.box[3])
             queries.append(largest.embedding)

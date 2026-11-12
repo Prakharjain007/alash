@@ -662,14 +662,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
               </label>
             ) : null}
             {meta.can_download && folder ? (
-              <a
-                className="inline-flex h-11 items-center gap-2 rounded-lg border border-current/20 px-4 hover:bg-current/5"
-                href={`/api/v1/g/${code}/zip?folder_id=${folder}`}
-                onClick={prompt}
-              >
-                <Download className="size-4" aria-hidden />
-                Download this folder
-              </a>
+              <ZipDownload code={code} folderId={folder} onStart={prompt} />
             ) : null}
             {selector && (people.data ?? []).length ? (
               <div
@@ -857,4 +850,61 @@ export function GalleryApp({ code }: { code: string }) {
   }
   if (!meta.data.has_access) return <AccessGate meta={meta.data} code={code} selectorToken={selectorToken} />;
   return <GalleryView meta={meta.data} code={code} />;
+}
+
+const ZIP_POLL_MS = 2500;
+const ZIP_GIVE_UP_MS = 5 * 60_000;
+
+/**
+ * "Download this folder": the server builds the ZIP in the background, so ask until it's ready,
+ * then open its short-lived link (the browser downloads it straight from storage).
+ */
+function ZipDownload({ code, folderId, onStart }: { code: string; folderId: string; onStart: () => void }) {
+  const [state, setState] = useState<"idle" | "preparing">("idle");
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  async function start() {
+    onStart();
+    setState("preparing");
+    const giveUp = Date.now() + ZIP_GIVE_UP_MS;
+    try {
+      while (alive.current) {
+        const zip = await call(
+          api.GET("/api/v1/g/{code}/zip", { params: { path: { code }, query: { folder_id: folderId } } }),
+        );
+        if (zip.ready && zip.url) {
+          window.location.assign(zip.url);
+          break;
+        }
+        if (Date.now() > giveUp) {
+          toast.error("The ZIP is taking longer than usual. Try again in a few minutes.");
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, ZIP_POLL_MS));
+      }
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't prepare the download. Try again.");
+    } finally {
+      if (alive.current) setState("idle");
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      disabled={state === "preparing"}
+      onClick={() => void start()}
+      aria-live="polite"
+      className="inline-flex h-11 items-center gap-2 rounded-lg border border-current/20 px-4 hover:bg-current/5 disabled:opacity-70"
+    >
+      <Download className="size-4" aria-hidden />
+      {state === "preparing" ? "Preparing ZIP…" : "Download this folder"}
+    </button>
+  );
 }

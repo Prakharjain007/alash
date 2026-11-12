@@ -44,5 +44,6 @@ async def get_object(token: str) -> FileResponse:
     return FileResponse(
         storage.path_for(str(payload["key"])),
         media_type=info.content_type,
+        filename=str(payload["fn"]) if payload.get("fn") else None,
         headers={"Cache-Control": "private, max-age=300"},
     )

@@ -1,6 +1,7 @@
 """Studio side of galleries: settings, selectors and their links, progress, merged picks,
 the selection report (PDF) and the one-click export of selected originals to Drive."""
 
+import asyncio
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -368,7 +369,7 @@ async def report_pdf(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) 
         rows.append(["", "No picks yet", "", "", ""])
     story.append(Table(rows, repeatRows=1, colWidths=[30 * mm, 45 * mm, 35 * mm, 22 * mm, 48 * mm]))
     buffer = BytesIO()
-    SimpleDocTemplate(buffer, pagesize=A4, title="Selection report").build(story)
+    await asyncio.to_thread(SimpleDocTemplate(buffer, pagesize=A4, title="Selection report").build, story)
     return f"selection-{gallery.code}.pdf", buffer.getvalue()
 
 

@@ -291,7 +291,8 @@ async def people_for_order(db: AsyncSession, order_id: uuid.UUID) -> list[schema
             id=p.id,
             name=p.name,
             photo_count=p.photo_count,
-            cover_url=image_url(photo.thumb_key) if photo else None,
+            # the face is a small part of the photo: crop it from the 2048 px copy, not the 400 px thumb
+            cover_url=image_url(photo.display_key or photo.thumb_key) if photo else None,
             cover_box=face.box if face else None,
         )
         for p, face, photo in rows

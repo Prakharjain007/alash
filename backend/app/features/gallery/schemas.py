@@ -207,3 +207,11 @@ class PickOut(BaseModel):
 
 class DownloadOut(BaseModel):
     url: str
+
+
+class ZipOut(BaseModel):
+    """A folder ZIP: `ready` with a short-lived `url`, or still being prepared (ask again)."""
+
+    ready: bool
+    url: str | None = None
+    photo_count: int

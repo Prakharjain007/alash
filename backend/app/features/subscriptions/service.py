@@ -2,6 +2,7 @@
 AutoPay), server-side signature verification, idempotent webhooks, and the platform's GST
 invoices. Plans and prices come from the database (set by the platform admin)."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -531,4 +532,4 @@ async def invoice_pdf(db: AsyncSession, ctx: StudioContext, payment_id: uuid.UUI
         version=1,
     )
     assert gst.STATES  # place of supply names come from the shared state list
-    return f"{payment.invoice_number.replace('/', '-')}.pdf", pdf.invoice_pdf(data)
+    return f"{payment.invoice_number.replace('/', '-')}.pdf", await asyncio.to_thread(pdf.invoice_pdf, data)

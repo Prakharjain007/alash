@@ -669,11 +669,15 @@ export function FaceCrop({ url, box }: { url: string | null; box: number[] | nul
   const size = Math.max(w, h) * 1.4;
   const scale = 100 / (size * 100);
   return (
-    <div className="bg-line relative aspect-square overflow-hidden rounded-full">
+    // clip-path as well as overflow: a scaled, absolutely placed image can escape a rounded
+    // overflow clip while it is composited, showing as a square behind the circle.
+    <div className="bg-line relative isolate aspect-square overflow-hidden rounded-full select-none [clip-path:circle(50%)]">
       {/* eslint-disable-next-line @next/next/no-img-element -- signed image URL */}
       <img
         src={url}
         alt=""
+        loading="lazy"
+        draggable={false}
         className="absolute max-w-none"
         style={{
           width: `${scale * 100}%`,

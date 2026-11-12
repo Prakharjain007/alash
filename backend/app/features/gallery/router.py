@@ -165,18 +165,16 @@ async def download(
     return result
 
 
-@public_router.get(
-    "/{code}/zip", response_class=Response, responses={200: {"content": {"application/zip": {}}}}
-)
+@public_router.get("/{code}/zip", response_model=schemas.ZipOut)
 async def zip_download(
     code: str,
     request: Request,
     db: DbSession,
     folder_id: uuid.UUID | None = None,
     marked: bool = False,
-) -> Response:
-    name, data = await public.zip_folder(db, code, request, folder_id, marked)
-    return _file(name, data, "application/zip")
+) -> schemas.ZipOut:
+    """Ask until `ready`, then open `url` (a short-lived storage link)."""
+    return await public.zip_folder(db, code, request, folder_id, marked)
 
 
 @public_router.get("/{code}/people", response_model=list[PersonOut])

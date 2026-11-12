@@ -5,6 +5,7 @@ watermark text, expiry). `GET /api/v1/img/{token}` checks the signature only, so
 cache the response at the edge (ADR 0007, revised: no separate Worker in V1).
 """
 
+import asyncio
 import io
 import time
 from functools import lru_cache
@@ -101,12 +102,13 @@ async def deliver(token: str) -> Response:
     if payload is None:
         raise ForbiddenError("This image link has expired. Reload the gallery.", code="image_expired")
     key = str(payload["k"])
-    storage = get_storage()
-    if await storage.head(key) is None:
-        raise NotFoundError()
-    data = await storage.get(key)
+    try:
+        data = await get_storage().get(key)  # one read; a missing key is a 404
+    except FileNotFoundError:
+        raise NotFoundError() from None
     if payload.get("w"):
-        data = watermark(data, str(payload["w"]))
+        # Pillow work takes ~50-150 ms per 2048 px image: keep it off the event loop
+        data = await asyncio.to_thread(watermark, data, str(payload["w"]))
     headers = {
         "Cache-Control": "public, max-age=86400, immutable",
         "Content-Security-Policy": "default-src 'none'",

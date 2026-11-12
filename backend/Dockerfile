@@ -20,5 +20,7 @@ USER api
 
 EXPOSE 8000
 HEALTHCHECK CMD python -c "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health').status==200 else 1)"
+# API_WORKERS: API processes (each uses one core and up to DB_POOL_SIZE + DB_MAX_OVERFLOW
+# database connections); keep workers x 20 + the job worker under the database's connection limit.
 # FORWARDED_ALLOW_IPS must list the load balancer / web tier addresses in each environment.
-CMD ["sh", "-c", "uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=${FORWARDED_ALLOW_IPS:-127.0.0.1}"]
+CMD ["sh", "-c", "uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=${FORWARDED_ALLOW_IPS:-127.0.0.1} --workers ${API_WORKERS:-2}"]

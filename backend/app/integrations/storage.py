@@ -8,9 +8,11 @@
 
 import asyncio
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import quote
 
 import structlog
 
@@ -38,12 +40,15 @@ class ObjectInfo:
 
 class Storage(Protocol):
     def presign_upload(self, key: str, content_type: str, max_bytes: int) -> PresignedUpload: ...
-    def presign_download(self, key: str, ttl_seconds: int | None = None) -> str: ...
+    def presign_download(
+        self, key: str, ttl_seconds: int | None = None, filename: str | None = None
+    ) -> str: ...
     async def head(self, key: str) -> ObjectInfo | None: ...
     async def read_prefix(self, key: str, length: int) -> bytes: ...
     async def delete(self, key: str) -> None: ...
     async def get(self, key: str) -> bytes: ...
     async def put(self, key: str, data: bytes, content_type: str) -> None: ...
+    async def put_file(self, key: str, path: Path, content_type: str) -> None: ...
     async def delete_prefix(self, prefix: str) -> int: ...
 
 
@@ -81,11 +86,12 @@ class R2Storage:
             url=url, method="PUT", headers={"Content-Type": content_type}, expires_in=self._ttl
         )
 
-    def presign_download(self, key: str, ttl_seconds: int | None = None) -> str:
+    def presign_download(self, key: str, ttl_seconds: int | None = None, filename: str | None = None) -> str:
+        params = {"Bucket": self._bucket, "Key": validate_key(key)}
+        if filename:
+            params["ResponseContentDisposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
         url: str = self._client.generate_presigned_url(
-            "get_object",
-            Params={"Bucket": self._bucket, "Key": validate_key(key)},
-            ExpiresIn=ttl_seconds or self._ttl,
+            "get_object", Params=params, ExpiresIn=ttl_seconds or self._ttl
         )
         return url
 
@@ -116,7 +122,17 @@ class R2Storage:
         await asyncio.to_thread(self._client.delete_object, Bucket=self._bucket, Key=validate_key(key))
 
     async def get(self, key: str) -> bytes:
-        result = await asyncio.to_thread(self._client.get_object, Bucket=self._bucket, Key=validate_key(key))
+        """The object's bytes; FileNotFoundError when it doesn't exist (same as local storage)."""
+        from botocore.exceptions import ClientError
+
+        try:
+            result = await asyncio.to_thread(
+                self._client.get_object, Bucket=self._bucket, Key=validate_key(key)
+            )
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+                raise FileNotFoundError(key) from None
+            raise
         body: bytes = await asyncio.to_thread(result["Body"].read)
         return body
 
@@ -143,6 +159,16 @@ class R2Storage:
             Body=data,
             ContentType=content_type,
             CacheControl="private, max-age=31536000, immutable",
+        )
+
+    async def put_file(self, key: str, path: Path, content_type: str) -> None:
+        """Uploads a file from disk in parts, without reading it into memory."""
+        await asyncio.to_thread(
+            self._client.upload_file,
+            str(path),
+            self._bucket,
+            validate_key(key),
+            ExtraArgs={"ContentType": content_type, "CacheControl": "private, max-age=86400"},
         )
 
 
@@ -177,8 +203,9 @@ class LocalStorage:
             expires_in=self._ttl,
         )
 
-    def presign_download(self, key: str, ttl_seconds: int | None = None) -> str:
-        token = self._token("get", key, ttl_seconds or self._ttl)
+    def presign_download(self, key: str, ttl_seconds: int | None = None, filename: str | None = None) -> str:
+        extra = {"fn": filename} if filename else {}
+        token = self._token("get", key, ttl_seconds or self._ttl, **extra)
         return f"{self._base}/api/v1/storage/local/{token}"
 
     async def head(self, key: str) -> ObjectInfo | None:
@@ -200,7 +227,6 @@ class LocalStorage:
         await self.write(key, data, content_type)
 
     async def delete_prefix(self, prefix: str) -> int:
-        import shutil
 
         folder = (self._root / validate_key(prefix.rstrip("/"))).resolve()
         if self._root not in folder.parents or not folder.is_dir():
@@ -214,6 +240,12 @@ class LocalStorage:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         path.with_name(path.name + ".type").write_text(content_type)
+
+    async def put_file(self, key: str, path: Path, content_type: str) -> None:
+        target = self.path_for(key)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(shutil.copyfile, path, target)
+        target.with_name(target.name + ".type").write_text(content_type)
 
     async def delete(self, key: str) -> None:
         path = self.path_for(key)

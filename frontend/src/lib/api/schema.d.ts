@@ -1441,7 +1441,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Zip Download */
+        /**
+         * Zip Download
+         * @description Ask until `ready`, then open `url` (a short-lived storage link).
+         */
         get: operations["public_gallery_zip_download"];
         put?: never;
         post?: never;
@@ -5945,6 +5948,18 @@ export interface components {
          * @enum {string}
          */
         Visibility: "private" | "face_only";
+        /**
+         * ZipOut
+         * @description A folder ZIP: `ready` with a short-lived `url`, or still being prepared (ask again).
+         */
+        ZipOut: {
+            /** Photo Count */
+            photo_count: number;
+            /** Ready */
+            ready: boolean;
+            /** Url */
+            url?: string | null;
+        };
         /** UploadTicket */
         app__features__billing__schemas__UploadTicket: {
             /** Expires In */
@@ -14951,7 +14966,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/zip": unknown;
+                    "application/json": components["schemas"]["ZipOut"];
                 };
             };
             /** @description Bad Request */

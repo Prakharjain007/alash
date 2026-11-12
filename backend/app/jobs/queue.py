@@ -8,6 +8,7 @@ Handlers are plain async functions in feature modules, referenced by name so thi
 imports feature code at load time. Job arguments must never contain secrets.
 """
 
+import contextlib
 import importlib
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -24,7 +25,9 @@ HANDLERS: dict[str, tuple[str, str, int]] = {
     "media.forward_to_drive": ("app.features.media.drive:forward_to_drive", "media", 10),
     "media.import_from_drive": ("app.features.media.drive:import_from_drive", "media", 5),
     "faces.detect_photo": ("app.features.faces.service:detect_photo", "ai", 5),
+    "faces.regroup_event": ("app.features.faces.service:regroup_event", "ai", 3),
     "notifications.deliver": ("app.features.notifications.service:deliver", "notifications", 5),
+    "gallery.build_zip": ("app.features.gallery.zips:build_zip", "media", 3),
     "selection.export_to_drive": ("app.features.gallery.exports:export_selection", "media", 5),
 }
 
@@ -45,6 +48,12 @@ async def enqueue(name: str, *, lock: str | None = None, **kwargs: Any) -> None:
         except Exception:  # a worker would log and retry; eager mode logs and moves on
             log.exception("eager_job_failed", job=name)
         return
+    from procrastinate.exceptions import AlreadyEnqueued
+
     from app.jobs.app import job_app
 
-    await job_app.configure_task(name=name, queueing_lock=lock, queue=HANDLERS[name][1]).defer_async(**kwargs)
+    # the same job already waiting in the queue is what the lock is for, not an error
+    with contextlib.suppress(AlreadyEnqueued):
+        await job_app.configure_task(name=name, queueing_lock=lock, queue=HANDLERS[name][1]).defer_async(
+            **kwargs
+        )
