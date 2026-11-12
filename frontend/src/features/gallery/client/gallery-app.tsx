@@ -2,6 +2,7 @@
 
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import {
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -12,6 +13,7 @@ import {
   ZoomIn,
   ZoomOut,
   Trash2,
+  LockKeyhole,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -38,14 +40,25 @@ import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 
 import { FaceCrop } from "../studio-gallery-panel";
-import { BrandBar, EnquireButton, TAP, THEME_STYLE, useInstagramPrompt } from "./shared";
+import {
+  ACCENT_BUTTON,
+  BrandBar,
+  CLIENT_CARD,
+  ClientBackdrop,
+  ClientLabel,
+  EnquireButton,
+  PrivateNote,
+  TAP,
+  themeStyle,
+  useInstagramPrompt,
+} from "./shared";
 
 type Mark = S["Mark"];
 type Page = S["PublicPhotoPage"];
 const PAGE = 100;
 
 /** Primary button on themed public pages: theme ink on theme background, so contrast holds in every theme. */
-const PRIMARY = "bg-[var(--g-ink)] text-[var(--g-bg)] hover:bg-[var(--g-ink)]/90";
+const PRIMARY = ACCENT_BUTTON;
 /** Light-on-dark controls inside the full-screen photo viewer. */
 const ON_DARK = "text-white hover:bg-white/10 hover:text-white";
 
@@ -101,26 +114,33 @@ function AccessGate({
   }
   return (
     <div
-      className="flex min-h-dvh flex-col bg-[var(--g-bg)] text-[var(--g-ink)]"
-      style={THEME_STYLE[meta.theme]}
+      className="relative isolate flex min-h-dvh flex-col text-[var(--g-ink)]"
+      style={themeStyle(meta.theme)}
     >
-      <header className="mx-auto w-full max-w-md px-5">
-        <BrandBar name={meta.studio_name} logoUrl={meta.studio_logo_url} brandColor={meta.brand_color} />
-        <StudioLinkIcons
-          studioName={meta.studio_name}
-          links={meta.studio_links}
-          className="justify-center pb-2 text-[var(--g-soft)]"
-        />
+      <ClientBackdrop />
+      <header className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-5 pt-8">
+        {meta.studio_logo_url ? (
+          // eslint-disable-next-line @next/next/no-img-element -- signed logo URL
+          <img
+            src={meta.studio_logo_url}
+            alt={meta.studio_name}
+            className="h-12 max-w-[60%] object-contain"
+          />
+        ) : (
+          <p className="text-subsection font-semibold">{meta.studio_name}</p>
+        )}
+        <StudioLinkIcons studioName={meta.studio_name} links={meta.studio_links} className="justify-center" />
       </header>
       <main id="main" className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 pt-4 pb-12">
-        <form onSubmit={submit} className="space-y-6">
-          <div className="space-y-2">
+        <form onSubmit={submit} className={cn(CLIENT_CARD, "space-y-6 px-6 py-8")}>
+          <div className="space-y-2.5 text-center">
+            <ClientLabel>{selectorToken ? "Album selection" : "Your gallery"}</ClientLabel>
             <p className="text-sm text-[var(--g-soft)]">Your photos from {meta.studio_name}</p>
             <h1 className="text-title font-semibold text-balance">{meta.title}</h1>
             <p className="text-sm text-[var(--g-soft)]">
               {meta.access_mode === "pin"
-                ? "Enter the PIN the studio sent you."
-                : "Enter the album ID and the date of the first function."}
+                ? "Enter the PIN to access your photos"
+                : "Enter the album ID and the date of the first function"}
             </p>
           </div>
           {meta.expired ? (
@@ -134,16 +154,22 @@ function AccessGate({
           {meta.access_mode === "pin" ? (
             <div className="space-y-1.5">
               <Label htmlFor="pin">PIN</Label>
-              <Input
-                id="pin"
-                inputMode="numeric"
-                autoComplete="off"
-                autoFocus
-                value={pin}
-                maxLength={6}
-                className="h-14 bg-white text-center text-2xl tracking-[0.5em] text-[#1b2340] tabular-nums"
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-              />
+              <div className="relative">
+                <LockKeyhole
+                  className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-[#6b7280]"
+                  aria-hidden
+                />
+                <Input
+                  id="pin"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  autoFocus
+                  value={pin}
+                  maxLength={6}
+                  className="h-12 bg-white pl-10 text-lg tracking-[0.35em] text-[#1b2340] tabular-nums"
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                />
+              </div>
             </div>
           ) : (
             <div className="space-y-4">
@@ -174,10 +200,19 @@ function AccessGate({
               {error}
             </p>
           ) : null}
-          <Button type="submit" className={cn("h-12 w-full text-base", PRIMARY)} disabled={busy}>
-            {busy ? "Opening…" : "Open gallery"}
+          <Button type="submit" className={cn("h-12 w-full gap-2 text-base", PRIMARY)} disabled={busy}>
+            {busy ? (
+              "Opening…"
+            ) : (
+              <>
+                Open gallery <ArrowRight className="size-4" aria-hidden />
+              </>
+            )}
           </Button>
         </form>
+        <div className="mt-5">
+          <PrivateNote />
+        </div>
       </main>
       <PoweredBy className="mt-auto text-[var(--g-soft)]" />
     </div>
@@ -565,10 +600,11 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
   const me = meta.me;
   return (
     <div
-      className={cn("min-h-dvh bg-[var(--g-bg)] text-[var(--g-ink)]", protect && "select-none")}
-      style={THEME_STYLE[meta.theme]}
+      className={cn("relative isolate min-h-dvh text-[var(--g-ink)]", protect && "select-none")}
+      style={themeStyle(meta.theme)}
       onContextMenu={(e) => protect && e.preventDefault()}
     >
+      <ClientBackdrop />
       <header className="mx-auto max-w-6xl px-4 sm:px-6">
         <BrandBar
           name={meta.studio_name}
@@ -577,7 +613,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
           actions={
             <EnquireButton
               studioName={meta.studio_name}
-              className="border-current/25 bg-transparent text-current hover:bg-current/10 hover:text-current"
+              className="border-[var(--g-line)] bg-[var(--g-surface)]/70 text-current backdrop-blur hover:bg-[var(--g-tint)] hover:text-current"
               post={(body) =>
                 call(
                   api.POST("/api/v1/g/{code}/enquire", {
@@ -591,9 +627,20 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
         />
         {meta.cover_url ? (
           // eslint-disable-next-line @next/next/no-img-element -- signed cover URL
-          <img src={meta.cover_url} alt="" className="h-48 w-full rounded-lg object-cover sm:h-80" />
+          <img
+            src={meta.cover_url}
+            alt=""
+            className="h-56 w-full rounded-2xl bg-[var(--g-tint)] object-cover sm:h-96"
+          />
         ) : null}
-        <div className="space-y-1.5 pt-5 pb-4">
+        <div
+          className={cn(
+            CLIENT_CARD,
+            "relative space-y-2 px-5 pt-5 pb-4 sm:px-7",
+            meta.cover_url ? "mx-3 -mt-10 sm:mx-8 sm:-mt-14" : "mt-3",
+          )}
+        >
+          <ClientLabel>{me?.kind === "selector" ? "Album selection" : "Your gallery"}</ClientLabel>
           <h1 className="text-title font-semibold text-balance">{meta.title}</h1>
           <StudioLinkIcons
             studioName={meta.studio_name}
@@ -615,7 +662,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
               guest link.
             </p>
           ) : (
-            <div className="space-y-1 rounded-lg border border-[var(--g-soft)]/30 px-4 py-3 text-sm">
+            <div className="space-y-1 rounded-lg border-l-4 border-[var(--g-accent)] bg-[var(--g-tint)] px-4 py-3 text-sm">
               <p className="font-medium">This link is for viewing.</p>
               <p className="text-[var(--g-soft)]">
                 Choosing photos for the album? Open the personal selection link {meta.studio_name} sent you on
@@ -624,7 +671,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
             </div>
           )}
         </div>
-        <nav aria-label="Folders" className="-mx-4 overflow-x-auto px-4 sm:-mx-6 sm:px-6">
+        <nav aria-label="Folders" className="-mx-4 mt-5 overflow-x-auto px-4 sm:-mx-6 sm:px-6">
           <div className="flex w-max gap-2 pb-1">
             {meta.folders.map((f) => (
               <button
@@ -635,8 +682,8 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
                 className={cn(
                   "inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium whitespace-nowrap",
                   f.id === folder
-                    ? "border-transparent bg-[var(--g-ink)] text-[var(--g-bg)]"
-                    : "border-current/20 hover:bg-current/5",
+                    ? "border-transparent bg-[var(--g-accent)] text-[var(--g-on-accent)]"
+                    : "border-transparent bg-[var(--g-tint)] hover:border-[var(--g-accent)]/50",
                 )}
               >
                 {f.name} <span className="text-base tabular-nums opacity-70">{f.photo_count}</span>
@@ -679,7 +726,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
                     onClick={() => setPerson(person === p.id ? null : p.id)}
                     className={cn(
                       "size-11 shrink-0 overflow-hidden rounded-full ring-offset-2 ring-offset-[var(--g-bg)]",
-                      person === p.id && "ring-2 ring-[var(--g-ink)]",
+                      person === p.id && "ring-2 ring-[var(--g-accent)]",
                     )}
                   >
                     <FaceCrop url={p.cover_url} box={p.cover_box} />
@@ -704,9 +751,12 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
             {mark || person ? "No photos match this filter." : "No photos here."}
           </p>
         ) : null}
-        <ul className="grid grid-cols-3 gap-1 sm:grid-cols-4 lg:grid-cols-6">
+        <ul className="grid grid-cols-3 gap-1 sm:grid-cols-4 sm:gap-1.5 lg:grid-cols-6">
           {items.map((p, i) => (
-            <li key={p.id} className="relative aspect-square overflow-hidden bg-black/5">
+            <li
+              key={p.id}
+              className="relative aspect-square overflow-hidden rounded-sm bg-[var(--g-tint)] sm:rounded-md"
+            >
               <button
                 type="button"
                 className="size-full"
@@ -742,7 +792,10 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
           <div className="mt-6 flex justify-center px-3">
             <Button
               variant="outline"
-              className={cn(TAP, "w-full border-current/25 bg-transparent text-current sm:w-auto")}
+              className={cn(
+                TAP,
+                "w-full border-[var(--g-accent)]/60 bg-transparent text-current hover:bg-[var(--g-tint)] sm:w-auto",
+              )}
               disabled={photos.isFetchingNextPage}
               onClick={() => photos.fetchNextPage()}
             >
@@ -753,7 +806,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
         <PoweredBy className="text-[var(--g-soft)]" />
       </main>
       {me?.kind === "selector" ? (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-current/15 bg-[var(--g-bg)] pb-[env(safe-area-inset-bottom)]">
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--g-line)] bg-[var(--g-surface)]/90 pb-[env(safe-area-inset-bottom)] shadow-[0_-16px_40px_-28px_rgb(0_0_0/0.45)] backdrop-blur-md">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
             <div className="min-w-0 space-y-1">
               <span className="font-display block text-2xl leading-none tabular-nums" aria-live="polite">
@@ -762,9 +815,9 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
                 <span className="font-sans text-sm text-[var(--g-soft)]">picked</span>
               </span>
               {me.pick_limit ? (
-                <div aria-hidden className="h-1 w-28 overflow-hidden rounded-full bg-current/15">
+                <div aria-hidden className="h-1.5 w-28 overflow-hidden rounded-full bg-[var(--g-tint)]">
                   <div
-                    className="h-full rounded-full bg-[var(--g-ink)]"
+                    className="h-full rounded-full bg-[var(--g-accent)]"
                     style={{ width: `${Math.min(100, (me.picked / me.pick_limit) * 100)}%` }}
                   />
                 </div>
@@ -784,8 +837,11 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
               </p>
             </div>
             {meta.selection_open ? (
-              <Button className={cn("h-12 px-5 text-base", PRIMARY)} onClick={() => setConfirmSubmit(true)}>
-                Submit selection
+              <Button
+                className={cn("h-12 gap-2 px-5 text-base", PRIMARY)}
+                onClick={() => setConfirmSubmit(true)}
+              >
+                Submit selection <ArrowRight className="size-4" aria-hidden />
               </Button>
             ) : null}
           </div>

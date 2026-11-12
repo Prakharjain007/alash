@@ -8,6 +8,8 @@ from app.features.auth.schemas import Phone
 from app.features.gallery.models import AccessMode, Mark, Theme, Visibility
 from app.features.studios.links import SocialLink
 
+# New PINs are 6 digits (a million combinations); PINs set earlier (4-6 digits) still open their gallery.
+NewPin = Annotated[str, StringConstraints(pattern=r"^\d{6}$")]
 Pin = Annotated[str, StringConstraints(pattern=r"^\d{4,6}$")]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
@@ -19,7 +21,9 @@ class GallerySettingsIn(BaseModel):
     published: bool | None = None
     theme: Theme | None = None
     access_mode: AccessMode | None = None
-    pin: Pin | None = Field(default=None, description="Sets a new PIN; omit to keep the current one")
+    pin: NewPin | None = Field(
+        default=None, description="Sets a new 6-digit PIN; omit to keep the current one"
+    )
     visibility: Visibility | None = None
     cover_photo_id: uuid.UUID | None = None
     watermark: bool | None = None
@@ -65,6 +69,7 @@ class GalleryOut(BaseModel):
     id: uuid.UUID
     order_id: uuid.UUID
     code: str
+    album_id: str
     guest_code: str
     title: str
     published: bool

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import NotFoundError, UnprocessableError
 from app.features.admin import schemas
 from app.features.audit.models import AuditLog
-from app.features.auth.models import User
+from app.features.auth.models import OtpCode, User
 from app.features.bookings.models import CLOSED_STATUSES, EventFunction, Order
 from app.features.faces.models import Face, Guest
 from app.features.gallery.models import Gallery
@@ -24,7 +24,8 @@ from app.integrations import razorpay_client
 # Unit costs for the cost dashboard (₹, paise). Tune from real bills; they are estimates.
 COST_R2_PAISE_PER_GB_MONTH = 125
 COST_WEB_COPY_MB = 0.45
-COST_WHATSAPP_PAISE = 35
+# Meta's India rate for utility and authentication templates (about ₹0.115); we send no marketing ones.
+COST_WHATSAPP_PAISE = 12
 COST_FACE_CPU_PAISE_PER_1000 = 300
 
 
@@ -398,6 +399,10 @@ async def usage(db: AsyncSession) -> schemas.Usage:
     month_ago = _now() - timedelta(days=30)
     whatsapp_30 = await _count(
         db, MessageLog, MessageLog.channel == "whatsapp", MessageLog.created_at >= month_ago
+    )
+    # Guest sign-in codes are sent inline (not logged, the code is secret); count them from OTP rows.
+    whatsapp_30 += await _count(
+        db, OtpCode, OtpCode.phone.startswith("guest:"), OtpCode.created_at >= month_ago
     )
     faces_30 = await _count(db, Face, Face.created_at >= month_ago)
     breakdown = {

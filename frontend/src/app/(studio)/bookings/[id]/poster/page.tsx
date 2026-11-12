@@ -7,6 +7,14 @@ import { ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useMe } from "@/features/auth/me-context";
 import { useGallery } from "@/features/gallery/api";
+import {
+  CLIENT_CARD,
+  ClientBackdrop,
+  ClientLabel,
+  PrivateNote,
+  themeStyle,
+} from "@/features/gallery/client/shared";
+import { cn } from "@/lib/utils";
 
 /** Printable A4 poster for the venue: guests scan the QR or type the 6-digit code. */
 export default function PosterPage({ params }: { params: Promise<{ id: string }> }) {
@@ -29,25 +37,31 @@ export default function PosterPage({ params }: { params: Promise<{ id: string }>
           </p>
         ) : null}
       </div>
-      <article className="bg-surface border-line mx-auto flex aspect-[1/1.414] max-w-xl flex-col items-center justify-between rounded-lg border p-10 text-center print:border-0">
-        <div>
-          <p className="text-ink-soft">{me.active_studio?.name}</p>
-          <h1 className="text-ink text-title mt-2 font-semibold">{g.title}</h1>
+      {/* The poster wears the event's gallery theme, like the guest pages it leads to. */}
+      <article
+        style={{ ...themeStyle(g.theme), printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
+        className="relative isolate mx-auto flex aspect-[1/1.414] max-w-xl flex-col items-center justify-between overflow-hidden rounded-2xl border border-[var(--g-line)] px-10 py-12 text-center text-[var(--g-ink)] print:max-w-none print:rounded-none print:border-0"
+      >
+        <ClientBackdrop contained />
+        <div className="space-y-3">
+          <ClientLabel>Find your photos</ClientLabel>
+          <p className="text-[var(--g-soft)]">{me.active_studio?.name}</p>
+          <h1 className="text-title font-semibold text-balance">{g.title}</h1>
         </div>
-        <div className="space-y-4">
-          <p className="text-ink text-xl">Find your photos with a selfie</p>
+        <div className={cn(CLIENT_CARD, "space-y-4 px-8 py-7")}>
+          <p className="font-display text-2xl font-semibold">Find yours with a selfie</p>
           {/* eslint-disable-next-line @next/next/no-img-element -- generated QR SVG from the API */}
           <img
             src={`/api/v1/galleries/orders/${id}/qr.svg?target=guest`}
             alt="QR code for the guest photo link"
-            className="mx-auto size-64"
+            className="mx-auto size-60 rounded-xl bg-white p-3"
           />
-          <p className="text-ink-soft">Scan with your phone camera, or open the link and enter</p>
-          <p className="font-display text-ink text-5xl font-semibold tracking-[0.2em]">{g.guest_code}</p>
+          <p className="text-sm text-[var(--g-soft)]">
+            Scan with your phone camera, or open the link and enter
+          </p>
+          <p className="font-display text-5xl font-semibold tracking-[0.2em] tabular-nums">{g.guest_code}</p>
         </div>
-        <p className="text-ink-soft text-sm">
-          Your selfie is used only to find your photos and is deleted right after.
-        </p>
+        <PrivateNote>Your selfie is used only to find your photos and is deleted right after</PrivateNote>
       </article>
     </div>
   );

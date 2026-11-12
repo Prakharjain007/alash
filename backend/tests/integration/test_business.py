@@ -13,7 +13,13 @@ from app.database.session import session_factory
 from app.features.auth.models import User
 from app.features.subscriptions.models import Plan, PlatformPayment, Subscription
 from tests.conftest import ClientFactory
-from tests.helpers import booking_payload, create_client_record, owner_with_studio, register
+from tests.helpers import (
+    booking_payload,
+    create_client_record,
+    owner_with_studio,
+    pass_admin_mfa,
+    register,
+)
 from tests.integration.test_gallery import _gallery_with_photos
 
 
@@ -125,12 +131,23 @@ async def test_crm_enquiry_exports(make_client: ClientFactory) -> None:
     assert task["overdue"] is True and task["client_name"] == "Priya Sharma"
     gallery, _ = await _gallery_with_photos(owner)
     visitor = await make_client()
+    not_a_date = await visitor.post(
+        f"/api/v1/g/{gallery['code']}/enquire",
+        json={"name": "Neha", "phone": "9800012345", "event_date": "next winter"},
+    )
+    assert not_a_date.status_code == 422
     sent = await visitor.post(
         f"/api/v1/g/{gallery['code']}/enquire",
-        json={"name": "Neha", "phone": "9800012345", "message": "December wedding in Indore"},
+        json={
+            "name": "Neha",
+            "phone": "9800012345",
+            "event_date": "2027-12-14",
+            "message": "Wedding in Indore",
+        },
     )
     assert sent.status_code == 202
     leads = (await owner.get("/api/v1/leads")).json()
+    assert leads[0]["event_date"] == "2027-12-14"
     converted = (await owner.post(f"/api/v1/leads/{leads[0]['id']}/convert")).json()
     assert converted["status"] == "converted" and converted["client_id"]
     xlsx = await owner.get("/api/v1/exports/clients.xlsx")
@@ -152,6 +169,7 @@ async def test_admin_and_privacy(make_client: ClientFactory) -> None:
         await db.execute(update(User).where(User.email == "admin@example.com").values(is_superadmin=True))
         await db.execute(update(Plan).where(Plan.code == "studio").values(price_paise=1_000_00))
         await db.commit()
+    await pass_admin_mfa(admin)
     assert (await admin.get("/api/v1/admin/overview")).json()["studios"] == 1
     studios = (await admin.get("/api/v1/admin/studios")).json()
     patched = (

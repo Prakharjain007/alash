@@ -20,6 +20,7 @@ from app.core.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
+    RateLimitedError,
     UnauthorizedError,
     UnprocessableError,
 )
@@ -28,12 +29,16 @@ from app.features.gallery import schemas
 from app.features.gallery.images import image_url
 from app.features.gallery.models import Gallery, GalleryView, Mark, Pick, Selector, Visibility
 from app.features.media.models import Folder, Photo, PhotoStatus
+from app.features.notifications.service import notify
 from app.features.studios.links import social_links
 from app.features.studios.models import Studio
 from app.integrations.storage import get_storage
 
 COOKIE_TTL = 30 * 86_400
 ZIP_LIMIT = 300
+# Wrong PIN / album ID tries per gallery, from all IPs together, before new visitors are paused.
+WRONG_LIMIT = 30
+WRONG_WINDOW = 3600
 
 Kind = Literal["selector", "viewer", "guest"]
 
@@ -75,7 +80,8 @@ async def load(db: AsyncSession, code: str, request: Request) -> Access:
         get_settings().secret_key.get_secret_value(),
         request.cookies.get(cookie_name(gallery.code), ""),
     )
-    if payload and payload.get("g") == str(gallery.id):
+    # cookies from before the last PIN / access-mode change carry an older version (none = 1)
+    if payload and payload.get("g") == str(gallery.id) and payload.get("v", 1) == gallery.access_version:
         kind = payload.get("k")
         if kind == "selector":
             selector = await db.get(Selector, uuid.UUID(str(payload.get("s"))))
@@ -92,7 +98,7 @@ def grant(
     settings = get_settings()
     token = security.sign_payload(
         settings.secret_key.get_secret_value(),
-        {"g": str(gallery.id), **payload},
+        {"g": str(gallery.id), "v": gallery.access_version, **payload},
         ttl_seconds=COOKIE_TTL,
     )
     response.set_cookie(
@@ -131,14 +137,37 @@ async def request_access(
             raise UnauthorizedError(
                 "This link is no longer valid. Ask the studio for a new one.", code="bad_link"
             )
+    # Wrong tries are also counted per gallery from every IP together, so spreading guesses over
+    # many addresses doesn't help. Family members with their own selection link (a long random
+    # token) aren't held back by someone else guessing.
+    wrong_key = f"gallery-wrong:{gallery.id}"
+    if selector is None and await rate_limit.count(wrong_key, window_seconds=WRONG_WINDOW) >= WRONG_LIMIT:
+        raise RateLimitedError(retry_after_seconds=WRONG_WINDOW)
     # The PIN (or album ID + date) is needed for every kind of access.
     if gallery.access_mode == "pin":
-        if not (data.pin and gallery.pin_hash and security.verify_password(gallery.pin_hash, data.pin)):
-            raise UnauthorizedError("That PIN isn't right.", code="wrong_pin")
+        ok = bool(data.pin and gallery.pin_hash and security.verify_password(gallery.pin_hash, data.pin))
+        wrong: UnauthorizedError = UnauthorizedError("That PIN isn't right.", code="wrong_pin")
     else:
         first = await _first_date(db, gallery)
-        if not (data.album_code == gallery.code and data.shoot_date and first and data.shoot_date == first):
-            raise UnauthorizedError("The album ID or date doesn't match.", code="wrong_album")
+        ok = bool(
+            data.album_code == gallery.album_id and data.shoot_date and first and data.shoot_date == first
+        )
+        wrong = UnauthorizedError("The album ID or date doesn't match.", code="wrong_album")
+    if not ok:
+        tries = await rate_limit.hit(wrong_key, limit=1_000_000, window_seconds=WRONG_WINDOW)
+        if tries == WRONG_LIMIT:
+            notify(
+                db,
+                gallery.studio_id,
+                "gallery_locked",
+                f"Many wrong tries on {gallery.title}"[:160],
+                f"Someone typed a wrong {'PIN' if gallery.access_mode == 'pin' else 'album ID or date'} "
+                f"{WRONG_LIMIT} times within an hour, so new visitors are paused for up to an hour. "
+                "Selection links still work. If this wasn't the family, change the PIN.",
+                f"/bookings/{gallery.order_id}?tab=gallery&step=access",
+            )
+            await db.commit()
+        raise wrong
     if selector:
         grant(response, gallery, {"k": "selector", "s": str(selector.id), "t": selector.token})
         selector.last_seen_at = _now()
@@ -372,6 +401,8 @@ async def set_pick(
     if not selection_open(g, sel):
         raise ConflictError("Selection is closed for this gallery.", code="selection_closed")
     await _photo_in_gallery(db, g, photo_id)
+    # One pick at a time per selector, so two taps at once can't both pass the limit check.
+    await db.execute(select(Selector.id).where(Selector.id == sel.id).with_for_update())
     pick = await db.scalar(
         select(Pick).where(Pick.selector_id == sel.id, Pick.photo_id == photo_id).with_for_update()
     )

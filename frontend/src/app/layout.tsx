@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Cormorant_Garamond, Inter } from "next/font/google";
+import { headers } from "next/headers";
 
 import { Providers } from "@/components/providers";
 import { PRODUCT_NAME } from "@/lib/brand";
@@ -21,7 +22,10 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // Reading the request makes every page render per request, so each response gets the fresh CSP
+  // nonce from src/proxy.ts on its script tags (a page built ahead of time would have none).
+  await headers();
   return (
     <html lang="en-IN" className={`${inter.variable} ${cormorant.variable} h-full antialiased`}>
       <body className="min-h-full">

@@ -85,6 +85,7 @@ export function DatePicker({
   disabled,
   className,
   fromDate,
+  size = "default",
   "aria-describedby": describedBy,
 }: {
   id: string;
@@ -98,6 +99,8 @@ export function DatePicker({
   className?: string;
   /** Earliest selectable day in the calendar (typing is still validated by the form). */
   fromDate?: Date;
+  /** "lg" is the 44px field used on public phone pages. */
+  size?: "default" | "lg";
   "aria-describedby"?: string;
 }) {
   const selected = toDate(value);
@@ -137,7 +140,10 @@ export function DatePicker({
           if (!draft || parseTypedDate(draft)) setDraft(null);
           onBlur?.();
         }}
-        className="border-input bg-surface text-ink placeholder:text-ink-muted focus-visible:border-burgundy aria-invalid:border-danger h-10 w-full rounded-lg border pr-10 pl-3 text-sm outline-none disabled:opacity-50"
+        className={cn(
+          "border-input bg-surface text-ink placeholder:text-ink-muted focus-visible:border-burgundy aria-invalid:border-danger w-full rounded-lg border pr-10 pl-3 text-sm outline-none disabled:opacity-50",
+          size === "lg" ? "h-11" : "h-10",
+        )}
       />
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger

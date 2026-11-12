@@ -11,7 +11,7 @@ import { Field } from "@/components/shared/form-layout";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useAfterSignIn } from "@/features/auth/use-after-sign-in";
+import { sameSitePath } from "@/features/auth/use-after-sign-in";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
@@ -24,10 +24,11 @@ const schema = z.object({
 });
 
 function RegisterForm() {
-  const done = useAfterSignIn();
+  const next = useSearchParams().get("next");
   // People joining from a team invitation belong to that studio; they don't start one.
-  const invited = (useSearchParams().get("next") ?? "").startsWith("/invite");
+  const invited = (next ?? "").startsWith("/invite");
   const [error, setError] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     // The studio field is hidden for invited people; it still needs a value to validate.
@@ -41,19 +42,46 @@ function RegisterForm() {
       const { studio_name, ...account } = values;
       if (!invited && studio_name.length < 2)
         return form.setError("studio_name", { message: "Enter your studio's name" });
-      const me = await call(api.POST("/api/v1/auth/register", { body: account }));
-      // The studio is made straight away, so setup starts at the logo.
-      if (!invited)
-        try {
-          await call(api.POST("/api/v1/studios", { body: { name: studio_name } }));
-        } catch {
-          // Setup asks for the name again if this didn't go through.
-        }
-      done(me);
+      // The account is made when the emailed link is opened (the same answer is given for an
+      // email that already has an account, so sign-up never reveals who is registered).
+      await call(
+        api.POST("/api/v1/auth/register", {
+          body: { ...account, studio_name: invited ? null : studio_name, next: sameSitePath(next) },
+        }),
+      );
+      setSentTo(account.email);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't create your account.");
     }
   });
+
+  if (sentTo) {
+    return (
+      <div className="space-y-6">
+        <div className="space-y-1">
+          <h1 className="text-ink text-title font-semibold">Check your email</h1>
+          <p className="text-ink-soft text-sm">
+            We sent a link to <span className="text-ink font-medium">{sentTo}</span>. Open it within 24 hours
+            to finish creating your account.
+          </p>
+        </div>
+        <p className="text-ink-muted text-caption">
+          Nothing there? Check spam, or{" "}
+          <button
+            type="button"
+            className="text-ink underline underline-offset-4"
+            onClick={() => setSentTo(null)}
+          >
+            try again
+          </button>
+          . Already have an account?{" "}
+          <Link href="/login" className="text-ink underline underline-offset-4">
+            Sign in
+          </Link>
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

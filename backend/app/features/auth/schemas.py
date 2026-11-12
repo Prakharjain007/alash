@@ -31,10 +31,25 @@ def _lower_email(value: str) -> str:
 Email = Annotated[EmailStr, AfterValidator(_lower_email)]
 
 
+def _same_site_path(value: str | None) -> str | None:
+    """A path on this site only (e.g. /invite/abc); anything else is dropped."""
+    if not value or not value.startswith("/") or value.startswith("//") or "\\" in value:
+        return None
+    return value
+
+
 class RegisterRequest(BaseModel):
     email: Email
     password: Password
     full_name: FullName
+    studio_name: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)] | None
+    ) = None
+    next: Annotated[str | None, StringConstraints(max_length=300), AfterValidator(_same_site_path)] = None
+
+
+class SignupConfirmRequest(BaseModel):
+    token: Annotated[str, StringConstraints(min_length=20, max_length=200)]
 
 
 class LoginRequest(BaseModel):
@@ -105,3 +120,11 @@ class MeOut(BaseModel):
 class MessageOut(BaseModel):
     message: str
     expires_at: datetime | None = Field(default=None)
+
+
+class SignupConfirmOut(BaseModel):
+    """The new account, signed in; the studio name and page to continue to from sign-up."""
+
+    me: MeOut
+    studio_name: str | None
+    next: str | None

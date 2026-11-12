@@ -29,6 +29,14 @@ export async function lastMessageTo(
   return found!;
 }
 
+/** Sign-up finishes from the emailed link: open it in the same browser, which signs in. */
+export async function openSignUpLink(page: Page, email: string) {
+  await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+  const mail = await lastMessageTo(page.request, email, /verify-email\?signup=/);
+  const url = new URL(mail.body.match(/https?:\/\/\S+verify-email\?signup=[\w-]+/)![0]);
+  await page.goto(url.pathname + url.search);
+}
+
 export async function registerOwner(page: Page, opts: { name?: string; studio?: string } = {}) {
   const email = uniqueEmail("owner");
   await page.goto("/register");
@@ -37,6 +45,7 @@ export async function registerOwner(page: Page, opts: { name?: string; studio?: 
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Create account" }).click();
+  await openSignUpLink(page, email);
   await expect(page).toHaveURL(/\/onboarding/);
   await expect(page.getByRole("heading", { name: "Add your logo" })).toBeVisible();
   await page.getByRole("button", { name: "Skip for now" }).click();

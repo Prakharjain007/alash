@@ -25,7 +25,7 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
   // Gallery tab, step 1: a PIN. Step 2: share.
   await openBookingTab(page, "Access");
   const access = page.locator('section[aria-labelledby="access"]');
-  await access.getByLabel("Set a PIN (4 to 6 digits)").fill("2468");
+  await access.getByLabel("Set a PIN (6 digits)").fill("246813");
   await access.getByRole("button", { name: "Save PIN" }).click();
   await expect(page.getByText("PIN saved").first()).toBeVisible();
   await openBookingTab(page, "Gallery");
@@ -51,10 +51,10 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
   const couple = await (await browser.newContext()).newPage();
   await couple.goto(selection.pathname + selection.search);
   await expect(couple.getByRole("heading", { name: "Meera Joshi wedding" })).toBeVisible();
-  await couple.getByLabel("PIN").fill("1111");
+  await couple.getByLabel("PIN").fill("111111");
   await couple.getByRole("button", { name: "Open gallery" }).click();
   await expect(couple.getByText("That PIN isn't right.")).toBeVisible();
-  await couple.getByLabel("PIN").fill("2468");
+  await couple.getByLabel("PIN").fill("246813");
   await couple.getByRole("button", { name: "Open gallery" }).click();
 
   await expect(couple.getByRole("button", { name: /Open IMG_000/ })).toHaveCount(3);

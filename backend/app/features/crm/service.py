@@ -1,14 +1,15 @@
 """CRM: tasks with reminders, and leads from Enquire buttons (galleries, guest app)."""
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, EmailStr, StringConstraints
+from pydantic import BaseModel, EmailStr, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rate_limit
+from app.core.config import get_settings
 from app.core.errors import NotFoundError, UnprocessableError
 from app.core.permissions import Capability
 from app.database.session import session_factory
@@ -17,7 +18,7 @@ from app.features.auth.schemas import Phone
 from app.features.bookings.models import Order
 from app.features.clients.models import Client
 from app.features.crm.models import Lead, Task
-from app.features.notifications.service import notify
+from app.features.notifications.service import notify, send
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.models import Membership, Studio
 
@@ -56,7 +57,7 @@ class EnquiryIn(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
     phone: Phone | None = None
     email: EmailStr | None = None
-    event_date: Annotated[str, StringConstraints(max_length=20)] | None = None
+    event_date: date | None = Field(default=None, description="The event the visitor is asking about")
     message: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
 
 
@@ -244,7 +245,7 @@ async def record_enquiry(
             name=data.name,
             phone=data.phone,
             email=data.email,
-            event_date=data.event_date,
+            event_date=data.event_date.isoformat() if data.event_date else None,
             message=data.message,
             source=source,
             source_ref=ref,
@@ -259,6 +260,40 @@ async def record_enquiry(
         "/leads",
     )
     await db.commit()
+    if studio.lead_whatsapp_alerts and studio.whatsapp:
+        await _whatsapp_lead_alert(studio, data)
+
+
+def _one_line(text: str, limit: int) -> str:
+    """WhatsApp template values can't hold line breaks or long runs of spaces."""
+    flat = " ".join(text.split())
+    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
+
+
+async def _whatsapp_lead_alert(studio: Studio, data: EnquiryIn) -> None:
+    """Sends the enquiry to the studio's own WhatsApp (studio setting, on by default)."""
+    contact = " / ".join(x for x in (data.phone, data.email) if x)
+    details = " ".join(
+        x
+        for x in (
+            f"Event {data.event_date:%d %b %Y}." if data.event_date else "",
+            f'"{_one_line(data.message, 300)}"' if data.message else "",
+        )
+        if x
+    )
+    await send(
+        "whatsapp",
+        studio.whatsapp or "",
+        "new_lead",
+        [
+            _one_line(studio.name, 80),
+            _one_line(data.name, 80),
+            contact,
+            details or "No message.",
+            f"{get_settings().frontend_url.rstrip('/')}/leads",
+        ],
+        studio_id=studio.id,
+    )
 
 
 async def list_leads(db: AsyncSession, ctx: StudioContext) -> list[LeadOut]:

@@ -39,10 +39,10 @@ async def test_selection_link_opens_as_that_person(make_client: ClientFactory) -
     token = parse_qs(urlparse(gallery["selectors"][0]["link"]).query)["s"][0]
     browser = await make_client()
     # This browser first opened the view-only link.
-    await browser.post(f"/api/v1/g/{code}/access", json={"pin": "2468"})
+    await browser.post(f"/api/v1/g/{code}/access", json={"pin": "246813"})
     assert (await browser.get(f"/api/v1/g/{code}")).json()["has_access"] is True
     # The personal selection link asks for the PIN again so it opens as the couple, not a viewer.
     assert (await browser.get(f"/api/v1/g/{code}", params={"s": token})).json()["has_access"] is False
-    await browser.post(f"/api/v1/g/{code}/access", json={"pin": "2468", "selector_token": token})
+    await browser.post(f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": token})
     meta = (await browser.get(f"/api/v1/g/{code}", params={"s": token})).json()
     assert meta["has_access"] is True and meta["me"]["kind"] == "selector"

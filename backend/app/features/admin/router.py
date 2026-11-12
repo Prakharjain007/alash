@@ -9,14 +9,17 @@ from fastapi import APIRouter, Depends, Query
 from app.core.errors import NotFoundError
 from app.features.admin import schemas, service
 from app.features.auth.dependencies import CurrentSession, DbSession
+from app.features.auth.mfa import require_mfa
 from app.features.auth.models import User
 
 
 async def require_admin(ctx: CurrentSession) -> User:
     """Anyone who isn't a platform admin gets "not found", so the admin area's routes can't be
-    told apart from ones that don't exist."""
+    told apart from ones that don't exist. Admins also need the authenticator-app step for this
+    session (auth/mfa.py)."""
     if not ctx.user.is_superadmin:
         raise NotFoundError()
+    require_mfa(ctx)
     return ctx.user
 
 

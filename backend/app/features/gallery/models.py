@@ -27,6 +27,12 @@ class Theme(StrEnum):
     PASTEL = "pastel"
     EDITORIAL = "editorial"
     FILM = "film"
+    # Indian wedding palettes
+    HALDI = "haldi"
+    MEHENDI = "mehendi"
+    RANI = "rani"
+    PEACOCK = "peacock"
+    ROYAL = "royal"
 
 
 class AccessMode(StrEnum):
@@ -46,13 +52,19 @@ class Gallery(UUIDPrimaryKey, Timestamps, Base):
 
     studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
     order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), unique=True)
-    code: Mapped[str] = mapped_column(String(12), unique=True)  # album ID shown to clients, used in links
+    code: Mapped[str] = mapped_column(String(12), unique=True)  # in the gallery's links
+    # Typed with the shoot date in "album ID + date" mode. Never in a link, so having the link
+    # alone isn't enough to open the gallery.
+    album_id: Mapped[str] = mapped_column(String(12))
     guest_code: Mapped[str] = mapped_column(String(6), unique=True)  # 6-digit code for guests (S5)
     title: Mapped[str] = mapped_column(String(160))
     published: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     theme: Mapped[Theme] = mapped_column(String(12), default=Theme.CLASSIC)
     access_mode: Mapped[AccessMode] = mapped_column(String(12), default=AccessMode.PIN)
     pin_hash: Mapped[str | None] = mapped_column(String(255))
+    # Bumped when the PIN or access mode changes: earlier access cookies carry the old number and
+    # stop working, so a leaked PIN can be cut off by changing it.
+    access_version: Mapped[int] = mapped_column(default=1, server_default=text("1"))
     visibility: Mapped[Visibility] = mapped_column(String(12), default=Visibility.PRIVATE)
     cover_photo_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("photos.id", ondelete="SET NULL"))
     watermark: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
@@ -90,6 +102,8 @@ class Selector(UUIDPrimaryKey, Timestamps, Base):
     last_seen_at: Mapped[datetime | None]
     submitted_at: Mapped[datetime | None]
     last_reminded_at: Mapped[datetime | None]
+    # WhatsApp reminders sent so far; capped (each one is a paid template message).
+    reminders_sent: Mapped[int] = mapped_column(SmallInteger, default=0, server_default=text("0"))
 
 
 class Mark(StrEnum):

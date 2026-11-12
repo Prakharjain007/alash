@@ -65,6 +65,7 @@ async def get_or_create(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUI
             order_id=order.id,
             title=order.title,
             code=await _unique(db, Gallery.code, _new_code),
+            album_id=_new_code(),
             guest_code=await _unique(
                 db, Gallery.guest_code, lambda: f"{secrets.randbelow(900_000) + 100_000}"
             ),
@@ -131,6 +132,7 @@ async def gallery_out(db: AsyncSession, gallery: Gallery) -> schemas.GalleryOut:
         id=gallery.id,
         order_id=gallery.order_id,
         code=gallery.code,
+        album_id=gallery.album_id,
         guest_code=gallery.guest_code,
         title=gallery.title,
         published=gallery.published,
@@ -200,6 +202,10 @@ async def update_gallery(
         select(Photo.id).where(Photo.id == data.cover_photo_id, Photo.order_id == gallery.order_id)
     ):
         raise UnprocessableError("Choose a cover from this booking's photos.", code="invalid_cover")
+    if (data.pin and gallery.pin_hash) or (
+        data.access_mode is not None and data.access_mode != gallery.access_mode
+    ):
+        gallery.access_version += 1  # everyone who opened it with the old PIN/mode asks again
     for field, value in changes.items():
         if value is not None:
             setattr(

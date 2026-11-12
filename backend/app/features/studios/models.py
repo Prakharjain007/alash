@@ -33,6 +33,9 @@ class Studio(UUIDPrimaryKey, Timestamps, Base):
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata", server_default="Asia/Kolkata")
     onboarding_completed_at: Mapped[datetime | None]
     billing_passcode_hash: Mapped[str | None] = mapped_column(String(255))
+    # New enquiries (Enquire button) are also sent to the studio's WhatsApp number. Off by default:
+    # each one is a paid template message and the enquiry already reaches Leads and the bell.
+    lead_whatsapp_alerts: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     # Billing setting: marking a booking as booked creates its invoice, which then follows the
     # booking total and collects the booking's payments.
     auto_invoice_on_booking: Mapped[bool] = mapped_column(default=True, server_default=text("true"))

@@ -2,6 +2,8 @@ import io
 import zipfile
 from urllib.parse import parse_qs, urlparse
 
+import pytest
+
 from tests.conftest import Api, ClientFactory
 from tests.helpers import add_member, booking_payload, create_client_record, owner_with_studio
 from tests.integration.test_media import jpeg, upload
@@ -19,7 +21,7 @@ async def _gallery_with_photos(owner: Api, n: int = 3) -> tuple[dict, list[dict]
     gallery = (
         await owner.patch(
             f"/api/v1/galleries/orders/{booking['id']}",
-            json={"pin": "2468", "published": True, "pick_limit": 2},
+            json={"pin": "246813", "published": True, "pick_limit": 2},
         )
     ).json()
     return gallery, photos
@@ -35,10 +37,10 @@ async def test_selection_flow(make_client: ClientFactory) -> None:
     code = gallery["code"]
     meta = (await client.get(f"/api/v1/g/{code}")).json()
     assert meta["has_access"] is False and meta["folders"] == []
-    wrong = await client.post(f"/api/v1/g/{code}/access", json={"pin": "1111", "selector_token": token})
+    wrong = await client.post(f"/api/v1/g/{code}/access", json={"pin": "111111", "selector_token": token})
     assert wrong.status_code == 401
     assert (
-        await client.post(f"/api/v1/g/{code}/access", json={"pin": "2468", "selector_token": token})
+        await client.post(f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": token})
     ).status_code == 204
     meta = (await client.get(f"/api/v1/g/{code}")).json()
     assert (
@@ -89,7 +91,7 @@ async def test_viewer_is_view_only_and_watermarked(make_client: ClientFactory) -
     gallery, _ = await _gallery_with_photos(owner, 1)
     viewer = await make_client()
     code = gallery["code"]
-    await viewer.post(f"/api/v1/g/{code}/access", json={"pin": "2468"})
+    await viewer.post(f"/api/v1/g/{code}/access", json={"pin": "246813"})
     meta = (await viewer.get(f"/api/v1/g/{code}")).json()
     assert (
         meta["me"]["kind"] == "viewer" and meta["selection_open"] is False and meta["can_download"] is False
@@ -109,15 +111,48 @@ async def test_album_id_and_date_access(make_client: ClientFactory) -> None:
     gallery, _ = await _gallery_with_photos(owner, 1)
     await owner.patch(f"/api/v1/galleries/orders/{gallery['order_id']}", json={"access_mode": "album_date"})
     visitor = await make_client()
-    code = gallery["code"]
+    code, album_id = gallery["code"], gallery["album_id"]
+    assert album_id != code  # the album ID is never the code in the link
     bad = await visitor.post(
-        f"/api/v1/g/{code}/access", json={"album_code": code, "shoot_date": "2026-01-01"}
+        f"/api/v1/g/{code}/access", json={"album_code": album_id, "shoot_date": "2026-01-01"}
     )
     assert bad.status_code == 401
+    # the link's own code plus the right date isn't enough
+    link_only = await visitor.post(
+        f"/api/v1/g/{code}/access", json={"album_code": code, "shoot_date": "2026-12-10"}
+    )
+    assert link_only.status_code == 401
     ok = await visitor.post(
-        f"/api/v1/g/{code}/access", json={"album_code": code.lower(), "shoot_date": "2026-12-10"}
+        f"/api/v1/g/{code}/access", json={"album_code": album_id.lower(), "shoot_date": "2026-12-10"}
     )
     assert ok.status_code == 204
+
+
+async def test_wrong_tries_pause_a_gallery_across_ips(
+    make_client: ClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core import rate_limit
+    from app.features.gallery import public
+
+    monkeypatch.setattr(public, "WRONG_LIMIT", 3)
+    owner = await owner_with_studio(make_client)
+    gallery, _ = await _gallery_with_photos(owner, 1)
+    code = gallery["code"]
+    token = parse_qs(urlparse(gallery["selectors"][0]["link"]).query)["s"][0]
+    for i in range(3):  # each guess from a different address
+        monkeypatch.setattr(rate_limit, "client_ip", lambda _r, i=i: f"203.0.113.{i}")
+        guess = await (await make_client()).post(f"/api/v1/g/{code}/access", json={"pin": "000000"})
+        assert guess.status_code == 401
+    monkeypatch.setattr(rate_limit, "client_ip", lambda _r: "203.0.113.99")
+    paused = await (await make_client()).post(f"/api/v1/g/{code}/access", json={"pin": "246813"})
+    assert paused.status_code == 429  # even the right PIN waits, from a new address
+    # the family's own selection link still opens it
+    family = await (await make_client()).post(
+        f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": token}
+    )
+    assert family.status_code == 204
+    alerts = (await owner.get("/api/v1/notifications")).json()["items"]
+    assert any(a["kind"] == "gallery_locked" for a in alerts)
 
 
 async def test_hourly_maintenance_and_insights(make_client: ClientFactory) -> None:
@@ -138,17 +173,22 @@ async def test_hourly_maintenance_and_insights(make_client: ClientFactory) -> No
     couple = gallery["selectors"][0]
     token = parse_qs(urlparse(couple["link"]).query)["s"][0]
 
-    # Daily reminder: only inside 10:00-19:00 IST, then not again within 20 hours.
+    # Reminders: only inside 10:00-19:00 IST, then on days 2, 6, 13 and 20, and never more than 5.
     morning = datetime(2026, 11, 10, 5, 0, tzinfo=UTC)  # 10:30 IST
     night = datetime(2026, 11, 10, 17, 0, tzinfo=UTC)  # 22:30 IST
     assert await maintenance.selection_reminders(night) == 0
     assert await maintenance.selection_reminders(morning) == 1
     assert messaging.OUTBOX[-1].channel == "whatsapp" and token in messaging.OUTBOX[-1].body
     assert await maintenance.selection_reminders(morning + timedelta(hours=2)) == 0
+    sent_days = [0]
+    for day in range(1, 40):
+        if await maintenance.selection_reminders(morning + timedelta(days=day)):
+            sent_days.append(day)
+    assert sent_days == [0, 2, 6, 13, 20]
 
     # The couple removes one photo and submits; its display copy is pruned, the others stay.
     client = await make_client()
-    await client.post(f"/api/v1/g/{code}/access", json={"pin": "2468", "selector_token": token})
+    await client.post(f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": token})
     await client.put(f"/api/v1/g/{code}/picks/{photos[0]['id']}", json={"mark": "removed"})
     await client.put(f"/api/v1/g/{code}/picks/{photos[1]['id']}", json={"mark": "selected"})
     await client.post(f"/api/v1/g/{code}/submit")
@@ -213,7 +253,7 @@ async def test_two_selectors_merge_reopen_and_deadline(make_client: ClientFactor
     async def open_as(selector: dict) -> Api:  # type: ignore[type-arg]
         token = parse_qs(urlparse(selector["link"]).query)["s"][0]
         c = await make_client()
-        r = await c.post(f"/api/v1/g/{code}/access", json={"pin": "2468", "selector_token": token})
+        r = await c.post(f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": token})
         assert r.status_code == 204, r.text
         return c
 
@@ -250,7 +290,7 @@ async def test_two_selectors_merge_reopen_and_deadline(make_client: ClientFactor
     old = await make_client()
     old_token = parse_qs(urlparse(sister["link"]).query)["s"][0]
     assert (
-        await old.post(f"/api/v1/g/{code}/access", json={"pin": "2468", "selector_token": old_token})
+        await old.post(f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": old_token})
     ).status_code in (401, 403, 404)
 
     # past the deadline nobody can change picks

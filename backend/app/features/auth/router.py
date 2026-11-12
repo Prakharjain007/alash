@@ -27,17 +27,35 @@ async def _signed_in(db: DbSession, response: Response, user: User, token: str) 
 
 @router.post(
     "/register",
-    response_model=schemas.MeOut,
-    status_code=status.HTTP_201_CREATED,
+    response_model=schemas.MessageOut,
+    status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(rate_limit.limit_by_ip("register", limit=20, window_seconds=3600))],
 )
-async def register(
-    body: schemas.RegisterRequest, response: Response, db: DbSession, client: ClientInfoDep
-) -> schemas.MeOut:
-    user, token = await service.register_with_password(
-        db, email=body.email, password=body.password, full_name=body.full_name, client=client
+async def register(body: schemas.RegisterRequest, db: DbSession) -> schemas.MessageOut:
+    """Always "check your email": the link finishes sign-up (or, for an email that already has
+    an account, that inbox is told so). No account or session exists until the link is opened."""
+    await service.register_with_password(
+        db,
+        email=body.email,
+        password=body.password,
+        full_name=body.full_name,
+        studio_name=body.studio_name,
+        next_path=body.next,
     )
-    return await _signed_in(db, response, user, token)
+    return schemas.MessageOut(message="Check your email for a link to finish creating your account.")
+
+
+@router.post(
+    "/register/confirm",
+    response_model=schemas.SignupConfirmOut,
+    dependencies=[Depends(rate_limit.limit_by_ip("register-confirm", limit=30, window_seconds=3600))],
+)
+async def register_confirm(
+    body: schemas.SignupConfirmRequest, response: Response, db: DbSession, client: ClientInfoDep
+) -> schemas.SignupConfirmOut:
+    user, token, pending = await service.confirm_signup(db, token=body.token, client=client)
+    me = await _signed_in(db, response, user, token)
+    return schemas.SignupConfirmOut(me=me, studio_name=pending.studio_name, next=pending.next_path)
 
 
 @router.post(

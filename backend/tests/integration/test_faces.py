@@ -40,7 +40,7 @@ async def _event(owner: Api) -> tuple[dict, dict]:  # type: ignore[type-arg]
     gallery = (
         await owner.patch(
             f"/api/v1/galleries/orders/{booking['id']}",
-            json={"pin": "1357", "published": True, "guest_downloads": True, "ai_enabled": True},
+            json={"pin": "135724", "published": True, "guest_downloads": True, "ai_enabled": True},
         )
     ).json()
     return gallery, photos
@@ -93,6 +93,9 @@ async def test_guest_finds_their_photos(make_client: ClientFactory) -> None:
     assert len(results["yours"]) == 3 and results["maybe"] == []
     assert (await guest.post(f"/api/v1/guest/{code}/whatsapp")).status_code == 202
     assert "Ravi" in messaging.OUTBOX[-1].body
+    sent = len(messaging.OUTBOX)
+    assert (await guest.post(f"/api/v1/guest/{code}/whatsapp")).status_code == 202
+    assert len(messaging.OUTBOX) == sent  # once per guest: each send is a paid template
     assert (await guest.post(f"/api/v1/guest/{code}/forget")).status_code == 204
     assert (await guest.get(f"/api/v1/guest/{code}/photos")).status_code == 401
 

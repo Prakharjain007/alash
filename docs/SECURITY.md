@@ -12,7 +12,7 @@ Threat model: a multi-tenant SaaS holding studio business data and, from S5, gue
 | OTP | 6 digits, hashed with the phone, 10-minute expiry, 5 attempts, previous codes invalidated, 3 requests per 10 min and 10 per day per phone |
 | Reset / verify links | Single use, hashed, 30-minute expiry; reset revokes all sessions |
 | Google | Authorization code + PKCE (S256), `state` and `nonce` in a signed 10-minute cookie, `iss`/`aud`/`exp`/`nonce` checked; accounts linked only on a Google-verified email |
-| Enumeration | Login gives one message for every failure; reset request always returns 202. Registration reveals that an email exists (trade-off for a clear sign-up; it's rate limited) |
+| Enumeration | Login gives one message for every failure; reset request always returns 202. Sign-up always answers "check your email" (202): a new address gets a 24-hour link that creates the account and signs in (`pending_signups`, nothing exists before it is opened, so no one can claim an address in advance); an address that already has an account is emailed "you already have an account" instead. The password is hashed on both paths so timing matches. |
 
 ## Authorization (ADR 0008)
 
@@ -44,7 +44,7 @@ Limits are stored in PostgreSQL (`rate_limit_buckets`), so they hold across API 
 
 ## Transport and headers
 
-HTTPS only (Cloudflare + load balancer), HSTS in production. Headers: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, CSP `default-src 'none'; frame-ancestors 'none'` on the API, `frame-ancestors 'none'` on the web app, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Cache-Control: no-store` on API responses. Uvicorn runs with `--proxy-headers` and trusts only the load balancer's IPs, so rate limits see real client addresses.
+HTTPS only (Cloudflare + load balancer), HSTS in production. Headers: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, CSP `default-src 'none'; frame-ancestors 'none'` on the API; on the web app a per-request nonce CSP (`src/lib/csp.ts`, set in `src/proxy.ts`: `'strict-dynamic'` scripts, an explicit list of hosts it may connect to and frame, `object-src 'none'`, `frame-ancestors 'none'`), `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Cache-Control: no-store` on API responses. Uvicorn runs with `--proxy-headers` and trusts only the load balancer's IPs, so rate limits see real client addresses.
 
 ## Secrets
 
@@ -66,7 +66,8 @@ HTTPS only (Cloudflare + load balancer), HSTS in production. Headers: `X-Content
 - **Google Drive:** `drive.file` scope only; refresh tokens are encrypted with Fernet (`ENCRYPTION_KEY`).
 - **Payments:** Razorpay orders and subscriptions are created server-side; checkout callbacks are HMAC-verified before anything changes; webhooks are verified on the raw body and processed once per event id (`payment_events`).
 - **Exports:** Excel cells that start with `=`, `+`, `-` or `@` are escaped (formula injection).
-- **Admin:** `/admin/*` requires `users.is_superadmin`; every admin change is audited.
+- **Admin:** `/admin/*` answers 404 unless `users.is_superadmin`, and then needs an authenticator-app (TOTP) code for the session, asked again after 12 hours (`auth/mfa.py`; codes work once, 5 tries per 15 minutes). Lost phone: `scripts/reset_admin_mfa.py <email>`. Every admin change is audited.
+- **Galleries:** wrong PIN / album-ID tries are limited per IP and per gallery across all IPs (30 an hour, then new visitors wait; selection links still work; the studio is alerted). New PINs are 6 digits; the album ID is separate from the link code; changing the PIN or access mode signs out earlier visitors (`galleries.access_version`).
 - **Public pages** (`/g`, `/guest`, `/p`, share links, enquiries) are rate limited per IP and per target. The frontend never redirects these pages to the studio login on a 401.
 
 ## Personal and biometric data (DPDP)

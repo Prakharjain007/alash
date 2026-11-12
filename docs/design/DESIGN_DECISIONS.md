@@ -123,3 +123,25 @@ page width tokens; FormSections for long forms; StatGroup for figures; shared st
   they never read as filled-in values; placeholders that state an empty value ("No deadline", "To be
   decided") or an action ("Choose a function", "Search…") don't.
 
+
+## 2026-11-13: Lively client pages, time picker
+
+- Client-facing pages (gallery, its sign-in, the guest selfie pages) were too quiet for a wedding. Their
+  colour now comes from fuller gallery themes: each theme defines page, surface, ink, soft text, accent,
+  text-on-accent, a soft accent tint and a line colour (`features/gallery/client/shared.tsx`), and every
+  text pair is at least 4.5:1. Five Indian wedding palettes were added (Haldi, Mehendi, Rani, Peacock,
+  Royal). These stay studio-chosen content; the studio app's own palette is unchanged.
+- The accent carries the page: the main button, the active folder chip and the pick progress. Folder
+  chips, notes and photo placeholders use the tint. The title sits in a card that overlaps the cover photo.
+- Owner decision (2026-11-13, from a reference design): the client pages (gallery sign-in, gallery and
+  album selection, the QR guest pages and the printed QR poster) sit on `ClientBackdrop` (two soft accent
+  glows in opposite corners and a few flowing silk-like lines) with frosted `CLIENT_CARD`s, a small spaced
+  capital label above the title (`ClientLabel`: "Your gallery", "Album selection", "Find your photos"),
+  a lock in the PIN box, an arrow on the main button and a "Photos are private" note. The glows and the
+  spaced capitals break the studio app's rules on purpose; they are allowed only on these themed client
+  pages, never in the studio app. The label has its own colour per theme (`--g-accent-text`, 4.5:1).
+- The guest selfie pages now use the event's theme instead of the studio app's ivory and oxblood, so a
+  guest sees the same colours from the QR poster to their photos. Text boxes stay light with dark text on
+  every theme so typing is always readable.
+- Times are typed or picked with `TimePicker` ("5:30 pm", or a quarter-hour list), shown in 12-hour form,
+  replacing the browser's time box, which looked different in every browser.

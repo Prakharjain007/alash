@@ -14,7 +14,7 @@ from app.core.errors import ConflictError, NotFoundError, UnauthorizedError, Unp
 from app.core.permissions import Role, capabilities_for
 from app.features.audit import service as audit
 from app.features.auth import schemas
-from app.features.auth.models import AuthSession, AuthToken, OtpCode, TokenPurpose, User
+from app.features.auth.models import AuthSession, AuthToken, OtpCode, PendingSignup, TokenPurpose, User
 from app.features.studios.models import Membership, MembershipStatus, Studio
 from app.integrations import google
 from app.integrations.messaging import get_email_sender, get_sms_sender
@@ -148,21 +148,99 @@ async def _send_verification_email(email: str, token: str) -> None:
     )
 
 
+SIGNUP_TTL = timedelta(hours=24)
+
+
 async def register_with_password(
-    db: AsyncSession, *, email: str, password: str, full_name: str, client: ClientInfo
-) -> tuple[User, str]:
+    db: AsyncSession,
+    *,
+    email: str,
+    password: str,
+    full_name: str,
+    studio_name: str | None = None,
+    next_path: str | None = None,
+) -> None:
+    """Emails a link that finishes signing up. The answer is the same whether or not the email
+    already has an account (that address gets a "you already have an account" email instead),
+    so sign-up can't be used to find out who is registered."""
     await rate_limit.hit(f"register:email:{email}", limit=5, window_seconds=3600)
+    password_hash = security.hash_password(password)  # hashed either way: same timing
+    settings = get_settings()
     if await db.scalar(select(User.id).where(User.email == email)):
-        raise ConflictError("An account with this email already exists. Sign in instead.", code="email_taken")
-    user = User(email=email, password_hash=security.hash_password(password), full_name=full_name)
+        await get_email_sender().send(
+            to=email,
+            subject=f"You already have a {settings.product_name} account",
+            text=(
+                "Someone tried to create an account with this email, but you already have one.\n\n"
+                f"Sign in: {settings.frontend_url}/login\n"
+                f"Forgot your password? {settings.frontend_url}/forgot-password\n\n"
+                "If it wasn't you, you can ignore this email."
+            ),
+        )
+        return
+    # A newer sign-up for the same email replaces any earlier unused link.
+    await db.execute(
+        update(PendingSignup)
+        .where(PendingSignup.email == email, PendingSignup.used_at.is_(None))
+        .values(used_at=_now())
+    )
+    token = security.new_token()
+    db.add(
+        PendingSignup(
+            email=email,
+            password_hash=password_hash,
+            full_name=full_name,
+            studio_name=studio_name,
+            next_path=next_path,
+            token_hash=security.hash_token(token),
+            expires_at=_now() + SIGNUP_TTL,
+        )
+    )
+    await db.commit()
+    link = f"{settings.frontend_url}/verify-email?signup={token}"
+    await get_email_sender().send(
+        to=email,
+        subject=f"Finish creating your {settings.product_name} account",
+        text=(
+            f"Open this link within 24 hours to finish creating your account:\n\n{link}\n\n"
+            "If you didn't sign up, ignore this email and no account is made."
+        ),
+    )
+
+
+async def confirm_signup(
+    db: AsyncSession, *, token: str, client: ClientInfo
+) -> tuple[User, str, PendingSignup]:
+    """Creates the account from an emailed sign-up link (which proves the inbox) and signs in."""
+    pending = await db.scalar(
+        select(PendingSignup)
+        .where(
+            PendingSignup.token_hash == security.hash_token(token),
+            PendingSignup.used_at.is_(None),
+            PendingSignup.expires_at > _now(),
+        )
+        .with_for_update()
+    )
+    if pending is None:
+        raise UnprocessableError(
+            "This link is invalid or has expired. Sign up again to get a new one.", code="invalid_token"
+        )
+    pending.used_at = _now()
+    if await db.scalar(select(User.id).where(User.email == pending.email)):
+        await db.commit()
+        raise ConflictError("This email already has an account. Sign in instead.", code="email_taken")
+    user = User(
+        email=pending.email,
+        email_verified_at=_now(),
+        password_hash=pending.password_hash,
+        full_name=pending.full_name,
+    )
     db.add(user)
     await db.flush()
-    verify_token = await _issue_token(db, user.id, TokenPurpose.EMAIL_VERIFY)
     session_token = await create_session(db, user, client)
     audit.record(db, "auth.register", actor_user_id=user.id, ip=client.ip, data={"method": "password"})
     await db.commit()
-    await _send_verification_email(email, verify_token)
-    return user, session_token
+    return user, session_token, pending
 
 
 async def login_with_password(
@@ -372,10 +450,14 @@ async def purge_expired(db: AsyncSession) -> dict[str, int]:
     )
     tokens = await db.execute(delete(AuthToken).where(AuthToken.expires_at < now - timedelta(days=1)))
     otps = await db.execute(delete(OtpCode).where(OtpCode.expires_at < now - timedelta(days=1)))
+    signups = await db.execute(
+        delete(PendingSignup).where(PendingSignup.expires_at < now - timedelta(days=1))
+    )
     return {
         "sessions": _rowcount(sessions),
         "tokens": _rowcount(tokens),
         "otps": _rowcount(otps),
+        "signups": _rowcount(signups),
     }
 
 

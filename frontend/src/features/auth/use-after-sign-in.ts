@@ -13,10 +13,23 @@ export function useAfterSignIn(): (me: Me) => void {
   return (me) => {
     // Anything cached while signed out (e.g. "no session" on an invitation page) is now wrong.
     queryClient.clear();
-    const next = params.get("next");
-    const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
+    const safeNext = sameSitePath(params.get("next"));
     const fallback = me.active_studio ? "/dashboard" : "/onboarding";
     router.replace(safeNext ?? fallback);
     router.refresh();
   };
+}
+
+/**
+ * `next` only when it is a path on this site. Browsers read "\\" as "/", so "/\evil.com" would
+ * leave the app; resolving against our origin and comparing catches that and every other trick.
+ */
+export function sameSitePath(next: string | null): string | null {
+  if (!next || !next.startsWith("/") || next.includes("\\")) return null;
+  try {
+    const url = new URL(next, window.location.origin);
+    return url.origin === window.location.origin ? `${url.pathname}${url.search}${url.hash}` : null;
+  } catch {
+    return null;
+  }
 }

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import ForeignKey, Index, String, func, text
+from sqlalchemy import BigInteger, ForeignKey, Index, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, Timestamps, UUIDPrimaryKey
@@ -21,6 +21,11 @@ class User(UUIDPrimaryKey, Timestamps, Base):
     full_name: Mapped[str | None] = mapped_column(String(120))
     is_active: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
     is_superadmin: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    # Authenticator-app (TOTP) second step, required for the admin area. The secret is encrypted at
+    # rest (app.core.crypto); it is set but not enabled until the first code is confirmed.
+    totp_secret: Mapped[str | None] = mapped_column(String(300))
+    totp_enabled_at: Mapped[datetime | None]
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)  # a code works only once
     last_login_at: Mapped[datetime | None]
 
     __table_args__ = (
@@ -47,6 +52,8 @@ class AuthSession(UUIDPrimaryKey, Base):
     revoked_at: Mapped[datetime | None]
     # Billing screens unlock per session for 15 idle minutes after the passcode is entered.
     billing_unlocked_until: Mapped[datetime | None]
+    # When this session last passed the authenticator-app step (admin area).
+    mfa_at: Mapped[datetime | None]
     ip: Mapped[str | None] = mapped_column(String(64))
     user_agent: Mapped[str | None] = mapped_column(String(300))
 
@@ -63,6 +70,24 @@ class AuthToken(UUIDPrimaryKey, Base):
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     purpose: Mapped[TokenPurpose] = mapped_column(String(32))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    expires_at: Mapped[datetime]
+    used_at: Mapped[datetime | None]
+
+
+class PendingSignup(UUIDPrimaryKey, Base):
+    """An email-and-password sign-up waiting for its emailed link. No account exists until the
+    link is opened, so sign-up never reveals which emails are registered and nobody can claim
+    someone else's address in advance. Rows are deleted a day after they expire."""
+
+    __tablename__ = "pending_signups"
+
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    full_name: Mapped[str] = mapped_column(String(120))
+    studio_name: Mapped[str | None] = mapped_column(String(120))
+    next_path: Mapped[str | None] = mapped_column(String(300))  # e.g. an invitation link
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     expires_at: Mapped[datetime]

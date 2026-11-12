@@ -4,7 +4,7 @@ import { AtSign, Building2, Image, Plus, X } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useFieldArray, useForm } from "react-hook-form";
+import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -13,6 +13,7 @@ import { Field, FormActions } from "@/components/shared/form-layout";
 import { ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { SocialIcon } from "@/components/shared/social-icon";
 import { LogoUpload } from "@/features/studio/logo-upload";
@@ -35,6 +36,7 @@ const schema = z.object({
   facebook: url,
   youtube: url,
   whatsapp: optionalMobile,
+  lead_whatsapp_alerts: z.boolean(),
   other_links: z
     .array(
       z.object({
@@ -46,7 +48,7 @@ const schema = z.object({
 });
 type Values = z.infer<typeof schema>;
 type FieldDef = {
-  name: Exclude<keyof Values, "other_links">;
+  name: Exclude<keyof Values, "other_links" | "lead_whatsapp_alerts">;
   icon?: "whatsapp" | "instagram" | "facebook" | "youtube" | "website";
   label: string;
   type?: string;
@@ -95,8 +97,12 @@ export default function StudioSettingsPage() {
   const qc = useQueryClient();
   const studio = useStudio();
   const [error, setError] = useState<string | null>(null);
-  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { other_links: [] } });
+  const form = useForm<Values>({
+    resolver: zodResolver(schema),
+    defaultValues: { other_links: [], lead_whatsapp_alerts: false },
+  });
   const others = useFieldArray({ control: form.control, name: "other_links" });
+  const whatsapp = useWatch({ control: form.control, name: "whatsapp" }) ?? "";
 
   useEffect(() => {
     const s = studio.data;
@@ -113,6 +119,7 @@ export default function StudioSettingsPage() {
       facebook: s.facebook ?? "",
       youtube: s.youtube ?? "",
       whatsapp: toLocalMobile(s.whatsapp),
+      lead_whatsapp_alerts: s.lead_whatsapp_alerts,
       other_links: s.other_links ?? [],
     });
   }, [studio.data, form]);
@@ -135,6 +142,7 @@ export default function StudioSettingsPage() {
             facebook: blank(v.facebook),
             youtube: blank(v.youtube),
             whatsapp: blank(v.whatsapp),
+            lead_whatsapp_alerts: v.lead_whatsapp_alerts,
             other_links: v.other_links,
           },
         }),
@@ -246,6 +254,29 @@ export default function StudioSettingsPage() {
           <Panel className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">{CONTACT.map(input)}</div>
             <div className="border-line grid gap-4 border-t pt-4 sm:grid-cols-2">{LINKS.map(input)}</div>
+            <label className="border-line flex items-start gap-3 border-t pt-4">
+              <Controller
+                control={form.control}
+                name="lead_whatsapp_alerts"
+                render={({ field }) => (
+                  <Checkbox
+                    className="mt-0.5"
+                    checked={field.value}
+                    onCheckedChange={(v) => field.onChange(Boolean(v))}
+                  />
+                )}
+              />
+              <span className="space-y-1">
+                <span className="text-ink block text-sm font-medium">
+                  Send new enquiries to this WhatsApp number
+                </span>
+                <span className="text-ink-soft block text-sm">
+                  {whatsapp.trim()
+                    ? "When someone taps Enquire on a gallery or guest page, you get their name, number and message on WhatsApp. They also stay in Leads."
+                    : "Add the WhatsApp number above to get enquiries there. Until then they arrive in Leads and the bell only."}
+                </span>
+              </span>
+            </label>
             <fieldset className="border-line space-y-3 border-t pt-4">
               <legend className="text-ink text-sm font-medium">Other links</legend>
               <p className="text-ink-muted text-caption">

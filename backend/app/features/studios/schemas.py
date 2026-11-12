@@ -38,6 +38,9 @@ class StudioUpdate(BaseModel):
     facebook: HttpUrl | None = None
     youtube: HttpUrl | None = None
     whatsapp: Phone | None = None
+    lead_whatsapp_alerts: bool | None = Field(
+        default=None, description="Send new enquiries to the studio's WhatsApp number too"
+    )
     other_links: Annotated[list[OtherLink], Field(max_length=5)] | None = None
 
 
@@ -55,6 +58,7 @@ class StudioOut(BaseModel):
     facebook: str | None
     youtube: str | None
     whatsapp: str | None
+    lead_whatsapp_alerts: bool
     other_links: list[OtherLinkOut]
     timezone: str
     onboarding_completed: bool

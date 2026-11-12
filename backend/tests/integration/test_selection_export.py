@@ -105,7 +105,7 @@ async def test_selection_goes_to_drive_sorted_with_comments(make_client: ClientF
     couple = gallery["selectors"][0]
     token = parse_qs(urlparse(couple["link"]).query)["s"][0]
     picker = await make_client()
-    await picker.post(f"/api/v1/g/{code}/access", json={"pin": "2468", "selector_token": token})
+    await picker.post(f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": token})
     await picker.put(f"/api/v1/g/{code}/picks/{ids[0]}", json={"mark": "important", "comment": "Album cover"})
     await picker.put(f"/api/v1/g/{code}/picks/{ids[1]}", json={"mark": "selected"})
     await picker.put(f"/api/v1/g/{code}/picks/{ids[2]}", json={"mark": "removed", "comment": "Eyes closed"})

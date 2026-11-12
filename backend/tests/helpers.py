@@ -18,7 +18,7 @@ def last_message(to: str) -> messaging.OutboxMessage:
 
 
 def token_from(message: messaging.OutboxMessage) -> str:
-    match = re.search(r"(?:token=|/invite/)([A-Za-z0-9_\-]{20,})", message.body)
+    match = re.search(r"(?:token=|signup=|/invite/)([A-Za-z0-9_\-]{20,})", message.body)
     assert match, message.body
     return match.group(1)
 
@@ -30,11 +30,16 @@ def otp_from(message: messaging.OutboxMessage) -> str:
 
 
 async def register(client: Api, email: str, name: str = "Test User") -> dict[str, Any]:
+    """Signs up the way people do: the form, then the emailed link (which signs `client` in)."""
     response = await client.post(
         "/api/v1/auth/register", json={"email": email, "password": PASSWORD, "full_name": name}
     )
-    assert response.status_code == 201, response.text
-    return dict(response.json())
+    assert response.status_code == 202, response.text
+    confirmed = await client.post(
+        "/api/v1/auth/register/confirm", json={"token": token_from(last_message(email.lower()))}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    return dict(confirmed.json()["me"])
 
 
 async def create_studio(client: Api, name: str = "Lens & Light Studio") -> dict[str, Any]:
@@ -123,3 +128,13 @@ async def manual_invoicing(owner: Any) -> None:
     """Turns off automatic invoices, for tests of invoices made by hand."""
     res = await owner.put("/api/v1/billing/settings", json={"auto_invoice_on_booking": False})
     assert res.status_code == 200, res.text
+
+
+async def pass_admin_mfa(api: Api) -> str:
+    """Sets up an authenticator app for a platform admin and passes the step; returns the secret."""
+    from app.core import totp
+
+    setup = (await api.post("/api/v1/auth/mfa/setup")).json()
+    confirmed = await api.post("/api/v1/auth/mfa/confirm", json={"code": totp.code_at(setup["secret"])})
+    assert confirmed.status_code == 204, confirmed.text
+    return str(setup["secret"])

@@ -12,24 +12,63 @@ from tests.conftest import Api, ClientFactory
 from tests.helpers import PASSWORD, last_message, otp_from, register, token_from
 
 
-async def test_register_signs_in_and_sends_verification(client: Api) -> None:
-    me = await register(client, "Priya@Example.com", "Priya")
-    assert me["user"]["email"] == "priya@example.com"
-    assert me["user"]["email_verified"] is False
-    assert me["active_studio"] is None
+async def test_sign_up_sends_a_link_that_signs_in(client: Api) -> None:
+    sent = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "Priya@Example.com", "password": PASSWORD, "full_name": "Priya", "studio_name": "Lens"},
+    )
+    assert sent.status_code == 202
+    assert client.cookies.get("sid") is None  # no account or session until the link is opened
+    assert (await client.get("/api/v1/auth/me")).status_code == 401
+    message = last_message("priya@example.com")
+    assert "verify-email?signup=" in message.body
+    confirmed = await client.post("/api/v1/auth/register/confirm", json={"token": token_from(message)})
+    assert confirmed.status_code == 200
+    body = confirmed.json()
+    assert body["me"]["user"]["email"] == "priya@example.com"
+    assert body["me"]["user"]["email_verified"] is True  # the link proved the inbox
+    assert body["studio_name"] == "Lens" and body["next"] is None
     assert client.cookies.get("sid") and client.cookies.get("csrf_token")
-    assert "verify-email?token=" in last_message("priya@example.com").body
     assert (await client.get("/api/v1/auth/me")).status_code == 200
 
 
-async def test_duplicate_email_rejected(make_client: ClientFactory) -> None:
+async def test_sign_up_never_reveals_registered_emails(make_client: ClientFactory) -> None:
     await register(await make_client(), "dup@example.com")
-    response = await (await make_client()).post(
+    taken = await (await make_client()).post(
         "/api/v1/auth/register",
-        json={"email": "dup@example.com", "password": PASSWORD, "full_name": "X"},
+        json={"email": "dup@example.com", "password": "another-password-1", "full_name": "X"},
     )
-    assert response.status_code == 409
-    assert response.json()["error"]["code"] == "email_taken"
+    fresh = await (await make_client()).post(
+        "/api/v1/auth/register",
+        json={"email": "new@example.com", "password": "another-password-1", "full_name": "X"},
+    )
+    assert taken.status_code == fresh.status_code == 202
+    assert taken.json() == fresh.json()
+    # the owner of the existing account is told instead, and their password is untouched
+    assert "already have one" in last_message("dup@example.com").body
+    login = await (await make_client()).post(
+        "/api/v1/auth/login", json={"email": "dup@example.com", "password": PASSWORD}
+    )
+    assert login.status_code == 200
+
+
+async def test_sign_up_link_keeps_only_same_site_next(client: Api) -> None:
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "next@example.com", "password": PASSWORD, "full_name": "N", "next": r"/\evil.example"},
+    )
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "next2@example.com", "password": PASSWORD, "full_name": "N", "next": "/invite/abc"},
+    )
+    bad = await client.post(
+        "/api/v1/auth/register/confirm", json={"token": token_from(last_message("next@example.com"))}
+    )
+    assert bad.json()["next"] is None
+    good = await client.post(
+        "/api/v1/auth/register/confirm", json={"token": token_from(last_message("next2@example.com"))}
+    )
+    assert good.json()["next"] == "/invite/abc"
 
 
 async def test_login_success_and_generic_failure(make_client: ClientFactory) -> None:
@@ -104,12 +143,15 @@ async def test_password_reset_unknown_email_is_silent(client: Api) -> None:
     assert messaging.OUTBOX == []
 
 
-async def test_email_verification(client: Api) -> None:
-    await register(client, "verify@example.com")
-    token = token_from(last_message("verify@example.com"))
-    assert (await client.post("/api/v1/auth/email/verify", json={"token": token})).status_code == 200
-    assert (await client.get("/api/v1/auth/me")).json()["user"]["email_verified"] is True
-    assert (await client.post("/api/v1/auth/email/verify", json={"token": token})).status_code == 422
+async def test_sign_up_links_work_once(make_client: ClientFactory) -> None:
+    client = await make_client()
+    await client.post(
+        "/api/v1/auth/register", json={"email": "once@example.com", "password": PASSWORD, "full_name": "O"}
+    )
+    token = token_from(last_message("once@example.com"))
+    assert (await client.post("/api/v1/auth/register/confirm", json={"token": token})).status_code == 200
+    again = await (await make_client()).post("/api/v1/auth/register/confirm", json={"token": token})
+    assert again.status_code == 422
 
 
 async def test_phone_otp_creates_account_then_signs_in(make_client: ClientFactory) -> None:

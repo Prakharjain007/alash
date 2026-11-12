@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { lastMessageTo, PASSWORD, uniqueEmail } from "./helpers";
+import { lastMessageTo, openSignUpLink, PASSWORD, uniqueEmail } from "./helpers";
 
 test("signed-out visitors are sent to sign in and returned afterwards", async ({ page }) => {
   await page.goto("/bookings");
@@ -36,6 +36,7 @@ test("password reset by email", async ({ page, request }) => {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Create account" }).click();
+  await openSignUpLink(page, email);
   await expect(page).toHaveURL(/\/onboarding/);
   await page.context().clearCookies();
 

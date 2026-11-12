@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.core.config import Settings
 from app.core.errors import ErrorResponse
 from app.features.admin.router import router as admin_router
+from app.features.auth.mfa import router as mfa_router
 from app.features.auth.router import router as auth_router
 from app.features.billing.router import public_router as share_router
 from app.features.billing.router import router as billing_router
@@ -37,6 +38,7 @@ def build_api_router(settings: Settings) -> APIRouter:
     api = APIRouter(prefix="/api/v1", responses=_ERRORS)
     for router in (
         auth_router,
+        mfa_router,
         studios_router,
         team_router,
         clients_router,

@@ -30,10 +30,11 @@ class RateLimitBucket(Base):
     count: Mapped[int] = mapped_column(Integer, default=0)
 
 
-async def hit(key: str, *, limit: int, window_seconds: int) -> None:
-    """Counts one attempt for `key`; raises RateLimitedError past `limit` in the window."""
+async def hit(key: str, *, limit: int, window_seconds: int) -> int:
+    """Counts one attempt for `key` and returns the window's count; raises RateLimitedError past
+    `limit` in the window."""
     if not get_settings().rate_limit_enabled:
-        return
+        return 0
     now = int(time.time())
     window_start = now - now % window_seconds
     stmt = (
@@ -49,6 +50,21 @@ async def hit(key: str, *, limit: int, window_seconds: int) -> None:
         count = (await conn.execute(stmt)).scalar_one()
     if count > limit:
         raise RateLimitedError(retry_after_seconds=window_start + window_seconds - now)
+    return int(count)
+
+
+async def count(key: str, *, window_seconds: int) -> int:
+    """This window's count for `key`, without adding to it."""
+    if not get_settings().rate_limit_enabled:
+        return 0
+    _now, window_start = _window(window_seconds)
+    async with get_engine().connect() as conn:
+        value = await conn.scalar(
+            select(RateLimitBucket.count).where(
+                RateLimitBucket.key == key[:200], RateLimitBucket.window_start == window_start
+            )
+        )
+    return int(value or 0)
 
 
 # Set per request by RequestContextMiddleware, so services can throttle without a Request.

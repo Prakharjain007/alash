@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Check, Download, MessageCircle, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { Camera, Check, Download, Images, MessageCircle, RefreshCw, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -17,7 +17,16 @@ import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import { PhoneInput } from "@/components/shared/phone-input";
 
-import { BrandBar, EnquireButton, TAP, useInstagramPrompt } from "../gallery/client/shared";
+import {
+  CLIENT_CARD,
+  ClientBackdrop,
+  ClientLabel,
+  EnquireButton,
+  PrivateNote,
+  TAP,
+  themeStyle,
+  useInstagramPrompt,
+} from "../gallery/client/shared";
 import { loadLandmarker, readFrame, snapshot } from "./liveness";
 import { advance, PROMPT, START, type CheckState } from "./liveness-steps";
 
@@ -28,17 +37,26 @@ const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.mes
 
 const STEPS = ["Sign in", "Consent", "Selfie", "Your photos"] as const;
 
+/** Outline-style links on the themed guest pages. */
+const THEMED_OUTLINE = "border-[var(--g-line)] bg-transparent text-current hover:bg-[var(--g-tint)]";
+
 /** Where the guest is in the flow: sign in → consent → selfie + blink → results. */
 function Steps({ current }: { current: number }) {
   return (
     <nav aria-label="Progress" className="space-y-2">
-      <p className="text-caption text-ink-soft">
-        Step {current + 1} of {STEPS.length}: <span className="text-ink font-medium">{STEPS[current]}</span>
+      <p className="text-caption text-[var(--g-soft)]">
+        Step {current + 1} of {STEPS.length}:{" "}
+        <span className="font-medium text-[var(--g-ink)]">{STEPS[current]}</span>
       </p>
       <ol className="grid grid-cols-4 gap-1.5">
         {STEPS.map((label, i) => (
           <li key={label} aria-current={i === current ? "step" : undefined}>
-            <span className={cn("block h-1 rounded-full", i <= current ? "bg-oxblood" : "bg-line")} />
+            <span
+              className={cn(
+                "block h-1 rounded-full",
+                i <= current ? "bg-[var(--g-accent)]" : "bg-[var(--g-tint)]",
+              )}
+            />
             <span className="sr-only">
               {label}
               {i < current ? " (done)" : ""}
@@ -52,31 +70,46 @@ function Steps({ current }: { current: number }) {
 
 function Shell({ event, step, children }: { event?: Event; step?: number; children: React.ReactNode }) {
   return (
-    <div className="bg-paper text-ink min-h-dvh">
-      <header className="bg-surface border-line border-b">
-        <div className="mx-auto max-w-3xl px-4 sm:px-6">
-          {event ? (
-            <div className="flex flex-wrap items-center justify-between gap-x-3">
-              <BrandBar
-                name={event.studio_name}
-                logoUrl={event.studio_logo_url}
-                brandColor={event.brand_color}
+    <div
+      className={cn(
+        "relative isolate min-h-dvh text-[var(--g-ink)]",
+        // Text boxes stay light with dark text on every theme, so typing is always readable.
+        "[&_input[data-slot=input]]:text-ink",
+        // Main actions take the event's accent; outline buttons sit on the theme.
+        "[&_[data-slot=button][data-variant=default]]:bg-[var(--g-accent)] [&_[data-slot=button][data-variant=default]]:text-[var(--g-on-accent)]",
+        "[&_[data-slot=button][data-variant=outline]]:border-[var(--g-line)] [&_[data-slot=button][data-variant=outline]]:bg-transparent [&_[data-slot=button][data-variant=outline]]:text-current",
+      )}
+      style={themeStyle(event?.theme)}
+    >
+      <ClientBackdrop />
+      <header className="mx-auto flex max-w-3xl flex-col items-center gap-3 px-4 pt-7 sm:px-6">
+        {event ? (
+          <>
+            {event.studio_logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element -- signed logo URL
+              <img
+                src={event.studio_logo_url}
+                alt={event.studio_name}
+                className="h-12 max-w-[60%] object-contain"
               />
-              <StudioLinkIcons
-                studioName={event.studio_name}
-                links={event.studio_links}
-                className="text-ink-soft pb-2 sm:pb-0"
-              />
-            </div>
-          ) : (
-            <div className="h-16" />
-          )}
-        </div>
+            ) : (
+              <p className="text-subsection font-semibold">{event.studio_name}</p>
+            )}
+            <StudioLinkIcons
+              studioName={event.studio_name}
+              links={event.studio_links}
+              className="justify-center"
+            />
+          </>
+        ) : (
+          <div className="h-12" />
+        )}
       </header>
-      <main id="main" className="mx-auto max-w-3xl space-y-6 px-4 pt-5 pb-28 sm:px-6">
+      <main id="main" className="mx-auto max-w-3xl space-y-6 px-4 pt-6 pb-28 sm:px-6">
         {step !== undefined ? <Steps current={step} /> : null}
         {children}
-        <PoweredBy className="text-ink-muted" />
+        <PrivateNote>Your selfie is deleted right after matching</PrivateNote>
+        <PoweredBy className="text-[var(--g-soft)]" />
       </main>
     </div>
   );
@@ -134,15 +167,33 @@ function SignIn({ code, event }: { code: string; event: Event }) {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-2">
-        <h1 className="text-title font-semibold text-balance">Find your photos from {event.title}</h1>
-        <p className="text-ink-soft max-w-prose">
+      <section className={cn(CLIENT_CARD, "space-y-4 px-5 py-7 text-center sm:px-8")}>
+        <ClientLabel>Find your photos</ClientLabel>
+        <h1 className="text-title font-semibold text-balance">{event.title}</h1>
+        <p className="mx-auto max-w-prose text-[var(--g-soft)]">
           Take a selfie and we&apos;ll show you every photo you&apos;re in. Sign in first so we can send them
           to you.
         </p>
-      </div>
+        <ol className="grid gap-2 text-left sm:grid-cols-3">
+          {[
+            { icon: MessageCircle, text: "Sign in with WhatsApp" },
+            { icon: Camera, text: "Take one selfie" },
+            { icon: Images, text: "Get every photo you're in" },
+          ].map(({ icon: Icon, text }) => (
+            <li
+              key={text}
+              className="flex items-center gap-3 rounded-xl bg-[var(--g-tint)] px-3 py-2.5 text-sm font-medium"
+            >
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--g-accent)] text-[var(--g-on-accent)]">
+                <Icon className="size-4.5" aria-hidden />
+              </span>
+              {text}
+            </li>
+          ))}
+        </ol>
+      </section>
       {!sent ? (
-        <form onSubmit={send} className="max-w-sm space-y-4">
+        <form onSubmit={send} className={cn(CLIENT_CARD, "mx-auto max-w-md space-y-4 p-6")}>
           <div>
             <Label htmlFor="g-name">Your name</Label>
             <Input
@@ -179,10 +230,14 @@ function SignIn({ code, event }: { code: string; event: Event }) {
           </Button>
           {event.google_enabled ? (
             <>
-              <p className="text-caption text-ink-muted text-center">or</p>
+              <p className="text-caption text-center text-[var(--g-soft)]">or</p>
               <a
                 href={`/api/v1/guest/${code}/google`}
-                className={cn(buttonVariants({ variant: "outline" }), "h-12 w-full text-base")}
+                className={cn(
+                  buttonVariants({ variant: "outline" }),
+                  THEMED_OUTLINE,
+                  "h-12 w-full text-base",
+                )}
               >
                 Continue with Google
               </a>
@@ -190,9 +245,10 @@ function SignIn({ code, event }: { code: string; event: Event }) {
           ) : null}
         </form>
       ) : (
-        <form onSubmit={verify} className="max-w-sm space-y-4">
-          <p className="text-ink-soft text-sm">
-            We sent a 6-digit code to <span className="text-ink font-medium">{phone}</span> on WhatsApp.
+        <form onSubmit={verify} className={cn(CLIENT_CARD, "mx-auto max-w-md space-y-4 p-6")}>
+          <p className="text-sm text-[var(--g-soft)]">
+            We sent a 6-digit code to <span className="font-medium text-[var(--g-ink)]">{phone}</span> on
+            WhatsApp.
           </p>
           <div>
             <Label htmlFor="g-otp">Code</Label>
@@ -260,8 +316,8 @@ function Consent({ code, event }: { code: string; event: Event }) {
           Before we look at your selfie
         </h1>
       </div>
-      <div className="bg-surface border-line rounded-lg border p-5">
-        <ul className="text-ink-soft list-disc space-y-3 pl-5 text-sm leading-relaxed">
+      <div className="rounded-lg border border-[var(--g-line)] bg-[var(--g-surface)] p-5">
+        <ul className="list-disc space-y-3 pl-5 text-sm leading-relaxed text-[var(--g-soft)]">
           <li>
             {event.studio_name} uses your selfie only to find you in the photos from {event.title}.
           </li>
@@ -279,8 +335,8 @@ function Consent({ code, event }: { code: string; event: Event }) {
       </div>
       <label
         className={cn(
-          "bg-surface flex cursor-pointer items-start gap-3 rounded-lg border p-4",
-          agree ? "border-oxblood" : "border-line-strong",
+          "flex cursor-pointer items-start gap-3 rounded-lg border bg-[var(--g-surface)] p-4",
+          agree ? "border-[var(--g-accent)]" : "border-[var(--g-line)]",
         )}
       >
         <input
@@ -412,7 +468,7 @@ function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) =
           Take your selfie
         </h1>
         {state === "idle" ? (
-          <ol className="text-ink-soft list-decimal space-y-1 pl-5 text-sm">
+          <ol className="list-decimal space-y-1 pl-5 text-sm text-[var(--g-soft)]">
             <li>Find good light and hold your phone at eye level.</li>
             <li>Fit your face inside the oval.</li>
             <li>Blink, then turn your head slightly when asked.</li>
@@ -460,7 +516,7 @@ function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) =
           {state === "error" ? "Try again" : "Start camera"}
         </Button>
       ) : null}
-      <p className="text-caption text-ink-muted text-center">
+      <p className="text-caption text-center text-[var(--g-soft)]">
         Your selfies are deleted as soon as the search finishes.
       </p>
     </section>
@@ -485,7 +541,7 @@ function PhotoGrid({
         <li key={p.id} className="relative">
           <button
             type="button"
-            className="bg-surface-sunken block aspect-square w-full overflow-hidden"
+            className="block aspect-square w-full overflow-hidden bg-[var(--g-tint)]"
             onClick={() => onOpen(p)}
             aria-label="Open photo"
           >
@@ -557,23 +613,23 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
           <h1 className="text-title font-semibold text-balance">
             {event.name ? `${event.name}, here` : "Here"} are your photos
           </h1>
-          <p className="text-ink-soft">{event.title}</p>
+          <p className="text-[var(--g-soft)]">{event.title}</p>
         </div>
         <Button variant="outline" className={TAP} onClick={onRetake}>
           <RefreshCw className="size-4" aria-hidden />
           Retake selfie
         </Button>
       </div>
-      {photos.isPending ? <p className="text-ink-soft text-sm">Loading your photos…</p> : null}
+      {photos.isPending ? <p className="text-sm text-[var(--g-soft)]">Loading your photos…</p> : null}
       {photos.isError ? (
         <p role="alert" className="text-danger text-sm">
           {message(photos.error, "Couldn't load your photos.")}
         </p>
       ) : null}
       {photos.isSuccess && !yours.length && !maybe.length ? (
-        <div className="bg-surface border-line rounded-lg border border-dashed px-5 py-10 text-center">
-          <p className="text-ink font-medium">No photos of you yet</p>
-          <p className="text-ink-soft mx-auto mt-1 max-w-sm text-sm">
+        <div className="rounded-lg border border-dashed border-[var(--g-line)] bg-[var(--g-surface)] px-5 py-10 text-center">
+          <p className="font-medium text-[var(--g-ink)]">No photos of you yet</p>
+          <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--g-soft)]">
             We didn&apos;t find you yet. The studio may still be uploading. Try again later, or retake your
             selfie in better light.
           </p>
@@ -582,7 +638,7 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
       {yours.length ? (
         <section aria-labelledby="yours" className="space-y-3">
           <h2 id="yours" className="text-section font-semibold">
-            Your photos <span className="text-ink-soft tabular-nums">{yours.length}</span>
+            Your photos <span className="text-[var(--g-soft)] tabular-nums">{yours.length}</span>
           </h2>
           <PhotoGrid photos={yours} onOpen={setOpen} />
         </section>
@@ -591,9 +647,9 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
         <section aria-labelledby="maybe" className="space-y-3">
           <div className="space-y-1">
             <h2 id="maybe" className="text-section font-semibold">
-              Maybe you <span className="text-ink-soft tabular-nums">{maybe.length}</span>
+              Maybe you <span className="text-[var(--g-soft)] tabular-nums">{maybe.length}</span>
             </h2>
-            <p className="text-ink-soft text-sm">
+            <p className="text-sm text-[var(--g-soft)]">
               Tell us which ones are you. We use them to find more of your photos.
             </p>
           </div>
@@ -621,7 +677,7 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
           </PhotoGrid>
         </section>
       ) : null}
-      <footer className="border-line flex flex-wrap items-center justify-between gap-3 border-t pt-6">
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--g-line)] pt-6">
         <EnquireButton
           studioName={event.studio_name}
           post={(body) =>
@@ -638,10 +694,11 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
         </Button>
       </footer>
       {yours.length ? (
-        <div className="bg-surface border-line fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)]">
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--g-line)] bg-[var(--g-surface)] pb-[env(safe-area-inset-bottom)]">
           <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-            <p className="text-ink-soft text-sm">
-              <span className="font-display text-ink text-xl tabular-nums">{yours.length}</span> photos of you
+            <p className="text-sm text-[var(--g-soft)]">
+              <span className="font-display text-xl text-[var(--g-ink)] tabular-nums">{yours.length}</span>{" "}
+              photos of you
             </p>
             <Button className="h-12 px-5 text-base" onClick={sendWhatsApp}>
               <MessageCircle className="size-5" aria-hidden />
@@ -702,7 +759,7 @@ export function GuestApp({ code }: { code: string }) {
   if (event.isPending)
     return (
       <Shell>
-        <p aria-busy="true" className="text-ink-soft text-sm">
+        <p aria-busy="true" className="text-sm text-[var(--g-soft)]">
           Opening…
         </p>
       </Shell>
@@ -711,8 +768,8 @@ export function GuestApp({ code }: { code: string }) {
     return (
       <Shell>
         <div role="alert" className="space-y-4">
-          <p className="text-ink">{message(event.error, "This event link isn't valid.")}</p>
-          <Link href="/guest" className={cn(buttonVariants({ variant: "outline" }), TAP)}>
+          <p className="text-[var(--g-ink)]">{message(event.error, "This event link isn't valid.")}</p>
+          <Link href="/guest" className={cn(buttonVariants({ variant: "outline" }), THEMED_OUTLINE, TAP)}>
             Enter the event code
           </Link>
         </div>

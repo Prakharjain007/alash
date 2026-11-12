@@ -18,8 +18,8 @@ export function StudioLinkIcons({
   if (!links?.length) return null;
   return (
     <ul aria-label={`${studioName} online`} className={cn("flex flex-wrap items-center gap-1.5", className)}>
-      {links.map((l) => (
-        <li key={l.url}>
+      {links.map((l, i) => (
+        <li key={`${l.kind}-${i}`}>
           <a
             href={l.url}
             target="_blank"

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { fillBooking, lastMessageTo, PASSWORD, registerOwner, uniqueEmail } from "./helpers";
+import { fillBooking, lastMessageTo, openSignUpLink, PASSWORD, registerOwner, uniqueEmail } from "./helpers";
 
 test("a photographer joins by invitation and sees only their assigned work", async ({
   page,
@@ -31,6 +31,7 @@ test("a photographer joins by invitation and sees only their assigned work", asy
   await staff.getByLabel("Email").fill(photographerEmail);
   await staff.getByLabel("Password").fill(PASSWORD);
   await staff.getByRole("button", { name: "Create account" }).click();
+  await openSignUpLink(staff, photographerEmail); // the link returns to the invitation
   await staff.getByRole("button", { name: "Join Shutter Stories" }).click();
   await expect(staff).toHaveURL(/\/dashboard/);
 

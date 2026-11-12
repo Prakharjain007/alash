@@ -19,8 +19,24 @@ log = structlog.get_logger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
 
 
+# Days to wait after the 1st, 2nd, 3rd… reminder before the next. Each is a paid WhatsApp template,
+# so selectors get at most MAX_REMINDERS (on days 0, 2, 6, 13 and 20), not one a day for a year.
+REMINDER_GAPS_DAYS = (2, 4, 7, 7)
+MAX_REMINDERS = len(REMINDER_GAPS_DAYS) + 1
+
+
+def _reminder_due(selector: Selector, now: datetime) -> bool:
+    if selector.reminders_sent >= MAX_REMINDERS:
+        return False
+    if selector.last_reminded_at is None or selector.reminders_sent == 0:
+        return True
+    gap = timedelta(days=REMINDER_GAPS_DAYS[selector.reminders_sent - 1])
+    # Four hours' slack so the hourly run inside the 10:00-19:00 window doesn't drift later each time.
+    return selector.last_reminded_at <= now - gap + timedelta(hours=4)
+
+
 async def selection_reminders(now: datetime | None = None) -> int:
-    """Daily WhatsApp reminder (between 10:00 and 19:00 IST) to selectors who haven't submitted."""
+    """WhatsApp reminders (10:00-19:00 IST) to selectors who haven't submitted, on a tapering schedule."""
     now = now or datetime.now(UTC)
     local = now.astimezone(IST)
     if not 10 <= local.hour < 19:
@@ -39,13 +55,14 @@ async def selection_reminders(now: datetime | None = None) -> int:
                     Gallery.expires_at > now,
                     Selector.submitted_at.is_(None),
                     Selector.phone.is_not(None),
+                    Selector.reminders_sent < MAX_REMINDERS,
                 )
             )
         ).all()
         for selector, gallery, studio in rows:
             if gallery.selection_deadline and gallery.selection_deadline < now:
                 continue
-            if selector.last_reminded_at and selector.last_reminded_at > now - timedelta(hours=20):
+            if not _reminder_due(selector, now):
                 continue
             assert selector.phone
             link = f"{get_settings().frontend_url}/g/{gallery.code}?s={selector.token}"
@@ -57,6 +74,7 @@ async def selection_reminders(now: datetime | None = None) -> int:
                 studio_id=studio.id,
             )
             selector.last_reminded_at = now
+            selector.reminders_sent += 1
             sent += 1
         await db.commit()
     return sent

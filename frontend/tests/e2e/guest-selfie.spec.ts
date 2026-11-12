@@ -30,7 +30,7 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await openBookingTab(page, "Gallery");
   await expect(gallery.getByRole("button", { name: "Share the gallery" })).toBeDisabled();
   await openBookingTab(page, "Access");
-  await access.getByLabel("Set a PIN (4 to 6 digits)").fill("8642");
+  await access.getByLabel("Set a PIN (6 digits)").fill("864213");
   await access.getByRole("button", { name: "Save PIN" }).click();
   await expect(page.getByText("PIN saved").first()).toBeVisible();
   await openBookingTab(page, "Gallery");
@@ -86,7 +86,8 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   const enquiry = guest.getByRole("dialog");
   await enquiry.getByLabel("Your name").fill("Ishaan");
   await enquiry.getByLabel("Mobile").fill("9876501234");
-  await enquiry.getByLabel("Message").fill("Engagement in February");
+  await enquiry.getByLabel("Event date").fill("14/02/2027");
+  await enquiry.getByLabel("Message").fill("Engagement in Indore");
   await enquiry.getByRole("button", { name: "Send enquiry" }).click();
   await expect(guest.getByText(/will get back to you/)).toBeVisible();
 
@@ -99,4 +100,5 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await page.goto("/leads");
   await expect(page.getByRole("cell", { name: /Ishaan/ })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Guest selfie page" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /14 Feb 2027/ })).toBeVisible();
 });

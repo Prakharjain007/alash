@@ -1,7 +1,8 @@
 """WhatsApp Business Cloud API (template messages). Console provider in development.
 
 Business-initiated messages must use pre-approved templates; each template here maps to one
-registered in WhatsApp Manager with the same name and body parameters (in order).
+registered in WhatsApp Manager with the same name and body parameters (in order). Every send is
+billed by Meta, so add a template only for a message that has no free channel (in-app, email).
 """
 
 from typing import Protocol
@@ -18,10 +19,9 @@ log = structlog.get_logger(__name__)
 # template name -> human-readable body used by the console provider and docs
 TEMPLATES: dict[str, str] = {
     "selection_reminder": "Hi {0}, a reminder to finish choosing your album photos from {1}: {2}",
-    "gallery_ready": "Hi {0}, your photos from {1} are ready to view: {2}",
     "guest_photos": "Hi {0}, here are your photos from {1}: {2}",
     "guest_code": "Your {0} sign-in code is {1}",
-    "task_reminder": "Reminder from {0}: {1}",
+    "new_lead": "New enquiry for {0} from {1} ({2}). {3} See all enquiries: {4}",
 }
 
 

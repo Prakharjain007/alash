@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.features.auth.schemas import Phone
 from app.features.studios.links import SocialLink
@@ -23,6 +23,7 @@ class GuestEvent(BaseModel):
     instagram_url: str | None
     studio_phone: str | None
     studio_links: list[SocialLink] = []
+    theme: str = Field(default="classic", description="The event gallery's colour theme")
 
 
 class OtpIn(BaseModel):

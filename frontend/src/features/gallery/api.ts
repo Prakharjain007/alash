@@ -63,4 +63,9 @@ export const THEMES: { value: S["Theme"]; label: string }[] = [
   { value: "pastel", label: "Pastel" },
   { value: "editorial", label: "Editorial" },
   { value: "film", label: "Film strip" },
+  { value: "haldi", label: "Haldi (turmeric yellow)" },
+  { value: "mehendi", label: "Mehendi (henna green)" },
+  { value: "rani", label: "Rani pink" },
+  { value: "peacock", label: "Peacock (teal)" },
+  { value: "royal", label: "Royal (maroon and gold)" },
 ];

@@ -17,6 +17,7 @@ import {
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { themeSwatch } from "./client/shared";
 
 import { Panel, Section } from "@/components/layout/page";
 import { DateTimePicker } from "@/components/shared/date-picker";
@@ -217,18 +218,19 @@ function Access({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
         {g.access_mode === "pin" ? (
           <div className="flex items-end gap-2">
             <div className="flex-1 space-y-1.5">
-              <Label htmlFor="g-pin">{g.pin_set ? "Change PIN" : "Set a PIN (4 to 6 digits)"}</Label>
+              <Label htmlFor="g-pin">{g.pin_set ? "Change PIN (6 digits)" : "Set a PIN (6 digits)"}</Label>
               <Input
                 id="g-pin"
                 inputMode="numeric"
                 value={pin}
                 onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
                 maxLength={6}
+                placeholder="e.g. 482915"
               />
             </div>
             <Button
               variant="outline"
-              disabled={pin.length < 4}
+              disabled={pin.length !== 6}
               onClick={() => save({ pin }, "PIN saved").then(() => setPin(""))}
             >
               Save PIN
@@ -236,8 +238,8 @@ function Access({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
           </div>
         ) : (
           <p className="text-ink-soft text-sm">
-            Album ID: <span className="text-ink font-medium">{g.code}</span>, with the date of the first
-            function.
+            Album ID: <span className="text-ink font-medium">{g.album_id}</span>, with the date of the first
+            function. Share the album ID separately from the link.
           </p>
         )}
         {g.access_mode === "pin" ? (
@@ -259,17 +261,25 @@ function Access({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="g-theme">Theme</Label>
-          <NativeSelect
-            id="g-theme"
-            value={g.theme}
-            onChange={(e) => save({ theme: e.target.value as S["Theme"] })}
-          >
-            {THEMES.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </NativeSelect>
+          <div className="flex items-center gap-2">
+            <NativeSelect
+              id="g-theme"
+              value={g.theme}
+              onChange={(e) => save({ theme: e.target.value as S["Theme"] })}
+            >
+              {THEMES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </NativeSelect>
+            {/* The theme's own colours (studio-chosen content), so the studio sees it before sharing. */}
+            <span aria-hidden className="border-line flex h-10 shrink-0 overflow-hidden rounded-lg border">
+              {themeSwatch(g.theme).map((c, i) => (
+                <span key={i} className="w-5" style={{ background: c }} />
+              ))}
+            </span>
+          </div>
         </div>
       </AccessCard>
 
@@ -334,7 +344,7 @@ function SelectionRules({ g, orderId }: { g: S["GalleryOut"]; orderId: string })
           onChange={(v) => save({ selection_enabled: v })}
         />
         <Toggle
-          label="Daily WhatsApp reminders until they submit"
+          label="WhatsApp reminders until they submit (up to 5, spread over 3 weeks)"
           checked={g.daily_reminders}
           onChange={(v) => save({ daily_reminders: v })}
         />

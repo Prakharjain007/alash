@@ -61,6 +61,7 @@ def to_out(studio: Studio) -> schemas.StudioOut:
         facebook=studio.facebook,
         youtube=studio.youtube,
         whatsapp=studio.whatsapp,
+        lead_whatsapp_alerts=studio.lead_whatsapp_alerts,
         other_links=[schemas.OtherLinkOut(**x) for x in studio.other_links or []],
         timezone=studio.timezone,
         onboarding_completed=studio.onboarding_completed_at is not None,
@@ -72,6 +73,8 @@ async def update_studio(db: AsyncSession, ctx: StudioContext, data: schemas.Stud
     ctx.require(Capability.STUDIO_MANAGE)
     changes = data.model_dump(exclude_unset=True, mode="json")
     for field, value in changes.items():
+        if field == "lead_whatsapp_alerts" and value is None:
+            continue  # a switch: leaving it out (or null) keeps it as it is
         setattr(ctx.studio, field, value)
     audit.record(
         db,

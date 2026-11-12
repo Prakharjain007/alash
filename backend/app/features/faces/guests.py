@@ -82,6 +82,7 @@ def event_info(gallery: Gallery, studio: Studio, guest: Guest | None) -> schemas
         instagram_url=gallery.instagram_url,
         studio_phone=studio.phone,
         studio_links=social_links(studio),
+        theme=gallery.theme,
     )
 
 
@@ -253,6 +254,8 @@ async def send_to_whatsapp(
 ) -> None:
     if not guest.phone:
         raise UnprocessableError("Sign in with WhatsApp to get photos there.", code="no_phone")
+    if guest.delivered_at is not None:
+        return  # once per guest: the link doesn't change, and each send is a paid template
     await rate_limit.hit(f"guest-wa:{guest.id}", limit=3, window_seconds=86_400)
     link = f"{get_settings().frontend_url}/guest/{guest_code}"
     await send(
