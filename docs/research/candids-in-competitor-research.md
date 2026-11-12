@@ -10,7 +10,7 @@ Their `robots.txt` sets `ai-train=no, use=reference`. This document is reference
 
 Candids is a **guest-participation** wedding photo app for India. Guests scan a QR code and shoot through a "disposable camera" web app (PWA, no install). Photos are sorted by ceremony (Mehendi/Haldi/Sangeet/Phera/Reception), with a live slideshow, "BeReal" sync moments and AI face search. It sells per event to couples and by subscription to studios, planners and venues. It also has two side products: **Candids Faces** (photographer AI sorting, waitlist only) and a **Studio CRM** (early access, white-labelled Krayin).
 
-Its core is **guest-shot photos**. Ours (Alash) is **studio operations plus pro-photo delivery and selection**. The overlap is face search and gallery delivery; see section 10.
+Its core is **guest-shot photos**. Ours (Studio Slate) is **studio operations plus pro-photo delivery and selection**. The overlap is face search and gallery delivery; see section 10.
 
 ---
 
@@ -201,9 +201,9 @@ No public revenue, funding, founder or company-registration data was found (sear
 
 Kwikpic (pro delivery + face match, INR), Kamero (photographer-first, 50k+ events), Samaro (face match across weddings, marathons and corporate), Pixaconnect (photographer client galleries, AI culling, pay-to-unlock), Memzo (per-photo ~$0.03, USD), POV.camera (iOS App Clip disposable cam), Kululu (US guest uploads), and WhatsApp groups. Their stated rule of thumb: "most large Indian weddings use both" a pro-delivery tool and Candids.
 
-## 10. Implications for Alash
+## 10. Implications for Studio Slate
 
-- **Different core job.** Candids is about guests shooting. Alash is studio booking, billing, pro-photo upload, client selection and face-matched delivery. Few features compete head-on, apart from face search and white-label galleries.
+- **Different core job.** Candids is about guests shooting. Studio Slate is studio booking, billing, pro-photo upload, client selection and face-matched delivery. Few features compete head-on, apart from face search and white-label galleries.
 - **Their CRM is the overlap to watch.** Its pipeline, GST quotes and invoices, vendor rolodex and booking calendar target the same studio buyer. Ours is native (quotation maker, versions, packages, crew clash checks, billing passcode). Theirs is a bolted-on Krayin embed in early access that uses wa.me links.
 - **Ideas that fit our scope without copying:**
   - The **guest → studio lead** loop: a guest who finds their photos becomes a lead for the studio.
@@ -220,3 +220,120 @@ Kwikpic (pro delivery + face match, INR), Kamero (photographer-first, 50k+ event
 - Domain RDAP: https://rdap.nixiregistry.in/rdap/domain/candids.in
 - Social: https://www.instagram.com/candids.in/ , https://www.linkedin.com/company/candids-in (404)
 - Web searches (no third-party coverage of Candids found); unrelated QR-photo apps that came up: [KnotPix (The Wire)](https://m.thewire.in/article/ptiprnews/indias-weddings-go-digital-how-knotpix-is-helping-couples-collect-every-memory), [Photomall](https://photomall.in/en/wedding-events-ai-powered-photo-sharing-with-qr-code), [Kamero blog](https://kamero.ai/post/wedding-guest-photo-sharing-using-qr-codes-and-face-recognition-for-instant-event-galleries), [Guestlense (Product Hunt)](https://www.producthunt.com/products/guestlense/makers)
+
+---
+
+## 11. Detailed comparison: Candids vs Studio Slate (2026-11-12)
+
+Studio Slate status comes from `docs/FEATURE_MAP.md`: S1–S6 are built and tested locally, but several integrations need live credentials and the app is **not launched**. Candids status is what its public site shows; its dashboard was not seen.
+
+Legend: ✅ has it · 🟡 partial / early / needs credentials · ❌ doesn't have it
+
+### 11.1 Positioning
+
+| | Candids | Studio Slate |
+|---|---|---|
+| Core job | Guests shoot photos at the event (UGC) | Studio runs the business and delivers **pro** photos |
+| Primary buyer | Couple (per event); studios, planners, venues second | Studio owner (subscription) |
+| Daily users | Host or couple, guests | Studio team (owner, manager, photographer, editor), client selectors, guests |
+| Photo source | Guest phones (25 per guest) | Studio cameras: originals and RAW, thousands per wedding |
+| Where originals live | Candids' R2 storage, deleted after the retention window | **Studio's own Google Drive**, permanent; R2 holds web copies only |
+| Stage | Live, early; key features "coming soon" | Built locally, pre-launch; live provider paths unverified |
+
+### 11.2 Feature by feature
+
+| Area | Feature | Candids | Studio Slate |
+|---|---|---|---|
+| Studio ops | Bookings with custom functions, POCs | ❌ (event with ceremonies only) | ✅ |
+| | Query → Booked stages, tentative/TBD dates | ❌ | ✅ |
+| | Date + crew clash warnings | ❌ | ✅ |
+| | Crew master list, assign to functions | ❌ | ✅ |
+| | Calendar | 🟡 CRM (early access) | ✅ |
+| | Team logins with roles | ✅ co-host roles; 3–10 seats by plan | ✅ owner/manager/photographer/editor |
+| | Tasks, reminders | 🟡 CRM (early access) | ✅ |
+| | Leads → booking | 🟡 Krayin pipeline | ✅ Enquire leads → Query |
+| | Vendor/planner rolodex | 🟡 CRM | ❌ (not in PRD) |
+| Money | Quotation maker, versions, packages | 🟡 "GST-ready quotes" (early access) | ✅ |
+| | GST invoices, numbering, revisions | 🟡 Agency tier, early access | ✅ |
+| | Receipts, payments, account book, expenses | ❌ | ✅ |
+| | Billing passcode | ❌ | ✅ |
+| Upload | Pro bulk upload | ❌ main app; 🟡 Faces (waitlist) | ✅ presigned R2, web copies |
+| | Originals to studio Drive, quota handling | ❌ | 🟡 needs credentials |
+| | Folders per function | ✅ ceremony albums | ✅ |
+| | Offline upload queue | ✅ guest PWA | ❌ |
+| Gallery | Branded gallery / custom domain | ✅ white-label Studio+, CNAME Agency | ✅ themes; ❌ custom domain |
+| | Access control | private modes, reveal date | ✅ PIN or album ID + date, private/face-only |
+| | Watermark | ❌ | ✅ on the fly |
+| | Downloads: single / ZIP / to Drive | ✅ / ✅ / ❌ | ✅ / ✅ / 🟡 |
+| | Live slideshow at venue | ✅ | ❌ |
+| | Film filters, polaroid, photo strip | ✅ | ❌ |
+| | Invitation website + RSVP | ✅ | ❌ (not in PRD) |
+| Selection | Selected / Important / Remove | ❌ | ✅ |
+| | Pick limit, timer, multiple selectors, merge | ❌ | ✅ |
+| | Comments, report, Excel, Drive export | ❌ | ✅ |
+| | WhatsApp reminders | ❌ | 🟡 needs credentials |
+| Face AI | Selfie → my photos | 🟡 "coming soon" in calculator | ✅ built; 🟡 model licence pending |
+| | Runs on pro photos | 🟡 Faces (waitlist) | ✅ core flow |
+| | Liveness | ❌ not mentioned | ✅ blink/turn, two selfies |
+| | People clustering | ✅ claimed | ✅ people view |
+| | Aesthetic curation | ✅ claimed | ❌ |
+| | Selfie retention | embedding up to 30 days | **deleted right after matching** |
+| | Model licence | InsightFace (risk) | swappable; AuraFace/YuNet/SFace candidates |
+| | WhatsApp delivery of matches | ❌ | 🟡 needs credentials |
+| Guest capture | QR guest camera, no app | ✅ core | ❌ (not in V1) |
+| | Timed group-capture moments | ✅ | ❌ |
+| Growth | Portfolio page + QR | ❌ | ✅ |
+| | Referral | ✅ venue referrals | ✅ |
+| | Insights | ✅ | ✅ |
+| | Public API | 🟡 Agency+ (claimed) | ❌ |
+| Platform | Notifications | 🟡 email | ✅ centre; 🟡 providers need credentials |
+| | Data export / deletion | 🟡 email request | ✅ export, deletion, Forget me |
+| | Super-admin | unknown | ✅ |
+
+### 11.3 Pricing approach
+
+| | Candids | Studio Slate |
+|---|---|---|
+| Model | Per event (couples) + subs (studios, planners) | Studio subscription + AI credits/packs (prices unset) |
+| Studio entry / mid | ₹4,999 / ₹12,999 a month | TBD |
+| Face AI | +₹500/event (coming soon); Faces ₹1,499/event | AI credits/packs (TBD) |
+| Storage cost exposure | They hold all photos until expiry | Low: originals on studio Drive |
+
+A studio running 10 weddings a month would pay Candids ₹13k for guest UGC alone. Studio Slate covers far more, which supports a comparable or higher price.
+
+### 11.4 Architecture
+
+| | Candids | Studio Slate |
+|---|---|---|
+| App | Next.js on Vercel, single app | Next.js 16 + FastAPI modular monolith |
+| DB | Supabase Postgres + pgvector | RDS Mumbai Postgres + pgvector |
+| Auth | Supabase Auth | Own (Argon2id, OTP, Google PKCE, CSRF) |
+| Jobs | not visible | Procrastinate worker |
+| Media | R2 + Workers | R2 web copies + signed `/img` behind CDN; originals on Drive |
+| Face AI | InsightFace fine-tune (GPU implied) | ONNX CPU workers, swappable |
+| CRM | Embedded Krayin, separate DB | Native |
+| Data residency | Mumbai claimed; sub-processors in EU/US | Mumbai |
+
+### 11.5 Scorecard
+
+| Area | Candids | Studio Slate |
+|---|---|---|
+| Concept and India fit | 8 | 8.5 |
+| Studio workflow depth | 3 | 9 |
+| Guest experience | 7 | 6.5 |
+| Face AI (shipping) | 4 | 6 (model and licence pending) |
+| Gallery and selection | 5 | 9 |
+| Privacy / DPDP | 7 | 8.5 |
+| Tech foundation | 6.5 | 8 |
+| Go-to-market | 7 | 2 |
+| Live in market | 5 | 0 |
+
+### 11.6 Takeaways
+
+- **Studio Slate is ahead on:** the studio back office, client selection, originals in Drive and selfie privacy.
+- **Candids is ahead on:** being live and marketed (SEO, city and comparison pages), the guest-shot fun features, and planner and venue channels.
+- **Risk:** if Candids ships Faces and a working CRM, it overlaps with our delivery and face-match value.
+- **Options (each needs owner approval):**
+  - Phase 1.1: a guest upload QR feeding the event gallery.
+  - Later: a live slideshow.
+  - Before launch: a marketing site using the same SEO playbook.
