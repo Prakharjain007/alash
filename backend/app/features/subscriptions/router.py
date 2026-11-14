@@ -2,13 +2,21 @@ import json
 import uuid
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request, Response, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from app.core import rate_limit
 from app.features.auth.dependencies import DbSession
 from app.features.studios.dependencies import CurrentStudio
 from app.features.subscriptions import service
+from app.features.subscriptions.schemas import (
+    ChangeQuoteOut,
+    CheckoutOut,
+    PackCheckoutIn,
+    PlanCheckoutIn,
+    PlatformPaymentOut,
+    SubscriptionOut,
+    VerifyIn,
+)
 
 router = APIRouter(prefix="/subscription", tags=["subscription"])
 webhook_router = APIRouter(
@@ -18,36 +26,43 @@ webhook_router = APIRouter(
 )
 
 
-class PlanCheckoutIn(BaseModel):
-    plan_code: str
-
-
-class PackCheckoutIn(BaseModel):
-    pack_code: str
-
-
-@router.get("", response_model=service.SubscriptionOut)
-async def get_subscription(studio: CurrentStudio, db: DbSession) -> service.SubscriptionOut:
+@router.get("", response_model=SubscriptionOut)
+async def get_subscription(studio: CurrentStudio, db: DbSession) -> SubscriptionOut:
     return await service.status(db, studio)
 
 
-@router.post("/checkout", response_model=service.CheckoutOut)
-async def checkout_plan(body: PlanCheckoutIn, studio: CurrentStudio, db: DbSession) -> service.CheckoutOut:
+@router.get("/quote", response_model=ChangeQuoteOut)
+async def quote_plan(
+    studio: CurrentStudio, db: DbSession, plan_code: str = Query(max_length=40)
+) -> ChangeQuoteOut:
+    """What choosing this plan would charge now, when it starts and when it renews."""
+    return await service.quote(db, studio, plan_code)
+
+
+@router.post("/checkout", response_model=CheckoutOut)
+async def checkout_plan(body: PlanCheckoutIn, studio: CurrentStudio, db: DbSession) -> CheckoutOut:
+    """Starts a Razorpay subscription checkout, or (Free) applies the plan with no payment."""
     return await service.checkout_plan(db, studio, body.plan_code)
 
 
-@router.post("/ai-packs/checkout", response_model=service.CheckoutOut)
-async def checkout_pack(body: PackCheckoutIn, studio: CurrentStudio, db: DbSession) -> service.CheckoutOut:
+@router.post("/cancel", response_model=SubscriptionOut)
+async def cancel_plan(studio: CurrentStudio, db: DbSession) -> SubscriptionOut:
+    """Stops renewal; the plan runs to the end of the paid period or trial."""
+    return await service.cancel(db, studio)
+
+
+@router.post("/ai-packs/checkout", response_model=CheckoutOut)
+async def checkout_pack(body: PackCheckoutIn, studio: CurrentStudio, db: DbSession) -> CheckoutOut:
     return await service.checkout_pack(db, studio, body.pack_code)
 
 
-@router.post("/verify", response_model=service.SubscriptionOut)
-async def verify(body: service.VerifyIn, studio: CurrentStudio, db: DbSession) -> service.SubscriptionOut:
+@router.post("/verify", response_model=SubscriptionOut)
+async def verify(body: VerifyIn, studio: CurrentStudio, db: DbSession) -> SubscriptionOut:
     return await service.verify(db, studio, body)
 
 
-@router.get("/payments", response_model=list[service.PlatformPaymentOut])
-async def payments(studio: CurrentStudio, db: DbSession) -> list[service.PlatformPaymentOut]:
+@router.get("/payments", response_model=list[PlatformPaymentOut])
+async def payments(studio: CurrentStudio, db: DbSession) -> list[PlatformPaymentOut]:
     return await service.payments(db, studio)
 
 

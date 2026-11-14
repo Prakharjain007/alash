@@ -492,6 +492,79 @@
         "title": "CalendarEntry",
         "type": "object"
       },
+      "ChangeQuoteOut": {
+        "description": "What choosing a plan would do, computed by the same code as checkout.",
+        "properties": {
+          "charge_now_gst_paise": {
+            "title": "Charge Now Gst Paise",
+            "type": "integer"
+          },
+          "charge_now_paise": {
+            "title": "Charge Now Paise",
+            "type": "integer"
+          },
+          "first_charge_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Charge At"
+          },
+          "kind": {
+            "enum": [
+              "trial",
+              "new",
+              "upgrade",
+              "change",
+              "free",
+              "current"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "payment_required": {
+            "title": "Payment Required",
+            "type": "boolean"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlanOut"
+          },
+          "recurring_paise": {
+            "title": "Recurring Paise",
+            "type": "integer"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plan",
+          "kind",
+          "payment_required",
+          "charge_now_paise",
+          "charge_now_gst_paise",
+          "recurring_paise",
+          "starts_at",
+          "first_charge_at",
+          "warnings"
+        ],
+        "title": "ChangeQuoteOut",
+        "type": "object"
+      },
       "CheckoutOut": {
         "properties": {
           "amount_paise": {
@@ -506,8 +579,15 @@
             "title": "Amount Paise"
           },
           "key_id": {
-            "title": "Key Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Id"
           },
           "name": {
             "title": "Name",
@@ -524,6 +604,11 @@
             ],
             "title": "Order Id"
           },
+          "payment_required": {
+            "default": true,
+            "title": "Payment Required",
+            "type": "boolean"
+          },
           "subscription_id": {
             "anyOf": [
               {
@@ -537,7 +622,6 @@
           }
         },
         "required": [
-          "key_id",
           "name"
         ],
         "title": "CheckoutOut",
@@ -5469,6 +5553,10 @@
               }
             ],
             "title": "Price Paise"
+          },
+          "price_placeholder": {
+            "title": "Price Placeholder",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5478,6 +5566,7 @@
           "events",
           "price_paise",
           "gst_paise",
+          "price_placeholder",
           "on_sale"
         ],
         "title": "PackOut",
@@ -6788,6 +6877,10 @@
             ],
             "title": "Description"
           },
+          "gallery_days": {
+            "title": "Gallery Days",
+            "type": "integer"
+          },
           "gst_paise": {
             "anyOf": [
               {
@@ -6837,6 +6930,10 @@
               }
             ],
             "title": "Price Paise"
+          },
+          "price_placeholder": {
+            "title": "Price Placeholder",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6849,6 +6946,8 @@
           "interval",
           "max_active_events",
           "ai_events_included",
+          "gallery_days",
+          "price_placeholder",
           "on_sale"
         ],
         "title": "PlanOut",
@@ -9635,6 +9734,14 @@
             "title": "Ai Credits",
             "type": "integer"
           },
+          "can_cancel": {
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "cancel_at_period_end": {
+            "title": "Cancel At Period End",
+            "type": "boolean"
+          },
           "current_period_end": {
             "anyOf": [
               {
@@ -9646,6 +9753,18 @@
               }
             ],
             "title": "Current Period End"
+          },
+          "grace_ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grace Ends At"
           },
           "packs": {
             "items": {
@@ -9679,9 +9798,33 @@
             ],
             "title": "Razorpay Key Id"
           },
+          "renews_with": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scheduled_plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "trial_days": {
+            "title": "Trial Days",
+            "type": "integer"
           },
           "trial_ends_at": {
             "anyOf": [
@@ -9700,7 +9843,13 @@
           "plan",
           "status",
           "trial_ends_at",
+          "trial_days",
           "current_period_end",
+          "grace_ends_at",
+          "cancel_at_period_end",
+          "can_cancel",
+          "renews_with",
+          "scheduled_plan",
           "ai_credits",
           "active_events",
           "payments_configured",
@@ -10354,7 +10503,7 @@
         "title": "UploadTicket",
         "type": "object"
       },
-      "app__features__subscriptions__service__VerifyIn": {
+      "app__features__subscriptions__schemas__VerifyIn": {
         "properties": {
           "razorpay_order_id": {
             "anyOf": [
@@ -29665,8 +29814,101 @@
         ]
       }
     },
+    "/api/v1/subscription/cancel": {
+      "post": {
+        "description": "Stops renewal; the plan runs to the end of the paid period or trial.",
+        "operationId": "subscription_cancel_plan",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Cancel Plan",
+        "tags": [
+          "subscription"
+        ]
+      }
+    },
     "/api/v1/subscription/checkout": {
       "post": {
+        "description": "Starts a Razorpay subscription checkout, or (Free) applies the plan with no payment.",
         "operationId": "subscription_checkout_plan",
         "requestBody": {
           "content": {
@@ -29960,6 +30202,110 @@
         ]
       }
     },
+    "/api/v1/subscription/quote": {
+      "get": {
+        "description": "What choosing this plan would charge now, when it starts and when it renews.",
+        "operationId": "subscription_quote_plan",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "plan_code",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "title": "Plan Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeQuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Quote Plan",
+        "tags": [
+          "subscription"
+        ]
+      }
+    },
     "/api/v1/subscription/verify": {
       "post": {
         "operationId": "subscription_verify",
@@ -29967,7 +30313,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__features__subscriptions__service__VerifyIn"
+                "$ref": "#/components/schemas/app__features__subscriptions__schemas__VerifyIn"
               }
             }
           },

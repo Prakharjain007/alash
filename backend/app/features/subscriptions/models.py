@@ -24,6 +24,8 @@ class Plan(UUIDPrimaryKey, Timestamps, Base):
     max_active_events: Mapped[int | None] = mapped_column(Integer)  # None = unlimited
     ai_events_included: Mapped[int] = mapped_column(Integer, default=0)
     gallery_days: Mapped[int] = mapped_column(Integer, default=365)
+    # True while the price is a seeded placeholder: production won't sell it (pricing is open).
+    price_placeholder: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     is_public: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -37,6 +39,7 @@ class AiPack(UUIDPrimaryKey, Timestamps, Base):
     name: Mapped[str] = mapped_column(String(80))
     events: Mapped[int] = mapped_column(Integer)
     price_paise: Mapped[int | None] = mapped_column(BigInteger)
+    price_placeholder: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     is_public: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
 
 
@@ -47,10 +50,37 @@ class Subscription(UUIDPrimaryKey, Timestamps, Base):
     plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plans.id", ondelete="RESTRICT"))
     status: Mapped[str] = mapped_column(String(12))  # trialing | active | past_due | cancelled
     trial_ends_at: Mapped[datetime | None]
-    current_period_end: Mapped[datetime | None]
+    current_period_end: Mapped[datetime | None]  # None on a free plan (no renewal)
+    # The Razorpay subscription that renews this plan. Checkouts in progress live in
+    # SubscriptionCheckout, so an abandoned checkout never replaces it.
     razorpay_subscription_id: Mapped[str | None] = mapped_column(String(60), unique=True)
     ai_credits: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # The plan the next Razorpay charge pays for (chosen during a trial, or a change at period end).
     pending_plan_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("plans.id", ondelete="SET NULL"))
+    # Renewal stopped: access runs to current_period_end, then scheduled_plan_id (Free) or nothing.
+    cancel_at_period_end: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    # A free plan that takes over without a payment when the trial or paid period ends.
+    scheduled_plan_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("plans.id", ondelete="SET NULL"))
+    # After a failed renewal: the studio keeps access until then while Razorpay retries.
+    grace_ends_at: Mapped[datetime | None]
+
+
+class SubscriptionCheckout(UUIDPrimaryKey, Base):
+    """One Razorpay subscription checkout. It replaces the studio's live subscription only once
+    paid (signature verified or webhook), so abandoned checkouts change nothing."""
+
+    __tablename__ = "subscription_checkouts"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
+    plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plans.id", ondelete="RESTRICT"))
+    razorpay_subscription_id: Mapped[str] = mapped_column(String(60), unique=True)
+    kind: Mapped[str] = mapped_column(String(10))  # new | trial | upgrade | change
+    start_at: Mapped[datetime | None]  # first plan charge; None = at checkout
+    upfront_paise: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))  # incl. GST
+    upfront_gst_paise: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    status: Mapped[str] = mapped_column(String(10), default="created")  # created | done
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    completed_at: Mapped[datetime | None]
 
 
 class PlatformPayment(UUIDPrimaryKey, Base):
@@ -59,7 +89,7 @@ class PlatformPayment(UUIDPrimaryKey, Base):
     __tablename__ = "platform_payments"
 
     studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
-    kind: Mapped[str] = mapped_column(String(12))  # subscription | ai_pack
+    kind: Mapped[str] = mapped_column(String(12))  # subscription | upgrade | ai_pack
     reference_id: Mapped[uuid.UUID | None]  # plan or pack id
     razorpay_order_id: Mapped[str | None] = mapped_column(String(60), unique=True)
     razorpay_payment_id: Mapped[str | None] = mapped_column(String(60), unique=True)

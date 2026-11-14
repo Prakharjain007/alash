@@ -316,8 +316,15 @@ async def save_plan(db: AsyncSession, admin: User, body: schemas.PlanIn) -> sche
     if plan is None:
         plan = Plan(code=body.code)
         db.add(plan)
-    for field, value in body.model_dump().items():
+    values = body.model_dump()
+    if (plan.price_paise, plan.interval) != (body.price_paise, body.interval) and (
+        body.razorpay_plan_id == plan.razorpay_plan_id
+    ):
+        # Razorpay plans are immutable: a new price gets a new Razorpay plan at next checkout.
+        values["razorpay_plan_id"] = None
+    for field, value in values.items():
         setattr(plan, field, value)
+    plan.price_placeholder = False  # saving in the admin confirms the price
     db.add(AuditLog(action="admin.plan_saved", actor_user_id=admin.id, data={"code": body.code}))
     await db.commit()
     return body
@@ -337,6 +344,7 @@ async def save_pack(db: AsyncSession, admin: User, body: schemas.PackIn) -> sche
         db.add(pack)
     for field, value in body.model_dump().items():
         setattr(pack, field, value)
+    pack.price_placeholder = False  # saving in the admin confirms the price
     db.add(AuditLog(action="admin.pack_saved", actor_user_id=admin.id, data={"code": body.code}))
     await db.commit()
     return body

@@ -38,6 +38,7 @@ from app.features.subscriptions.models import (
     Plan,
     PlatformPayment,
     Subscription,
+    SubscriptionCheckout,
 )
 
 __all__ = [
@@ -87,6 +88,7 @@ __all__ = [
     "Studio",
     "StudioPackage",
     "Subscription",
+    "SubscriptionCheckout",
     "Task",
     "User",
 ]

@@ -1,4 +1,5 @@
-"""Fills the plan and AI-pack catalogue with placeholder prices from seed/dev_catalogue.json.
+"""Fills the plan and AI-pack catalogue with placeholder prices from seed/dev_catalogue.json,
+flagged price_placeholder so production never sells them (saving in the admin clears the flag).
 
 Local development only: refuses to run unless ENV=development. Production prices are set by the
 platform admin in the admin console, never from this file.
@@ -33,7 +34,8 @@ with engine.begin() as conn:
         n = conn.execute(
             text(
                 "UPDATE plans SET price_paise = :price, max_active_events = :max_events,"
-                " ai_events_included = :ai, gallery_days = :days, updated_at = now() WHERE code = :code"
+                " ai_events_included = :ai, gallery_days = :days, price_placeholder = true,"
+                " updated_at = now() WHERE code = :code"
             ),
             {
                 "price": p["price_rupees"] * 100,
@@ -47,7 +49,8 @@ with engine.begin() as conn:
     for k in data["packs"]:
         n = conn.execute(
             text(
-                "UPDATE ai_packs SET price_paise = :price, events = :events, updated_at = now()"
+                "UPDATE ai_packs SET price_paise = :price, events = :events, price_placeholder = true,"
+                " updated_at = now()"
                 " WHERE code = :code"
             ),
             {"price": k["price_rupees"] * 100, "events": k["events"], "code": k["code"]},

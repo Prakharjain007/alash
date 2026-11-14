@@ -19,13 +19,23 @@ import { SocialIcon } from "@/components/shared/social-icon";
 import { optionalMobile } from "@/lib/phone";
 import type { Me } from "@/features/auth/me-context";
 import { useDriveStatus } from "@/features/media/api";
+import type { S } from "@/features/studio-data";
+import { useSubscription } from "@/features/subscription/api";
+import { ChoosePlanDialog, PlanCards } from "@/features/subscription/plan-picker";
 import { LogoUpload } from "@/features/studio/logo-upload";
 import { keys, useStudio } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const STEPS = ["Name your studio", "Add your logo", "Social accounts", "Google Drive"] as const;
+const STEPS = [
+  "Name your studio",
+  "Add your logo",
+  "Social accounts",
+  "Choose a plan",
+  "Google Drive",
+] as const;
 
 const nameSchema = z.object({ name: z.string().trim().min(2, "Use at least 2 characters").max(120) });
 
@@ -35,7 +45,7 @@ export function Onboarding({ me }: { me: Me }) {
   const [error, setError] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
   // Only once a studio exists (the last step); the endpoint needs one.
-  const drive = useDriveStatus(step === 3);
+  const drive = useDriveStatus(step === 4);
   const form = useForm<z.infer<typeof nameSchema>>({ resolver: zodResolver(nameSchema) });
 
   const createStudio = form.handleSubmit(async ({ name }) => {
@@ -63,7 +73,7 @@ export function Onboarding({ me }: { me: Me }) {
 
   return (
     <main id="main" className="bg-paper min-h-dvh px-4 py-10 sm:px-6 sm:py-16">
-      <div className="mx-auto w-full max-w-xl space-y-8">
+      <div className={cn("mx-auto w-full space-y-8", step === 3 ? "max-w-4xl" : "max-w-xl")}>
         <BrandLockup />
         <StepIndicator step={step} />
 
@@ -103,7 +113,9 @@ export function Onboarding({ me }: { me: Me }) {
 
           {step === 2 ? <SocialStep onNext={() => setStep(3)} /> : null}
 
-          {step === 3 ? (
+          {step === 3 ? <PlanStep me={me} onNext={() => setStep(4)} /> : null}
+
+          {step === 4 ? (
             <div className="space-y-6">
               <StepHeading
                 title="Your originals stay in your Drive"
@@ -130,7 +142,7 @@ export function Onboarding({ me }: { me: Me }) {
   );
 }
 
-/** Four real steps in order, so they are numbered; finished steps show a tick. */
+/** Five real steps in order, so they are numbered; finished steps show a tick. */
 function StepIndicator({ step }: { step: number }) {
   return (
     <ol className="flex items-start" aria-label="Setup steps">
@@ -300,5 +312,54 @@ function SocialStep({ onNext }: { onNext: () => void }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+/** The trial has already started; the owner picks what follows it (or decides later). */
+function PlanStep({ me, onNext }: { me: Me; onNext: () => void }) {
+  const sub = useSubscription();
+  const [choosing, setChoosing] = useState<S["PlanOut"] | null>(null);
+  if (sub.isError) return <ErrorState error={sub.error} onRetry={() => sub.refetch()} />;
+  if (!sub.data) return <p className="text-ink-soft text-sm">Loading…</p>;
+  const s = sub.data;
+  const trialEnd = s.trial_ends_at ? formatDate(s.trial_ends_at) : null;
+  const next = s.renews_with ?? s.scheduled_plan;
+  return (
+    <div className="space-y-6">
+      <StepHeading
+        title="Choose your plan"
+        body={
+          s.status === "trialing" && trialEnd
+            ? `Your ${s.trial_days}-day free trial has started with everything included. Pick the plan to continue with after ${trialEnd}. Nothing is charged before then, and you can change it any time in Settings.`
+            : "Pick the plan for your studio. You can change it any time in Settings."
+        }
+      />
+      {next ? (
+        <Alert className="border-success/20 bg-success-subtle px-4 py-3">
+          <AlertDescription className="text-ink">
+            {next.name} is set to start {trialEnd ? `when your trial ends on ${trialEnd}` : "next"}.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {!s.payments_configured ? (
+        <Alert className="border-info/20 bg-info-subtle px-4 py-3">
+          <AlertDescription className="text-ink-soft">
+            Online payments aren&apos;t set up yet, so paid plans can be chosen later from Settings.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <PlanCards sub={s} onChoose={setChoosing} className="md:grid-cols-3" />
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button size="lg" onClick={onNext}>
+          {next ? "Continue" : "Decide later"}
+        </Button>
+      </div>
+      <ChoosePlanDialog
+        plan={choosing}
+        sub={s}
+        prefill={{ name: me.user.full_name, email: me.user.email, contact: me.user.phone }}
+        onClose={() => setChoosing(null)}
+      />
+    </div>
   );
 }

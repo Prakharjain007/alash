@@ -83,11 +83,12 @@ test("owner manages tasks, enquiries and sees their plan", async ({ page, browse
   await expect(page.getByText("Farhan added to clients")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open client" })).toBeVisible();
 
-  // Plan page: trial status and credits; prices aren't set, so nothing is buyable yet.
+  // Plan page: trial status and credits; payments aren't connected, so paid plans can't be bought.
   await page.goto("/settings/plan");
   await expect(page.getByText("Free trial")).toBeVisible();
   await expect(page.getByText("Online payments aren't set up yet")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Not on sale yet" }).first()).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Choose Studio", exact: true })).toBeDisabled();
+  await expect(page.getByText("Placeholder price").first()).toBeVisible();
 
   // Data rights: export, and studio deletion guarded by typing the name.
   await page

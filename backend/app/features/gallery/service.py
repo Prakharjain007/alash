@@ -193,7 +193,8 @@ async def update_gallery(
     )
     from app.features.subscriptions import service as plans
 
-    if data.published and not gallery.published:
+    publishing = bool(data.published) and not gallery.published
+    if publishing:
         await plans.check_event_limit(db, ctx.studio, gallery)
     turn_on_ai = bool(data.ai_enabled) and not gallery.ai_enabled
     if turn_on_ai:
@@ -213,6 +214,15 @@ async def update_gallery(
                 field,
                 data.__dict__[field] if field in ("selection_deadline", "expires_at") else value,
             )
+    if gallery.published and (publishing or data.expires_at is not None):
+        # The plan sets how long a published gallery stays live (gallery_days).
+        limit = await plans.gallery_expiry_limit(db, ctx.studio)
+        if data.expires_at is not None and gallery.expires_at > limit + timedelta(days=1):
+            raise UnprocessableError(
+                f"Your plan keeps galleries live until {limit:%d %b %Y}. Choose an earlier date or upgrade.",
+                code="plan_limit",
+            )
+        gallery.expires_at = min(gallery.expires_at, limit)
     if data.pin:
         gallery.pin_hash = security.hash_password(data.pin)
     if data.clear_pick_limit:

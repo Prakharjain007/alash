@@ -39,10 +39,13 @@ function loadCheckout(): Promise<RazorpayCtor> {
  * Opens Razorpay Checkout for a server-created order or subscription (ADR 0011).
  * Resolves with the signed response, which the server verifies before anything changes.
  */
+export type Prefill = { name?: string | null; email?: string | null; contact?: string | null };
+
 export async function payWithRazorpay(
   checkout: S["CheckoutOut"],
-  prefill: { name?: string | null; email?: string | null; contact?: string | null },
+  prefill: Prefill,
 ): Promise<RazorpayResponse> {
+  if (!checkout.key_id) throw new Error("Payments aren't set up yet.");
   const Razorpay = await loadCheckout();
   return new Promise((resolve, reject) => {
     const rzp = new Razorpay({
@@ -53,7 +56,7 @@ export async function payWithRazorpay(
       amount: checkout.amount_paise ?? undefined,
       currency: "INR",
       prefill,
-      theme: { color: "#1b2340" },
+      theme: { color: "#351019" }, // oxblood (tokens can't reach the Razorpay iframe)
       handler: (response: RazorpayResponse) => resolve(response),
       modal: { ondismiss: () => reject(new Error("dismissed")) },
     });

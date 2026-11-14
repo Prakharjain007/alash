@@ -118,6 +118,8 @@ class Settings(BaseSettings):
     razorpay_key_secret: SecretStr | None = None
     razorpay_webhook_secret: SecretStr | None = None
     trial_days: int = 14
+    # Days a studio keeps access after a failed renewal while Razorpay retries the charge
+    subscription_grace_days: int = 7
     platform_legal_name: str = "Studio Platform"
     platform_gstin: str | None = None
     platform_state_code: str = "23"

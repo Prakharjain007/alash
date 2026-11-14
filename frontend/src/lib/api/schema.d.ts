@@ -2652,6 +2652,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/subscription/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Plan
+         * @description Stops renewal; the plan runs to the end of the paid period or trial.
+         */
+        post: operations["subscription_cancel_plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/subscription/checkout": {
         parameters: {
             query?: never;
@@ -2661,7 +2681,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Checkout Plan */
+        /**
+         * Checkout Plan
+         * @description Starts a Razorpay subscription checkout, or (Free) applies the plan with no payment.
+         */
         post: operations["subscription_checkout_plan"];
         delete?: never;
         options?: never;
@@ -2695,6 +2718,26 @@ export interface paths {
         };
         /** Invoice */
         get: operations["subscription_invoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscription/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quote Plan
+         * @description What choosing this plan would charge now, when it starts and when it renews.
+         */
+        get: operations["subscription_quote_plan"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3055,16 +3098,50 @@ export interface components {
             /** Venue */
             venue: string | null;
         };
+        /**
+         * ChangeQuoteOut
+         * @description What choosing a plan would do, computed by the same code as checkout.
+         */
+        ChangeQuoteOut: {
+            /** Charge Now Gst Paise */
+            charge_now_gst_paise: number;
+            /** Charge Now Paise */
+            charge_now_paise: number;
+            /** First Charge At */
+            first_charge_at: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "trial" | "new" | "upgrade" | "change" | "free" | "current";
+            /** Payment Required */
+            payment_required: boolean;
+            plan: components["schemas"]["PlanOut"];
+            /** Recurring Paise */
+            recurring_paise: number;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Warnings */
+            warnings: string[];
+        };
         /** CheckoutOut */
         CheckoutOut: {
             /** Amount Paise */
             amount_paise?: number | null;
             /** Key Id */
-            key_id: string;
+            key_id?: string | null;
             /** Name */
             name: string;
             /** Order Id */
             order_id?: string | null;
+            /**
+             * Payment Required
+             * @default true
+             */
+            payment_required: boolean;
             /** Subscription Id */
             subscription_id?: string | null;
         };
@@ -4741,6 +4818,8 @@ export interface components {
             on_sale: boolean;
             /** Price Paise */
             price_paise: number | null;
+            /** Price Placeholder */
+            price_placeholder: boolean;
         };
         /** PackageIn */
         PackageIn: {
@@ -5186,6 +5265,8 @@ export interface components {
             code: string;
             /** Description */
             description: string | null;
+            /** Gallery Days */
+            gallery_days: number;
             /** Gst Paise */
             gst_paise: number | null;
             /**
@@ -5203,6 +5284,8 @@ export interface components {
             on_sale: boolean;
             /** Price Paise */
             price_paise: number | null;
+            /** Price Placeholder */
+            price_placeholder: boolean;
         };
         /** PlatformPaymentOut */
         PlatformPaymentOut: {
@@ -6123,8 +6206,14 @@ export interface components {
             active_events: number;
             /** Ai Credits */
             ai_credits: number;
+            /** Can Cancel */
+            can_cancel: boolean;
+            /** Cancel At Period End */
+            cancel_at_period_end: boolean;
             /** Current Period End */
             current_period_end: string | null;
+            /** Grace Ends At */
+            grace_ends_at: string | null;
             /** Packs */
             packs: components["schemas"]["PackOut"][];
             /** Payments Configured */
@@ -6134,8 +6223,12 @@ export interface components {
             plans: components["schemas"]["PlanOut"][];
             /** Razorpay Key Id */
             razorpay_key_id: string | null;
+            renews_with: components["schemas"]["PlanOut"] | null;
+            scheduled_plan: components["schemas"]["PlanOut"] | null;
             /** Status */
             status: string;
+            /** Trial Days */
+            trial_days: number;
             /** Trial Ends At */
             trial_ends_at: string | null;
         };
@@ -6394,7 +6487,7 @@ export interface components {
             upload_token: string;
         };
         /** VerifyIn */
-        app__features__subscriptions__service__VerifyIn: {
+        app__features__subscriptions__schemas__VerifyIn: {
             /** Razorpay Order Id */
             razorpay_order_id?: string | null;
             /** Razorpay Payment Id */
@@ -21976,6 +22069,89 @@ export interface operations {
             };
         };
     };
+    subscription_cancel_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     subscription_checkout_plan: {
         parameters: {
             query?: never;
@@ -22231,6 +22407,91 @@ export interface operations {
             };
         };
     };
+    subscription_quote_plan: {
+        parameters: {
+            query: {
+                plan_code: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeQuoteOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     subscription_verify: {
         parameters: {
             query?: never;
@@ -22240,7 +22501,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["app__features__subscriptions__service__VerifyIn"];
+                "application/json": components["schemas"]["app__features__subscriptions__schemas__VerifyIn"];
             };
         };
         responses: {

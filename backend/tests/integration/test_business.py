@@ -28,9 +28,9 @@ async def test_trial_plans_and_limits(make_client: ClientFactory) -> None:
     sub = (await owner.get("/api/v1/subscription")).json()
     assert sub["status"] == "trialing" and sub["ai_credits"] >= 1
     assert {p["code"] for p in sub["plans"]} >= {"free", "studio", "studio_ai"}
-    assert all(p["on_sale"] is False for p in sub["plans"])  # no prices until the admin sets them
+    assert all(p["price_placeholder"] for p in sub["plans"])  # seeded placeholders, not decided prices
     blocked = await owner.post("/api/v1/subscription/checkout", json={"plan_code": "studio"})
-    assert blocked.json()["error"]["code"] == "plan_not_on_sale"
+    assert blocked.json()["error"]["code"] == "payments_not_configured"
     async with session_factory()() as db:
         await db.execute(update(Subscription).values(trial_ends_at=Subscription.created_at))
         await db.commit()

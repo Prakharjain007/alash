@@ -32,6 +32,10 @@ os.environ.update(
         "RATE_LIMIT_ENABLED": "true",
         "GOOGLE_CLIENT_ID": "",
         "GOOGLE_CLIENT_SECRET": "",
+        # Payments are faked per test; a developer's Razorpay test keys must never be called.
+        "RAZORPAY_KEY_ID": "",
+        "RAZORPAY_KEY_SECRET": "",
+        "RAZORPAY_WEBHOOK_SECRET": "",
         "DB_POOL_SIZE": "5",
         "JOBS_EAGER": "true",
         "JOBS_EAGER_BACKGROUND": "false",  # jobs finish inside the request, whatever the local .env says

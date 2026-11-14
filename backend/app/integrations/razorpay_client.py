@@ -49,11 +49,48 @@ async def create_order(amount_paise: int, receipt: str, notes: dict[str, str]) -
     )
 
 
-async def create_subscription(plan_id: str, total_count: int, notes: dict[str, str]) -> dict[str, Any]:
-    # Razorpay subscriptions support cards and UPI AutoPay mandates.
+async def create_plan(period: str, amount_paise: int, name: str, notes: dict[str, str]) -> dict[str, Any]:
+    """A Razorpay plan bills `amount_paise` (GST included) every `period` (monthly | yearly).
+    Razorpay plans can't be edited, so a price change needs a new plan."""
     return await _post(
-        "/subscriptions",
-        {"plan_id": plan_id, "total_count": total_count, "customer_notify": 1, "notes": notes},
+        "/plans",
+        {
+            "period": period,
+            "interval": 1,
+            "item": {"name": name[:80], "amount": amount_paise, "currency": "INR"},
+            "notes": notes,
+        },
+    )
+
+
+async def create_subscription(
+    plan_id: str,
+    total_count: int,
+    notes: dict[str, str],
+    *,
+    start_at: int | None = None,
+    upfront: tuple[str, int] | None = None,
+) -> dict[str, Any]:
+    """Cards and UPI AutoPay mandates. With a future `start_at` (Unix seconds) checkout only
+    authorises the mandate (a refunded token, or the `upfront` add-on) and the first plan charge
+    happens at `start_at`."""
+    body: dict[str, Any] = {
+        "plan_id": plan_id,
+        "total_count": total_count,
+        "customer_notify": 1,
+        "notes": notes,
+    }
+    if start_at is not None:
+        body["start_at"] = start_at
+    if upfront is not None:
+        name, amount = upfront
+        body["addons"] = [{"item": {"name": name[:80], "amount": amount, "currency": "INR"}}]
+    return await _post("/subscriptions", body)
+
+
+async def cancel_subscription(subscription_id: str, *, at_cycle_end: bool) -> dict[str, Any]:
+    return await _post(
+        f"/subscriptions/{subscription_id}/cancel", {"cancel_at_cycle_end": 1 if at_cycle_end else 0}
     )
 
 
