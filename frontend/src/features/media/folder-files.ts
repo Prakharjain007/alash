@@ -2,7 +2,7 @@
 export const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2";
 const PHOTO_EXT = /\.(jpe?g|png|webp|cr2|cr3|nef|arw|dng|raf|orf|rw2)$/i;
 
-export function isPhotoFile(file: File): boolean {
+export function isPhotoFile(file: { name: string }): boolean {
   return PHOTO_EXT.test(file.name);
 }
 

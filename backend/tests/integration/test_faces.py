@@ -135,3 +135,20 @@ async def test_guest_codes_cannot_be_enumerated(make_client: ClientFactory) -> N
     # after 100 wrong codes even the right one is refused, so a hit can't be told from a miss
     blocked = await guesser.get(f"/api/v1/guest/{code}")
     assert blocked.status_code == 429 and blocked.json()["error"]["code"] == "rate_limited"
+
+
+async def test_whatsapp_off_hides_guest_whatsapp(make_client: ClientFactory, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from app.core.config import get_settings
+    from app.features.notifications import service as notifications
+
+    monkeypatch.setattr(get_settings(), "whatsapp_provider", "off")
+    owner = await owner_with_studio(make_client)
+    gallery, _ = await _event(owner)
+    guest = await make_client()
+    code = gallery["guest_code"]
+    assert (await guest.get(f"/api/v1/guest/{code}")).json()["whatsapp_enabled"] is False
+    refused = await guest.post(f"/api/v1/guest/{code}/otp", json={"phone": "9876500002"})
+    assert refused.status_code == 503 and refused.json()["error"]["code"] == "whatsapp_off"
+    before = len(messaging.OUTBOX)
+    await notifications.send("whatsapp", "+919876500002", "guest_photos", ["A", "B", "C"])
+    assert len(messaging.OUTBOX) == before  # skipped, never queued

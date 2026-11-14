@@ -1,0 +1,102 @@
+import type { Source } from "./sources";
+
+/** What survives a reload: where each upload stands, never the file's bytes. */
+export type SavedUpload = {
+  id: string;
+  owner: string; // "<user id>:<studio id>": another account on this browser never sees these
+  folderId: string;
+  orderId: string;
+  name: string;
+  size: number;
+  lastModified: number;
+  type: string;
+  photoId?: string;
+  token?: string;
+  partSize?: number;
+  partCount?: number;
+  doneParts: number[];
+  finished: boolean;
+  error?: string;
+  source: Source | null; // a File System Access handle (Chrome/Edge), structured-cloneable
+  updatedAt: number;
+};
+
+export interface UploadPersistence {
+  all(owner: string): Promise<SavedUpload[]>;
+  put(item: SavedUpload): Promise<void>;
+  remove(id: string): Promise<void>;
+}
+
+const DB = "studio-slate-uploads";
+const STORE = "uploads";
+
+function request<T>(r: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+/** IndexedDB, per browser profile. Fails soft: private windows or blocked storage just don't resume. */
+export class IndexedDbPersistence implements UploadPersistence {
+  private db: Promise<IDBDatabase | null> | null = null;
+
+  private open(): Promise<IDBDatabase | null> {
+    this.db ??= new Promise((resolve) => {
+      try {
+        const r = indexedDB.open(DB, 1);
+        r.onupgradeneeded = () =>
+          r.result.createObjectStore(STORE, { keyPath: "id" }).createIndex("owner", "owner");
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+    return this.db;
+  }
+
+  async all(owner: string): Promise<SavedUpload[]> {
+    const db = await this.open();
+    if (!db) return [];
+    try {
+      const index = db.transaction(STORE).objectStore(STORE).index("owner");
+      return (await request(index.getAll(owner))) as SavedUpload[];
+    } catch {
+      return [];
+    }
+  }
+
+  async put(item: SavedUpload): Promise<void> {
+    const db = await this.open();
+    try {
+      await request(db!.transaction(STORE, "readwrite").objectStore(STORE).put(item));
+    } catch {
+      // handles that can't be cloned, quota, blocked storage: this upload just won't resume
+      if (item.source) await this.put({ ...item, source: null }).catch(() => undefined);
+    }
+  }
+
+  async remove(id: string): Promise<void> {
+    const db = await this.open();
+    try {
+      await request(db!.transaction(STORE, "readwrite").objectStore(STORE).delete(id));
+    } catch {
+      // nothing to do
+    }
+  }
+}
+
+/** For tests and browsers without IndexedDB. */
+export class MemoryPersistence implements UploadPersistence {
+  readonly items = new Map<string, SavedUpload>();
+  async all(owner: string) {
+    return [...this.items.values()].filter((i) => i.owner === owner).map((i) => ({ ...i }));
+  }
+  async put(item: SavedUpload) {
+    this.items.set(item.id, { ...item, doneParts: [...item.doneParts] });
+  }
+  async remove(id: string) {
+    this.items.delete(id);
+  }
+}

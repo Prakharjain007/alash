@@ -15,6 +15,7 @@ class GuestEvent(BaseModel):
     studio_logo_url: str | None
     brand_color: str | None
     google_enabled: bool
+    whatsapp_enabled: bool = Field(description="False until WhatsApp is set up: guests sign in with Google")
     signed_in: bool
     name: str | None
     consented: bool

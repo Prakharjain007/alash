@@ -77,6 +77,15 @@ class ConsoleSmsSender:
         log.info("sms_console", to_suffix=phone[-4:])
 
 
+class OffSmsSender:
+    """SMS_PROVIDER=off: no SMS provider yet, so phone sign-in is refused (the UI hides it)."""
+
+    async def send_otp(self, *, phone: str, code: str) -> None:
+        raise ServiceUnavailableError(
+            "Phone sign-in isn't available yet. Use email or Google.", code="phone_sign_in_off"
+        )
+
+
 class Msg91SmsSender:
     """MSG91 OTP API v5 (template-based, DLT-compliant): POST /api/v5/otp."""
 
@@ -122,4 +131,6 @@ def get_sms_sender() -> SmsSender:
     settings = get_settings()
     if settings.sms_provider == "msg91":
         return Msg91SmsSender(settings)
+    if settings.sms_provider == "off":
+        return OffSmsSender()
     return ConsoleSmsSender()

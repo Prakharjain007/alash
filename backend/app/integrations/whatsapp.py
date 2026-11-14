@@ -64,6 +64,18 @@ class CloudWhatsApp:
             raise ServiceUnavailableError("WhatsApp message couldn't be sent.")
 
 
+class OffWhatsApp:
+    """WHATSAPP_PROVIDER=off: nothing is sent. Notifications skip WhatsApp before queueing, so
+    reaching this means a guest asked for something only WhatsApp can do."""
+
+    async def send_template(self, *, to: str, template: str, params: list[str]) -> None:
+        raise ServiceUnavailableError("WhatsApp isn't available yet.", code="whatsapp_off")
+
+
 def get_whatsapp() -> WhatsAppSender:
     settings = get_settings()
-    return CloudWhatsApp(settings) if settings.whatsapp_provider == "meta" else ConsoleWhatsApp()
+    if settings.whatsapp_provider == "meta":
+        return CloudWhatsApp(settings)
+    if settings.whatsapp_provider == "off":
+        return OffWhatsApp()
+    return ConsoleWhatsApp()

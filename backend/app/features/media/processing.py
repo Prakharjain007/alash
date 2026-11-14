@@ -5,6 +5,7 @@
 RAW files get no web copies: galleries show the JPEGs shot alongside them; the RAW goes to Drive.
 """
 
+import asyncio
 import io
 import uuid
 from datetime import datetime
@@ -22,6 +23,9 @@ log = structlog.get_logger(__name__)
 
 THUMB_EDGE = 400
 DISPLAY_EDGE = 2048
+# Web-copy quality: lowered from 72/82 to cut R2 storage (cost); differences are hard to see on a phone
+THUMB_QUALITY = 65
+DISPLAY_QUALITY = 75
 Image.MAX_IMAGE_PIXELS = 200_000_000  # big enough for 100 MP sensors, small enough to stop bombs
 
 
@@ -44,10 +48,11 @@ def render_copies(data: bytes) -> tuple[bytes, bytes, int, int, datetime | None]
         copy = image.copy()
         copy.thumbnail((edge, edge), Image.Resampling.LANCZOS)
         out = io.BytesIO()
-        copy.save(out, "WEBP", quality=quality, method=4)
+        # method=6: slowest, smallest WebP. Encoding happens once per photo; storage is paid every month.
+        copy.save(out, "WEBP", quality=quality, method=6)
         return out.getvalue()
 
-    return scaled(THUMB_EDGE, 72), scaled(DISPLAY_EDGE, 82), width, height, taken
+    return scaled(THUMB_EDGE, THUMB_QUALITY), scaled(DISPLAY_EDGE, DISPLAY_QUALITY), width, height, taken
 
 
 async def process_photo(photo_id: str) -> None:
@@ -59,7 +64,8 @@ async def process_photo(photo_id: str) -> None:
         if not photo.is_raw:
             try:
                 data = await storage.get(photo.staging_key)
-                thumb, display, width, height, taken = render_copies(data)
+                # CPU-heavy (seconds for a 24 MP photo): off the event loop so other work keeps moving
+                thumb, display, width, height, taken = await asyncio.to_thread(render_copies, data)
             except (OSError, ValueError, Image.DecompressionBombError) as exc:
                 photo.status = PhotoStatus.FAILED
                 photo.error = "This image couldn't be read."

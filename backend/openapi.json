@@ -1976,6 +1976,37 @@
         "title": "ExportOut",
         "type": "object"
       },
+      "FailedPhoto": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "error"
+        ],
+        "title": "FailedPhoto",
+        "type": "object"
+      },
       "FileIn": {
         "properties": {
           "content_type": {
@@ -2087,6 +2118,68 @@
           "cover_url"
         ],
         "title": "FolderOut",
+        "type": "object"
+      },
+      "FolderSummary": {
+        "description": "A folder's photos as counts (the studio's Photos tab shows progress, not thumbnails).",
+        "properties": {
+          "drive_failed": {
+            "title": "Drive Failed",
+            "type": "integer"
+          },
+          "drive_not_connected": {
+            "title": "Drive Not Connected",
+            "type": "integer"
+          },
+          "drive_waiting": {
+            "description": "Queued or paused for Drive (quota, connection)",
+            "title": "Drive Waiting",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "failed_photos": {
+            "description": "Up to 50 photos that couldn't be processed",
+            "items": {
+              "$ref": "#/components/schemas/FailedPhoto"
+            },
+            "title": "Failed Photos",
+            "type": "array"
+          },
+          "in_drive": {
+            "description": "Originals saved to Google Drive",
+            "title": "In Drive",
+            "type": "integer"
+          },
+          "processing": {
+            "title": "Processing",
+            "type": "integer"
+          },
+          "ready": {
+            "description": "Processed: web copies made",
+            "title": "Ready",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Photos that finished uploading",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "ready",
+          "processing",
+          "failed",
+          "in_drive",
+          "drive_waiting",
+          "drive_failed",
+          "drive_not_connected",
+          "failed_photos"
+        ],
+        "title": "FolderSummary",
         "type": "object"
       },
       "FolderUpdate": {
@@ -3099,6 +3192,11 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "whatsapp_enabled": {
+            "description": "False until WhatsApp is set up: guests sign in with Google",
+            "title": "Whatsapp Enabled",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3107,6 +3205,7 @@
           "studio_logo_url",
           "brand_color",
           "google_enabled",
+          "whatsapp_enabled",
           "signed_in",
           "name",
           "consented",
@@ -5681,6 +5780,26 @@
           "offset"
         ],
         "title": "Page[PaymentOut]",
+        "type": "object"
+      },
+      "PartUrl": {
+        "properties": {
+          "part_number": {
+            "description": "1-based",
+            "title": "Part Number",
+            "type": "integer"
+          },
+          "url": {
+            "description": "Signed PUT URL for this part's bytes; short-lived",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part_number",
+          "url"
+        ],
+        "title": "PartUrl",
         "type": "object"
       },
       "PasscodeSet": {
@@ -8355,6 +8474,69 @@
         "title": "RegisterRequest",
         "type": "object"
       },
+      "ResumeIn": {
+        "properties": {
+          "upload_token": {
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Upload Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_token"
+        ],
+        "title": "ResumeIn",
+        "type": "object"
+      },
+      "ResumeOut": {
+        "description": "Where an upload stands: parts storage already has, and fresh URLs for the rest.",
+        "properties": {
+          "completed": {
+            "description": "Already confirmed; nothing left to send",
+            "title": "Completed",
+            "type": "boolean"
+          },
+          "done_parts": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Done Parts",
+            "type": "array"
+          },
+          "part_count": {
+            "title": "Part Count",
+            "type": "integer"
+          },
+          "part_size": {
+            "title": "Part Size",
+            "type": "integer"
+          },
+          "parts": {
+            "description": "Signed URLs for the parts still missing",
+            "items": {
+              "$ref": "#/components/schemas/PartUrl"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "photo_id": {
+            "format": "uuid",
+            "title": "Photo Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "photo_id",
+          "completed",
+          "part_size",
+          "part_count",
+          "done_parts",
+          "parts"
+        ],
+        "title": "ResumeOut",
+        "type": "object"
+      },
       "RevisionOut": {
         "properties": {
           "created_at": {
@@ -8634,6 +8816,25 @@
           "last_opened_at"
         ],
         "title": "ShareOut",
+        "type": "object"
+      },
+      "SignInMethods": {
+        "description": "Which sign-in options this deployment offers (the sign-in page hides the rest).",
+        "properties": {
+          "google": {
+            "title": "Google",
+            "type": "boolean"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "google",
+          "phone"
+        ],
+        "title": "SignInMethods",
         "type": "object"
       },
       "SignupConfirmOut": {
@@ -10110,38 +10311,45 @@
         "type": "object"
       },
       "app__features__media__schemas__UploadTicket": {
+        "description": "A resumable multipart upload: PUT each part's bytes to its URL (any order, in parallel),\nthen call complete. Keep `upload_token` to resume later (it lasts days; the URLs minutes).",
         "properties": {
           "filename": {
             "title": "Filename",
             "type": "string"
           },
-          "headers": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Headers",
-            "type": "object"
+          "part_count": {
+            "title": "Part Count",
+            "type": "integer"
           },
-          "method": {
-            "title": "Method",
-            "type": "string"
+          "part_size": {
+            "description": "Bytes per part; the last part holds the rest",
+            "title": "Part Size",
+            "type": "integer"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PartUrl"
+            },
+            "title": "Parts",
+            "type": "array"
           },
           "photo_id": {
             "format": "uuid",
             "title": "Photo Id",
             "type": "string"
           },
-          "upload_url": {
-            "title": "Upload Url",
+          "upload_token": {
+            "title": "Upload Token",
             "type": "string"
           }
         },
         "required": [
           "photo_id",
           "filename",
-          "upload_url",
-          "method",
-          "headers"
+          "upload_token",
+          "part_size",
+          "part_count",
+          "parts"
         ],
         "title": "UploadTicket",
         "type": "object"
@@ -12452,6 +12660,97 @@
           }
         },
         "summary": "Update Me",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/methods": {
+      "get": {
+        "operationId": "auth_sign_in_methods",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInMethods"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Sign In Methods",
         "tags": [
           "auth"
         ]
@@ -26377,6 +26676,110 @@
         ]
       }
     },
+    "/api/v1/media/folders/{folder_id}/summary": {
+      "get": {
+        "description": "Counts of a folder's photos by stage (processed, failed, in Drive). No images.",
+        "operationId": "media_folder_summary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Folder Summary",
+        "tags": [
+          "media"
+        ]
+      }
+    },
     "/api/v1/media/folders/{folder_id}/uploads": {
       "post": {
         "operationId": "media_start_uploads",
@@ -27019,8 +27422,116 @@
         ]
       }
     },
+    "/api/v1/media/photos/{photo_id}/abort": {
+      "post": {
+        "description": "Discards an unfinished upload (its uploaded parts too). A finished photo is left alone.",
+        "operationId": "media_abort_upload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Abort Upload",
+        "tags": [
+          "media"
+        ]
+      }
+    },
     "/api/v1/media/photos/{photo_id}/complete": {
       "post": {
+        "description": "Joins the uploaded parts and starts processing. Repeating it is harmless.",
         "operationId": "media_complete_upload",
         "parameters": [
           {
@@ -27034,6 +27545,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -27117,6 +27638,120 @@
           }
         },
         "summary": "Complete Upload",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/api/v1/media/photos/{photo_id}/resume": {
+      "post": {
+        "description": "Which parts of an upload storage already has, plus fresh signed URLs for the rest.",
+        "operationId": "media_resume_upload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Resume Upload",
         "tags": [
           "media"
         ]

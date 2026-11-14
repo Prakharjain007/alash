@@ -8,6 +8,7 @@
 | test | `pytest` | `studio_test`, rebuilt each run | Console | Temp dir |
 | e2e | Playwright | `studio_e2e`, reset each run | Console | `.local/e2e-storage` |
 | staging | Pre-release checks | RDS (small) | Resend/MSG91 test senders | R2 staging bucket |
+| beta | First studios | Postgres container on the beta server, nightly dumps to R2 | Resend; SMS and WhatsApp `off` until approved | R2 production bucket |
 | production | Live | RDS Mumbai, Multi-AZ when paying | Resend, MSG91, WhatsApp | R2 production bucket |
 
 `app/core/config.py` refuses unsafe settings in staging and production (see SECURITY.md).
@@ -26,7 +27,7 @@ flowchart LR
   WK --> R2
 ```
 
-- **Beta:** one Lightsail/EC2 instance running `web`, `api` and `worker` containers with Docker Compose (`deploy/docker-compose.yml`, env from `deploy/.env.production.example`, face models in `deploy/models/`), plus RDS. Public traffic arrives only through a Cloudflare tunnel; the API port is never published. About ₹1,000–2,200/month plus RDS.
+- **Beta (ADR 0014):** one Oracle Cloud Always Free ARM server (4 cores, 24 GB, Mumbai or Hyderabad) running `deploy/docker-compose.yml`: `web`, `api`, `worker`, `worker-ai`, `db` (Postgres 18) and `tunnel` (cloudflared). Env from `deploy/.env.production.example` and `deploy/.env.example`; face models in `deploy/models/`. Public traffic arrives only through the Cloudflare tunnel; no inbound ports except SSH. ₹0/month within the free limits (setup: "Beta server on Oracle Cloud" below).
 - **Production:** ECS Fargate services for `web`, `api` and `worker`. The API sits in private subnets and is reached only by `web` and the ALB health check. RDS is in private subnets. No NAT gateway: R2 and the providers are reached through public egress from the tasks' subnets.
 
 ## Configuration
@@ -54,11 +55,27 @@ Rollback: redeploy the previous images. Never down-migrate in production; ship a
 - **Errors:** optional Sentry (`SENTRY_DSN`; errors only, free tier). Bodies, cookies, users, breadcrumbs and the codes/tokens in URLs are stripped (`app/core/observability.py`). Also alert on 5xx rate and readiness failures.
 - **Client IP:** rate limits use `CLIENT_IP_HEADER=cf-connecting-ip` (set by Cloudflare, not forgeable through the tunnel). Never trust all proxies (`FORWARDED_ALLOW_IPS=*`): clients could forge their IP and skip rate limits.
 - **Face model switch:** after changing `FACE_MODEL_VERSION`, run `uv run python scripts/reindex_faces.py --run` in the api container.
-- **Backups:** RDS automated backups + PITR; a monthly restore drill into staging.
+- **Backups:** beta: `deploy/backup.sh` nightly (pg_dump to R2 `backups/db/`, kept 7 days by a lifecycle rule; restore below). Production: RDS automated backups + PITR. Either way, a monthly restore drill.
 - **Workers:** run `procrastinate worker` from the same image as two services: `worker` (`--queues=default,media,notifications`: uploads, Drive copies, folder ZIPs, messages) and `worker-ai` (`--queues=ai`: face detection and people regrouping), so face work never delays messages. Scale `worker-ai` out for big upload days.
 - **Capacity:** the API runs `API_WORKERS` processes (default 2). Database connections: `API_WORKERS × (DB_POOL_SIZE + DB_MAX_OVERFLOW)` + the workers' pools must stay under the RDS limit (about 80–100 on small instances). Gallery images are `/api/v1/img/<token>.webp` links with `Cache-Control: public, max-age=86400, immutable`; the `.webp` ending puts them in Cloudflare's default cache (no cache rule needed), so repeat views are served at the edge and only cache misses reach the API (and AWS egress). Full view offers a 1280 px copy (made from the 2048 px one, then cached) that phones pick through `srcset`. Folder ZIPs are built by a job into R2 (`zips/<day>/…`, deleted after 2 days) and downloaded straight from R2, so their bytes never pass through the API or AWS egress.
 - Periodic tasks: daily purge, Drive retry for quota-paused uploads, and hourly maintenance (selection reminders, task reminders, gallery expiry, pruning Remove-marked display copies).
 - **Graceful shutdown:** uvicorn drains in-flight requests on SIGTERM; the lifespan disposes the DB pool; Procrastinate workers finish the current job before exiting.
+
+## Beta server on Oracle Cloud
+
+
+1. Pay As You Go account (₹0 within Always Free; stops idle reclaim). Region Mumbai or Hyderabad.
+2. Instance: Ubuntu 24.04 (aarch64), shape `VM.Standard.A1.Flex`, 4 OCPU / 24 GB, 100–200 GB boot volume. Security list: SSH (22) from your IP only.
+3. Docker Engine + compose plugin, 4 GB swap, `git clone`, face models into `deploy/models/`.
+4. `cd deploy`, fill `.env` (from `.env.example`: `COMPOSE_PROFILES=db,tunnel`, `POSTGRES_PASSWORD`, `CLOUDFLARE_TUNNEL_TOKEN`) and `.env.production` (`DATABASE_URL=postgresql+asyncpg://studio:<POSTGRES_PASSWORD>@db:5432/studio`, `SMS_PROVIDER=off`, `WHATSAPP_PROVIDER=off` until approved).
+5. `docker compose build && docker compose run --rm migrate && docker compose up -d`.
+6. Model check: `docker compose run --rm --no-deps api uv run --no-sync python scripts/model_check.py`. Reference from the dev PC (x86, `alash-face-r2`): fingerprint `[-0.3472, -0.4184, -0.1953, -0.49]`, about 1.4 s per 2048 px photo. ARM should match to about 3 decimals.
+7. Cron `30 21 * * * <repo>/deploy/backup.sh` (03:00 IST) and an R2 lifecycle rule deleting `backups/` after 7 days.
+
+**Restore** (into an empty `db`): download a dump from R2 (`backups/db/…`), then
+`docker compose exec -T db pg_restore -U studio -d studio --clean --if-exists --no-owner < <file>.dump`.
+
+**Release:** `git pull && docker compose build && docker compose run --rm migrate && docker compose up -d`.
 
 ## External activation still required
 

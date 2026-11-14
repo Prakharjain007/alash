@@ -42,7 +42,7 @@ Decided 2026-11-09; reasons in `docs/adr/`. Ask before changing any of it.
 | Payments | Razorpay, server-created orders, verified signatures, idempotent webhooks (ADR 0011) |
 | Messaging | Resend email, MSG91 SMS, WhatsApp Business Cloud API |
 | Tests | pytest (+ contract test), Vitest + Testing Library, Playwright |
-| Infra | AWS Mumbai (Lightsail/EC2 for beta → ECS), RDS, Cloudflare |
+| Infra | Beta: one Oracle Cloud Always Free ARM server (Mumbai/Hyderabad) with Postgres in Docker and nightly dumps to R2 (ADR 0014). Production: AWS Mumbai (ECS), RDS, Cloudflare |
 
 ## Repository layout
 

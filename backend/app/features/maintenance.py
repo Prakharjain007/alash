@@ -133,6 +133,33 @@ async def prune_removed_copies() -> int:
     return removed
 
 
+async def abandoned_uploads(now: datetime | None = None) -> int:
+    """Uploads never finished within the resume window: the hidden photo rows and their staging
+    bytes go. Unfinished multipart parts go too (on R2 the bucket lifecycle rule aborts them)."""
+    from app.features.media.models import Photo, PhotoStatus
+    from app.integrations.storage import LocalStorage, get_storage
+
+    window = get_settings().upload_resume_seconds
+    cutoff = (now or datetime.now(UTC)) - timedelta(seconds=window)
+    storage = get_storage()
+    async with session_factory()() as db:
+        rows = (
+            await db.scalars(
+                select(Photo)
+                .where(Photo.status == PhotoStatus.UPLOADING, Photo.created_at < cutoff)
+                .limit(1000)
+            )
+        ).all()
+        for photo in rows:
+            if photo.staging_key:
+                await storage.delete(photo.staging_key)
+            await db.delete(photo)
+        await db.commit()
+    if isinstance(storage, LocalStorage):
+        storage.remove_stale_multipart(window)
+    return len(rows)
+
+
 async def run_hourly() -> None:
     from app.features.crm.service import task_reminders
     from app.features.gallery.zips import delete_old_zips
@@ -143,5 +170,6 @@ async def run_hourly() -> None:
         "expired_galleries": await expire_galleries(),
         "pruned_copies": await prune_removed_copies(),
         "old_zips": await delete_old_zips(),
+        "abandoned_uploads": await abandoned_uploads(),
     }
     log.info("hourly_maintenance", **results)

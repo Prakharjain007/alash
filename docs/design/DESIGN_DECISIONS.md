@@ -60,6 +60,38 @@ moved into "…" menus; dark-mode leak fixed (`dark:` tied to `.dark` class, `co
 page width tokens; FormSections for long forms; StatGroup for figures; shared states. Details in
 `PAGE_ARCHITECTURE.md`.
 
+## 2026-11-12 — Sign-up brand image
+- The auth panel now shows the owner's AI-generated brand image (`public/brand/signup-hero.webp`: a
+  photographer shooting a couple under a flower arch). It is brand art, not a client photo, and it's
+  only loaded on wide screens (phones keep the plain form).
+- **Scrim, the one gradient:** an oxblood-to-transparent wash from the bottom (`from-oxblood
+  via-oxblood/70 to-oxblood/25`) keeps the ivory text at 4.5:1 or better over the photo. It is
+  functional, so it's allowed only as a scrim over brand photography, never as decoration.
+- The story text sits at the foot of the panel over the darkest part of the image; the film strip is
+  removed from this panel so the photo can breathe.
+
+## 2026-11-12 — Policy pages
+- `/terms`, `/privacy`, `/refunds` (also covers shipping, which Razorpay asks for) and `/contact`, in a
+  `(legal)` route group: light header, one `max-w-form` column, Cormorant h1/h2, Inter body. Public, no
+  sign-in. Company details (name, address, emails, Grievance Officer, court city) live in one file,
+  `frontend/src/lib/legal.ts`, and are placeholders until the company is registered.
+- Linked from the sign-up note, under the auth card, the landing footer, the "Powered by" credit on
+  galleries and guest pages, and the guest consent screen (opens in a new tab so the flow isn't lost).
+- The text is a plain-language starting draft based on how the app actually works; it needs a lawyer's
+  review before launch.
+
+## 2026-11-12 — Sign-up page and brand links
+- **Layout (owner's reference):** the auth split screen keeps the oxblood brand panel, now with the
+  platform story ("From the first booking to the last photo.", `text-display`, the one hero-size line
+  outside the landing page), four plain points on what the platform does, and the film strip (the strip was replaced by the brand image the same day; see the entry above).
+- **Form side:** a top bar with the sign-in/sign-up switch (`AuthSwitch`), the form in a `rounded-2xl`
+  `shadow-card` card, quiet leading icons in inputs, a show/hide password control, and Google's own
+  four-colour "G" on the Google button (a third-party brand mark, required by Google's branding rules;
+  the only non-token colours, kept inside that logo). No Apple sign-in (not in the auth stack).
+- **Brand links:** every clickable Studio Slate name a visitor sees (auth pages, landing header, the
+  "Powered by" credit on galleries and guest pages) goes to `/register`. The signed-in sidebar keeps
+  going to the dashboard.
+
 ## 2026-11-12 — Product name: Studio Slate (final)
 - **Name:** Studio Slate (owner's final decision; replaces the working titles Alash and Kalash). Default in
   `frontend/src/lib/brand.ts` and backend `PRODUCT_NAME`; the env vars still override it.

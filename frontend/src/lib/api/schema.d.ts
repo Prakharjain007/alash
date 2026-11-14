@@ -314,6 +314,23 @@ export interface paths {
         patch: operations["auth_update_me"];
         trace?: never;
     };
+    "/api/v1/auth/methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sign In Methods */
+        get: operations["auth_sign_in_methods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/mfa": {
         parameters: {
             query?: never;
@@ -2184,6 +2201,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/media/folders/{folder_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Folder Summary
+         * @description Counts of a folder's photos by stage (processed, failed, in Drive). No images.
+         */
+        get: operations["media_folder_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/media/folders/{folder_id}/uploads": {
         parameters: {
             query?: never;
@@ -2257,6 +2294,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/media/photos/{photo_id}/abort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abort Upload
+         * @description Discards an unfinished upload (its uploaded parts too). A finished photo is left alone.
+         */
+        post: operations["media_abort_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/media/photos/{photo_id}/complete": {
         parameters: {
             query?: never;
@@ -2266,8 +2323,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Complete Upload */
+        /**
+         * Complete Upload
+         * @description Joins the uploaded parts and starts processing. Repeating it is harmless.
+         */
         post: operations["media_complete_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/media/photos/{photo_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Upload
+         * @description Which parts of an upload storage already has, plus fresh signed URLs for the rest.
+         */
+        post: operations["media_resume_upload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3434,6 +3514,18 @@ export interface components {
             /** Skipped Not In Drive */
             skipped_not_in_drive: number;
         };
+        /** FailedPhoto */
+        FailedPhoto: {
+            /** Error */
+            error: string | null;
+            /** Filename */
+            filename: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
         /** FileIn */
         FileIn: {
             /** Content Type */
@@ -3469,6 +3561,45 @@ export interface components {
             photo_count: number;
             /** Position */
             position: number;
+        };
+        /**
+         * FolderSummary
+         * @description A folder's photos as counts (the studio's Photos tab shows progress, not thumbnails).
+         */
+        FolderSummary: {
+            /** Drive Failed */
+            drive_failed: number;
+            /** Drive Not Connected */
+            drive_not_connected: number;
+            /**
+             * Drive Waiting
+             * @description Queued or paused for Drive (quota, connection)
+             */
+            drive_waiting: number;
+            /** Failed */
+            failed: number;
+            /**
+             * Failed Photos
+             * @description Up to 50 photos that couldn't be processed
+             */
+            failed_photos: components["schemas"]["FailedPhoto"][];
+            /**
+             * In Drive
+             * @description Originals saved to Google Drive
+             */
+            in_drive: number;
+            /** Processing */
+            processing: number;
+            /**
+             * Ready
+             * @description Processed: web copies made
+             */
+            ready: number;
+            /**
+             * Total
+             * @description Photos that finished uploading
+             */
+            total: number;
         };
         /** FolderUpdate */
         FolderUpdate: {
@@ -3764,6 +3895,11 @@ export interface components {
             theme: string;
             /** Title */
             title: string;
+            /**
+             * Whatsapp Enabled
+             * @description False until WhatsApp is set up: guests sign in with Google
+             */
+            whatsapp_enabled: boolean;
         };
         /** GuestPhoto */
         GuestPhoto: {
@@ -4712,6 +4848,19 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** PartUrl */
+        PartUrl: {
+            /**
+             * Part Number
+             * @description 1-based
+             */
+            part_number: number;
+            /**
+             * Url
+             * @description Signed PUT URL for this part's bytes; short-lived
+             */
+            url: string;
+        };
         /** PasscodeSet */
         PasscodeSet: {
             /** Current Passcode */
@@ -5602,6 +5751,38 @@ export interface components {
             /** Studio Name */
             studio_name?: string | null;
         };
+        /** ResumeIn */
+        ResumeIn: {
+            /** Upload Token */
+            upload_token: string;
+        };
+        /**
+         * ResumeOut
+         * @description Where an upload stands: parts storage already has, and fresh URLs for the rest.
+         */
+        ResumeOut: {
+            /**
+             * Completed
+             * @description Already confirmed; nothing left to send
+             */
+            completed: boolean;
+            /** Done Parts */
+            done_parts: number[];
+            /** Part Count */
+            part_count: number;
+            /** Part Size */
+            part_size: number;
+            /**
+             * Parts
+             * @description Signed URLs for the parts still missing
+             */
+            parts: components["schemas"]["PartUrl"][];
+            /**
+             * Photo Id
+             * Format: uuid
+             */
+            photo_id: string;
+        };
         /** RevisionOut */
         RevisionOut: {
             /**
@@ -5717,6 +5898,16 @@ export interface components {
             open_count: number;
             /** Url */
             url: string;
+        };
+        /**
+         * SignInMethods
+         * @description Which sign-in options this deployment offers (the sign-in page hides the rest).
+         */
+        SignInMethods: {
+            /** Google */
+            google: boolean;
+            /** Phone */
+            phone: boolean;
         };
         /**
          * SignupConfirmOut
@@ -6177,23 +6368,30 @@ export interface components {
             /** Phone */
             phone: string;
         };
-        /** UploadTicket */
+        /**
+         * UploadTicket
+         * @description A resumable multipart upload: PUT each part's bytes to its URL (any order, in parallel),
+         *     then call complete. Keep `upload_token` to resume later (it lasts days; the URLs minutes).
+         */
         app__features__media__schemas__UploadTicket: {
             /** Filename */
             filename: string;
-            /** Headers */
-            headers: {
-                [key: string]: string;
-            };
-            /** Method */
-            method: string;
+            /** Part Count */
+            part_count: number;
+            /**
+             * Part Size
+             * @description Bytes per part; the last part holds the rest
+             */
+            part_size: number;
+            /** Parts */
+            parts: components["schemas"]["PartUrl"][];
             /**
              * Photo Id
              * Format: uuid
              */
             photo_id: string;
-            /** Upload Url */
-            upload_url: string;
+            /** Upload Token */
+            upload_token: string;
         };
         /** VerifyIn */
         app__features__subscriptions__service__VerifyIn: {
@@ -8019,6 +8217,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    auth_sign_in_methods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInMethods"];
                 };
             };
             /** @description Bad Request */
@@ -19135,6 +19416,91 @@ export interface operations {
             };
         };
     };
+    media_folder_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderSummary"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     media_start_uploads: {
         parameters: {
             query?: never;
@@ -19655,6 +20021,93 @@ export interface operations {
             };
         };
     };
+    media_abort_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     media_complete_upload: {
         parameters: {
             query?: never;
@@ -19664,7 +20117,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -19673,6 +20130,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PhotoOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    media_resume_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeOut"];
                 };
             };
             /** @description Bad Request */

@@ -1,9 +1,17 @@
-# Beta deployment: one Lightsail/EC2 instance (AWS Mumbai) + RDS PostgreSQL (docs/DEPLOYMENT.md).
+# Beta deployment: one server running everything, Postgres included (docs/DEPLOYMENT.md, ADR 0014).
+# Beta host: Oracle Cloud Always Free, ARM (Ampere A1), Mumbai or Hyderabad. Every image here is
+# multi-arch, so the same file works on x86 (Lightsail/EC2) too.
 #
-#   cp deploy/.env.production.example deploy/.env.production   # fill in, never commit
-#   docker compose -f deploy/docker-compose.yml build
-#   docker compose -f deploy/docker-compose.yml --profile migrate run --rm migrate
-#   docker compose -f deploy/docker-compose.yml up -d
+#   cd deploy
+#   cp .env.production.example .env.production   # app settings: fill in, never commit
+#   cp .env.example .env                          # compose settings: DB password, tunnel token, profiles
+#   docker compose build
+#   docker compose run --rm migrate
+#   docker compose up -d
+#   ./backup.sh                                   # nightly from cron: database dump -> R2
+#
+# Profiles (COMPOSE_PROFILES in deploy/.env): `db` runs Postgres here (beta); leave it out and point
+# DATABASE_URL at RDS later. `tunnel` runs cloudflared.
 #
 # Traffic: Cloudflare -> cloudflared tunnel -> web:3000 (no open inbound ports), or map web to :80
 # and point a proxied Cloudflare DNS record at the instance. The API is never published: the web
@@ -20,8 +28,46 @@ x-backend: &backend
     # never public (only the tunnel reaches web), so no other path can inject it.
     CLIENT_IP_HEADER: cf-connecting-ip
   restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+      required: false # absent when the database is RDS
 
 services:
+  db:
+    # Postgres for the beta, on the same server. Data lives in the `pgdata` volume; backup.sh dumps
+    # it to R2 every night. Never published: only containers on this network reach it.
+    image: postgres:18
+    profiles: ["db"]
+    environment:
+      POSTGRES_USER: studio
+      POSTGRES_DB: studio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-} # from deploy/.env; the image refuses to start without it
+    # Sized for the free 4-core / 24 GB server, sharing it with the app (models, Next.js, workers).
+    command:
+      - postgres
+      - -c
+      - shared_buffers=2GB
+      - -c
+      - effective_cache_size=6GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=512MB
+      - -c
+      - max_connections=100
+      - -c
+      - wal_compression=on
+    shm_size: 1g
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U studio -d studio"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
   api:
     <<: *backend
     build: ../backend
@@ -65,6 +111,13 @@ services:
     restart: "no"
     command: ["uv", "run", "--no-sync", "alembic", "upgrade", "head"]
 
+  backup:
+    # Reads a pg_dump from stdin and stores it in R2 under backups/db/ (see backup.sh).
+    <<: *backend
+    profiles: ["backup"]
+    restart: "no"
+    command: ["uv", "run", "--no-sync", "python", "scripts/backup_db.py"]
+
   web:
     build:
       context: ../frontend
@@ -88,3 +141,6 @@ services:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
     depends_on: [web]
     restart: unless-stopped
+
+volumes:
+  pgdata:

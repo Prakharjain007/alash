@@ -17,3 +17,4 @@ Each ADR records one decision: context, alternatives, choice, trade-offs and whe
 | [0011](0011-razorpay-server-controlled.md) | Razorpay with server-side orders and idempotent webhooks | Accepted |
 | [0012](0012-face-embeddings-storage-and-search.md) | Face embeddings as float16 rows, per-event in-memory search; pgvector later | Accepted |
 | [0013](0013-image-delivery-through-api.md) | Images served by the API behind the CDN, no image Worker | Accepted |
+| [0014](0014-beta-hosting-oracle-free-tier.md) | Beta on Oracle Cloud Always Free (ARM), Postgres on the same server | Accepted (beta only) |

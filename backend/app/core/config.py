@@ -50,11 +50,13 @@ class Settings(BaseSettings):
     product_name: str = "Studio Slate"
     email_from: str = "Studio Slate <no-reply@localhost>"
     resend_api_key: SecretStr | None = None
-    sms_provider: Literal["console", "msg91"] = "console"
+    # "off" until a provider is approved (beta): phone sign-in is hidden and refused
+    sms_provider: Literal["console", "msg91", "off"] = "console"
     msg91_auth_key: SecretStr | None = None
     msg91_otp_template_id: str | None = None
     http_timeout_seconds: float = 10.0
-    whatsapp_provider: Literal["console", "meta"] = "console"
+    # "off" until WhatsApp Business is approved: guests sign in with Google, WhatsApp sends are skipped
+    whatsapp_provider: Literal["console", "meta", "off"] = "console"
     whatsapp_token: SecretStr | None = None
     whatsapp_phone_number_id: str | None = None
     whatsapp_language: str = "en"
@@ -67,6 +69,10 @@ class Settings(BaseSettings):
     # Object storage (ADR 0005 / STORAGE_DESIGN.md)
     storage_provider: Literal["local", "r2"] = "local"
     storage_local_dir: str = ".local/storage"
+    # Local storage only: the origin uploads are PUT to. Empty = api_public_url. In development set
+    # it to the API itself (http://localhost:8000) so photo bytes skip the Next.js dev proxy, which
+    # cuts request bodies off at 10 MB and then fails with a 500 (R2 upload links never use it).
+    storage_local_upload_url: str | None = None
     r2_account_id: str | None = None
     r2_access_key_id: str | None = None
     r2_secret_access_key: SecretStr | None = None
@@ -126,13 +132,29 @@ class Settings(BaseSettings):
 
     # Media
     upload_max_bytes: int = 200 * 1024 * 1024  # per original file (RAW files can be large)
+    # Photos upload in parts of this size (S3 minimum 5 MiB), so a dropped connection loses one part
+    upload_part_bytes: int = 8 * 1024 * 1024
+    # How long an unfinished upload can be resumed (after a reload, shutdown or lost connection)
+    upload_resume_seconds: int = 7 * 24 * 3600
 
     # Background jobs (ADR 0003). Eager runs jobs inside the request: development and tests only.
     jobs_eager: bool = False
+    # With JOBS_EAGER: false waits for each job inside the request (tests); true runs it in the
+    # background on the API process, a few at a time like a worker (development: fast requests).
+    jobs_eager_background: bool = False
+    jobs_eager_concurrency: int = 2
 
     @property
     def is_production(self) -> bool:
         return self.env == "production"
+
+    @property
+    def phone_sign_in_enabled(self) -> bool:
+        return self.sms_provider != "off"
+
+    @property
+    def whatsapp_enabled(self) -> bool:
+        return self.whatsapp_provider != "off"
 
     @property
     def dev_tools_enabled(self) -> bool:

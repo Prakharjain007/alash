@@ -120,6 +120,12 @@ async def delete_folder(folder_id: uuid.UUID, studio: CurrentStudio, db: DbSessi
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.get("/folders/{folder_id}/summary", response_model=schemas.FolderSummary)
+async def folder_summary(folder_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> schemas.FolderSummary:
+    """Counts of a folder's photos by stage (processed, failed, in Drive). No images."""
+    return await service.folder_summary(db, studio, folder_id)
+
+
 @router.get("/folders/{folder_id}/photos", response_model=schemas.PhotoPage)
 async def list_photos(
     folder_id: uuid.UUID,
@@ -145,9 +151,29 @@ async def drive_import(
     return await service.import_from_drive(db, studio, folder_id, body)
 
 
+@router.post("/photos/{photo_id}/resume", response_model=schemas.ResumeOut)
+async def resume_upload(
+    photo_id: uuid.UUID, body: schemas.ResumeIn, studio: CurrentStudio, db: DbSession
+) -> schemas.ResumeOut:
+    """Which parts of an upload storage already has, plus fresh signed URLs for the rest."""
+    return await service.resume_upload(db, studio, photo_id, body)
+
+
+@router.post("/photos/{photo_id}/abort", status_code=status.HTTP_204_NO_CONTENT)
+async def abort_upload(
+    photo_id: uuid.UUID, body: schemas.ResumeIn, studio: CurrentStudio, db: DbSession
+) -> Response:
+    """Discards an unfinished upload (its uploaded parts too). A finished photo is left alone."""
+    await service.abort_upload(db, studio, photo_id, body)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post("/photos/{photo_id}/complete", response_model=schemas.PhotoOut)
-async def complete_upload(photo_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> schemas.PhotoOut:
-    return await service.complete_upload(db, studio, photo_id)
+async def complete_upload(
+    photo_id: uuid.UUID, body: schemas.ResumeIn, studio: CurrentStudio, db: DbSession
+) -> schemas.PhotoOut:
+    """Joins the uploaded parts and starts processing. Repeating it is harmless."""
+    return await service.complete_upload(db, studio, photo_id, body)
 
 
 @router.delete("/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -14,7 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rate_limit, security
 from app.core.config import get_settings
-from app.core.errors import ForbiddenError, NotFoundError, UnauthorizedError, UnprocessableError
+from app.core.errors import (
+    ForbiddenError,
+    NotFoundError,
+    ServiceUnavailableError,
+    UnauthorizedError,
+    UnprocessableError,
+)
 from app.core.permissions import Capability
 from app.features.auth.models import OtpCode
 from app.features.faces import schemas, service
@@ -74,6 +80,7 @@ def event_info(gallery: Gallery, studio: Studio, guest: Guest | None) -> schemas
         studio_logo_url=get_storage().presign_download(studio.logo_key, 3600) if studio.logo_key else None,
         brand_color=studio.brand_color,
         google_enabled=google.is_configured(get_settings()),
+        whatsapp_enabled=get_settings().whatsapp_enabled,
         signed_in=guest is not None,
         name=guest.name if guest else None,
         consented=bool(guest and guest.consent_at),
@@ -91,6 +98,10 @@ def event_info(gallery: Gallery, studio: Studio, guest: Guest | None) -> schemas
 
 async def send_code(db: AsyncSession, studio: Studio, phone: str) -> None:
     """Sends a 6-digit code on WhatsApp (guests sign in with WhatsApp, no app or password)."""
+    if not get_settings().whatsapp_enabled:
+        raise ServiceUnavailableError(
+            "WhatsApp sign-in isn't available yet. Use Google.", code="whatsapp_off"
+        )
     await rate_limit.hit(f"guest-otp:{phone}", limit=3, window_seconds=600)
     key = f"guest:{phone}"
     code = security.new_otp()

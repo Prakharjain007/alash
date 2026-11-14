@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.errors import AppError, NotFoundError
 from app.core.permissions import Capability
 from app.database.session import session_factory
@@ -37,6 +38,9 @@ async def send(
     subject: str | None = None,
 ) -> None:
     """Queues a message. Never pass secrets here: job arguments are stored."""
+    if channel == "whatsapp" and not get_settings().whatsapp_enabled:
+        log.info("whatsapp_off_skipped", template=template)
+        return
     await enqueue(
         "notifications.deliver",
         channel=channel,

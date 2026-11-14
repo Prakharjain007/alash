@@ -75,17 +75,21 @@ export function BrandLockup({
 
 /**
  * The quiet platform credit at the foot of client and guest pages. Inherits the page's colour
- * (gallery themes set their own), so it never competes with the studio's branding.
+ * (gallery themes set their own), so it never competes with the studio's branding. It links to
+ * sign-up, so a studio that sees it on a gallery can start its own.
  */
 export function PoweredBy({ className }: { className?: string }) {
   return (
-    <p className={cn("flex justify-center py-6 text-xs", className)}>
+    <p className={cn("flex flex-wrap items-center justify-center gap-x-4 gap-y-1 py-6 text-xs", className)}>
       <Link
-        href="/"
+        href="/register"
         className="inline-flex items-center gap-1.5 opacity-70 transition-opacity hover:opacity-100"
       >
         <SlateGlyph className="size-4" />
         <span>Powered by {PRODUCT_NAME}</span>
+      </Link>
+      <Link href="/privacy" className="opacity-70 transition-opacity hover:opacity-100">
+        Privacy
       </Link>
     </p>
   );

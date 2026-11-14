@@ -117,6 +117,13 @@ class MeOut(BaseModel):
     studio_count: int
 
 
+class SignInMethods(BaseModel):
+    """Which sign-in options this deployment offers (the sign-in page hides the rest)."""
+
+    google: bool
+    phone: bool
+
+
 class MessageOut(BaseModel):
     message: str
     expires_at: datetime | None = Field(default=None)

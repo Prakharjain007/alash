@@ -653,18 +653,21 @@ function People({ orderId, enabled }: { orderId: string; enabled: boolean }) {
       {people.data && people.data.length === 0 ? (
         <p className="text-ink-soft text-sm">No people found yet. Upload photos, then update.</p>
       ) : null}
-      <ul className="grid grid-cols-3 gap-4 sm:grid-cols-6">
-        {(people.data ?? []).map((p) => (
-          <li key={p.id} className="space-y-1.5">
-            <FaceCrop url={p.cover_url} box={p.cover_box} />
+      {/* No face pictures in the studio app: people are listed by number and photo count. */}
+      <ul className="divide-line divide-y">
+        {(people.data ?? []).map((p, i) => (
+          <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
+            <span className="text-ink w-20 text-sm font-medium">Person {i + 1}</span>
             <Input
               aria-label="Name"
               defaultValue={p.name ?? ""}
               placeholder="e.g. Bride's sister"
-              className="h-8 text-xs"
+              className="h-9 max-w-xs flex-1 text-sm"
               onBlur={(e) => e.target.value !== (p.name ?? "") && void rename(p.id, e.target.value)}
             />
-            <p className="text-ink-muted text-caption">{p.photo_count} photos</p>
+            <span className="text-ink-muted text-caption tabular-nums">
+              {p.photo_count} {p.photo_count === 1 ? "photo" : "photos"}
+            </span>
           </li>
         ))}
       </ul>

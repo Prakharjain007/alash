@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CloudUpload, FolderOpen, FolderPlus, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Panel } from "@/components/layout/page";
@@ -12,80 +12,44 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/features/auth/me-context";
-import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 
-import { mediaKeys, putWithProgress, useDriveStatus, useFolders, usePhotos } from "./api";
+import { mediaKeys, useDriveStatus, useFolderSummary, useFolders } from "./api";
 import { DriveChooser } from "./drive-chooser";
 import { DriveImportButton } from "./drive-picker";
-import { filesFromDrop, PHOTO_ACCEPT, photosOnly } from "./folder-files";
+import { filesFromDrop, isPhotoFile, PHOTO_ACCEPT } from "./folder-files";
+import { uploads, useUploads } from "./uploads";
+import { dropHandles, pickFiles, pickFolder, withoutSource, type Picked } from "./uploads/sources";
 
-type Item = {
-  key: string;
-  file: File;
-  progress: number;
-  state: "queued" | "uploading" | "done" | "failed";
-  error?: string;
-};
-const CONCURRENCY = 3;
+const ACTIVE_STATES = new Set(["queued", "uploading", "offline"]);
 
-function Uploader({ folderId, onDone }: { folderId: string; onDone: () => void }) {
+/**
+ * Drop zone and pickers for one folder. The files go to the tab-wide upload queue, so they keep
+ * uploading if the studio leaves this page, and resume after a lost connection or a reload.
+ */
+function Uploader({ folderId, orderId, onDone }: { folderId: string; orderId: string; onDone: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
-  const [items, setItems] = useState<Item[]>([]);
   const [dragging, setDragging] = useState(false);
-  const update = (key: string, patch: Partial<Item>) =>
-    setItems((list) => list.map((i) => (i.key === key ? { ...i, ...patch } : i)));
+  const items = useUploads().filter((u) => u.folderId === folderId);
+  const done = items.filter((i) => i.state === "done").length;
+  const failed = items.filter((i) => i.state === "failed");
+  const active = items.filter((i) => ACTIVE_STATES.has(i.state)).length;
+  const offline = items.filter((i) => i.state === "offline").length;
+  const waiting = items.filter((i) => i.state === "needs_file").length;
 
-  async function uploadOne(item: Item) {
-    update(item.key, { state: "uploading", progress: 0, error: undefined });
-    try {
-      const batch = await call(
-        api.POST("/api/v1/media/folders/{folder_id}/uploads", {
-          params: { path: { folder_id: folderId } },
-          body: {
-            files: [
-              {
-                filename: item.file.name,
-                size_bytes: item.file.size,
-                content_type: item.file.type || "application/octet-stream",
-              },
-            ],
-          },
-        }),
-      );
-      if (batch.rejected.length) throw new Error(batch.rejected[0]);
-      const ticket = batch.tickets[0];
-      await putWithProgress(ticket.upload_url, item.file, ticket.headers, (p) =>
-        update(item.key, { progress: p }),
-      );
-      await call(
-        api.POST("/api/v1/media/photos/{photo_id}/complete", {
-          params: { path: { photo_id: ticket.photo_id } },
-        }),
-      );
-      update(item.key, { state: "done", progress: 1 });
-    } catch (e) {
-      update(item.key, {
-        state: "failed",
-        error: e instanceof ApiError ? e.message : e instanceof Error ? e.message : "Upload failed",
-      });
-    }
-  }
+  // New photos appear in the grid as each one finishes.
+  const finished = useRef(done);
+  useEffect(() => {
+    if (done > finished.current) onDone();
+    finished.current = done;
+  }, [done, onDone]);
 
-  async function run(queue: Item[]) {
-    const pending = [...queue];
-    const workers = Array.from({ length: CONCURRENCY }, async () => {
-      for (let next = pending.shift(); next; next = pending.shift()) await uploadOne(next);
-    });
-    await Promise.all(workers);
-    onDone();
-  }
-
-  function add(files: Iterable<File>, fromFolder = false) {
-    const { photos, skipped } = photosOnly(files);
+  function add(picked: Picked[], fromFolder = false) {
+    const photos = picked.filter((p) => isPhotoFile(p.file));
+    const skipped = picked.length - photos.length;
     if (skipped > 0)
       toast.info(
         `${skipped} ${skipped === 1 ? "file isn't a photo" : "files aren't photos"} and ${skipped === 1 ? "was" : "were"} skipped.`,
@@ -94,18 +58,21 @@ function Uploader({ folderId, onDone }: { folderId: string; onDone: () => void }
       if (fromFolder) toast.error("That folder has no JPEG or RAW photos.");
       return;
     }
-    const fresh = photos.map((file, i) => ({
-      key: `${Date.now()}-${i}-${file.name}`,
-      file,
-      progress: 0,
-      state: "queued" as const,
-    }));
-    setItems((list) => [...list, ...fresh]);
-    void run(fresh);
+    photos.sort((a, b) => a.file.name.localeCompare(b.file.name, "en", { numeric: true }));
+    const { alreadyDone } = uploads.add(folderId, orderId, photos);
+    if (alreadyDone > 0)
+      toast.info(
+        `${alreadyDone} ${alreadyDone === 1 ? "photo was" : "photos were"} already uploaded here and skipped.`,
+      );
   }
 
-  const failed = items.filter((i) => i.state === "failed");
-  const done = items.filter((i) => i.state === "done").length;
+  // Chrome and Edge give file handles, so an interrupted upload can reopen its files after a reload.
+  async function choose(kind: "files" | "folder") {
+    const picked = kind === "files" ? await pickFiles() : await pickFolder();
+    if (picked === null) (kind === "files" ? input : folderInput).current?.click();
+    else add(picked, kind === "folder");
+  }
+
   return (
     <div className="space-y-3">
       <div
@@ -117,7 +84,9 @@ function Uploader({ folderId, onDone }: { folderId: string; onDone: () => void }
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
-          void filesFromDrop(e.dataTransfer).then((files) => add(files, true));
+          const handles = dropHandles(e.dataTransfer); // must be read before the event ends
+          const picked = handles ?? filesFromDrop(e.dataTransfer).then(withoutSource);
+          void picked.then((p) => add(p, true));
         }}
         className={cn(
           "border-line-strong bg-surface flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-8 text-center transition-colors",
@@ -128,7 +97,7 @@ function Uploader({ folderId, onDone }: { folderId: string; onDone: () => void }
         <p className="text-ink text-sm font-medium">Drop photos or a whole folder here</p>
         <p className="text-ink-muted text-caption">
           JPEG or RAW. Folders are read with their sub-folders. Originals are saved to Google Drive; the
-          gallery gets web copies.
+          gallery gets web copies. Uploads carry on if the connection drops or you open another page.
         </p>
         <input
           ref={input}
@@ -138,7 +107,7 @@ function Uploader({ folderId, onDone }: { folderId: string; onDone: () => void }
           id={`files-${folderId}`}
           accept={PHOTO_ACCEPT}
           onChange={(e) => {
-            if (e.target.files) add(e.target.files);
+            if (e.target.files) add(withoutSource(e.target.files));
             e.target.value = "";
           }}
         />
@@ -155,15 +124,15 @@ function Uploader({ folderId, onDone }: { folderId: string; onDone: () => void }
           aria-label="Choose a folder of photos"
           tabIndex={-1}
           onChange={(e) => {
-            if (e.target.files) add(e.target.files, true);
+            if (e.target.files) add(withoutSource(e.target.files), true);
             e.target.value = "";
           }}
         />
         <div className="flex flex-wrap justify-center gap-2">
-          <Button type="button" variant="outline" onClick={() => input.current?.click()}>
+          <Button type="button" variant="outline" onClick={() => void choose("files")}>
             Choose files
           </Button>
-          <Button type="button" variant="outline" onClick={() => folderInput.current?.click()}>
+          <Button type="button" variant="outline" onClick={() => void choose("folder")}>
             <FolderOpen data-icon="inline-start" aria-hidden />
             Choose a folder
           </Button>
@@ -171,121 +140,189 @@ function Uploader({ folderId, onDone }: { folderId: string; onDone: () => void }
       </div>
       {items.length > 0 ? (
         <div className="space-y-2 text-sm" aria-live="polite">
-          <p className="text-ink">
-            {done} of {items.length} uploaded{failed.length ? `, ${failed.length} failed` : ""}
-          </p>
-          {failed.length ? (
-            <Button type="button" size="sm" variant="outline" onClick={() => void run(failed)}>
-              <RotateCcw className="size-3.5" aria-hidden /> Retry failed uploads
-            </Button>
+          <ProgressRow
+            label={
+              offline > 0
+                ? "Waiting for the internet connection"
+                : active > 0
+                  ? "Uploading"
+                  : "Upload finished"
+            }
+            value={done}
+            total={items.length}
+            suffix="uploaded"
+            note={
+              [
+                active > 0 ? `${number.format(items.length - done)} remaining` : "",
+                failed.length ? `${number.format(failed.length)} failed` : "",
+                waiting ? `${number.format(waiting)} need their files` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || undefined
+            }
+          />
+          {failed.length || (active === 0 && done > 0) ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {failed.length ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => uploads.retryFailed(folderId)}
+                >
+                  <RotateCcw className="size-3.5" aria-hidden /> Retry failed uploads
+                </Button>
+              ) : null}
+              {active === 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => uploads.clearFinished(folderId)}
+                >
+                  Clear
+                </Button>
+              ) : null}
+            </div>
           ) : null}
-          <ul className="max-h-40 space-y-1 overflow-y-auto">
-            {items
-              .filter((i) => i.state !== "done")
-              .map((i) => (
-                <li key={i.key} className="flex items-center gap-2">
-                  <span className="text-ink-soft w-48 truncate">{i.file.name}</span>
-                  <span className="bg-line h-1.5 flex-1 overflow-hidden rounded-full">
-                    <span
-                      className={cn("block h-full", i.state === "failed" ? "bg-danger" : "bg-oxblood")}
-                      style={{ width: `${Math.round(i.progress * 100)}%` }}
-                    />
-                  </span>
-                  {i.error ? <span className="text-danger w-56 truncate">{i.error}</span> : null}
+          {failed.length ? (
+            <ul className="max-h-40 space-y-1 overflow-y-auto">
+              {failed.map((i) => (
+                <li key={i.id} className="flex items-center gap-2">
+                  <span className="text-ink-soft min-w-0 flex-1 truncate">{i.name}</span>
+                  <span className="text-danger min-w-0 flex-1 truncate">{i.error}</span>
                 </li>
               ))}
-          </ul>
+            </ul>
+          ) : null}
         </div>
       ) : null}
     </div>
   );
 }
 
-const DRIVE_LABEL: Record<S["DriveSync"], string> = {
-  pending: "Saving to Drive",
-  waiting: "Waiting for Drive",
-  done: "In Drive",
-  failed: "Drive upload failed",
-  not_connected: "Drive not connected",
-};
+const number = new Intl.NumberFormat("en-IN");
 
-function PhotoGrid({ folderId }: { folderId: string }) {
+/** One labelled bar: "Processed for the gallery  980 of 1,000". */
+function ProgressRow({
+  label,
+  value,
+  total,
+  note,
+  suffix,
+}: {
+  label: string;
+  value: number;
+  total: number;
+  note?: string;
+  suffix?: string;
+}) {
+  const percent = total ? Math.min(100, Math.floor((value / total) * 100)) : 0;
+  const complete = total > 0 && value >= total;
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 text-sm">
+        <span className="text-ink font-medium">{label}</span>
+        <span className="text-ink-soft tabular-nums">
+          {number.format(value)} of {number.format(total)}
+          {suffix ? ` ${suffix}` : null}
+          {note ? <span className="text-ink-muted"> · {note}</span> : null}
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={value}
+        className="bg-line h-2 overflow-hidden rounded-full"
+      >
+        <span
+          className={cn("block h-full", complete ? "bg-success" : "bg-oxblood")}
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** A folder's photos as counts and progress bars. No thumbnails: the studio checks progress here. */
+function FolderProgress({ folderId }: { folderId: string }) {
   const can = useCan();
   const qc = useQueryClient();
-  const photos = usePhotos(folderId);
-  async function remove(p: S["PhotoOut"]) {
+  const summary = useFolderSummary(folderId);
+  async function remove(id: string) {
     try {
-      await call(api.DELETE("/api/v1/media/photos/{photo_id}", { params: { path: { photo_id: p.id } } }));
-      await qc.invalidateQueries({ queryKey: mediaKeys.photos(folderId) });
-      toast.success("Photo removed from the gallery. The original in Drive is kept.");
+      await call(api.DELETE("/api/v1/media/photos/{photo_id}", { params: { path: { photo_id: id } } }));
+      await qc.invalidateQueries({ queryKey: mediaKeys.summary(folderId) });
+      toast.success("Photo removed.");
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't remove the photo.");
     }
   }
-  if (photos.isPending) return <RowsSkeleton rows={2} />;
-  if (photos.isError) return <ErrorState error={photos.error} onRetry={() => photos.refetch()} />;
-  if (photos.data.items.length === 0)
+  if (summary.isPending) return <RowsSkeleton rows={2} />;
+  if (summary.isError) return <ErrorState error={summary.error} onRetry={() => summary.refetch()} />;
+  const s = summary.data;
+  if (s.total === 0)
     return (
       <EmptyState
         title="No photos in this folder yet"
         body="Upload from your computer or import from Google Drive."
       />
     );
-  const count = photos.data.items.length;
+  const driveNote = [
+    s.drive_waiting ? `${number.format(s.drive_waiting)} waiting` : "",
+    s.drive_failed ? `${number.format(s.drive_failed)} failed` : "",
+    s.drive_not_connected ? "Drive not connected" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <div className="space-y-2">
-      <p className="text-ink-soft text-sm">
-        {count} {count === 1 ? "photo" : "photos"} in this folder
+    <div className="border-line bg-paper space-y-4 rounded-xl border p-4" aria-live="polite">
+      <p className="text-ink text-sm">
+        <span className="font-display text-2xl font-semibold tabular-nums">{number.format(s.total)}</span>{" "}
+        {s.total === 1 ? "photo" : "photos"} in this folder
       </p>
-      {/* The grid scrolls in place, so a large folder doesn't push the rest of the page down. */}
-      <div
-        role="region"
-        aria-label="Photos in this folder"
-        tabIndex={0}
-        className="border-line bg-paper max-h-144 [scrollbar-gutter:stable] overflow-y-auto overscroll-contain rounded-xl border p-2"
-      >
-        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-6">
-          {photos.data.items.map((p) => (
-            <li
-              key={p.id}
-              className="group bg-surface-sunken relative aspect-square overflow-hidden rounded-md"
-            >
-              {p.thumb_url ? (
-                // eslint-disable-next-line @next/next/no-img-element -- signed, short-lived storage URL
-                <img
-                  decoding="async"
-                  src={p.thumb_url}
-                  alt={p.original_filename}
-                  loading="lazy"
-                  className="size-full object-cover"
-                />
-              ) : (
-                <span className="text-ink-soft text-caption flex size-full items-center justify-center p-2 text-center">
-                  {p.is_raw ? `RAW: ${p.original_filename}` : p.status === "failed" ? p.error : "Processing…"}
+      <ProgressRow
+        label="Ready in the gallery"
+        value={s.ready}
+        total={s.total}
+        note={s.processing ? `${number.format(s.processing)} processing` : undefined}
+      />
+      <ProgressRow
+        label="Saved to Google Drive"
+        value={s.in_drive}
+        total={s.total}
+        note={driveNote || undefined}
+      />
+      {s.failed > 0 ? (
+        <div className="space-y-1 text-sm">
+          <p className="text-danger">
+            {number.format(s.failed)} {s.failed === 1 ? "photo couldn't" : "photos couldn't"} be processed
+          </p>
+          <ul className="max-h-40 space-y-1 overflow-y-auto">
+            {s.failed_photos.map((p) => (
+              <li key={p.id} className="flex items-center gap-2">
+                <span className="text-ink-soft min-w-0 flex-1 truncate">
+                  {p.filename}
+                  {p.error ? <span className="text-ink-muted">: {p.error}</span> : null}
                 </span>
-              )}
-              <span
-                className={cn(
-                  "text-caption absolute bottom-1 left-1 rounded-sm bg-black/60 px-1 text-white",
-                  p.drive_status === "done" && "bg-success/85",
-                )}
-              >
-                {DRIVE_LABEL[p.drive_status]}
-              </span>
-              {can("media.manage") ? (
-                <button
-                  type="button"
-                  aria-label={`Remove ${p.original_filename}`}
-                  onClick={() => remove(p)}
-                  className="absolute top-1 right-1 hidden rounded-md bg-black/60 p-1.5 text-white group-hover:block focus-visible:block"
-                >
-                  <Trash2 className="size-3.5" />
-                </button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      </div>
+                {can("media.manage") ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Remove ${p.filename}`}
+                    onClick={() => void remove(p.id)}
+                  >
+                    <Trash2 className="size-3.5" aria-hidden />
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -319,7 +356,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
   }
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: mediaKeys.folders(orderId) });
-    if (current) void qc.invalidateQueries({ queryKey: mediaKeys.photos(current) });
+    if (current) void qc.invalidateQueries({ queryKey: mediaKeys.summary(current) });
   };
 
   return (
@@ -392,8 +429,8 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
               <DriveImportButton folderId={current} onQueued={refresh} />
             </div>
           ) : null}
-          <Uploader folderId={current} onDone={refresh} />
-          <PhotoGrid folderId={current} />
+          <Uploader folderId={current} orderId={orderId} onDone={refresh} />
+          <FolderProgress folderId={current} />
         </Panel>
       ) : null}
     </div>

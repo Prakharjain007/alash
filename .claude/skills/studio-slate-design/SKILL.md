@@ -5,7 +5,7 @@ description: Use whenever creating, modifying, redesigning, reviewing or optimiz
 
 # Studio Slate design
 
-Studio Slate (working product name; the UI reads it from `NEXT_PUBLIC_PRODUCT_NAME`) is a web app for Indian
+Studio Slate (the product name; the UI reads it from `frontend/src/lib/brand.ts`) is a web app for Indian
 wedding photography studios. It has one design identity, **Oxblood Editorial Luxury**, one visual language
 and one UX philosophy. This skill keeps every frontend change inside that identity, so a page built today
 looks like it was designed by the same team as the rest of the app.

@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -173,6 +174,15 @@ function PhoneLogin() {
 
 export function LoginForm() {
   const params = useSearchParams();
+  // Options the server offers (phone stays off until an SMS provider is approved). Until the
+  // answer arrives, show everything rather than flash a layout change for most visitors.
+  const { data: methods } = useQuery({
+    queryKey: ["auth", "methods"],
+    queryFn: () => call(api.GET("/api/v1/auth/methods")),
+    staleTime: Infinity,
+  });
+  const google = methods?.google ?? true;
+  const phone = methods?.phone ?? true;
   return (
     <div className="space-y-6">
       <div className="space-y-1">
@@ -191,30 +201,38 @@ export function LoginForm() {
           </AlertDescription>
         </Alert>
       ) : null}
-      {/* Full navigation: the backend redirects to Google and back. */}
-      <a
-        href="/api/v1/auth/google/start"
-        className={cn(buttonVariants({ variant: "outline", size: "lg" }), "w-full")}
-      >
-        Sign in with Google
-      </a>
-      <div className="text-ink-muted text-caption flex items-center gap-3" aria-hidden>
-        <span className="bg-line h-px flex-1" />
-        or
-        <span className="bg-line h-px flex-1" />
-      </div>
-      <Tabs defaultValue="email">
-        <TabsList className="grid w-full grid-cols-2">
-          <TabsTrigger value="email">Email</TabsTrigger>
-          <TabsTrigger value="phone">Phone</TabsTrigger>
-        </TabsList>
-        <TabsContent value="email" className="pt-4">
-          <EmailLogin />
-        </TabsContent>
-        <TabsContent value="phone" className="pt-4">
-          <PhoneLogin />
-        </TabsContent>
-      </Tabs>
+      {google ? (
+        <>
+          {/* Full navigation: the backend redirects to Google and back. */}
+          <a
+            href="/api/v1/auth/google/start"
+            className={cn(buttonVariants({ variant: "outline", size: "lg" }), "w-full")}
+          >
+            Sign in with Google
+          </a>
+          <div className="text-ink-muted text-caption flex items-center gap-3" aria-hidden>
+            <span className="bg-line h-px flex-1" />
+            or
+            <span className="bg-line h-px flex-1" />
+          </div>
+        </>
+      ) : null}
+      {phone ? (
+        <Tabs defaultValue="email">
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="email">Email</TabsTrigger>
+            <TabsTrigger value="phone">Phone</TabsTrigger>
+          </TabsList>
+          <TabsContent value="email" className="pt-4">
+            <EmailLogin />
+          </TabsContent>
+          <TabsContent value="phone" className="pt-4">
+            <PhoneLogin />
+          </TabsContent>
+        </Tabs>
+      ) : (
+        <EmailLogin />
+      )}
     </div>
   );
 }

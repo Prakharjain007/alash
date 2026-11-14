@@ -18,6 +18,8 @@ const env = {
   STORAGE_PROVIDER: "local",
   STORAGE_LOCAL_DIR: ".local/e2e-storage",
   JOBS_EAGER: "true",
+  JOBS_EAGER_BACKGROUND: "false",
+  STORAGE_LOCAL_UPLOAD_URL: "",
   FACE_PROVIDER: "mock",
   FACE_MODEL_VERSION: "mock-v1",
   FACE_THRESHOLD_SURE: "0.45",

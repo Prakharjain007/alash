@@ -44,6 +44,8 @@ os.environ.update(
         "LOG_JSON": "false",
         "RATE_LIMIT_ENABLED": "false",
         "JOBS_EAGER": "true",
+        "JOBS_EAGER_BACKGROUND": "false",
+        "STORAGE_LOCAL_UPLOAD_URL": "",
         "GOOGLE_CLIENT_ID": "",
         "GOOGLE_CLIENT_SECRET": "",
         "RAZORPAY_KEY_ID": "",
@@ -178,11 +180,17 @@ async def run(weddings: list[str]) -> None:
                 )
             ).json()
             ticket = batch["tickets"][0]
-            put = await owner.put(
-                ticket["upload_url"].replace("http://testserver", ""), content=data, headers=ticket["headers"]
+            size = ticket["part_size"]
+            for part in ticket["parts"]:
+                n = part["part_number"]
+                put = await owner.put(
+                    part["url"].replace("http://testserver", ""), content=data[(n - 1) * size : n * size]
+                )
+                assert put.status_code == 204, put.text
+            done = await owner.post(
+                f"/api/v1/media/photos/{ticket['photo_id']}/complete",
+                json={"upload_token": ticket["upload_token"]},
             )
-            assert put.status_code == 204, put.text
-            done = await owner.post(f"/api/v1/media/photos/{ticket['photo_id']}/complete")
             assert done.status_code == 200, done.text
             upload_ms.append((time.perf_counter() - t0) * 1000)
             photo_of[path] = ticket["photo_id"]

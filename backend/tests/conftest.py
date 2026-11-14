@@ -34,6 +34,8 @@ os.environ.update(
         "GOOGLE_CLIENT_SECRET": "",
         "DB_POOL_SIZE": "5",
         "JOBS_EAGER": "true",
+        "JOBS_EAGER_BACKGROUND": "false",  # jobs finish inside the request, whatever the local .env says
+        "STORAGE_LOCAL_UPLOAD_URL": "",
         # the deterministic mock engine, whatever the local .env uses
         "FACE_PROVIDER": "mock",
         "FACE_MODEL_VERSION": "mock-v1",

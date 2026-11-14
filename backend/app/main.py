@@ -43,6 +43,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         init_engine(settings)
         if settings.jobs_eager:
             yield
+            from app.jobs.queue import drain_background
+
+            await drain_background()  # finish background eager jobs before the engine closes
         else:
             from app.jobs.app import job_app
 

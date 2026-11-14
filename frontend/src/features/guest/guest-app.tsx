@@ -177,7 +177,9 @@ function SignIn({ code, event }: { code: string; event: Event }) {
         </p>
         <ol className="grid gap-2 text-left sm:grid-cols-3">
           {[
-            { icon: MessageCircle, text: "Sign in with WhatsApp" },
+            event.whatsapp_enabled
+              ? { icon: MessageCircle, text: "Sign in with WhatsApp" }
+              : { icon: ShieldCheck, text: "Sign in with Google" },
             { icon: Camera, text: "Take one selfie" },
             { icon: Images, text: "Get every photo you're in" },
           ].map(({ icon: Icon, text }) => (
@@ -193,7 +195,23 @@ function SignIn({ code, event }: { code: string; event: Event }) {
           ))}
         </ol>
       </section>
-      {!sent ? (
+      {!event.whatsapp_enabled ? (
+        // Until WhatsApp is set up, guests sign in with Google only.
+        <div className={cn(CLIENT_CARD, "mx-auto max-w-md space-y-4 p-6")}>
+          {event.google_enabled ? (
+            <a
+              href={`/api/v1/guest/${code}/google`}
+              className={cn(buttonVariants(), "h-12 w-full text-base")}
+            >
+              Continue with Google
+            </a>
+          ) : (
+            <p className="text-sm text-[var(--g-soft)]">
+              Sign-in isn&apos;t available right now. Ask {event.studio_name} for your photos.
+            </p>
+          )}
+        </div>
+      ) : !sent ? (
         <form onSubmit={send} className={cn(CLIENT_CARD, "mx-auto max-w-md space-y-4 p-6")}>
           <div>
             <Label htmlFor="g-name">Your name</Label>
@@ -333,6 +351,13 @@ function Consent({ code, event }: { code: string; event: Event }) {
           </li>
           <li>You can delete everything about you at any time with &ldquo;Forget me&rdquo;.</li>
         </ul>
+        <p className="mt-4 text-sm text-[var(--g-soft)]">
+          Read the full{" "}
+          <Link href="/privacy" target="_blank" rel="noreferrer" className="underline underline-offset-4">
+            privacy policy
+          </Link>
+          .
+        </p>
       </div>
       <label
         className={cn(
@@ -700,7 +725,7 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
           Forget me
         </Button>
       </footer>
-      {yours.length ? (
+      {yours.length && event.whatsapp_enabled ? (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--g-line)] bg-[var(--g-surface)] pb-[env(safe-area-inset-bottom)]">
           <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
             <p className="text-sm text-[var(--g-soft)]">

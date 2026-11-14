@@ -271,3 +271,46 @@ async def test_google_callback_rejects_bad_state(client: Api) -> None:
     )
     assert response.status_code == 302
     assert response.headers["location"].endswith("/login?error=google")
+
+
+async def test_sign_in_methods_and_phone_off(client: Api, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    methods = await client.get("/api/v1/auth/methods")
+    assert methods.json() == {"google": False, "phone": True}
+    monkeypatch.setattr(get_settings(), "sms_provider", "off")
+    assert (await client.get("/api/v1/auth/methods")).json()["phone"] is False
+    refused = await client.post("/api/v1/auth/otp/request", json={"phone": "+919822233344"})
+    assert refused.status_code == 503
+    assert refused.json()["error"]["code"] == "phone_sign_in_off"
+
+
+def test_production_allows_off_providers_but_not_console() -> None:
+    import pytest
+    from pydantic import SecretStr
+
+    from app.core.config import Settings
+
+    base = get_settings().model_dump()
+    safe = dict(
+        base,
+        env="production",
+        secret_key=SecretStr("x" * 48),
+        cookie_secure=True,
+        jobs_eager=False,
+        cors_origins=["https://app.example.in"],
+        email_provider="resend",
+        resend_api_key=SecretStr("re_test"),
+        sms_provider="off",
+        whatsapp_provider="off",
+        storage_provider="r2",
+        r2_account_id="a",
+        r2_access_key_id="b",
+        r2_secret_access_key=SecretStr("c"),
+        r2_bucket="d",
+        encryption_key=SecretStr("k"),
+        face_provider="onnx",
+        face_detector_model="/models/yunet.onnx",
+        face_embedder_model="/models/finetuned.onnx",
+    )
+    Settings.model_validate(safe)
+    with pytest.raises(ValueError, match="SMS_PROVIDER must not be console"):
+        Settings.model_validate(dict(safe, sms_provider="console"))

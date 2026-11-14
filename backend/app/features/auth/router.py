@@ -162,6 +162,12 @@ async def otp_verify(
     return await _signed_in(db, response, user, token)
 
 
+@router.get("/methods", response_model=schemas.SignInMethods)
+async def sign_in_methods() -> schemas.SignInMethods:
+    settings = get_settings()
+    return schemas.SignInMethods(google=google.is_configured(settings), phone=settings.phone_sign_in_enabled)
+
+
 @router.get(
     "/google/start",
     status_code=status.HTTP_302_FOUND,

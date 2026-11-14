@@ -28,6 +28,7 @@ import { StudioSwitcher } from "@/features/auth/studio-switcher";
 
 import { StudioMark } from "./studio-mark";
 import { VerifyEmailBanner } from "@/features/auth/verify-email-banner";
+import { UploadsBanner } from "@/features/media/uploads/uploads-banner";
 import { LetterheadBanner } from "@/features/billing/letterhead-banner";
 import { NotificationBell } from "@/features/crm/notification-bell";
 import { api } from "@/lib/api/client";
@@ -216,6 +217,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
       <main id="main" className="max-w-page mx-auto w-full min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
         <VerifyEmailBanner />
+        <UploadsBanner />
         <LetterheadBanner />
         {children}
       </main>

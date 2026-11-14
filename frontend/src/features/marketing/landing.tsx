@@ -2,6 +2,7 @@ import { FolderLock, IndianRupee, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 
 import { BrandLockup } from "@/components/layout/brand";
+import { LegalLinks } from "@/components/layout/legal";
 import { FilmStrip } from "@/components/film-strip";
 import { buttonVariants } from "@/components/ui/button";
 
@@ -93,7 +94,7 @@ const PROMISES = [
 ];
 
 function Wordmark() {
-  return <BrandLockup href="/" />;
+  return <BrandLockup href="/register" />;
 }
 
 export function Landing() {
@@ -303,6 +304,7 @@ export function Landing() {
               Create an account
             </Link>
           </div>
+          <LegalLinks className="w-full" />
         </div>
       </footer>
     </div>

@@ -10,7 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rate_limit, security
 from app.core.config import get_settings
-from app.core.errors import ConflictError, NotFoundError, UnauthorizedError, UnprocessableError
+from app.core.errors import (
+    ConflictError,
+    NotFoundError,
+    ServiceUnavailableError,
+    UnauthorizedError,
+    UnprocessableError,
+)
 from app.core.permissions import Role, capabilities_for
 from app.features.audit import service as audit
 from app.features.auth import schemas
@@ -326,6 +332,10 @@ async def resend_verification(db: AsyncSession, user: User) -> None:
 
 
 async def request_otp(db: AsyncSession, *, phone: str) -> datetime:
+    if not get_settings().phone_sign_in_enabled:
+        raise ServiceUnavailableError(
+            "Phone sign-in isn't available yet. Use email or Google.", code="phone_sign_in_off"
+        )
     await rate_limit.hit(f"otp:phone:{phone}", limit=3, window_seconds=600)
     await rate_limit.hit(f"otp:phone-day:{phone}", limit=10, window_seconds=86_400)
     code = security.new_otp()

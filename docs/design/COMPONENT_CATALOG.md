@@ -14,10 +14,12 @@ component only when two or more features need it, and list it here.
 | `Panel` | `flush?` | The card: surface, `rounded-2xl`, 1px line, `shadow-card`; `flush` for tables/lists |
 | `SubNav` (`sub-nav.tsx`) | `items: {href,label,match?}[], label` | Tabs as links; `match: "query"` for `?tab=` |
 | Settings layout | — | `app/(studio)/settings/layout.tsx` side list |
+| `PlanCards`, `ChoosePlanDialog` (`features/subscription/plan-picker.tsx`) | `sub, onChoose, className?` / `plan, sub, prefill, onClose` | Plan catalogue as cards (price, GST, limits, placeholder badge) and the confirm dialog with the server's quote; onboarding and Settings › Plan |
 | `BrandLockup` (`brand.tsx`) | `onDark?, size?: sm\|md\|lg, href?` | Platform mark + wordmark: sign-in, onboarding, invite, landing, sidebar foot, phone top bar |
 | `SlateGlyph` | `className` | The platform mark (film slate) alone (`currentColor`): champagne on oxblood, champagne-deep on light |
 | `FileDrop` (`shared/file-drop.tsx`) | `accept, label, hint?, onFile, busy?, disabled?` | Drop zone that is also a file button (keyboard and phone friendly). Quotation uploads |
-| `PoweredBy` | `className` | "Powered by Studio Slate" credit at the foot of client gallery, guest and portfolio pages; inherits the page colour |
+| `PoweredBy` | `className` | "Powered by Studio Slate" credit at the foot of client gallery, guest and portfolio pages; inherits the page colour; links to `/register`, plus a Privacy link |
+| `LegalLinks`, `LegalDoc`, `LegalSection`, `LegalList` (`legal.tsx`) | `className` / `title, intro` | Policy footer links (Terms, Privacy, Refunds, Contact) and the long-form layout of the `(legal)` pages; business details come from `lib/legal.ts` |
 
 ## Data display — `src/components/shared/`, `src/components/ui/`
 
