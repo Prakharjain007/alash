@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { expect, test } from "@playwright/test";
 
 import { createBooking, openBookingTab, lastMessageTo, registerOwner, solidPng } from "./helpers";
@@ -18,6 +20,8 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await openBookingTab(page, "Access");
   await access.getByText("Selfie photo search for guests").click();
   await expect(access.getByText("On for this event.")).toBeVisible();
+  await access.getByText("Guests can download (2048 px)").click();
+  await expect(access.getByRole("checkbox", { name: "Guests can download (2048 px)" }).first()).toBeChecked();
   await openBookingTab(page, "Photos");
   await page.locator('section[aria-labelledby="photos"] input[id^="files-"]').setInputFiles(
     [RED, NEAR_RED, BLUE].map((rgb, i) => ({
@@ -86,9 +90,21 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await expect(guest.getByRole("heading", { name: /Your photos\s*2/ })).toBeVisible();
   await expect(guest.getByRole("heading", { name: /Maybe you/ })).toHaveCount(0);
 
+  // Download all: the phone packs the photos it was shown into a ZIP; nothing is zipped on the server.
+  const [zip] = await Promise.all([
+    guest.waitForEvent("download"),
+    guest.getByRole("button", { name: "Download all" }).click(),
+  ]);
+  expect(zip.suggestedFilename()).toBe("Kavya Rao wedding - my photos.zip");
+  const bytes = readFileSync(await zip.path());
+  expect(bytes.subarray(0, 2).toString()).toBe("PK");
+  expect(bytes.readUInt16LE(bytes.length - 12)).toBe(2); // two photos in the archive
+  await expect(guest.getByText(/Your photos are in a ZIP file/)).toBeVisible();
+
   await guest.getByRole("button", { name: "Send to my WhatsApp" }).click();
   await expect(guest.getByText("Sent. Check WhatsApp for your link.")).toBeVisible();
 
+  await expect(guest.getByRole("heading", { name: "Planning a wedding or an event?" })).toBeVisible();
   await guest.getByRole("button", { name: "Enquire" }).click();
   const enquiry = guest.getByRole("dialog");
   await enquiry.getByLabel("Your name").fill("Ishaan");

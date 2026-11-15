@@ -28,6 +28,7 @@ import {
   useInstagramPrompt,
 } from "../gallery/client/shared";
 import { loadLandmarker, readFrame, snapshot } from "./liveness";
+import { PART_SIZE, saveAll } from "./save-all";
 import { advance, PROMPT, START, type CheckState } from "./liveness-steps";
 
 type Event = S["GuestEvent"];
@@ -591,6 +592,7 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
   const qc = useQueryClient();
   const [open, setOpen] = useState<Photo | null>(null);
   const [forgetting, setForgetting] = useState(false);
+  const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
   const prompt = useInstagramPrompt(event.instagram_url);
   const photos = useQuery({
     queryKey: ["guest", code, "photos"],
@@ -638,6 +640,24 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
 
   const yours = photos.data?.yours ?? [];
   const maybe = photos.data?.maybe ?? [];
+  const downloadable = yours.flatMap((p) => (p.download_url ? [p.download_url] : []));
+
+  async function downloadAll() {
+    setSaving({ done: 0, total: downloadable.length });
+    try {
+      await saveAll(downloadable, event.title, (done, total) => setSaving({ done, total }));
+      toast.success(
+        downloadable.length > PART_SIZE
+          ? "Saved. Your photos are in a few ZIP files in your downloads."
+          : "Saved. Your photos are in a ZIP file in your downloads.",
+      );
+      prompt();
+    } catch {
+      toast.error("Couldn't save all your photos. Check your connection and try again.");
+    } finally {
+      setSaving(null);
+    }
+  }
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -669,9 +689,20 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
       ) : null}
       {yours.length ? (
         <section aria-labelledby="yours" className="space-y-3">
-          <h2 id="yours" className="text-section font-semibold">
-            Your photos <span className="text-[var(--g-soft)] tabular-nums">{yours.length}</span>
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="yours" className="text-section font-semibold">
+              Your photos <span className="text-[var(--g-soft)] tabular-nums">{yours.length}</span>
+            </h2>
+            {downloadable.length > 1 ? (
+              <Button variant="outline" className={TAP} disabled={saving !== null} onClick={downloadAll}>
+                <Download className="size-4" aria-hidden />
+                {saving ? `Saving ${saving.done} of ${saving.total}` : "Download all"}
+              </Button>
+            ) : null}
+          </div>
+          <p className="sr-only" aria-live="polite">
+            {saving ? `Saving photo ${saving.done} of ${saving.total}` : ""}
+          </p>
           <PhotoGrid photos={yours} onOpen={setOpen} />
         </section>
       ) : null}
@@ -709,18 +740,34 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
           </PhotoGrid>
         </section>
       ) : null}
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--g-line)] pt-6">
-        <EnquireButton
-          studioName={event.studio_name}
-          post={(body) =>
-            call(
-              api.POST("/api/v1/guest/{guest_code}/enquire", {
-                params: { path: { guest_code: code } },
-                body: body as S["EnquiryIn"],
-              }),
-            )
-          }
-        />
+      {photos.isSuccess ? (
+        <section
+          aria-labelledby="studio-enquiry"
+          className="flex flex-col gap-4 rounded-2xl border border-[var(--g-line)] bg-[var(--g-surface)] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6"
+        >
+          <div className="space-y-1">
+            <h2 id="studio-enquiry" className="text-section font-semibold text-balance">
+              Planning a wedding or an event?
+            </h2>
+            <p className="max-w-md text-sm text-[var(--g-soft)]">
+              {event.studio_name} took these photos. Tell them your date and they&apos;ll get back to you.
+            </p>
+          </div>
+          <EnquireButton
+            studioName={event.studio_name}
+            className="shrink-0"
+            post={(body) =>
+              call(
+                api.POST("/api/v1/guest/{guest_code}/enquire", {
+                  params: { path: { guest_code: code } },
+                  body: body as S["EnquiryIn"],
+                }),
+              )
+            }
+          />
+        </section>
+      ) : null}
+      <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--g-line)] pt-6">
         <Button variant="ghost" className={cn(TAP, "text-danger")} disabled={forgetting} onClick={forget}>
           Forget me
         </Button>
