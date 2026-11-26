@@ -2585,7 +2585,7 @@ export interface paths {
         };
         /**
          * Studio Qr Page
-         * @description Public: the studio's live events that opted in, newest first.
+         * @description Public: the studio, and its opted-in live events matching `q` (part of the couple's name).
          */
         get: operations["public_studio_qr_page"];
         put?: never;
@@ -22170,7 +22170,9 @@ export interface operations {
     };
     public_studio_qr_page: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string | null;
+            };
             header?: never;
             path: {
                 code: string;

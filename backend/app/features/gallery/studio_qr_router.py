@@ -1,6 +1,8 @@
 """Routes for the studio's one QR code (HTTP only; rules and queries in `studio_qr.py`)."""
 
-from fastapi import APIRouter, Depends, Response
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.core import rate_limit
 from app.features.auth.dependencies import DbSession
@@ -30,6 +32,8 @@ async def studio_qr_svg(studio: CurrentStudio, db: DbSession) -> Response:
 
 
 @public_router.get("/{code}", response_model=service.StudioQrPage)
-async def studio_qr_page(code: str, db: DbSession) -> service.StudioQrPage:
-    """Public: the studio's live events that opted in, newest first."""
-    return await service.public_page(db, code)
+async def studio_qr_page(
+    code: str, db: DbSession, q: Annotated[str | None, Query(max_length=60)] = None
+) -> service.StudioQrPage:
+    """Public: the studio, and its opted-in live events matching `q` (part of the couple's name)."""
+    return await service.public_page(db, code, q)

@@ -157,9 +157,11 @@ def install_error_handlers(app: FastAPI) -> None:
 
 
 def _rupees(paise: object) -> str:
-    """The limit in whole units, without a currency sign (the request doesn't say which studio)."""
-    whole = int(paise) // 100 if isinstance(paise, int | float) else 0
-    return f"{whole:,}"
+    """The limit in the signed-in studio's currency: "Rs. 10,00,00,000" (India) or "$1,000,000" (US)."""
+    from app.core.region import format_money, request_country
+
+    minor = int(paise) if isinstance(paise, int | float) else 0
+    return format_money(minor - minor % 100, request_country.get(), decimals=False)
 
 
 def _explain(err: Any) -> str:

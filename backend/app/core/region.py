@@ -4,6 +4,7 @@ India is the default and the home market. The US is a pilot (docs/research/us-ma
 Money is still stored as integer minor units in the `*_paise` columns: paise for INR, cents for USD.
 """
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Literal
 from zoneinfo import available_timezones
@@ -33,6 +34,12 @@ REGIONS: dict[str, Region] = {
 
 GST_RATES = (0, 5, 12, 18, 28)
 MAX_TAX_RATE = 30
+
+
+# The signed-in studio's country for this request, set when the studio is loaded (studio_context),
+# so request-wide messages (such as validation errors) can show money in the studio's currency.
+# Unknown (public routes, no studio yet) means India, the home market.
+request_country: ContextVar[str | None] = ContextVar("request_country", default=None)
 
 
 def region_of(country: str | None) -> Region:

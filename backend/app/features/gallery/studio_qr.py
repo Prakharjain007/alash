@@ -3,7 +3,9 @@
 A guest scans it, picks their event, and continues to that event's guest page (consent first,
 search inside that one event only: hard rule, never across events). Only galleries the studio
 opted in (`on_studio_qr`), that are published, have face search on and haven't expired are
-listed, so a couple's event never appears on it without the studio choosing so.
+listed, so a couple's event never appears on it without the studio choosing so. The page never
+lists events to whoever holds the code: the guest types part of the couple's name (3+ letters) and
+sees only events whose title has a word starting with it, so couples' names aren't on show.
 
 Service only; the HTTP routes are in `studio_qr_router.py`.
 """
@@ -113,8 +115,16 @@ async def studio_qr_svg(db: AsyncSession, ctx: StudioContext) -> bytes:
     return buffer.getvalue()
 
 
-async def public_page(db: AsyncSession, code: str) -> StudioQrPage:
-    """Public: the studio's live events that opted in, newest first."""
+MIN_QUERY = 3
+
+
+def _like_word_start(q: str) -> str:
+    """Escapes LIKE wildcards so the guest's text matches literally (escape character: backslash)."""
+    return q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+async def public_page(db: AsyncSession, code: str, q: str | None = None) -> StudioQrPage:
+    """Public: the studio's name and, for a search of 3+ letters, its matching live events."""
     await rate_limit.guard_lookups("studio-qr")
     studio = await db.scalar(select(Studio).where(Studio.qr_code == code.upper()))
     if studio is None or studio.suspended_at is not None:
@@ -126,12 +136,23 @@ async def public_page(db: AsyncSession, code: str) -> StudioQrPage:
         .correlate(Gallery)
         .scalar_subquery()
     )
-    rows = await db.execute(
-        select(Gallery.title, Gallery.guest_code, first.label("first"))
-        .where(*_live(studio.id))
-        .order_by(first.desc().nulls_last(), Gallery.created_at.desc())
-        .limit(50)
-    )
+    term = (q or "").strip()
+    rows: list[tuple[str, str, date | None]] = []
+    if len(term) >= MIN_QUERY:
+        safe = _like_word_start(term)
+        rows = [
+            (t, c, d)
+            for t, c, d in await db.execute(
+                select(Gallery.title, Gallery.guest_code, first.label("first"))
+                .where(
+                    *_live(studio.id),
+                    Gallery.title.ilike(f"{safe}%", escape="\\")
+                    | Gallery.title.ilike(f"% {safe}%", escape="\\"),
+                )
+                .order_by(first.desc().nulls_last(), Gallery.created_at.desc())
+                .limit(5)
+            )
+        ]
     logo = get_storage().presign_download(studio.logo_key, 3600) if studio.logo_key else None
     return StudioQrPage(
         studio_name=studio.name,

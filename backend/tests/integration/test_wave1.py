@@ -134,12 +134,20 @@ async def test_studio_qr_lists_only_opted_in_live_events(make_client: ClientFact
     gallery, _ = await _gallery_with_photos(owner, 1)
     order_id = gallery["order_id"]
     visitor = await make_client()
-    assert (await visitor.get(f"/api/v1/s/{qr['code']}")).json()["events"] == []  # not opted in
+    url = f"/api/v1/s/{qr['code']}"
+    arjun = {"q": "arj"}  # the test booking is "Priya & Arjun wedding"
+    assert (await visitor.get(url, params=arjun)).json()["events"] == []  # not opted in
     await owner.patch(f"/api/v1/galleries/orders/{order_id}", json={"on_studio_qr": True})
-    assert (await visitor.get(f"/api/v1/s/{qr['code']}")).json()["events"] == []  # face search still off
+    assert (await visitor.get(url, params=arjun)).json()["events"] == []  # face search still off
     await owner.patch(f"/api/v1/galleries/orders/{order_id}", json={"ai_enabled": True})
+    # Couples' names are never listed: no search, or under 3 letters, shows nothing.
     page = (await visitor.get(f"/api/v1/s/{qr['code'].lower()}")).json()
-    assert [e["guest_code"] for e in page["events"]] == [gallery["guest_code"]]
+    assert page["studio_name"] and page["events"] == []
+    assert (await visitor.get(url, params={"q": "ar"})).json()["events"] == []
+    found = (await visitor.get(url, params=arjun)).json()["events"]
+    assert [e["guest_code"] for e in found] == [gallery["guest_code"]]
+    assert (await visitor.get(url, params={"q": "riy"})).json()["events"] == []  # word starts only
+    assert (await visitor.get(url, params={"q": "a%_"})).json()["events"] == []  # wildcards are literal
     assert (await owner.get("/api/v1/studio-qr")).json()["events_listed"] == 1
     missing = await visitor.get("/api/v1/s/ZZZZZZZZ")
     assert missing.status_code == 404 and missing.json()["error"]["code"] == "studio_qr_not_found"

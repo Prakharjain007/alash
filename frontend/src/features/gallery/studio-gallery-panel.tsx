@@ -344,7 +344,7 @@ function Access({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
           label="List on your studio QR"
           help={
             g.ai_enabled
-              ? "Guests who scan your one studio QR can choose this event while it is shared."
+              ? "Guests who scan your studio QR find this event by typing the couple's name, while it is shared."
               : "Turn on selfie search first; only events with it appear on the studio QR."
           }
           checked={g.on_studio_qr}

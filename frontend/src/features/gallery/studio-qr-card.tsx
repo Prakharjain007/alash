@@ -32,8 +32,8 @@ export function StudioQrCard() {
       />
       <div className="space-y-4">
         <p className="text-ink-soft text-sm">
-          One code for every wedding. Guests scan it, choose their event, and find their photos with a selfie.
-          Right now{" "}
+          One code for every wedding. Guests scan it, type the couple's name to find their event, and find
+          their photos with a selfie. Right now{" "}
           <span className="text-ink font-medium">
             {listed} {listed === 1 ? "event is" : "events are"}
           </span>{" "}

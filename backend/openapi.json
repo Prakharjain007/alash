@@ -30121,7 +30121,7 @@
     },
     "/api/v1/s/{code}": {
       "get": {
-        "description": "Public: the studio's live events that opted in, newest first.",
+        "description": "Public: the studio, and its opted-in live events matching `q` (part of the couple's name).",
         "operationId": "public_studio_qr_page",
         "parameters": [
           {
@@ -30131,6 +30131,23 @@
             "schema": {
               "title": "Code",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 60,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
             }
           }
         ],
