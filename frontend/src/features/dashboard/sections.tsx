@@ -25,6 +25,11 @@ function people(entry: S["CalendarEntry"]) {
   return [...entry.staff, ...entry.crew];
 }
 
+/** Whole days from a timestamp until now. */
+function daysSince(iso: string) {
+  return Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000));
+}
+
 function dateLabel(iso: string) {
   const d = formatShortDate(iso);
   return `${d.weekday} ${d.day} ${d.month}`;
@@ -32,7 +37,6 @@ function dateLabel(iso: string) {
 
 // --- Today --------------------------------------------------------------------------------
 
-/** Today's call sheet: each function led by its start time, with venue and who is shooting it. */
 /** One line on the Dashboard about the day, linking to the Today page where the detail lives. */
 export function TodayGlance({ todays, next }: { todays: S["CalendarEntry"][]; next?: S["CalendarEntry"] }) {
   return (
@@ -66,9 +70,12 @@ export function TodayGlance({ todays, next }: { todays: S["CalendarEntry"][]; ne
           )}
         </p>
       </div>
-      <Link href="/today" className={buttonVariants({ variant: "outline", size: "sm" })}>
-        Open Today
-      </Link>
+      {/* With nothing booked, Today would be empty too, so no link (the sidebar has it anyway). */}
+      {todays.length > 0 || next ? (
+        <Link href="/today" className={buttonVariants({ variant: "outline", size: "sm" })}>
+          Open Today
+        </Link>
+      ) : null}
     </Panel>
   );
 }
@@ -170,12 +177,15 @@ export function NeedsAttention({
   onRetryTasks,
   showTasks,
   uncovered,
+  stalled,
 }: {
   tasks: S["TaskOut"][] | undefined;
   tasksError: unknown;
   onRetryTasks: () => void;
   showTasks: boolean;
   uncovered: S["CalendarEntry"][] | null;
+  /** Selections with no new pick for a week; null hides the group (no gallery access). */
+  stalled?: S["StalledSelection"][] | null;
 }) {
   const shownTasks = (tasks ?? []).slice(0, SIDE_LIMIT);
   const shownUncovered = (uncovered ?? []).slice(0, 3);
@@ -263,6 +273,27 @@ export function NeedsAttention({
               ) : null}
             </ul>
           )}
+        </AttentionGroup>
+      ) : null}
+
+      {stalled && stalled.length > 0 ? (
+        <AttentionGroup title="Selections gone quiet" count={stalled.length} action={null}>
+          <ul className="divide-line divide-y" aria-label="Selections gone quiet">
+            {stalled.slice(0, SIDE_LIMIT).map((s) => (
+              <li key={`${s.order_id}-${s.selector_name}`} className={cn(LIST_ROW, "hover:bg-paper")}>
+                <Link href={`/bookings/${s.order_id}`} className={ROW_LINK}>
+                  {s.selector_name}: {s.gallery_title}
+                </Link>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                  <Badge variant="warning">Quiet for {daysSince(s.last_activity_at)} days</Badge>
+                  <span className="text-ink-soft tabular-nums">{s.picked} picked so far</span>
+                </div>
+                <p className="text-ink-muted text-caption mt-1">
+                  Open the booking to resend their link or a reminder.
+                </p>
+              </li>
+            ))}
+          </ul>
         </AttentionGroup>
       ) : null}
     </Section>

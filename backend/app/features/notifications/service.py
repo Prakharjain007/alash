@@ -119,6 +119,7 @@ KIND_CAPABILITY: dict[str, Capability] = {
     "task_due": Capability.CLIENTS_READ,
     "new_lead": Capability.CLIENTS_READ,
     "selection_submitted": Capability.MEDIA_MANAGE,
+    "selector_added": Capability.MEDIA_MANAGE,
     "export_done": Capability.MEDIA_MANAGE,
 }
 

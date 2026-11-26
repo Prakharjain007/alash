@@ -18,6 +18,7 @@ from app.core import rate_limit, security
 from app.core.errors import ConflictError, ForbiddenError, NotFoundError, UnprocessableError
 from app.core.pagination import Page, PageParams
 from app.core.permissions import Capability
+from app.core.region import region_of
 from app.features.audit import service as audit
 from app.features.auth.models import AuthSession, User
 from app.features.billing import gst, schemas
@@ -232,6 +233,11 @@ async def save_profile(
     profile_id: uuid.UUID | None = None,
 ) -> schemas.ProfileOut:
     require_manage(ctx)
+    check_tax_rates(ctx, [data.default_gst_rate])
+    if region_of(ctx.studio.country).gst and data.default_tax_mode != TaxMode.NONE and not data.state_code:
+        raise UnprocessableError(
+            "Choose the state before charging GST on automatic invoices.", code="profile_state_missing"
+        )
     if profile_id is None:
         profile = BusinessProfile(studio_id=ctx.studio_id, **data.model_dump(mode="json"))
         db.add(profile)
@@ -393,10 +399,29 @@ def _snapshot(invoice: Invoice) -> dict[str, Any]:
     }
 
 
-def _apply_lines(invoice: Invoice, data: schemas.InvoiceIn, place_of_supply: str, home_state: str) -> None:
+def intra_state(ctx: StudioContext, place_of_supply: str, profile: BusinessProfile) -> bool:
+    """GST split: CGST + SGST within the letterhead's state, IGST across states. Outside India there
+    is one plain tax, kept in the IGST column (so never "intra-state")."""
+    if not region_of(ctx.studio.country).gst:
+        return False
+    return place_of_supply == (profile.state_code or place_of_supply)
+
+
+def check_tax_rates(ctx: StudioContext, rates: list[float]) -> None:
+    region = region_of(ctx.studio.country)
+    if not all(gst.rate_allowed(rate, region) for rate in rates):
+        raise UnprocessableError("Choose a GST rate of 0, 5, 12, 18 or 28%.", code="invalid_tax_rate")
+
+
+def tax_needs_state(ctx: StudioContext, mode: TaxMode, profile: BusinessProfile) -> bool:
+    """India: GST can't be charged until the letterhead's state is set (it decides CGST/SGST vs IGST)."""
+    return region_of(ctx.studio.country).gst and mode != TaxMode.NONE and not profile.state_code
+
+
+def _apply_lines(invoice: Invoice, data: schemas.InvoiceIn, *, intra_state: bool) -> None:
     mode = data.tax_mode
     amounts = [gst.line_amounts(li.quantity, li.unit_price_paise, li.gst_rate, mode) for li in data.lines]
-    t = gst.totals(amounts, intra_state=place_of_supply == home_state)
+    t = gst.totals(amounts, intra_state=intra_state)
     invoice.lines = [
         InvoiceLine(
             position=i,
@@ -422,7 +447,9 @@ async def _validate_invoice_refs(
     db: AsyncSession, ctx: StudioContext, data: schemas.InvoiceIn
 ) -> tuple[BusinessProfile, Client, str]:
     profile = await get_profile(db, ctx, data.business_profile_id)
-    if data.tax_mode != TaxMode.NONE and not profile.state_code:
+    if data.tax_mode != TaxMode.NONE:
+        check_tax_rates(ctx, [li.gst_rate for li in data.lines])
+    if tax_needs_state(ctx, data.tax_mode, profile):
         raise UnprocessableError(
             "Set the state on this letterhead in Billing settings before charging GST.",
             code="profile_state_missing",
@@ -488,7 +515,7 @@ async def create_invoice(db: AsyncSession, ctx: StudioContext, data: schemas.Inv
         version=1,
         source_total_paise=await _order_total(db, data.order_id),
     )
-    _apply_lines(invoice, data, place, profile.state_code or place)
+    _apply_lines(invoice, data, intra_state=intra_state(ctx, place, profile))
     db.add(invoice)
     await db.flush()
     if data.apply_payment_ids:
@@ -547,7 +574,7 @@ async def update_invoice(
     # Edited by hand: the studio owns it now, and has seen the booking as it stands.
     invoice.auto_managed = False
     invoice.source_total_paise = await _order_total(db, data.order_id)
-    _apply_lines(invoice, data, place, profile.state_code or place)
+    _apply_lines(invoice, data, intra_state=intra_state(ctx, place, profile))
     audit.record(
         db,
         "invoice.revised",

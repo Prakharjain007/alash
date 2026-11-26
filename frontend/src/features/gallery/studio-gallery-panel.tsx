@@ -12,6 +12,7 @@ import {
   ScanFace,
   ShieldCheck,
   Sparkles,
+  Star,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -157,6 +158,14 @@ function Sharing({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
           </li>
         </ul>
       </div>
+      <div className="border-line border-t pt-5">
+        <Toggle
+          label="Delivered: lock uploads"
+          help="Photographers and editors can no longer add photos to this booking. Owners and managers still can."
+          checked={g.uploads_locked}
+          onChange={(v) => save({ uploads_locked: v }, v ? "Uploads locked" : "Uploads open again")}
+        />
+      </div>
     </Panel>
   );
 }
@@ -281,6 +290,12 @@ function Access({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
             </span>
           </div>
         </div>
+        <Toggle
+          label="Show the best photos first"
+          help="Sharper photos lead each folder, and the family's favourites show in a highlights strip at the top."
+          checked={g.best_first}
+          onChange={(v) => save({ best_first: v }, v ? "Best photos first" : "Photos in upload order")}
+        />
       </AccessCard>
 
       <AccessCard
@@ -324,6 +339,18 @@ function Access({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
           }
           checked={g.ai_enabled}
           onChange={(v) => v && save({ ai_enabled: true }, "Selfie search is on")}
+        />
+        <Toggle
+          label="List on your studio QR"
+          help={
+            g.ai_enabled
+              ? "Guests who scan your studio QR find this event by typing the couple's name, while it is shared."
+              : "Turn on selfie search first; only events with it appear on the studio QR."
+          }
+          checked={g.on_studio_qr}
+          onChange={(v) =>
+            save({ on_studio_qr: v }, v ? "Listed on your studio QR" : "Removed from your studio QR")
+          }
         />
       </AccessCard>
     </div>
@@ -631,20 +658,22 @@ function People({ orderId, enabled }: { orderId: string; enabled: boolean }) {
       setBusy(false);
     }
   }
-  async function rename(id: string, name: string) {
+  async function change(id: string, body: S["PersonIn"], done: string) {
     await call(
       api.PATCH("/api/v1/galleries/orders/{order_id}/people/{person_id}", {
         params: { path: { order_id: orderId, person_id: id } },
-        body: { name: name || null },
+        body,
       }),
     );
-    toast.success("Name saved");
+    await qc.invalidateQueries({ queryKey: galleryKeys.people(orderId) });
+    toast.success(done);
   }
   return (
     <Panel className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-ink-soft text-sm">
-          Faces grouped across this event only. Name people to find them later.
+          Faces grouped across this event only. Name people to find them later, and mark the couple and close
+          family as VIP so they are listed first.
         </p>
         <Button variant="outline" size="sm" disabled={busy} onClick={refresh}>
           <RefreshCw className="size-3.5" aria-hidden /> {busy ? "Grouping…" : "Update people"}
@@ -663,11 +692,25 @@ function People({ orderId, enabled }: { orderId: string; enabled: boolean }) {
               defaultValue={p.name ?? ""}
               placeholder="e.g. Bride's sister"
               className="h-9 max-w-xs flex-1 text-sm"
-              onBlur={(e) => e.target.value !== (p.name ?? "") && void rename(p.id, e.target.value)}
+              onBlur={(e) =>
+                e.target.value !== (p.name ?? "") &&
+                void change(p.id, { name: e.target.value || null }, "Name saved")
+              }
             />
             <span className="text-ink-muted text-caption tabular-nums">
               {p.photo_count} {p.photo_count === 1 ? "photo" : "photos"}
             </span>
+            <Button
+              variant={p.is_vip ? "default" : "outline"}
+              size="sm"
+              aria-pressed={p.is_vip}
+              onClick={() =>
+                void change(p.id, { is_vip: !p.is_vip }, p.is_vip ? "No longer VIP" : "Marked as VIP")
+              }
+            >
+              <Star className={cn("size-3.5", p.is_vip && "fill-current")} aria-hidden />
+              VIP
+            </Button>
           </li>
         ))}
       </ul>
@@ -723,6 +766,37 @@ function Insights({ orderId }: { orderId: string }) {
           <Stat key={k} label={k} value={v} />
         ))}
       </StatGroup>
+      {d.most_loved.length ? (
+        <Panel flush>
+          <h3 className="text-ink text-subsection px-5 pt-4 font-semibold sm:px-6">Most loved photos</h3>
+          <p className="text-ink-soft px-5 pb-2 text-sm sm:px-6">
+            From the family&apos;s picks and comments and everyone&apos;s downloads. Good candidates for the
+            album cover.
+          </p>
+          <table className="w-full text-sm">
+            <thead className="text-ink-soft border-line border-y text-left">
+              <tr>
+                <th className="py-2 pl-5 font-medium sm:pl-6">Photo</th>
+                <th className="py-2 font-medium">Important</th>
+                <th className="py-2 font-medium">Selected</th>
+                <th className="py-2 font-medium">Comments</th>
+                <th className="py-2 pr-5 font-medium sm:pr-6">Downloads</th>
+              </tr>
+            </thead>
+            <tbody className="divide-line divide-y">
+              {d.most_loved.map((r) => (
+                <tr key={r.photo_id}>
+                  <td className="text-ink py-2.5 pl-5 font-medium sm:pl-6">{r.filename}</td>
+                  <td className="tabular-nums">{r.important}</td>
+                  <td className="tabular-nums">{r.selected}</td>
+                  <td className="tabular-nums">{r.comments}</td>
+                  <td className="pr-5 tabular-nums sm:pr-6">{r.downloads}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+      ) : null}
       {d.recent.length ? (
         <details className="text-sm">
           <summary className="text-ink-soft hover:text-ink cursor-pointer">Who opened or downloaded</summary>

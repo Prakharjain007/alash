@@ -24,6 +24,7 @@ import { BrandLockup } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useCan, useMe, type Capability } from "@/features/auth/me-context";
+import { useStudio } from "@/features/studio-data";
 import { StudioSwitcher } from "@/features/auth/studio-switcher";
 
 import { StudioMark } from "./studio-mark";
@@ -40,6 +41,8 @@ type NavItem = {
   icon: typeof LayoutDashboard;
   needs?: Capability[];
   match?: string;
+  /** Hidden in solo mode (a one-person studio) until the studio switches team tools on. */
+  team?: boolean;
 };
 type NavGroup = { label: string; items: NavItem[] };
 
@@ -60,8 +63,8 @@ const GROUPS: NavGroup[] = [
     items: [
       { href: "/clients", label: "Clients", icon: Contact, needs: ["clients.read"] },
       { href: "/leads", label: "Leads", icon: Inbox, needs: ["clients.read"] },
-      { href: "/crew", label: "Crew", icon: Camera, needs: ["crew.read"] },
-      { href: "/team", label: "Team", icon: Users },
+      { href: "/crew", label: "Crew", icon: Camera, needs: ["crew.read"], team: true },
+      { href: "/team", label: "Team", icon: Users, team: true },
     ],
   },
   {
@@ -95,9 +98,10 @@ function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const can = useCan();
   const me = useMe();
+  const solo = useStudio().data?.solo_mode ?? false;
   const groups = GROUPS.map((g) => ({
     ...g,
-    items: g.items.filter((i) => (i.needs ?? []).every(can)),
+    items: g.items.filter((i) => (i.needs ?? []).every(can) && !(solo && i.team)),
   })).filter((g) => g.items.length > 0);
   return (
     <nav aria-label="Main" className="space-y-5">

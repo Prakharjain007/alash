@@ -2,9 +2,18 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check } from "lucide-react";
+import {
+  ArrowLeft,
+  Building2,
+  Check,
+  CreditCard,
+  HardDrive,
+  ImagePlus,
+  Share2,
+  type LucideIcon,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -14,6 +23,7 @@ import { ErrorState } from "@/components/shared/states";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { SocialIcon } from "@/components/shared/social-icon";
 import { optionalMobile } from "@/lib/phone";
@@ -28,16 +38,20 @@ import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { COUNTRY_NAMES, guessCountry, RegionProvider, type Country } from "@/lib/region";
 
-const STEPS = [
-  "Name your studio",
-  "Add your logo",
-  "Social accounts",
-  "Choose a plan",
-  "Google Drive",
-] as const;
+const STEPS: { label: string; icon: LucideIcon }[] = [
+  { label: "Name your studio", icon: Building2 },
+  { label: "Add your logo", icon: ImagePlus },
+  { label: "Social accounts", icon: Share2 },
+  { label: "Choose a plan", icon: CreditCard },
+  { label: "Google Drive", icon: HardDrive },
+];
 
-const nameSchema = z.object({ name: z.string().trim().min(2, "Use at least 2 characters").max(120) });
+const nameSchema = z.object({
+  name: z.string().trim().min(2, "Use at least 2 characters").max(120),
+  country: z.enum(["IN", "US"]),
+});
 
 export function Onboarding({ me }: { me: Me }) {
   const router = useRouter();
@@ -46,13 +60,21 @@ export function Onboarding({ me }: { me: Me }) {
   const [finishing, setFinishing] = useState(false);
   // Only once a studio exists (the last step); the endpoint needs one.
   const drive = useDriveStatus(step === 4);
-  const form = useForm<z.infer<typeof nameSchema>>({ resolver: zodResolver(nameSchema) });
+  const form = useForm<z.infer<typeof nameSchema>>({
+    resolver: zodResolver(nameSchema),
+    defaultValues: { name: "", country: "IN" },
+  });
+  // The browser's time zone is the best first guess; set after mount so server and browser agree.
+  useEffect(() => form.setValue("country", guessCountry()), [form]);
+  const [createdCountry, setCreatedCountry] = useState<Country | null>(null);
 
-  const createStudio = form.handleSubmit(async ({ name }) => {
+  const createStudio = form.handleSubmit(async ({ name, country }) => {
     setError(null);
     try {
-      await call(api.POST("/api/v1/studios", { body: { name } }));
+      await call(api.POST("/api/v1/studios", { body: { name, country } }));
+      setCreatedCountry(country);
       setStep(1);
+      router.refresh();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't create the studio.");
     }
@@ -72,124 +94,190 @@ export function Onboarding({ me }: { me: Me }) {
   }
 
   return (
-    <main id="main" className="bg-paper min-h-dvh px-4 py-10 sm:px-6 sm:py-16">
-      <div className={cn("mx-auto w-full space-y-8", step === 3 ? "max-w-4xl" : "max-w-xl")}>
-        <BrandLockup />
-        <StepIndicator step={step} />
+    <RegionProvider
+      country={me.active_studio?.country ?? createdCountry}
+      timeZone={me.active_studio?.timezone}
+    >
+      <main id="main" className="bg-paper min-h-dvh px-4 py-10 sm:px-6 sm:py-16">
+        <div className={cn("mx-auto w-full space-y-8", step === 3 ? "max-w-4xl" : "max-w-xl")}>
+          <BrandLockup />
+          <StepIndicator step={step} />
 
-        <div className="bg-surface border-line space-y-6 rounded-lg border p-6 sm:p-8">
-          {error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          ) : null}
+          <div className="bg-surface border-line shadow-card space-y-6 rounded-2xl border p-5 sm:p-8">
+            {error ? (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
 
-          {step === 0 ? (
-            <form onSubmit={createStudio} className="space-y-6" noValidate>
-              <StepHeading
-                title="What's your studio called?"
-                body="Clients see this name on galleries, quotes and invoices."
-              />
-              <Field label="Studio name" required htmlFor="name" error={form.formState.errors.name?.message}>
-                <Input
-                  id="name"
-                  autoFocus
-                  placeholder="e.g. Lens & Light Studio"
-                  className="h-10"
-                  aria-invalid={Boolean(form.formState.errors.name)}
-                  aria-describedby={form.formState.errors.name ? "name-error" : undefined}
-                  {...form.register("name")}
+            {step === 0 ? (
+              <form onSubmit={createStudio} className="space-y-6" noValidate>
+                <StepHeading
+                  step={0}
+                  title="What's your studio called?"
+                  body="Clients see this name on galleries, quotes and invoices."
                 />
-              </Field>
-              <div className="flex justify-end">
-                <Button type="submit" size="lg" disabled={form.formState.isSubmitting}>
-                  {form.formState.isSubmitting ? "Creating…" : "Continue"}
-                </Button>
+                <Field
+                  label="Studio name"
+                  required
+                  htmlFor="name"
+                  error={form.formState.errors.name?.message}
+                >
+                  <Input
+                    id="name"
+                    autoFocus
+                    placeholder="e.g. Lens & Light Studio"
+                    className="h-11 sm:h-10"
+                    aria-invalid={Boolean(form.formState.errors.name)}
+                    aria-describedby={form.formState.errors.name ? "name-error" : undefined}
+                    {...form.register("name")}
+                  />
+                </Field>
+                <Field
+                  label="Country"
+                  htmlFor="country"
+                  hint="Sets your currency, phone code and tax. You can change it in Settings until you record your first booking."
+                >
+                  <NativeSelect id="country" className="h-11 sm:h-10" {...form.register("country")}>
+                    {(Object.keys(COUNTRY_NAMES) as Country[]).map((c) => (
+                      <option key={c} value={c}>
+                        {COUNTRY_NAMES[c]}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <StepActions>
+                  <Button type="submit" size="lg" disabled={form.formState.isSubmitting}>
+                    {form.formState.isSubmitting ? "Creating…" : "Continue"}
+                  </Button>
+                </StepActions>
+              </form>
+            ) : null}
+
+            {step === 1 ? <LogoStep onNext={() => setStep(2)} /> : null}
+
+            {step === 2 ? <SocialStep onBack={() => setStep(1)} onNext={() => setStep(3)} /> : null}
+
+            {step === 3 ? <PlanStep me={me} onBack={() => setStep(2)} onNext={() => setStep(4)} /> : null}
+
+            {step === 4 ? (
+              <div className="space-y-6">
+                <StepHeading
+                  step={4}
+                  title="Your originals stay in your Drive"
+                  body="Full-size photos and RAW files are stored in your own Google Drive, in folders named after each wedding and function. You'll connect Drive before your first upload."
+                />
+                <StepActions onBack={() => setStep(3)}>
+                  {drive.data?.configured ? (
+                    <a
+                      href="/api/v1/media/drive/connect"
+                      className={cn(buttonVariants({ variant: "outline", size: "lg" }))}
+                    >
+                      Connect Google Drive now
+                    </a>
+                  ) : null}
+                  <Button size="lg" onClick={finish} disabled={finishing}>
+                    {finishing ? "Opening your studio…" : "Go to my studio"}
+                  </Button>
+                </StepActions>
               </div>
-            </form>
-          ) : null}
-
-          {step === 1 ? <LogoStep onNext={() => setStep(2)} /> : null}
-
-          {step === 2 ? <SocialStep onNext={() => setStep(3)} /> : null}
-
-          {step === 3 ? <PlanStep me={me} onNext={() => setStep(4)} /> : null}
-
-          {step === 4 ? (
-            <div className="space-y-6">
-              <StepHeading
-                title="Your originals stay in your Drive"
-                body="Full-size photos and RAW files are stored in your own Google Drive, in folders named after each wedding and function. You'll connect Drive before your first upload."
-              />
-              <div className="flex flex-wrap justify-end gap-2">
-                {drive.data?.configured ? (
-                  <a
-                    href="/api/v1/media/drive/connect"
-                    className={cn(buttonVariants({ variant: "outline", size: "lg" }))}
-                  >
-                    Connect Google Drive now
-                  </a>
-                ) : null}
-                <Button size="lg" onClick={finish} disabled={finishing}>
-                  {finishing ? "Opening your studio…" : "Go to my studio"}
-                </Button>
-              </div>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </div>
-      </div>
-    </main>
+      </main>
+    </RegionProvider>
   );
 }
 
-/** Five real steps in order, so they are numbered; finished steps show a tick. */
+/**
+ * Five real steps in order, so they are numbered; finished steps show a tick. Phones get a compact
+ * "Step 2 of 5" line with a progress bar, since five labels don't fit at 375px.
+ */
 function StepIndicator({ step }: { step: number }) {
   return (
-    <ol className="flex items-start" aria-label="Setup steps">
-      {STEPS.map((label, index) => {
-        const done = index < step;
-        const current = index === step;
-        return (
-          <li
-            key={label}
-            className="relative flex flex-1 flex-col items-center gap-2 text-center"
-            aria-current={current ? "step" : undefined}
-          >
-            {index > 0 ? (
-              <span
-                aria-hidden
-                className={cn(
-                  "absolute top-4 right-[calc(50%+1.25rem)] h-px w-[calc(100%-2.5rem)]",
-                  index <= step ? "bg-oxblood" : "bg-line-strong",
-                )}
-              />
-            ) : null}
-            <span
-              className={cn(
-                "relative flex size-8 items-center justify-center rounded-full border text-sm font-semibold",
-                current && "bg-oxblood border-oxblood text-white",
-                done && "border-oxblood bg-surface text-ink",
-                !current && !done && "border-line-strong bg-surface text-ink-muted",
-              )}
+    <>
+      <div className="space-y-2 sm:hidden">
+        <p className="text-ink-soft text-sm">
+          Step {step + 1} of {STEPS.length} ·{" "}
+          <span className="text-ink font-medium">{STEPS[step]?.label}</span>
+        </p>
+        <div className="bg-line h-1 overflow-hidden rounded-full" aria-hidden>
+          <div
+            className="bg-oxblood h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
+            style={{ width: `${((step + 1) / STEPS.length) * 100}%` }}
+          />
+        </div>
+      </div>
+      <ol className="hidden items-start sm:flex" aria-label="Setup steps">
+        {STEPS.map(({ label }, index) => {
+          const done = index < step;
+          const current = index === step;
+          return (
+            <li
+              key={label}
+              className="relative flex flex-1 flex-col items-center gap-2 text-center"
+              aria-current={current ? "step" : undefined}
             >
-              {done ? <Check className="size-4" aria-hidden /> : index + 1}
-              <span className="sr-only">{done ? ", done" : current ? ", current step" : ""}</span>
-            </span>
-            <span className={cn("text-caption px-1", current ? "text-ink font-medium" : "text-ink-soft")}>
-              {label}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
+              {index > 0 ? (
+                <span
+                  aria-hidden
+                  className={cn(
+                    "absolute top-4 right-[calc(50%+1.25rem)] h-px w-[calc(100%-2.5rem)]",
+                    index <= step ? "bg-oxblood" : "bg-line-strong",
+                  )}
+                />
+              ) : null}
+              <span
+                className={cn(
+                  "relative flex size-8 items-center justify-center rounded-full border text-sm font-semibold",
+                  current && "bg-oxblood border-oxblood text-paper",
+                  done && "border-oxblood bg-surface text-ink",
+                  !current && !done && "border-line-strong bg-surface text-ink-muted",
+                )}
+              >
+                {done ? <Check className="size-4" aria-hidden /> : index + 1}
+                <span className="sr-only">{done ? ", done" : current ? ", current step" : ""}</span>
+              </span>
+              <span className={cn("text-caption px-1", current ? "text-ink font-medium" : "text-ink-soft")}>
+                {label}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }
 
-function StepHeading({ title, body }: { title: string; body: string }) {
+/** The step's title with its icon tile (the tile hides on phones to save width). */
+function StepHeading({ step, title, body }: { step: number; title: string; body: string }) {
+  const Icon = STEPS[step]!.icon;
   return (
-    <div className="space-y-1">
-      <h1 className="text-ink text-title font-semibold text-balance">{title}</h1>
-      <p className="text-ink-soft text-sm">{body}</p>
+    <div className="flex items-start gap-4">
+      <span className="bg-champagne-subtle hidden size-12 shrink-0 items-center justify-center rounded-full sm:flex">
+        <Icon className="text-burgundy size-6" aria-hidden />
+      </span>
+      <div className="space-y-1">
+        <h1 className="text-ink text-title font-semibold text-balance">{title}</h1>
+        <p className="text-ink-soft text-sm">{body}</p>
+      </div>
+    </div>
+  );
+}
+
+/** The step's buttons: Back (ghost) on the left when there is a previous step, the rest on the right. */
+function StepActions({ onBack, children }: { onBack?: () => void; children: ReactNode }) {
+  return (
+    <div className="border-line flex flex-col-reverse gap-2 border-t pt-5 sm:flex-row sm:items-center">
+      {onBack ? (
+        <Button type="button" variant="ghost" size="lg" onClick={onBack} className="sm:mr-auto">
+          <ArrowLeft aria-hidden />
+          Back
+        </Button>
+      ) : null}
+      <div className="flex flex-col-reverse gap-2 sm:ml-auto sm:flex-row [&>*]:w-full sm:[&>*]:w-auto">
+        {children}
+      </div>
     </div>
   );
 }
@@ -202,15 +290,16 @@ function LogoStep({ onNext }: { onNext: () => void }) {
   return (
     <div className="space-y-6">
       <StepHeading
+        step={1}
         title="Add your logo"
         body="It appears on your galleries and documents. You can change it later."
       />
       <LogoUpload studio={studio.data} onUploaded={(s) => qc.setQueryData(keys.studio, s)} />
-      <div className="flex justify-end">
+      <StepActions>
         <Button size="lg" variant={studio.data.logo_url ? "default" : "outline"} onClick={onNext}>
           {studio.data.logo_url ? "Continue" : "Skip for now"}
         </Button>
-      </div>
+      </StepActions>
     </div>
   );
 }
@@ -232,7 +321,7 @@ const SOCIAL: { name: Exclude<keyof Social, "whatsapp">; label: string; placehol
 ];
 
 /** Optional: the studio's accounts, linked on quotations, invoices, galleries and guest pages. */
-function SocialStep({ onNext }: { onNext: () => void }) {
+function SocialStep({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const form = useForm<Social>({
@@ -255,6 +344,7 @@ function SocialStep({ onNext }: { onNext: () => void }) {
   return (
     <form onSubmit={save} className="space-y-6" noValidate>
       <StepHeading
+        step={2}
         title="Where can clients follow you?"
         body="Optional. Your accounts become clickable links on quotations, invoices, galleries and guest photo pages. You can change them later in Settings."
       />
@@ -303,20 +393,20 @@ function SocialStep({ onNext }: { onNext: () => void }) {
           </Field>
         ))}
       </div>
-      <div className="flex justify-end gap-2">
-        <Button type="button" size="lg" variant="ghost" onClick={onNext}>
+      <StepActions onBack={onBack}>
+        <Button type="button" size="lg" variant="outline" onClick={onNext}>
           Skip for now
         </Button>
         <Button type="submit" size="lg" disabled={form.formState.isSubmitting}>
           {form.formState.isSubmitting ? "Saving…" : "Continue"}
         </Button>
-      </div>
+      </StepActions>
     </form>
   );
 }
 
 /** The trial has already started; the owner picks what follows it (or decides later). */
-function PlanStep({ me, onNext }: { me: Me; onNext: () => void }) {
+function PlanStep({ me, onBack, onNext }: { me: Me; onBack: () => void; onNext: () => void }) {
   const sub = useSubscription();
   const [choosing, setChoosing] = useState<S["PlanOut"] | null>(null);
   if (sub.isError) return <ErrorState error={sub.error} onRetry={() => sub.refetch()} />;
@@ -327,6 +417,7 @@ function PlanStep({ me, onNext }: { me: Me; onNext: () => void }) {
   return (
     <div className="space-y-6">
       <StepHeading
+        step={3}
         title="Choose your plan"
         body={
           s.status === "trialing" && trialEnd
@@ -349,11 +440,11 @@ function PlanStep({ me, onNext }: { me: Me; onNext: () => void }) {
         </Alert>
       ) : null}
       <PlanCards sub={s} onChoose={setChoosing} className="md:grid-cols-3" />
-      <div className="flex flex-wrap justify-end gap-2">
+      <StepActions onBack={onBack}>
         <Button size="lg" onClick={onNext}>
           {next ? "Continue" : "Decide later"}
         </Button>
-      </div>
+      </StepActions>
       <ChoosePlanDialog
         plan={choosing}
         sub={s}

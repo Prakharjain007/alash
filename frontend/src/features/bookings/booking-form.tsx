@@ -33,6 +33,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/features/auth/me-context";
 import { METHOD_LABELS } from "@/features/billing/api";
 import { ClientDialog } from "@/features/clients/client-dialog";
+import { useLeads } from "@/features/crm/api";
 import { useClients, useCrew, useMembers, useRefreshBookings, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
@@ -42,6 +43,7 @@ import { PhoneInput } from "@/components/shared/phone-input";
 import { mobile, optionalMobile } from "@/lib/phone";
 import { ChoiceSelect } from "@/components/shared/choice-select";
 import { CONTACT_RELATIONS, WEDDING_FUNCTIONS } from "@/lib/choices";
+import { useRegion } from "@/lib/region";
 
 import { ClashList, PeoplePicker } from "./parts";
 
@@ -176,11 +178,15 @@ function useLiveClashes(functions: BookingValues["functions"]): S["Clash"][] {
 export function BookingForm({
   initialClientId,
   initialStage = "confirmed",
+  initialLeadId,
 }: {
   /** From "Turn into booking" on Leads, or "New booking" on a client. */
   initialClientId?: string;
   initialStage?: "confirmed" | "quoted";
+  /** From "Turn into booking" on Leads: the lead's event date and message fill the form. */
+  initialLeadId?: string;
 } = {}) {
+  const { symbol } = useRegion();
   const router = useRouter();
   const refresh = useRefreshBookings();
   const can = useCan();
@@ -211,6 +217,19 @@ export function BookingForm({
     },
   });
   const fns = useFieldArray({ control: form.control, name: "functions" });
+  const leads = useLeads(Boolean(initialLeadId));
+  const lead = leads.data?.find((l) => l.id === initialLeadId);
+  // Fill once from the lead, and only fields the studio hasn't typed in yet.
+  useEffect(() => {
+    if (!lead) return;
+    if (
+      lead.event_date &&
+      /^\d{4}-\d{2}-\d{2}$/.test(lead.event_date) &&
+      !form.getValues("functions.0.event_date")
+    )
+      form.setValue("functions.0.event_date", lead.event_date);
+    if (lead.message && !form.getValues("notes")) form.setValue("notes", `From the enquiry: ${lead.message}`);
+  }, [lead, form]);
   const contacts = useFieldArray({ control: form.control, name: "contacts" });
   const watchedFunctions = useWatch({ control: form.control, name: "functions" }) ?? [];
   const packages = usePackages();
@@ -463,10 +482,10 @@ export function BookingForm({
 
           <FormSection title="Money" description="The agreed total and any advance already received.">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Total (₹)" required htmlFor="total" error={errors.total?.message}>
+              <Field label={`Total (${symbol})`} required htmlFor="total" error={errors.total?.message}>
                 <Input id="total" inputMode="decimal" placeholder="e.g. 250000" {...form.register("total")} />
               </Field>
-              <Field label="Advance paid (₹)" htmlFor="advance" error={errors.advance?.message}>
+              <Field label={`Advance paid (${symbol})`} htmlFor="advance" error={errors.advance?.message}>
                 <Input
                   id="advance"
                   inputMode="decimal"

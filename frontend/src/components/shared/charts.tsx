@@ -11,6 +11,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { formatPaise } from "@/lib/format";
+import { currentRegion } from "@/lib/region";
 
 /**
  * Studio Slate charts. Colours come from tokens only: oxblood for the main series, champagne for the
@@ -18,19 +19,25 @@ import { formatPaise } from "@/lib/format";
  * text summary or table elsewhere on the page, so the chart is never the only way to read the data.
  */
 
-const MONTH = new Intl.DateTimeFormat("en-IN", { month: "short" });
+const MONTH = new Intl.DateTimeFormat("en-GB", { month: "short" }); // "Nov" in any region
 function monthLabel(ym: string): string {
   const [y, m] = ym.split("-").map(Number);
   return MONTH.format(new Date(y, m - 1, 1));
 }
 
-/** "₹2.5L" / "₹40K" for axis ticks; the tooltip shows the exact amount. */
+/** "₹2.5L" / "₹40K" (India) or "$2.5K" / "$1.2M" (US) for axis ticks; the tooltip shows the exact amount. */
 function shortRupees(paise: number): string {
+  const { symbol, country } = currentRegion();
   const r = paise / 100;
-  if (r >= 1e7) return `₹${(r / 1e7).toFixed(1).replace(/\.0$/, "")}Cr`;
-  if (r >= 1e5) return `₹${(r / 1e5).toFixed(1).replace(/\.0$/, "")}L`;
-  if (r >= 1e3) return `₹${Math.round(r / 1e3)}K`;
-  return `₹${Math.round(r)}`;
+  const one = (n: number) => n.toFixed(1).replace(/\.0$/, "");
+  if (country === "IN") {
+    if (r >= 1e7) return `${symbol}${one(r / 1e7)}Cr`;
+    if (r >= 1e5) return `${symbol}${one(r / 1e5)}L`;
+  } else {
+    if (r >= 1e6) return `${symbol}${one(r / 1e6)}M`;
+  }
+  if (r >= 1e3) return `${symbol}${Math.round(r / 1e3)}K`;
+  return `${symbol}${Math.round(r)}`;
 }
 
 const AXIS = { stroke: "var(--color-ink-muted)", fontSize: 12, tickLine: false, axisLine: false } as const;

@@ -14,6 +14,7 @@ from app.core.permissions import Capability
 from app.features.bookings.models import Order
 from app.features.faces.models import Guest, GuestMatch
 from app.features.gallery.models import Gallery, GalleryView, Pick, Selector
+from app.features.gallery.scoring import most_loved
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.models import Studio
 
@@ -23,6 +24,18 @@ class ViewerRow(BaseModel):
     kind: str
     who: str
     count: int
+
+
+class LovedPhoto(BaseModel):
+    """A photo the family and guests reacted to most (see gallery/scoring.py for the weights)."""
+
+    photo_id: uuid.UUID
+    filename: str
+    score: int
+    important: int
+    selected: int
+    comments: int
+    downloads: int
 
 
 class EventInsights(BaseModel):
@@ -37,6 +50,7 @@ class EventInsights(BaseModel):
     selectors_total: int
     picks: int
     recent: list[ViewerRow]
+    most_loved: list[LovedPhoto] = []
 
 
 async def guest_page_studio(db: AsyncSession, guest_code: str) -> tuple[str, Studio]:
@@ -135,6 +149,7 @@ async def insights(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) ->
         selectors_submitted=sum(1 for s in selectors if s.submitted_at),
         selectors_total=len(selectors),
         picks=int(picks or 0),
+        most_loved=[LovedPhoto.model_validate(r) for r in await most_loved(db, gallery.id)],
         recent=[
             ViewerRow(
                 when=v.created_at,

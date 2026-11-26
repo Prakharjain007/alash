@@ -28,6 +28,7 @@ router = APIRouter(tags=["images"], include_in_schema=False)
 
 URL_TTL = 2 * 86_400
 SCREEN_EDGE = 1280  # full view on phones: sharp at 3x on a 390 px-wide screen
+SOCIAL_EDGE = 1080  # "social" downloads: Instagram's and WhatsApp's own size
 
 
 def _expiry() -> int:

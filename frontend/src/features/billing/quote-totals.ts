@@ -39,13 +39,15 @@ export function quoteTotals({
   taxMode,
 }: QuoteTotalsInput): QuoteTotalsResult {
   const net = packagePaise - discountPaise + addOnsPaise;
-  if (taxMode === "none" || gstRate === 0)
+  const bp = Math.round(gstRate * 100); // basis points, so 8.25% stays exact (backend gst.py)
+  const half = (n: number, d: number) => Math.floor((2 * n + d) / (2 * d)); // round half up
+  if (taxMode === "none" || bp === 0)
     return { netPaise: net, taxablePaise: net, gstPaise: 0, totalPaise: net };
   if (taxMode === "exclusive") {
-    const gst = Math.floor((2 * net * gstRate + 100) / 200); // round half up
+    const gst = half(net * bp, 10_000);
     return { netPaise: net, taxablePaise: net, gstPaise: gst, totalPaise: net + gst };
   }
-  const taxable = Math.floor((2 * net * 100 + (100 + gstRate)) / (2 * (100 + gstRate)));
+  const taxable = half(net * 10_000, 10_000 + bp);
   return { netPaise: net, taxablePaise: taxable, gstPaise: net - taxable, totalPaise: net };
 }
 

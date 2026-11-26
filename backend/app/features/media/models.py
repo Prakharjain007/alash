@@ -4,6 +4,7 @@ from enum import StrEnum
 
 from sqlalchemy import (
     BigInteger,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -94,6 +95,8 @@ class Photo(UUIDPrimaryKey, Timestamps, Base):
     width: Mapped[int | None] = mapped_column(Integer)
     height: Mapped[int | None] = mapped_column(Integer)
     taken_at: Mapped[datetime | None]
+    # 0..1, from the display copy's fine detail; None for photos processed before it existed.
+    sharpness: Mapped[float | None] = mapped_column(Float)
     position: Mapped[int] = mapped_column(Integer, default=0)
     drive_status: Mapped[DriveSync] = mapped_column(String(14), default=DriveSync.PENDING)
     drive_file_id: Mapped[str | None] = mapped_column(String(128))

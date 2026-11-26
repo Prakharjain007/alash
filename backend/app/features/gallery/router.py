@@ -34,6 +34,12 @@ def _file(name: str, data: bytes, media_type: str) -> Response:
 # --- studio --------------------------------------------------------------------------------
 
 
+@router.get("/stalled", response_model=list[schemas.StalledSelection])
+async def stalled(studio: CurrentStudio, db: DbSession) -> list[schemas.StalledSelection]:
+    """Selectors with an open selection and no new pick for 7 days."""
+    return await service.stalled_selections(db, studio)
+
+
 @router.get("/orders/{order_id}", response_model=schemas.GalleryOut)
 async def get_gallery(order_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> schemas.GalleryOut:
     return await service.get_gallery(db, studio, order_id)
@@ -147,6 +153,24 @@ async def submit(code: str, request: Request, db: DbSession) -> schemas.Me:
     return await public.submit(db, code, request)
 
 
+@public_router.get("/{code}/family", response_model=list[schemas.FamilyMember])
+async def family(code: str, request: Request, db: DbSession) -> list[schemas.FamilyMember]:
+    """Family selectors the couple invited, with their links (the couple's link only)."""
+    return await public.family(db, code, request)
+
+
+@public_router.post(
+    "/{code}/family",
+    response_model=list[schemas.FamilyMember],
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit.ceiling_by_ip("gallery-family", limit=30, window_seconds=3600))],
+)
+async def add_family(
+    code: str, body: schemas.FamilyIn, request: Request, db: DbSession
+) -> list[schemas.FamilyMember]:
+    return await public.add_family(db, code, request, body)
+
+
 @public_router.get(
     "/{code}/photos/{photo_id}/download",
     response_model=schemas.DownloadOut,
@@ -157,7 +181,7 @@ async def download(
     photo_id: uuid.UUID,
     request: Request,
     db: DbSession,
-    size: Literal["web", "original"] = "web",
+    size: Literal["social", "web", "original"] = "web",
 ) -> Response | schemas.DownloadOut:
     result = await public.download(db, code, request, photo_id, size)
     if isinstance(result, tuple):

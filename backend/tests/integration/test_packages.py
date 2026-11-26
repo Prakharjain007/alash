@@ -16,6 +16,16 @@ GOLD = {
 
 async def test_package_fills_booking_quotation(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
+    # a new studio starts with editable examples, priced at zero for the studio to set
+    starters = (await owner.get("/api/v1/packages")).json()
+    assert [p["name"] for p in starters] == [
+        "Wedding: full coverage",
+        "Wedding: photos only",
+        "Pre-wedding shoot",
+    ]
+    assert all(p["price_paise"] == 0 and p["services"] for p in starters)
+    for p in starters:
+        assert (await owner.delete(f"/api/v1/packages/{p['id']}")).status_code == 204
     made = await owner.post("/api/v1/packages", json=GOLD)
     assert made.status_code == 201, made.text
     package = made.json()

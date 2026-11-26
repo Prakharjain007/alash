@@ -157,6 +157,16 @@ async def test_placeholder_prices_are_flagged_and_never_sold_in_production(
     assert service.plan_out(plan).on_sale is True
 
 
+async def test_public_catalogue_needs_no_sign_in(make_client: ClientFactory) -> None:
+    anon = await make_client()
+    res = await anon.get("/api/v1/plans")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["trial_days"] == get_settings().trial_days
+    assert body["plans"] and {"code", "price_paise", "on_sale"} <= body["plans"][0].keys()
+    assert "razorpay_key_id" not in body
+
+
 async def test_trial_checkout_defers_the_first_charge_then_renews(
     make_client: ClientFactory, rzp: FakeRazorpay
 ) -> None:

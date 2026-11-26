@@ -16,6 +16,8 @@ import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import { PhoneInput } from "@/components/shared/phone-input";
+import { isMobile, toE164 } from "@/lib/phone";
+import { RegionProvider, useRegion } from "@/lib/region";
 
 import {
   CLIENT_CARD,
@@ -118,6 +120,7 @@ function Shell({ event, step, children }: { event?: Event; step?: number; childr
 }
 
 function SignIn({ code, event }: { code: string; event: Event }) {
+  const region = useRegion();
   const qc = useQueryClient();
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
@@ -134,7 +137,7 @@ function SignIn({ code, event }: { code: string; event: Event }) {
       await call(
         api.POST("/api/v1/guest/{guest_code}/otp", {
           params: { path: { guest_code: code } },
-          body: { phone },
+          body: { phone: toE164(phone, region) },
         }),
       );
       setSent(true);
@@ -156,7 +159,7 @@ function SignIn({ code, event }: { code: string; event: Event }) {
       await call(
         api.POST("/api/v1/guest/{guest_code}/verify", {
           params: { path: { guest_code: code } },
-          body: { phone, code: otp, name: name || null },
+          body: { phone: toE164(phone, region), code: otp, name: name || null },
         }),
       );
       await qc.invalidateQueries({ queryKey: ["guest", code] });
@@ -241,11 +244,7 @@ function SignIn({ code, event }: { code: string; event: Event }) {
               {error}
             </p>
           ) : null}
-          <Button
-            type="submit"
-            className="h-12 w-full text-base"
-            disabled={busy || !/^[6-9]\d{9}$/.test(phone)}
-          >
+          <Button type="submit" className="h-12 w-full text-base" disabled={busy || !isMobile(phone, region)}>
             {busy ? "Sending…" : "Send code on WhatsApp"}
           </Button>
           {event.google_enabled ? (
@@ -887,8 +886,10 @@ export function GuestApp({ code }: { code: string }) {
     body = <Results code={code} event={e} onRetake={() => setRetake(true)} />;
   }
   return (
-    <Shell event={e} step={step}>
-      {body}
-    </Shell>
+    <RegionProvider country={e.studio_country}>
+      <Shell event={e} step={step}>
+        {body}
+      </Shell>
+    </RegionProvider>
   );
 }

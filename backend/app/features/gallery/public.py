@@ -5,6 +5,7 @@ Access is a signed, HttpOnly cookie per gallery: `g_<code>` = {gallery, kind, se
 Selectors (the couple, family) pick; viewers only look; guests (S5) see their own photos.
 """
 
+import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -26,8 +27,9 @@ from app.core.errors import (
 )
 from app.features.bookings.models import EventFunction
 from app.features.gallery import schemas
-from app.features.gallery.images import SCREEN_EDGE, image_url
+from app.features.gallery.images import SCREEN_EDGE, SOCIAL_EDGE, image_url
 from app.features.gallery.models import Gallery, GalleryView, Mark, Pick, Selector, Visibility
+from app.features.gallery.scoring import best_first, sharp_first
 from app.features.media.models import Folder, Photo, PhotoStatus
 from app.features.notifications.service import notify
 from app.features.studios.links import social_links
@@ -228,7 +230,9 @@ async def gallery_meta(
         access.kind, access.selector = None, None
     g, studio = access.gallery, access.studio
     has_access = access.kind is not None
+    expired = g.expires_at < _now()
     folders: list[schemas.PublicFolder] = []
+    highlights: list[schemas.Highlight] = []
     me = None
     if has_access:
         visible = await visible_photo_ids(db, access)
@@ -246,9 +250,15 @@ async def gallery_meta(
         )
         if visible is not None:
             query = query.where(Photo.id.in_(visible or {uuid.uuid4()}))
-        folders = [
-            schemas.PublicFolder(id=fid, name=name, photo_count=n) for fid, name, n in await db.execute(query)
-        ]
+        # An expired gallery shows no photos (folders, highlights, cover), even to a visitor who
+        # opened it before; photo pages and downloads already refuse expired galleries.
+        if not expired:
+            folders = [
+                schemas.PublicFolder(id=fid, name=name, photo_count=n)
+                for fid, name, n in await db.execute(query)
+            ]
+        if g.best_first and not expired:
+            highlights = await _highlights(db, access, visible)
         sel = access.selector
         me = schemas.Me(
             kind=access.kind or "viewer",
@@ -261,7 +271,7 @@ async def gallery_meta(
             color=sel.color if sel else None,
         )
     cover_key = None
-    if g.cover_photo_id:
+    if g.cover_photo_id and not expired:
         cover_key = await db.scalar(select(Photo.display_key).where(Photo.id == g.cover_photo_id))
     logo = get_storage().presign_download(studio.logo_key, 3600) if studio.logo_key else None
     can_download = bool(
@@ -275,13 +285,14 @@ async def gallery_meta(
         code=g.code,
         title=g.title,
         studio_name=studio.name,
+        studio_country=studio.country,
         studio_logo_url=logo,
         brand_color=studio.brand_color,
         theme=g.theme,
         access_mode=g.access_mode,
         has_access=has_access,
         cover_url=image_url(cover_key, watermark=_watermark(access)),
-        expired=g.expires_at < _now(),
+        expired=expired,
         face_only=g.visibility == Visibility.FACE_ONLY,
         selection_open=selection_open(g, access.selector),
         selection_deadline=g.selection_deadline,
@@ -292,7 +303,40 @@ async def gallery_meta(
         studio_links=social_links(studio),
         me=me,
         folders=folders,
+        highlights=highlights,
     )
+
+
+HIGHLIGHTS = 8
+
+
+async def _highlights(
+    db: AsyncSession, access: Access, visible: set[uuid.UUID] | None
+) -> list[schemas.Highlight]:
+    """The top photos by the best-first order, from folders the visitor can see."""
+    g = access.gallery
+    query = (
+        select(Photo)
+        .join(Folder, Folder.id == Photo.folder_id)
+        .where(
+            Photo.order_id == g.order_id,
+            Photo.status == PhotoStatus.READY,
+            Photo.display_key.is_not(None),
+            Folder.hidden.is_(False),
+        )
+    )
+    if visible is not None:
+        query = query.where(Photo.id.in_(visible or {uuid.uuid4()}))
+    wm = _watermark(access)
+    return [
+        schemas.Highlight(
+            id=p.id,
+            folder_id=p.folder_id,
+            thumb_url=image_url(p.thumb_key, watermark=wm),
+            screen_url=image_url(p.display_key, watermark=wm, width=SCREEN_EDGE),
+        )
+        for p in await db.scalars(best_first(query, g.id).limit(HIGHLIGHTS))
+    ]
 
 
 def _require_access(access: Access) -> None:
@@ -338,9 +382,8 @@ async def photos(
             Pick.mark == mark
         )
     total = await db.scalar(select(func.count()).select_from(query.subquery()))
-    rows = list(
-        await db.scalars(query.order_by(Photo.position, Photo.created_at).limit(limit).offset(offset))
-    )
+    ordered = sharp_first(query) if g.best_first else query.order_by(Photo.position, Photo.created_at)
+    rows = list(await db.scalars(ordered.limit(limit).offset(offset)))
     ids = [p.id for p in rows]
     mine: dict[uuid.UUID, Pick] = {}
     others: dict[uuid.UUID, list[schemas.OtherMark]] = {}
@@ -467,6 +510,74 @@ async def submit(db: AsyncSession, code: str, request: Request) -> schemas.Me:
     )
 
 
+# Marker colours for family members the couple adds; the studio can change them later.
+FAMILY_COLORS = ("#7a3b52", "#2f5d62", "#8a5d00", "#4b4f8f", "#6b4e2e", "#3d5a2f")
+MAX_SELECTORS = 20  # same cap as the studio's own selector list
+
+
+async def _primary(db: AsyncSession, code: str, request: Request) -> Access:
+    access = await load(db, code, request)
+    _require_access(access)
+    if not (access.selector and access.selector.is_primary):
+        raise ForbiddenError("Only the couple's link can invite family.", code="not_primary")
+    return access
+
+
+async def family(db: AsyncSession, code: str, request: Request) -> list[schemas.FamilyMember]:
+    """Family members picking alongside the couple, with their personal links (couple only)."""
+    from app.features.gallery.service import selector_link
+
+    access = await _primary(db, code, request)
+    rows = await db.scalars(
+        select(Selector)
+        .where(Selector.gallery_id == access.gallery.id, Selector.is_primary.is_(False))
+        .order_by(Selector.created_at)
+    )
+    return [
+        schemas.FamilyMember(
+            id=s.id,
+            name=s.name,
+            link=selector_link(access.gallery, s),
+            picked=await _picked(db, s),
+            submitted=s.submitted_at is not None,
+        )
+        for s in rows
+    ]
+
+
+async def add_family(
+    db: AsyncSession, code: str, request: Request, data: schemas.FamilyIn
+) -> list[schemas.FamilyMember]:
+    """The couple adds a parent or sibling as a selector; the studio is told and keeps control."""
+    access = await _primary(db, code, request)
+    g = access.gallery
+    if not selection_open(g, access.selector):
+        raise ConflictError("Selection is closed for this gallery.", code="selection_closed")
+    existing = list(await db.scalars(select(Selector.color).where(Selector.gallery_id == g.id)))
+    if len(existing) >= MAX_SELECTORS:
+        raise ConflictError("A gallery can have up to 20 selectors.", code="too_many_selectors")
+    color = next((c for c in FAMILY_COLORS if c not in existing), FAMILY_COLORS[len(existing) % 6])
+    db.add(
+        Selector(
+            gallery_id=g.id,
+            name=data.name,
+            phone=data.phone,
+            token=secrets.token_urlsafe(24),
+            color=color,
+        )
+    )
+    notify(
+        db,
+        g.studio_id,
+        "selector_added",
+        f"{access.selector.name if access.selector else 'The couple'} added {data.name} as a selector",
+        g.title,
+        f"/bookings/{g.order_id}",
+    )
+    await db.commit()
+    return await family(db, code, request)
+
+
 def _can_download(access: Access) -> bool:
     g = access.gallery
     return (access.kind == "selector" and g.client_downloads) or (
@@ -479,7 +590,7 @@ async def download(
     code: str,
     request: Request,
     photo_id: uuid.UUID,
-    size: Literal["web", "original"],
+    size: Literal["social", "web", "original"],
 ) -> schemas.DownloadOut | tuple[str, bytes, str]:
     access = await load(db, code, request)
     _require_access(access)
@@ -515,8 +626,10 @@ async def download(
             data = await download_original(db, photo)  # from the account that holds it
             if data is not None:
                 return photo.original_filename, data, photo.content_type
+    # "social": 1080 px, enough for Instagram and WhatsApp; "web": the 2048 px display copy.
     name = photo.original_filename.rsplit(".", 1)[0] + ".webp"
-    url = image_url(photo.display_key, watermark=_watermark(access), download=name)
+    width = SOCIAL_EDGE if size == "social" else None
+    url = image_url(photo.display_key, watermark=_watermark(access), download=name, width=width)
     assert url
     return schemas.DownloadOut(url=url)
 

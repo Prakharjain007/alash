@@ -623,3 +623,47 @@ async def test_folder_summary_counts_photos_without_listing_them(make_client: Cl
     assert [p["filename"] for p in summary["failed_photos"]] == ["blue.jpg"]
     stranger = await owner_with_studio(make_client, email="other@example.com")
     assert (await stranger.get(f"/api/v1/media/folders/{folder_id}/summary")).status_code == 404
+
+
+async def test_staff_uploads_lock_once_the_couple_submits(make_client: ClientFactory) -> None:
+    from urllib.parse import parse_qs, urlparse
+
+    owner = await owner_with_studio(make_client)
+    photographer, membership_id = await add_member(owner, make_client, "p@example.com", "photographer", "P")
+    payload = booking_payload(await create_client_record(owner))
+    payload["functions"][0]["staff_ids"] = [membership_id]
+    booking = (await owner.post("/api/v1/bookings", json=payload)).json()
+    folder = (await photographer.get(f"/api/v1/media/orders/{booking['id']}/folders")).json()[0]
+    # an upload the photographer started before the couple submitted can still finish
+    ticket = await start(photographer, folder["id"], jpeg(), "IMG_LATE.jpg")
+    gallery = (
+        await owner.patch(
+            f"/api/v1/galleries/orders/{booking['id']}", json={"pin": "246813", "published": True}
+        )
+    ).json()
+    couple = await make_client()
+    token = parse_qs(urlparse(gallery["selectors"][0]["link"]).query)["s"][0]
+    code = gallery["code"]
+    await couple.post(f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": token})
+    assert (await couple.post(f"/api/v1/g/{code}/submit")).status_code == 200
+
+    blocked = await photographer.post(
+        f"/api/v1/media/folders/{folder['id']}/uploads",
+        json={"files": [{"filename": "IMG_2.jpg", "size_bytes": 10, "content_type": "image/jpeg"}]},
+    )
+    assert blocked.status_code == 409 and blocked.json()["error"]["code"] == "uploads_locked"
+    data = jpeg()
+    await put_parts(photographer, data, ticket["part_size"], ticket["parts"])
+    late = await photographer.post(
+        f"/api/v1/media/photos/{ticket['photo_id']}/complete", json={"upload_token": ticket["upload_token"]}
+    )
+    assert late.status_code == 200
+    # the owner can still upload; reopening the selection lets the team add photos again
+    assert (await upload(owner, folder["id"], jpeg(color="blue"), "IMG_OWNER.jpg"))["status"] == "ready"
+    couple_sel = gallery["selectors"][0]
+    await owner.put(
+        f"/api/v1/galleries/orders/{booking['id']}/selectors/{couple_sel['id']}",
+        params={"reopen": True},
+        json={"name": couple_sel["name"], "phone": couple_sel["phone"]},
+    )
+    assert (await upload(photographer, folder["id"], jpeg(color="green"), "IMG_3.jpg"))["status"] == "ready"

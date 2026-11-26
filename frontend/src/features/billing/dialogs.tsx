@@ -32,6 +32,7 @@ import { ApiError, call } from "@/lib/api/errors";
 import { formatPaise, paiseToRupeesInput, rupeesToPaise, toIsoDate } from "@/lib/format";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { optionalMobile, toLocalMobile } from "@/lib/phone";
+import { useRegion } from "@/lib/region";
 
 import {
   billingKeys,
@@ -73,6 +74,7 @@ const paymentSchema = z.object({
 type PaymentContext = { clientId?: string; orderId?: string; invoiceId?: string; suggestedPaise?: number };
 
 function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContext }) {
+  const { symbol } = useRegion();
   const record = useRecordPayment();
   const needsClient = !context.clientId && !context.orderId && !context.invoiceId;
   const clients = useClients("", 0, 100);
@@ -228,7 +230,7 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
           </Field>
         ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Amount (₹)" required htmlFor="pay-amount" error={errors.amount?.message}>
+          <Field label={`Amount (${symbol})`} required htmlFor="pay-amount" error={errors.amount?.message}>
             <Input id="pay-amount" inputMode="decimal" {...form.register("amount")} />
           </Field>
           <Field label="Received on" required htmlFor="pay-date" error={errors.paid_on?.message}>
@@ -310,6 +312,7 @@ function ExpenseForm({
   expense,
   orderId,
 }: Props & { expense?: S["ExpenseOut"]; orderId?: string }) {
+  const { symbol } = useRegion();
   const refresh = useRefreshBilling();
   const crew = useCrew(true);
   const members = useMembers();
@@ -388,7 +391,7 @@ function ExpenseForm({
               ))}
             </NativeSelect>
           </Field>
-          <Field label="Amount (₹)" required htmlFor="exp-amount" error={errors.amount?.message}>
+          <Field label={`Amount (${symbol})`} required htmlFor="exp-amount" error={errors.amount?.message}>
             <Input id="exp-amount" inputMode="decimal" {...form.register("amount")} />
           </Field>
         </div>
@@ -491,6 +494,7 @@ function QuotationForm({
   clientId,
   orderId,
 }: Props & { quotation?: S["QuotationOut"]; clientId?: string; orderId?: string }) {
+  const { symbol } = useRegion();
   const refresh = useRefreshBilling();
   const clients = useClients("", 0, 100);
   const [file, setFile] = useState<File | null>(null);
@@ -590,7 +594,7 @@ function QuotationForm({
         />
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
-            label="Quoted amount (₹, optional)"
+            label={`Quoted amount (${symbol}, optional)`}
             htmlFor="q-amount"
             error={form.formState.errors.amount?.message}
           >
@@ -650,13 +654,17 @@ const profileSchema = z.object({
   next_receipt_number: z.coerce.number().int().min(1),
   is_default: z.boolean(),
   default_tax_mode: z.enum(["exclusive", "inclusive", "none"]),
+  // India: a GST slab from the list. US pilot: any rate up to 30% with 2 decimals (the server checks).
   default_gst_rate: z.coerce
     .number()
-    .pipe(z.union([z.literal(0), z.literal(5), z.literal(12), z.literal(18), z.literal(28)])),
+    .min(0, "Can't be negative")
+    .max(30, "At most 30%")
+    .refine((r) => Math.round(r * 100) === r * 100, "Use at most 2 decimals"),
 });
 type ProfileValues = z.input<typeof profileSchema>;
 
 function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOut"] }) {
+  const { gst } = useRegion();
   const qc = useQueryClient();
   const router = useRouter();
   const states = useStates();
@@ -679,7 +687,7 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
       next_receipt_number: profile?.next_receipt_number ?? 1,
       is_default: profile?.is_default ?? false,
       default_tax_mode: profile?.default_tax_mode ?? "none",
-      default_gst_rate: profile?.default_gst_rate ?? 18,
+      default_gst_rate: profile?.default_gst_rate ?? (gst ? 18 : 0),
     },
   });
   const draft = useFormDraft(`profile:${profile?.id ?? "new"}`, form);
@@ -697,7 +705,7 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
       bank_details: v.bank_details.trim() || null,
       quote_payment_terms: v.quote_payment_terms.trim() || null,
       quote_terms: v.quote_terms.trim() || null,
-      default_gst_rate: v.default_gst_rate as S["ProfileIn"]["default_gst_rate"],
+      default_gst_rate: v.default_gst_rate,
       // A new letterhead left on the default lets the server choose: GST with a GSTIN, else none.
       default_tax_mode: profile || form.formState.dirtyFields.default_tax_mode ? v.default_tax_mode : null,
     };
@@ -726,7 +734,9 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
       <DialogHeader>
         <DialogTitle>{profile ? `Edit ${profile.name}` : "Add letterhead"}</DialogTitle>
         <DialogDescription>
-          The business name, GST details and numbering printed on invoices and receipts.
+          {gst
+            ? "The business name, GST details and numbering printed on invoices and receipts."
+            : "The business name, tax and numbering printed on invoices and receipts."}
         </DialogDescription>
       </DialogHeader>
       <form id="profile-form" noValidate className="space-y-4" onSubmit={onSubmit}>
@@ -738,21 +748,23 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
         <Field label="Business name" required htmlFor="pf-name" error={errors.name?.message}>
           <Input id="pf-name" {...form.register("name")} />
         </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="State" required htmlFor="pf-state">
-            <NativeSelect id="pf-state" {...form.register("state_code")}>
-              <option value="">Choose a state</option>
-              {(states.data ?? []).map((s) => (
-                <option key={s.code} value={s.code}>
-                  {s.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-          <Field label="GSTIN (optional)" htmlFor="pf-gstin" error={errors.gstin?.message}>
-            <Input id="pf-gstin" className="uppercase" {...form.register("gstin")} />
-          </Field>
-        </div>
+        {gst ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="State" required htmlFor="pf-state">
+              <NativeSelect id="pf-state" {...form.register("state_code")}>
+                <option value="">Choose a state</option>
+                {(states.data ?? []).map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field label="GSTIN (optional)" htmlFor="pf-gstin" error={errors.gstin?.message}>
+              <Input id="pf-gstin" className="uppercase" {...form.register("gstin")} />
+            </Field>
+          </div>
+        ) : null}
         <Field label="Address" htmlFor="pf-address">
           <Input id="pf-address" {...form.register("address")} />
         </Field>
@@ -764,7 +776,10 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
             <Input id="pf-email" type="email" {...form.register("email")} />
           </Field>
         </div>
-        <Field label="Bank or UPI details printed on invoices" htmlFor="pf-bank">
+        <Field
+          label={gst ? "Bank or UPI details printed on invoices" : "Payment details printed on invoices"}
+          htmlFor="pf-bank"
+        >
           <Input id="pf-bank" {...form.register("bank_details")} />
         </Field>
         <Field
@@ -785,28 +800,54 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
-            label="GST on automatic invoices"
+            label={gst ? "GST on automatic invoices" : "Sales tax on automatic invoices"}
             htmlFor="pf-default-tax"
-            hint="Used when a booking has no itemised quotation."
+            hint={
+              gst
+                ? "Used when a booking has no itemised quotation."
+                : "Used when a booking has no itemised quotation, and to start new invoices and quotations."
+            }
           >
             <NativeSelect id="pf-default-tax" {...form.register("default_tax_mode")}>
-              <option value="exclusive">Add GST to the booking total</option>
-              <option value="inclusive">Booking total includes GST</option>
-              <option value="none">No GST</option>
+              <option value="exclusive">
+                {gst ? "Add GST to the booking total" : "Add tax to the booking total"}
+              </option>
+              <option value="inclusive">
+                {gst ? "Booking total includes GST" : "Booking total includes tax"}
+              </option>
+              <option value="none">{gst ? "No GST" : "No tax"}</option>
             </NativeSelect>
           </Field>
-          <Field label="GST rate" htmlFor="pf-default-rate">
-            <NativeSelect
-              id="pf-default-rate"
-              disabled={defaultTaxMode === "none"}
-              {...form.register("default_gst_rate")}
-            >
-              {[0, 5, 12, 18, 28].map((r) => (
-                <option key={r} value={r}>
-                  {r}%
-                </option>
-              ))}
-            </NativeSelect>
+          <Field
+            label={gst ? "GST rate" : "Tax rate (%)"}
+            htmlFor="pf-default-rate"
+            error={errors.default_gst_rate?.message}
+          >
+            {gst ? (
+              <NativeSelect
+                id="pf-default-rate"
+                disabled={defaultTaxMode === "none"}
+                {...form.register("default_gst_rate")}
+              >
+                {[0, 5, 12, 18, 28].map((r) => (
+                  <option key={r} value={r}>
+                    {r}%
+                  </option>
+                ))}
+              </NativeSelect>
+            ) : (
+              <Input
+                id="pf-default-rate"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={30}
+                step={0.01}
+                className="tabular-nums"
+                disabled={defaultTaxMode === "none"}
+                {...form.register("default_gst_rate")}
+              />
+            )}
           </Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-4">

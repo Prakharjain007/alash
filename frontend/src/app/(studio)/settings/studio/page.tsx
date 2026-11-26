@@ -1,6 +1,6 @@
 "use client";
 
-import { AtSign, Building2, Image, Plus, X } from "lucide-react";
+import { AtSign, Building2, Globe, Image, Plus, QrCode, X } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -16,7 +16,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { SocialIcon } from "@/components/shared/social-icon";
+import { StudioQrCard } from "@/features/gallery/studio-qr-card";
 import { LogoUpload } from "@/features/studio/logo-upload";
+import { RegionSettings } from "@/features/studio/region-settings";
 import { keys, useStudio, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
@@ -37,6 +39,7 @@ const schema = z.object({
   youtube: url,
   whatsapp: optionalMobile,
   lead_whatsapp_alerts: z.boolean(),
+  team_tools: z.boolean(),
   other_links: z
     .array(
       z.object({
@@ -48,7 +51,7 @@ const schema = z.object({
 });
 type Values = z.infer<typeof schema>;
 type FieldDef = {
-  name: Exclude<keyof Values, "other_links" | "lead_whatsapp_alerts">;
+  name: Exclude<keyof Values, "other_links" | "lead_whatsapp_alerts" | "team_tools">;
   icon?: "whatsapp" | "instagram" | "facebook" | "youtube" | "website";
   label: string;
   type?: string;
@@ -99,7 +102,7 @@ export default function StudioSettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const form = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { other_links: [], lead_whatsapp_alerts: false },
+    defaultValues: { other_links: [], lead_whatsapp_alerts: false, team_tools: true },
   });
   const others = useFieldArray({ control: form.control, name: "other_links" });
   const whatsapp = useWatch({ control: form.control, name: "whatsapp" }) ?? "";
@@ -120,6 +123,7 @@ export default function StudioSettingsPage() {
       youtube: s.youtube ?? "",
       whatsapp: toLocalMobile(s.whatsapp),
       lead_whatsapp_alerts: s.lead_whatsapp_alerts,
+      team_tools: !s.solo_mode,
       other_links: s.other_links ?? [],
     });
   }, [studio.data, form]);
@@ -143,6 +147,7 @@ export default function StudioSettingsPage() {
             youtube: blank(v.youtube),
             whatsapp: blank(v.whatsapp),
             lead_whatsapp_alerts: v.lead_whatsapp_alerts,
+            solo_mode: !v.team_tools,
             other_links: v.other_links,
           },
         }),
@@ -216,6 +221,24 @@ export default function StudioSettingsPage() {
         </Panel>
       </Section>
 
+      <Section
+        icon={Globe}
+        id="region"
+        title="Region"
+        description="Where your studio works: it sets the currency, phone code, tax and time zone."
+      >
+        <RegionSettings key={`${studio.data.country}:${studio.data.timezone}`} studio={studio.data} />
+      </Section>
+
+      <Section
+        icon={QrCode}
+        id="studio-qr"
+        title="Studio QR"
+        description="One printed code that lists the events you choose, so guests can find their photos."
+      >
+        <StudioQrCard />
+      </Section>
+
       <form onSubmit={onSubmit} noValidate className="space-y-8">
         <Section
           icon={Building2}
@@ -242,6 +265,26 @@ export default function StudioSettingsPage() {
                 <Input id="brand_color" type="color" className="w-20 p-1" {...form.register("brand_color")} />
               </Field>
             </div>
+            <label className="border-line flex items-start gap-3 border-t pt-4">
+              <Controller
+                control={form.control}
+                name="team_tools"
+                render={({ field }) => (
+                  <Checkbox
+                    className="mt-0.5"
+                    checked={field.value}
+                    onCheckedChange={(v) => field.onChange(Boolean(v))}
+                  />
+                )}
+              />
+              <span className="space-y-1">
+                <span className="text-ink block text-sm font-medium">Show team and crew tools</span>
+                <span className="text-ink-soft block text-sm">
+                  Turn on when you work with second shooters, editors or freelance crew. Working alone? Leave
+                  it off to keep the menu short. It turns on by itself when someone joins your studio.
+                </span>
+              </span>
+            </label>
           </Panel>
         </Section>
 

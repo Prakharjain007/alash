@@ -2,7 +2,15 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, EmailStr, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.features.auth.schemas import Phone
 from app.features.billing import gst
@@ -21,6 +29,17 @@ Text300 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300
 Text500 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 StateCode = Annotated[str, StringConstraints(pattern=r"^\d{2}$")]
 Prefix = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9/\-_.]{0,20}$")]
+
+
+def _two_decimals(value: float) -> float:
+    if round(value, 2) != value:
+        raise ValueError("Use at most 2 decimal places for the tax rate")
+    return value
+
+
+# Percent. India allows only the GST slabs (0/5/12/18/28), checked in the service by the studio's
+# country; elsewhere any rate up to 30% with 2 decimals (e.g. 8.25).
+TaxRate = Annotated[float, Field(ge=0, le=30), AfterValidator(_two_decimals)]
 
 
 def _check_state(code: str | None) -> str | None:
@@ -60,7 +79,7 @@ class ProfileIn(BaseModel):
         description="GST on automatic invoices without an itemised quotation. "
         "Defaults to exclusive with a GSTIN, otherwise none",
     )
-    default_gst_rate: Literal[0, 5, 12, 18, 28] = 18
+    default_gst_rate: TaxRate = 18
 
     @model_validator(mode="after")
     def _check(self) -> ProfileIn:
@@ -72,8 +91,7 @@ class ProfileIn(BaseModel):
                 raise ValueError("Enter a valid 15-character GSTIN for the chosen state")
         if self.default_tax_mode is None:
             self.default_tax_mode = TaxMode.EXCLUSIVE if self.gstin else TaxMode.NONE
-        if self.default_tax_mode != TaxMode.NONE and not self.state_code:
-            raise ValueError("Choose the state before charging GST on automatic invoices")
+        # India also needs the state before charging GST: checked in the service (country-specific).
         return self
 
 
@@ -94,7 +112,7 @@ class ProfileOut(BaseModel):
     next_receipt_number: int
     is_default: bool
     default_tax_mode: TaxMode
-    default_gst_rate: int
+    default_gst_rate: float
 
 
 # --- lock -----------------------------------------------------------------------------------
@@ -132,7 +150,7 @@ class LineIn(BaseModel):
     sac_code: Annotated[str, StringConstraints(pattern=r"^\d{4,8}$")] | None = None
     quantity: Annotated[int, Field(ge=1, le=10_000)] = 1
     unit_price_paise: Annotated[int, Field(ge=0, le=100_000_000_00)]
-    gst_rate: Literal[0, 5, 12, 18, 28] = 18
+    gst_rate: TaxRate = 18
 
 
 class InvoiceIn(BaseModel):
@@ -165,7 +183,7 @@ class LineOut(BaseModel):
     sac_code: str | None
     quantity: int
     unit_price_paise: int
-    gst_rate: int
+    gst_rate: float
     taxable_paise: int
     tax_paise: int
 
@@ -394,7 +412,7 @@ class QuoteContent(BaseModel):
     discount_mode: Literal["amount", "percent"] = "amount"
     discount_paise: Money = 0
     discount_percent: Annotated[float, Field(ge=0, le=100)] = 0
-    gst_rate: Literal[0, 5, 12, 18] = 18
+    gst_rate: TaxRate = 18
     tax_mode: TaxMode = TaxMode.EXCLUSIVE
     add_ons: Annotated[list[QuoteAddOn], Field(max_length=40)] = Field(default_factory=list)
     notes: Annotated[list[Line300], Field(max_length=20)] = Field(default_factory=list)
@@ -467,6 +485,12 @@ class QuotationOut(BaseModel):
     amount_paise: int | None
     current_version: int
     accepted_version: int | None
+    # The family clicked Accept on the share link (not a signature).
+    client_accepted_version: int | None = None
+    client_accepted_at: datetime | None = None
+    client_accepted_name: str | None = None
+    # Changes the family asked for from the share page, newest first.
+    client_comments: list[QuoteCommentOut] = []
     versions: list[QuotationVersionOut]
     invoice_ids: list[uuid.UUID]
     # The latest version is a draft made in the app: it can be edited in place.
@@ -500,11 +524,51 @@ class ShareOut(BaseModel):
     id: uuid.UUID
     document_type: ShareDocument
     document_id: uuid.UUID
+    # What to send the client: a quotation's page with an Accept button, else the PDF itself.
     url: str
+    pdf_url: str
     created_at: datetime
     expires_at: datetime
     open_count: int
     last_opened_at: datetime | None
+
+
+class ShareInfo(BaseModel):
+    """What a share link opens, for the public page around the document."""
+
+    document_type: ShareDocument
+    studio_name: str
+    title: str
+    pdf_url: str
+    # Quotations only: the version shown and whether the family can still accept it.
+    version: int | None = None
+    can_accept: bool = False
+    accepted_version: int | None = None
+    accepted_at: datetime | None = None
+    accepted_name: str | None = None
+    # Changes the family asked for on this page, oldest first.
+    comments: list[QuoteCommentOut] = []
+
+
+class QuoteCommentOut(BaseModel):
+    id: uuid.UUID
+    version: int
+    name: str
+    body: str
+    created_at: datetime
+
+
+class QuoteCommentIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=2000)]
+
+
+class AgreeIn(BaseModel):
+    version: int = Field(ge=1, description="A sent version: usually the one the family accepted")
+
+
+class ShareAcceptIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
 
 
 # --- ledger and summary --------------------------------------------------------------------

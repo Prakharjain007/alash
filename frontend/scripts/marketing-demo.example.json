@@ -1,0 +1,10 @@
+{
+  "note": "Local demo studio for marketing screenshots only (fictional data, no photos). Test credentials for localhost.",
+  "email": "demo.aangan.1794742596105@example.com",
+  "password": "slate-demo-r2e41bno-6105",
+  "bookingId": "01a1defe-b3e7-731b-9455-ae6d858ffc6f",
+  "quotationId": "01a1defe-b5a6-7546-b17e-aceea275f70e",
+  "queryBookingId": "01a1defe-b4ad-7268-822b-f13d042120eb",
+  "sentQuotationId": "01a1defe-b552-7482-8d2e-91d46c8c3e03",
+  "invoiceId": "01a1defe-b5df-7334-bc8d-86c6c12b885c"
+}

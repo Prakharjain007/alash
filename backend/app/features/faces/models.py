@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -51,6 +52,7 @@ class Person(UUIDPrimaryKey, Base):
     name: Mapped[str | None] = mapped_column(String(120))
     face_count: Mapped[int] = mapped_column(default=0)
     photo_count: Mapped[int] = mapped_column(default=0)
+    is_vip: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     cover_face_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("faces.id", ondelete="SET NULL", use_alter=True)
     )

@@ -62,7 +62,7 @@ export function Stat({
     <div
       className={cn(
         "relative min-w-0 px-5 py-4",
-        "group-data-[variant=cards]/stats:border-line group-data-[variant=cards]/stats:bg-surface group-data-[variant=cards]/stats:shadow-card group-data-[variant=cards]/stats:rounded-2xl group-data-[variant=cards]/stats:border group-data-[variant=cards]/stats:p-5",
+        "group-data-[variant=cards]/stats:border-line group-data-[variant=cards]/stats:bg-surface group-data-[variant=cards]/stats:shadow-card group-data-[variant=cards]/stats:rounded-2xl group-data-[variant=cards]/stats:border group-data-[variant=cards]/stats:p-4 sm:group-data-[variant=cards]/stats:p-5",
         featured &&
           "group-data-[variant=cards]/stats:bg-oxblood group-data-[variant=cards]/stats:border-oxblood",
       )}
@@ -73,7 +73,8 @@ export function Stat({
           <span
             aria-hidden
             className={cn(
-              "flex size-8 shrink-0 items-center justify-center rounded-lg",
+              // Hidden on phones, where two cards share a row and the label needs the width.
+              "hidden size-8 shrink-0 items-center justify-center rounded-lg sm:flex",
               featured ? "text-champagne bg-white/10" : "bg-champagne-subtle text-burgundy",
             )}
           >

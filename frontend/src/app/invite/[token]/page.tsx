@@ -1,5 +1,6 @@
 "use client";
 
+import { CircleAlert, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
@@ -8,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BrandLockup } from "@/components/layout/brand";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { AuthIcon } from "@/features/auth/auth-fields";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
@@ -50,7 +52,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
       className="bg-paper flex min-h-dvh flex-col items-center justify-center gap-6 px-4 py-10 sm:px-6"
     >
       <BrandLockup />
-      <div className="bg-surface border-line w-full max-w-md space-y-6 rounded-lg border p-6 sm:p-8">
+      <div className="bg-surface border-line shadow-card w-full max-w-md space-y-6 rounded-2xl border p-5 sm:p-8">
         {invitation.isPending ? (
           <p className="text-ink-soft text-sm" aria-live="polite">
             Checking your invitation…
@@ -58,6 +60,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
         ) : null}
         {invitation.isError ? (
           <>
+            <AuthIcon icon={CircleAlert} tone="danger" />
             <h1 className="text-ink text-title font-semibold">Invitation not available</h1>
             <Alert variant="destructive">
               <AlertDescription>
@@ -71,6 +74,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
         ) : null}
         {invitation.data ? (
           <>
+            <AuthIcon icon={UserPlus} />
             <div className="space-y-1">
               <h1 className="text-ink text-title font-semibold text-balance">
                 Join {invitation.data.studio_name}

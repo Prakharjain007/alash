@@ -22,6 +22,7 @@ import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { formatPaise, rupeesToPaise } from "@/lib/format";
+import { useRegion } from "@/lib/region";
 
 import { ClashList } from "./parts";
 
@@ -40,6 +41,7 @@ export function MarkBookedDialog({
   onOpenChange: (open: boolean) => void;
   onBooked: (booking: S["OrderOut"]) => void;
 }) {
+  const { symbol } = useRegion();
   const can = useCan();
   const takesMoney = can("billing.manage");
   const refreshBilling = useRefreshBilling();
@@ -121,7 +123,7 @@ export function MarkBookedDialog({
           {takesMoney ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
-                label="Advance received (₹)"
+                label={`Advance received (${symbol})`}
                 htmlFor="mb-advance"
                 hint="Optional. Recorded as a payment."
               >

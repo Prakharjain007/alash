@@ -39,7 +39,7 @@ async def _invoice_data(
 
     quotation_id, content = await documents.order_quote_content(db, ctx, order.id)
     lines: list[schemas.LineIn] = []
-    rate: int
+    rate: float
     if content is not None:
         mode, rate = content.tax_mode, content.gst_rate
         quoted = documents.content_lines(content)
@@ -56,7 +56,7 @@ async def _invoice_data(
                 gst_rate=rate if mode != TaxMode.NONE else 0,
             )
         ]
-    if mode != TaxMode.NONE and not profile.state_code:
+    if billing.tax_needs_state(ctx, mode, profile):
         return None  # GST needs the letterhead's state; the studio invoices by hand instead
     return schemas.InvoiceIn(
         business_profile_id=profile.id,
@@ -118,7 +118,7 @@ async def on_order_booked(db: AsyncSession, ctx: StudioContext, order: Order) ->
         auto_managed=True,
         source_total_paise=order.total_amount_paise,
     )
-    billing._apply_lines(invoice, data, place, profile.state_code or place)
+    billing._apply_lines(invoice, data, intra_state=billing.intra_state(ctx, place, profile))
     db.add(invoice)
     await db.flush()
     await billing.link_open_payments(db, invoice)
@@ -148,7 +148,7 @@ async def on_order_total_changed(db: AsyncSession, ctx: StudioContext, order: Or
     amounts = [
         gst.line_amounts(li.quantity, li.unit_price_paise, li.gst_rate, data.tax_mode) for li in data.lines
     ]
-    new_total = gst.totals(amounts, intra_state=place == (profile.state_code or place)).total_paise
+    new_total = gst.totals(amounts, intra_state=billing.intra_state(ctx, place, profile)).total_paise
     paid = (await billing.paid_by_invoice(db, [invoice.id])).get(invoice.id, 0)
     if paid > new_total:
         return  # more already received than the new total; the studio sorts this out by hand
@@ -164,7 +164,7 @@ async def on_order_total_changed(db: AsyncSession, ctx: StudioContext, order: Or
     invoice.quotation_id = data.quotation_id or invoice.quotation_id
     invoice.version += 1
     invoice.source_total_paise = order.total_amount_paise
-    billing._apply_lines(invoice, data, place, profile.state_code or place)
+    billing._apply_lines(invoice, data, intra_state=billing.intra_state(ctx, place, profile))
     await db.flush()
     await billing.link_open_payments(db, invoice)
     _audit(db, ctx, "invoice.auto_revised", invoice, version=invoice.version)

@@ -1,19 +1,40 @@
 import { z } from "zod";
 
+import { currentRegion, type Region } from "@/lib/region";
+
 /**
- * Indian mobile numbers: exactly 10 digits starting 6-9. Forms collect the 10 digits; the API stores
- * E.164 (+91…). Stored values are shown back as their 10 local digits.
+ * Mobile numbers. Forms collect the 10 local digits; the API stores E.164. The country code comes
+ * from the studio's region: +91 (India, numbers start 6-9) or +1 (US pilot). The schemas below send
+ * E.164, so the server never has to guess the country of a bare number.
  */
 export const MOBILE_MESSAGE = "Enter a 10-digit mobile number";
-const MOBILE = /^[6-9]\d{9}$/;
 
-export const mobile = z.string().trim().regex(MOBILE, MOBILE_MESSAGE);
+export function isMobile(value: string, region: Region = currentRegion()): boolean {
+  return region.mobile.test(value.trim());
+}
+
+/** "9812345678" → "+919812345678" (India) or "4155550123" → "+14155550123" (US). */
+export function toE164(local: string, region: Region = currentRegion()): string {
+  return `${region.dialCode}${local.trim()}`;
+}
+
+export const mobile = z
+  .string()
+  .trim()
+  .superRefine((v, ctx) => {
+    if (!isMobile(v)) ctx.addIssue({ code: "custom", message: currentRegion().mobileMessage });
+  })
+  .transform((v) => toE164(v));
+
 export const optionalMobile = z
   .string()
   .trim()
-  .refine((v) => v === "" || MOBILE.test(v), MOBILE_MESSAGE);
+  .superRefine((v, ctx) => {
+    if (v !== "" && !isMobile(v)) ctx.addIssue({ code: "custom", message: currentRegion().mobileMessage });
+  })
+  .transform((v) => (v === "" ? "" : toE164(v)));
 
-/** "+919812345678" or "98123 45678" → "9812345678" (for form defaults). */
+/** "+919812345678", "+14155550123" or "98123 45678" → the 10 local digits (for form defaults). */
 export function toLocalMobile(value: string | null | undefined): string {
   if (!value) return "";
   const digits = value.replace(/\D/g, "");

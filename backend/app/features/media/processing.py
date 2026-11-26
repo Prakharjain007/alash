@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime
 
 import structlog
-from PIL import ExifTags, Image, ImageOps
+from PIL import ExifTags, Image, ImageFilter, ImageOps, ImageStat
 from sqlalchemy import select
 
 from app.database.session import session_factory
@@ -38,21 +38,53 @@ def _taken_at(image: Image.Image) -> datetime | None:
         return None
 
 
-def render_copies(data: bytes) -> tuple[bytes, bytes, int, int, datetime | None]:
+# Laplacian edge strength at which a photo counts as fully sharp (score 1.0). Set from synthetic
+# test patterns only (a crisp line chart scores 1.0, the same blurred about 0.13): we never open
+# real wedding photos (CLAUDE.md hard rule 1). Check the spread of scores on a real gallery from
+# aggregate numbers before relying on it; it only orders photos, never hides one.
+SHARP_AT = 40.0
+_LAPLACIAN = ImageFilter.Kernel((3, 3), (0, 1, 0, 1, -4, 1, 0, 1, 0), scale=1, offset=128)
+
+
+def sharpness(image: Image.Image) -> float:
+    """0..1: how much fine detail the photo has (the spread of a Laplacian edge filter).
+
+    Measured on a 1024 px greyscale copy so it is quick and comparable across camera sizes.
+    Used only to put sharper frames first in "best first" galleries; it never hides a photo.
+    """
+    grey = image.convert("L")
+    grey.thumbnail((1024, 1024), Image.Resampling.BILINEAR)
+    spread = ImageStat.Stat(grey.filter(_LAPLACIAN)).stddev[0]
+    return round(min(1.0, spread / SHARP_AT), 3)
+
+
+def render_copies(data: bytes) -> tuple[bytes, bytes, int, int, datetime | None, float]:
     with Image.open(io.BytesIO(data)) as source:
         taken = _taken_at(source)
         image = ImageOps.exif_transpose(source).convert("RGB")
     width, height = image.size
 
-    def scaled(edge: int, quality: int) -> bytes:
+    def scaled(edge: int) -> Image.Image:
         copy = image.copy()
         copy.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+        return copy
+
+    def webp(copy: Image.Image, quality: int) -> bytes:
         out = io.BytesIO()
         # method=6: slowest, smallest WebP. Encoding happens once per photo; storage is paid every month.
         copy.save(out, "WEBP", quality=quality, method=6)
         return out.getvalue()
 
-    return scaled(THUMB_EDGE, THUMB_QUALITY), scaled(DISPLAY_EDGE, DISPLAY_QUALITY), width, height, taken
+    display = scaled(DISPLAY_EDGE)
+
+    return (
+        webp(scaled(THUMB_EDGE), THUMB_QUALITY),
+        webp(display, DISPLAY_QUALITY),
+        width,
+        height,
+        taken,
+        sharpness(display),  # from the 2048 px copy, not the full-size original: same score, far cheaper
+    )
 
 
 async def process_photo(photo_id: str) -> None:
@@ -65,7 +97,7 @@ async def process_photo(photo_id: str) -> None:
             try:
                 data = await storage.get(photo.staging_key)
                 # CPU-heavy (seconds for a 24 MP photo): off the event loop so other work keeps moving
-                thumb, display, width, height, taken = await asyncio.to_thread(render_copies, data)
+                thumb, display, width, height, taken, sharp = await asyncio.to_thread(render_copies, data)
             except (OSError, ValueError, Image.DecompressionBombError) as exc:
                 photo.status = PhotoStatus.FAILED
                 photo.error = "This image couldn't be read."
@@ -76,7 +108,7 @@ async def process_photo(photo_id: str) -> None:
             await storage.put(f"{base}/t.webp", thumb, "image/webp")
             await storage.put(f"{base}/d.webp", display, "image/webp")
             photo.thumb_key, photo.display_key = f"{base}/t.webp", f"{base}/d.webp"
-            photo.width, photo.height, photo.taken_at = width, height, taken
+            photo.width, photo.height, photo.taken_at, photo.sharpness = width, height, taken, sharp
         else:
             photo.faces_status = "skipped"
         if not photo.is_raw:

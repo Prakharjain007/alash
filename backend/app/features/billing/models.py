@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     SmallInteger,
     String,
     Text,
@@ -44,13 +45,15 @@ class BusinessProfile(UUIDPrimaryKey, Timestamps, Base):
     receipt_prefix: Mapped[str] = mapped_column(String(20), default="RCPT-")
     next_receipt_number: Mapped[int] = mapped_column(Integer, default=1)
     is_default: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
-    # GST used on automatic invoices when the booking has no itemised (made-in-app) quotation.
+    # Tax used on automatic invoices when the booking has no itemised (made-in-app) quotation.
+    # India: a GST slab (0/5/12/18/28). Other countries: any rate up to 30% with 2 decimals; the
+    # service checks which applies (app/core/region.py).
     default_tax_mode: Mapped[str] = mapped_column(String(10), default="exclusive", server_default="exclusive")
-    default_gst_rate: Mapped[int] = mapped_column(SmallInteger, default=18, server_default="18")
-
-    __table_args__ = (
-        CheckConstraint("default_gst_rate IN (0, 5, 12, 18, 28)", name="default_gst_rate_allowed"),
+    default_gst_rate: Mapped[float] = mapped_column(
+        Numeric(5, 2, asdecimal=False), default=18, server_default="18"
     )
+
+    __table_args__ = (CheckConstraint("default_gst_rate BETWEEN 0 AND 30", name="default_gst_rate_range"),)
 
 
 class TaxMode(StrEnum):
@@ -118,11 +121,12 @@ class InvoiceLine(UUIDPrimaryKey, Base):
     sac_code: Mapped[str | None] = mapped_column(String(10))
     quantity: Mapped[int] = mapped_column(Integer)
     unit_price_paise: Mapped[int] = mapped_column(BigInteger)
-    gst_rate: Mapped[int] = mapped_column(SmallInteger)
+    # Tax rate in percent: a GST slab in India, a plain rate (2 decimals) elsewhere.
+    gst_rate: Mapped[float] = mapped_column(Numeric(5, 2, asdecimal=False))
     taxable_paise: Mapped[int] = mapped_column(BigInteger)
     tax_paise: Mapped[int] = mapped_column(BigInteger)
 
-    __table_args__ = (CheckConstraint("gst_rate IN (0, 5, 12, 18, 28)", name="gst_rate_allowed"),)
+    __table_args__ = (CheckConstraint("gst_rate BETWEEN 0 AND 30", name="gst_rate_range"),)
 
 
 class InvoiceRevision(UUIDPrimaryKey, Base):
@@ -156,6 +160,11 @@ class Quotation(UUIDPrimaryKey, Timestamps, Base):
     amount_paise: Mapped[int | None] = mapped_column(BigInteger)
     # The version the family agreed to, fixed when the booking is marked booked.
     accepted_version: Mapped[int | None] = mapped_column(Integer)
+    # The family clicked Accept on the share link: which version, when and the name they typed.
+    # Not a signature; the studio still marks the booking as booked.
+    client_accepted_version: Mapped[int | None] = mapped_column(Integer)
+    client_accepted_at: Mapped[datetime | None]
+    client_accepted_name: Mapped[str | None] = mapped_column(String(120))
 
     versions: Mapped[list[QuotationVersion]] = relationship(
         lazy="raise",
@@ -163,6 +172,21 @@ class Quotation(UUIDPrimaryKey, Timestamps, Base):
         passive_deletes=True,
         order_by="QuotationVersion.version",
     )
+
+
+class QuotationComment(UUIDPrimaryKey, Base):
+    """A change the family asks for on the quotation's share page (one message per row)."""
+
+    __tablename__ = "quotation_comments"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
+    quotation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("quotations.id", ondelete="CASCADE"), index=True
+    )
+    version: Mapped[int] = mapped_column(Integer)  # the sent version they were reading
+    name: Mapped[str] = mapped_column(String(120))
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class QuotationVersion(UUIDPrimaryKey, Base):

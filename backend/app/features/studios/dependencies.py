@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.core.errors import ForbiddenError
 from app.core.permissions import Capability, Role, has_capability
+from app.core.region import request_country
 from app.features.auth.dependencies import CurrentSession, DbSession
 from app.features.auth.models import User
 from app.features.studios.models import Membership, MembershipStatus, Studio
@@ -54,6 +55,7 @@ async def studio_context(ctx: CurrentSession, db: DbSession) -> StudioContext:
     if row is None:
         raise ForbiddenError("You are no longer a member of this studio.", code="studio_required")
     studio, membership = row
+    request_country.set(studio.country)
     return StudioContext(user=ctx.user, studio=studio, membership=membership)
 
 

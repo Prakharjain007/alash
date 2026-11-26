@@ -25,6 +25,7 @@ import { ChoiceSelect } from "@/components/shared/choice-select";
 import { NativeSelect } from "@/components/ui/native-select";
 import { CONTACT_RELATIONS } from "@/lib/choices";
 import { usePackages } from "@/features/packages/api";
+import { useRegion } from "@/lib/region";
 
 const detailsSchema = z.object({
   title: z.string().trim().min(2, "Give the booking a name").max(160),
@@ -44,6 +45,7 @@ function BookingDetailsDialogBody({
   onOpenChange: (open: boolean) => void;
   booking: S["OrderOut"];
 }) {
+  const { symbol } = useRegion();
   const refresh = useRefreshBookings();
   const [error, setError] = useState<string | null>(null);
   const showMoney = booking.total_amount_paise !== null;
@@ -165,7 +167,7 @@ function BookingDetailsDialogBody({
         {showMoney ? (
           <div>
             <Label required htmlFor="bd-total">
-              Total (₹)
+              Total ({symbol})
             </Label>
             <Input id="bd-total" inputMode="decimal" {...form.register("total")} />
             <FieldError message={errors.total?.message} />

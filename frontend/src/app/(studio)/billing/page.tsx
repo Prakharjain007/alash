@@ -88,7 +88,7 @@ export default function BillingOverview() {
         {recent.data && items.length === 0 ? (
           <EmptyState
             title="No invoices yet"
-            body="Create a GST invoice for a booking or any client with New invoice. Payments and balances show up here as they come in."
+            body="Create an invoice for a booking or any client with New invoice. Payments and balances show up here as they come in."
           />
         ) : null}
         {items.length > 0 ? (

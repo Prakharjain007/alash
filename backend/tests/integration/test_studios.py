@@ -110,3 +110,17 @@ async def test_switch_active_studio(make_client: ClientFactory) -> None:
     await register(stranger, "stranger@example.com")
     denied = await stranger.put("/api/v1/auth/active-studio", json={"studio_id": second["id"]})
     assert denied.status_code == 404
+
+
+async def test_new_studio_starts_in_solo_mode_until_someone_joins(make_client: ClientFactory) -> None:
+    from tests.helpers import add_member
+
+    owner = await owner_with_studio(make_client)
+    assert (await owner.get("/api/v1/studios/current")).json()["solo_mode"] is True
+    turned_off = await owner.patch("/api/v1/studios/current", json={"solo_mode": False})
+    assert turned_off.json()["solo_mode"] is False
+    await owner.patch("/api/v1/studios/current", json={"solo_mode": True})
+    # leaving the switch out keeps it
+    assert (await owner.patch("/api/v1/studios/current", json={"city": "Indore"})).json()["solo_mode"] is True
+    await add_member(owner, make_client, "p@example.com", "photographer", "P")
+    assert (await owner.get("/api/v1/studios/current")).json()["solo_mode"] is False

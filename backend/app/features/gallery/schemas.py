@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, HttpUrl, StringConstraints
 
+from app.core.region import Country
 from app.features.auth.schemas import Phone
 from app.features.gallery.models import AccessMode, Mark, Theme, Visibility
 from app.features.studios.links import SocialLink
@@ -39,6 +40,17 @@ class GallerySettingsIn(BaseModel):
     expires_at: datetime | None = None
     instagram_url: HttpUrl | None = None
     ai_enabled: bool | None = Field(default=None, description="Turning on uses one AI event credit")
+    best_first: bool | None = Field(
+        default=None,
+        description="Sharpest photos first in each folder, with a highlights strip of the most-loved",
+    )
+    uploads_locked: bool | None = Field(
+        default=None,
+        description=(
+            "Delivered: photographers and editors can no longer upload; owners and managers still can"
+        ),
+    )
+    on_studio_qr: bool | None = Field(default=None, description="List this event on the studio's QR page")
 
 
 class SelectorIn(BaseModel):
@@ -89,6 +101,9 @@ class GalleryOut(BaseModel):
     expires_at: datetime
     instagram_url: str | None
     ai_enabled: bool
+    best_first: bool
+    uploads_locked: bool
+    on_studio_qr: bool
     view_link: str
     guest_link: str
     photo_count: int
@@ -138,6 +153,31 @@ class PublicFolder(BaseModel):
     photo_count: int
 
 
+class StalledSelection(BaseModel):
+    """A selector who hasn't picked anything for a while, while their selection is still open."""
+
+    order_id: uuid.UUID
+    gallery_title: str
+    selector_name: str
+    picked: int
+    last_activity_at: datetime
+
+
+class FamilyIn(BaseModel):
+    """A family member the couple adds as a selector from their own link."""
+
+    name: Name
+    phone: Phone | None = None
+
+
+class FamilyMember(BaseModel):
+    id: uuid.UUID
+    name: str
+    link: str
+    picked: int
+    submitted: bool
+
+
 class Me(BaseModel):
     kind: Literal["selector", "viewer", "guest"]
     name: str | None
@@ -149,10 +189,20 @@ class Me(BaseModel):
     color: str | None
 
 
+class Highlight(BaseModel):
+    """One of the top photos shown first in a "best first" gallery."""
+
+    id: uuid.UUID
+    folder_id: uuid.UUID
+    thumb_url: str | None
+    screen_url: str | None
+
+
 class PublicGallery(BaseModel):
     code: str
     title: str
     studio_name: str
+    studio_country: Country = Field(default="IN", description="Sets the phone code and currency shown")
     studio_logo_url: str | None
     brand_color: str | None
     theme: Theme
@@ -170,6 +220,9 @@ class PublicGallery(BaseModel):
     studio_links: list[SocialLink] = []
     me: Me | None
     folders: list[PublicFolder]
+    highlights: list[Highlight] = Field(
+        default=[], description="Top photos first; empty unless the studio turned on best first"
+    )
 
 
 class OtherMark(BaseModel):

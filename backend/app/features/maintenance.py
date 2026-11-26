@@ -16,7 +16,6 @@ from app.features.notifications.service import send
 from app.features.studios.models import Studio
 
 log = structlog.get_logger(__name__)
-IST = ZoneInfo("Asia/Kolkata")
 
 
 # Days to wait after the 1st, 2nd, 3rd… reminder before the next. Each is a paid WhatsApp template,
@@ -36,11 +35,9 @@ def _reminder_due(selector: Selector, now: datetime) -> bool:
 
 
 async def selection_reminders(now: datetime | None = None) -> int:
-    """WhatsApp reminders (10:00-19:00 IST) to selectors who haven't submitted, on a tapering schedule."""
+    """WhatsApp reminders (10:00-19:00 in the studio's time zone) to selectors who haven't submitted,
+    on a tapering schedule."""
     now = now or datetime.now(UTC)
-    local = now.astimezone(IST)
-    if not 10 <= local.hour < 19:
-        return 0
     sent = 0
     async with session_factory()() as db:
         rows = (
@@ -60,6 +57,8 @@ async def selection_reminders(now: datetime | None = None) -> int:
             )
         ).all()
         for selector, gallery, studio in rows:
+            if not 10 <= now.astimezone(ZoneInfo(studio.timezone)).hour < 19:
+                continue
             if gallery.selection_deadline and gallery.selection_deadline < now:
                 continue
             if not _reminder_due(selector, now):

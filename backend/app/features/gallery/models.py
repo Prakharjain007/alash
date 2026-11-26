@@ -77,6 +77,13 @@ class Gallery(UUIDPrimaryKey, Timestamps, Base):
     daily_reminders: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
     expires_at: Mapped[datetime]  # 1-year validity by default
     instagram_url: Mapped[str | None] = mapped_column(String(300))
+    # Order photos by a "best first" score (sharpness plus the family's picks and downloads) and
+    # show the top ones as highlights.
+    best_first: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    # After delivery only the owner may add or remove photos.
+    uploads_locked: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    # Listed on the studio's one QR page while it is published, has face search and hasn't expired.
+    on_studio_qr: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     ai_enabled: Mapped[bool] = mapped_column(
         default=False, server_default=text("false")
     )  # uses an AI event credit

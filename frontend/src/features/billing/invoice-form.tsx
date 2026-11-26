@@ -24,6 +24,7 @@ import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise, toIsoDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useRegion } from "@/lib/region";
 
 import {
   billingKeys,
@@ -40,6 +41,8 @@ const RATES = [0, 5, 12, 18, 28] as const;
 const PHOTOGRAPHY_SAC = "998386"; // photography and videography services
 /** Line item columns on wide screens: description, SAC, qty, price, GST rate, remove. */
 const LINE_GRID = "sm:grid-cols-[minmax(0,1fr)_5.5rem_4.5rem_7.5rem_5.5rem_2.25rem]";
+/** Outside India (US pilot): no SAC code column, and the tax rate is typed in. */
+const LINE_GRID_PLAIN = "sm:grid-cols-[minmax(0,1fr)_4.5rem_7.5rem_5.5rem_2.25rem]";
 
 const schema = z
   .object({
@@ -58,8 +61,12 @@ const schema = z
           description: z.string().trim().min(1, "Describe the item").max(300),
           sac_code: z.string().regex(/^(\d{4,8})?$/, "4 to 8 digits"),
           quantity: z.coerce.number().int().min(1, "At least 1").max(10000),
-          price: z.string().refine((v) => rupeesToPaise(v) !== null, "Enter a price in rupees"),
-          gst_rate: z.coerce.number(),
+          price: z.string().refine((v) => rupeesToPaise(v) !== null, "Enter a price"),
+          gst_rate: z.coerce
+            .number()
+            .min(0, "Can't be negative")
+            .max(30, "At most 30%")
+            .refine((r) => Math.round(r * 100) === r * 100, "Use at most 2 decimals"),
         }),
       )
       .min(1)
@@ -73,20 +80,23 @@ const schema = z
 type Input = z.input<typeof schema>;
 type Output = z.output<typeof schema>;
 
-/** Preview only; the server recomputes every amount with the same rules (backend gst.py). */
+/**
+ * Preview only; the server recomputes every amount with the same rules (backend gst.py). Rates
+ * are worked in basis points so 8.25% stays exact.
+ */
 function preview(values: Input, intraState: boolean) {
   const half = (n: number, d: number) => Math.floor((2 * n + d) / (2 * d));
   let taxable = 0;
   let tax = 0;
   for (const line of values.lines ?? []) {
     const gross = Number(line.quantity || 0) * (rupeesToPaise(String(line.price ?? "")) ?? 0);
-    const rate = Number(line.gst_rate || 0);
-    if (values.tax_mode === "none" || rate === 0) taxable += gross;
+    const bp = Math.round(Number(line.gst_rate || 0) * 100);
+    if (values.tax_mode === "none" || bp === 0) taxable += gross;
     else if (values.tax_mode === "exclusive") {
       taxable += gross;
-      tax += half(gross * rate, 100);
+      tax += half(gross * bp, 10_000);
     } else {
-      const t = half(gross * 100, 100 + rate);
+      const t = half(gross * 10_000, 10_000 + bp);
       taxable += t;
       tax += gross - t;
     }
@@ -107,9 +117,14 @@ export function InvoiceForm({
   invoice?: S["InvoiceOut"];
   defaults?: { clientId?: string; orderId?: string; quotationId?: string };
 }) {
+  const { symbol, gst } = useRegion();
   const router = useRouter();
   const refresh = useRefreshBilling();
   const profiles = useProfiles();
+  // India: SAC 998386 and 18% GST to start. US pilot: no SAC, and the letterhead's usual tax rate.
+  const sac = gst ? PHOTOGRAPHY_SAC : "";
+  const usualRate = () =>
+    gst ? 18 : ((profiles.data?.find((p) => p.is_default) ?? profiles.data?.[0])?.default_gst_rate ?? 0);
   const states = useStates();
   const clients = useClients("", 0, 100);
   const [error, setError] = useState<string | null>(null);
@@ -131,7 +146,7 @@ export function InvoiceForm({
         quantity: l.quantity,
         price: paiseToRupeesInput(l.unit_price_paise),
         gst_rate: l.gst_rate,
-      })) ?? [{ description: "", sac_code: PHOTOGRAPHY_SAC, quantity: 1, price: "", gst_rate: 18 }],
+      })) ?? [{ description: "", sac_code: sac, quantity: 1, price: "", gst_rate: usualRate() }],
     },
   });
   const lines = useFieldArray({ control: form.control, name: "lines" });
@@ -139,7 +154,8 @@ export function InvoiceForm({
   const bookings = useBookings({ q: "", offset: 0, client_id: values.client_id || undefined });
   const profile = profiles.data?.find((p) => p.id === values.business_profile_id) ?? profiles.data?.[0];
   const place = values.place_of_supply || profile?.state_code || "";
-  const totals = preview(values, !profile?.state_code || place === profile.state_code);
+  // Outside India there is one plain tax, shown like IGST (never split).
+  const totals = preview(values, gst && (!profile?.state_code || place === profile.state_code));
   const stateName = (code: string) => states.data?.find((s) => s.code === code)?.name ?? code;
 
   // --- connected to the booking and to money already received (new invoices only) -------------
@@ -160,10 +176,10 @@ export function InvoiceForm({
     form.setValue("lines", [
       {
         description: `Wedding photography: ${what}`,
-        sac_code: PHOTOGRAPHY_SAC,
+        sac_code: sac,
         quantity: 1,
         price: b.total_amount_paise ? paiseToRupeesInput(b.total_amount_paise) : "",
-        gst_rate: 18,
+        gst_rate: usualRate(),
       },
     ]);
     const fns = b.functions
@@ -201,10 +217,10 @@ export function InvoiceForm({
         "lines",
         quoteLines.data.lines.map((li) => ({
           description: li.description,
-          sac_code: PHOTOGRAPHY_SAC,
+          sac_code: sac,
           quantity: li.quantity ?? 1,
           price: paiseToRupeesInput(li.unit_price_paise),
-          gst_rate: li.gst_rate ?? 18,
+          gst_rate: li.gst_rate ?? usualRate(),
         })),
       );
       return;
@@ -215,12 +231,22 @@ export function InvoiceForm({
     form.setValue("lines", [
       {
         description: quotation.data.title,
-        sac_code: PHOTOGRAPHY_SAC,
+        sac_code: sac,
         quantity: 1,
         price: amount ? paiseToRupeesInput(amount) : "",
-        gst_rate: 18,
+        gst_rate: usualRate(),
       },
     ]);
+  });
+
+  // US pilot: once letterheads load, start a new invoice's blank line at the usual tax rate.
+  const rateFilled = useRef(false);
+  useEffect(() => {
+    if (gst || !creating || rateFilled.current || !profiles.data) return;
+    rateFilled.current = true;
+    const current = form.getValues("lines");
+    if (current.length === 1 && !current[0].description && !current[0].price)
+      form.setValue("lines.0.gst_rate", usualRate());
   });
 
   const autoFilled = useRef(false);
@@ -242,7 +268,7 @@ export function InvoiceForm({
     );
   });
 
-  const needsLetterheadState = Boolean(profile && !profile.state_code && values.tax_mode !== "none");
+  const needsLetterheadState = Boolean(gst && profile && !profile.state_code && values.tax_mode !== "none");
 
   function fail(message: string) {
     setError(message);
@@ -303,7 +329,7 @@ export function InvoiceForm({
 
   const errors = form.formState.errors;
   const newLine = () =>
-    lines.append({ description: "", sac_code: PHOTOGRAPHY_SAC, quantity: 1, price: "", gst_rate: 18 });
+    lines.append({ description: "", sac_code: sac, quantity: 1, price: "", gst_rate: usualRate() });
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-6">
       {error ? (
@@ -380,8 +406,12 @@ export function InvoiceForm({
         </FormSection>
 
         <FormSection
-          title="Letterhead and GST"
-          description="The business the invoice is from and how GST is worked out."
+          title={gst ? "Letterhead and GST" : "Letterhead and tax"}
+          description={
+            gst
+              ? "The business the invoice is from and how GST is worked out."
+              : "The business the invoice is from and whether sales tax is added."
+          }
         >
           <Field
             label="Letterhead"
@@ -405,31 +435,37 @@ export function InvoiceForm({
             <LetterheadStateFix profile={profile} states={states.data ?? []} />
           ) : null}
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="GST" htmlFor="inv-tax">
+            <Field label={gst ? "GST" : "Sales tax"} htmlFor="inv-tax">
               <NativeSelect id="inv-tax" {...form.register("tax_mode")}>
-                <option value="exclusive">Add GST to these prices</option>
-                <option value="inclusive">Prices already include GST</option>
-                <option value="none">No GST</option>
+                <option value="exclusive">
+                  {gst ? "Add GST to these prices" : "Add tax to these prices"}
+                </option>
+                <option value="inclusive">
+                  {gst ? "Prices already include GST" : "Prices already include tax"}
+                </option>
+                <option value="none">{gst ? "No GST" : "No tax"}</option>
               </NativeSelect>
             </Field>
-            <Field
-              label="Client's state (place of supply)"
-              htmlFor="inv-place"
-              hint={
-                profile?.state_code
-                  ? `Your state is ${stateName(profile.state_code)}. Same state: CGST + SGST. Another state: IGST.`
-                  : "Compared with your state on the letterhead: same state CGST + SGST, another state IGST."
-              }
-            >
-              <NativeSelect id="inv-place" {...form.register("place_of_supply")}>
-                <option value="">Same as my state</option>
-                {(states.data ?? []).map((s) => (
-                  <option key={s.code} value={s.code}>
-                    {s.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </Field>
+            {gst ? (
+              <Field
+                label="Client's state (place of supply)"
+                htmlFor="inv-place"
+                hint={
+                  profile?.state_code
+                    ? `Your state is ${stateName(profile.state_code)}. Same state: CGST + SGST. Another state: IGST.`
+                    : "Compared with your state on the letterhead: same state CGST + SGST, another state IGST."
+                }
+              >
+                <NativeSelect id="inv-place" {...form.register("place_of_supply")}>
+                  <option value="">Same as my state</option>
+                  {(states.data ?? []).map((s) => (
+                    <option key={s.code} value={s.code}>
+                      {s.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+            ) : null}
           </div>
         </FormSection>
 
@@ -437,20 +473,26 @@ export function InvoiceForm({
           <div className="space-y-3">
             <div
               aria-hidden
-              className={cn("text-ink-soft hidden gap-2 text-sm font-medium sm:grid", LINE_GRID)}
+              className={cn(
+                "text-ink-soft hidden gap-2 text-sm font-medium sm:grid",
+                gst ? LINE_GRID : LINE_GRID_PLAIN,
+              )}
             >
               <span>Description</span>
-              <span>SAC</span>
+              {gst ? <span>SAC</span> : null}
               <span>Qty</span>
-              <span className="text-right">Price (₹)</span>
-              <span>GST rate</span>
+              <span className="text-right">Price ({symbol})</span>
+              <span>{gst ? "GST rate" : "Tax %"}</span>
               <span />
             </div>
             <ul className="divide-line divide-y sm:space-y-2 sm:divide-y-0">
               {lines.fields.map((field, i) => (
                 <li
                   key={field.id}
-                  className={cn("grid grid-cols-2 items-start gap-2 py-3 first:pt-0 sm:py-0", LINE_GRID)}
+                  className={cn(
+                    "grid grid-cols-2 items-start gap-2 py-3 first:pt-0 sm:py-0",
+                    gst ? LINE_GRID : LINE_GRID_PLAIN,
+                  )}
                 >
                   <div className="col-span-2 space-y-1.5 sm:col-span-1 sm:space-y-0">
                     <Label htmlFor={`line-${i}-desc`} className="sm:sr-only">
@@ -459,17 +501,19 @@ export function InvoiceForm({
                     <Input id={`line-${i}-desc`} {...form.register(`lines.${i}.description`)} />
                     <FieldError message={errors.lines?.[i]?.description?.message} />
                   </div>
-                  <div className="space-y-1.5 sm:space-y-0">
-                    <Label htmlFor={`line-${i}-sac`} className="sm:sr-only">
-                      SAC
-                    </Label>
-                    <Input
-                      id={`line-${i}-sac`}
-                      inputMode="numeric"
-                      {...form.register(`lines.${i}.sac_code`)}
-                    />
-                    <FieldError message={errors.lines?.[i]?.sac_code?.message} />
-                  </div>
+                  {gst ? (
+                    <div className="space-y-1.5 sm:space-y-0">
+                      <Label htmlFor={`line-${i}-sac`} className="sm:sr-only">
+                        SAC
+                      </Label>
+                      <Input
+                        id={`line-${i}-sac`}
+                        inputMode="numeric"
+                        {...form.register(`lines.${i}.sac_code`)}
+                      />
+                      <FieldError message={errors.lines?.[i]?.sac_code?.message} />
+                    </div>
+                  ) : null}
                   <div className="space-y-1.5 sm:space-y-0">
                     <Label htmlFor={`line-${i}-qty`} className="sm:sr-only">
                       Qty
@@ -485,7 +529,7 @@ export function InvoiceForm({
                   </div>
                   <div className="space-y-1.5 sm:space-y-0">
                     <Label htmlFor={`line-${i}-price`} className="sm:sr-only">
-                      Price (₹)
+                      Price ({symbol})
                     </Label>
                     <Input
                       id={`line-${i}-price`}
@@ -497,19 +541,34 @@ export function InvoiceForm({
                   </div>
                   <div className="space-y-1.5 sm:space-y-0">
                     <Label htmlFor={`line-${i}-gst`} className="sm:sr-only">
-                      GST rate
+                      {gst ? "GST rate" : "Tax %"}
                     </Label>
-                    <NativeSelect
-                      id={`line-${i}-gst`}
-                      disabled={values.tax_mode === "none"}
-                      {...form.register(`lines.${i}.gst_rate`)}
-                    >
-                      {RATES.map((r) => (
-                        <option key={r} value={r}>
-                          {r}%
-                        </option>
-                      ))}
-                    </NativeSelect>
+                    {gst ? (
+                      <NativeSelect
+                        id={`line-${i}-gst`}
+                        disabled={values.tax_mode === "none"}
+                        {...form.register(`lines.${i}.gst_rate`)}
+                      >
+                        {RATES.map((r) => (
+                          <option key={r} value={r}>
+                            {r}%
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    ) : (
+                      <Input
+                        id={`line-${i}-gst`}
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        max={30}
+                        step={0.01}
+                        className="tabular-nums"
+                        disabled={values.tax_mode === "none"}
+                        {...form.register(`lines.${i}.gst_rate`)}
+                      />
+                    )}
+                    <FieldError message={errors.lines?.[i]?.gst_rate?.message} />
                   </div>
                   <Button
                     type="button"
@@ -532,9 +591,9 @@ export function InvoiceForm({
           <dl className="bg-surface-sunken ml-auto grid max-w-xs grid-cols-[1fr_auto] gap-x-8 gap-y-1 rounded-lg p-4 text-sm">
             <dt className="text-ink-soft">Taxable value</dt>
             <dd className="text-right tabular-nums">{formatPaise(totals.taxable)}</dd>
-            {totals.igst ? (
+            {totals.igst || !gst ? (
               <>
-                <dt className="text-ink-soft">IGST</dt>
+                <dt className="text-ink-soft">{gst ? "IGST" : "Tax"}</dt>
                 <dd className="text-right tabular-nums">{formatPaise(totals.igst)}</dd>
               </>
             ) : (

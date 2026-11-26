@@ -16,6 +16,8 @@ from app.features.faces.router import studio_router as people_router
 from app.features.gallery.images import router as images_router
 from app.features.gallery.router import public_router as gallery_public_router
 from app.features.gallery.router import router as gallery_router
+from app.features.gallery.studio_qr_router import public_router as studio_qr_public_router
+from app.features.gallery.studio_qr_router import router as studio_qr_router
 from app.features.growth.router import public_router as growth_public_router
 from app.features.growth.router import router as growth_router
 from app.features.media.router import router as media_router
@@ -24,6 +26,7 @@ from app.features.packages.router import router as packages_router
 from app.features.privacy.router import router as privacy_router
 from app.features.storage_local.router import router as local_storage_router
 from app.features.studios.router import router as studios_router
+from app.features.subscriptions.router import public_router as plans_public_router
 from app.features.subscriptions.router import router as subscription_router
 from app.features.subscriptions.router import webhook_router
 from app.features.team.router import router as team_router
@@ -50,6 +53,8 @@ def build_api_router(settings: Settings) -> APIRouter:
         media_router,
         gallery_router,
         gallery_public_router,
+        studio_qr_router,
+        studio_qr_public_router,
         images_router,
         notifications_router,
         guest_router,
@@ -57,6 +62,7 @@ def build_api_router(settings: Settings) -> APIRouter:
         growth_router,
         growth_public_router,
         subscription_router,
+        plans_public_router,
         webhook_router,
         admin_router,
         privacy_router,

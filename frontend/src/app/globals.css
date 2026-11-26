@@ -49,7 +49,7 @@
 
   /* Spacing roles (Tailwind's 4px scale otherwise): between page sections, inside a section. */
   --spacing-section: 2.5rem;
-  --spacing-block: 1.25rem;
+  --spacing-stack: 1.25rem; /* not "block": Tailwind would turn it into an `inline-block` width utility */
 
   /* Type: Cormorant Garamond (font-display) for titles, wedding names, big dates and figures;
      Inter (font-sans) for everything operational. UI base is 14px. */
@@ -296,5 +296,117 @@
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* --- Marketing site: the app palette in light and dark bands (owner decision 2026-11-17) ------
+   Marketing tokens are real CSS variables (plain @theme, not inline) so a band can switch them:
+   pages are the light workspace (paper, surface cards, ink text, oxblood buttons); the hero, the
+   closing CTA and the footer add `.tone-dark`, the oxblood sidebar look with a champagne accent.
+   Every value comes from the app tokens above. */
+@theme {
+  --color-canvas: #f7f4ee; /* paper */
+  --color-canvas-raised: #ede6dc; /* parchment, alternate sections */
+  --color-canvas-high: #fffdf9; /* surface, cards */
+  --color-canvas-line: #ddd2c3; /* line */
+  --color-fg: #292421; /* ink */
+  --color-fg-soft: #5c524c; /* ink-soft */
+  --color-fg-muted: #6b615a; /* ink-muted */
+  --color-accent: #351019; /* oxblood: primary buttons, checks, highlights */
+  --color-accent-hover: #4a1a26;
+}
+.tone-dark {
+  --color-canvas: #351019; /* oxblood */
+  --color-canvas-raised: #4a1a26;
+  --color-canvas-high: #4a1a26;
+  --color-canvas-line: #713f49; /* burgundy */
+  --color-fg: #f7f4ee; /* paper, 14:1 */
+  --color-fg-soft: color-mix(in oklab, #f7f4ee 78%, #351019); /* about 9:1 */
+  --color-fg-muted: color-mix(in oklab, #f7f4ee 64%, #351019); /* about 6:1 */
+  --color-accent: #b69a70; /* champagne, 6.3:1 on oxblood */
+  --color-accent-hover: color-mix(in oklab, #b69a70 75%, #f7f4ee);
+  background-color: var(--color-canvas);
+  color: var(--color-fg);
+  color-scheme: dark;
+}
+
+/* Cards: a surface panel with a hairline border (light), a lifted oxblood panel (dark). Live blur
+   only from 64rem up: backdrop blur on many cards is too heavy for low-end phones. */
+@utility glass {
+  background-color: color-mix(in oklab, var(--color-canvas-high) 85%, transparent);
+  border: 1px solid var(--color-canvas-line);
+  box-shadow:
+    0 1px 2px rgb(41 36 33 / 0.04),
+    0 6px 16px -10px rgb(41 36 33 / 0.1); /* shadow-card */
+  @media (min-width: 64rem) {
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+}
+/* The floating header: frosted surface over any band. */
+@utility glass-strong {
+  background-color: color-mix(in oklab, var(--color-canvas-high) 82%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid var(--color-canvas-line);
+  box-shadow:
+    0 12px 32px -12px rgb(41 36 33 / 0.22),
+    0 2px 6px -2px rgb(41 36 33 / 0.08); /* shadow-overlay */
+}
+
+/* Background patterns: a fine dot grid and a line grid, both barely there. */
+@utility bg-dots {
+  background-image: radial-gradient(
+    color-mix(in oklab, var(--color-fg) 9%, transparent) 1px,
+    transparent 1.2px
+  );
+  background-size: 24px 24px;
+}
+@utility bg-grid {
+  background-image:
+    linear-gradient(color-mix(in oklab, var(--color-fg) 6%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in oklab, var(--color-fg) 6%, transparent) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+/* Fades a pattern out towards the edges so it never competes with content. */
+@utility mask-fade {
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 30%, transparent 75%);
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 30%, transparent 75%);
+}
+
+/* Focus ring: burgundy on the light bands (app default), champagne on the dark ones. */
+.tone-dark :focus-visible {
+  outline-color: var(--color-champagne);
+}
+
+/* Hover lift for marketing cards: rises a little and gains the overlay shadow. */
+@utility lift {
+  transition:
+    transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.25s,
+    border-color 0.25s;
+  &:hover {
+    transform: translateY(-4px);
+    box-shadow:
+      0 12px 32px -12px rgb(41 36 33 / 0.22),
+      0 2px 6px -2px rgb(41 36 33 / 0.08);
+  }
+}
+
+/* Smooth open/close for native <details> accordions (Chromium 131+; others open instantly). */
+@utility acc {
+  interpolate-size: allow-keywords;
+  &::details-content {
+    block-size: 0;
+    overflow: clip;
+    opacity: 0;
+    transition:
+      block-size 0.4s cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 0.3s ease,
+      content-visibility 0.4s allow-discrete;
+  }
+  &[open]::details-content {
+    block-size: auto;
+    opacity: 1;
   }
 }

@@ -5,6 +5,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from app.core.region import Country
 from app.features.auth.schemas import Phone
 from app.features.studios.links import SocialLink
 
@@ -12,6 +13,7 @@ from app.features.studios.links import SocialLink
 class GuestEvent(BaseModel):
     title: str
     studio_name: str
+    studio_country: Country = Field(default="IN", description="Sets the phone code and currency shown")
     studio_logo_url: str | None
     brand_color: str | None
     google_enabled: bool
@@ -67,10 +69,14 @@ class GuestPhotos(BaseModel):
 class PersonOut(BaseModel):
     id: uuid.UUID
     name: str | None
+    is_vip: bool = False
     photo_count: int
     cover_url: str | None
     cover_box: list[float] | None
 
 
 class PersonIn(BaseModel):
-    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None
+    """Only the fields sent are changed."""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+    is_vip: bool | None = Field(default=None, description="VIPs (the couple, parents) are listed first")

@@ -14,8 +14,9 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
 from app.core.errors import ConflictError, NotFoundError, UnprocessableError
+from app.core.region import region_of
 from app.features.audit import service as audit
-from app.features.billing import pdf, schemas
+from app.features.billing import gst, pdf, schemas
 from app.features.billing import service as billing
 from app.features.billing.models import (
     BusinessProfile,
@@ -23,6 +24,7 @@ from app.features.billing.models import (
     InvoiceStatus,
     Payment,
     Quotation,
+    QuotationComment,
     QuotationVersion,
     QuoteKind,
     ShareDocument,
@@ -213,15 +215,9 @@ def quote_totals(content: schemas.QuoteContent) -> schemas.QuoteTotals:
     top, inside, or none."""
     add_ons = sum(a.amount_paise for a in content.add_ons if a.included)
     net = content.package_price_paise - content.discount_paise + add_ons
-    rate = content.gst_rate
-    if content.tax_mode == TaxMode.NONE or rate == 0:
-        taxable, tax, total = net, 0, net
-    elif content.tax_mode == TaxMode.EXCLUSIVE:
-        tax = (2 * net * rate + 100) // 200  # round half up
-        taxable, total = net, net + tax
-    else:
-        taxable = (2 * net * 100 + (100 + rate)) // (2 * (100 + rate))
-        tax, total = net - taxable, net
+    amounts = gst.line_amounts(1, net, content.gst_rate, content.tax_mode)
+    taxable, tax = amounts.taxable_paise, amounts.tax_paise
+    total = taxable + tax
     return schemas.QuoteTotals(
         package_paise=content.package_price_paise,
         discount_paise=content.discount_paise,
@@ -258,7 +254,14 @@ async def _starting_content(db: AsyncSession, ctx: StudioContext, booking: _Book
     """A first draft from the booking: its functions as programs, the booking's total as the
     package price, and GST set from the letterhead."""
     profile = await billing.default_profile(db, ctx)
-    registered = bool(profile.gstin)
+    if region_of(ctx.studio.country).gst:
+        registered = bool(profile.gstin)
+        rate: float = 18 if registered else 0
+        mode = TaxMode.EXCLUSIVE if registered else TaxMode.NONE
+    else:  # one plain tax, as set on the letterhead (none until the studio sets a rate)
+        mode, rate = TaxMode(profile.default_tax_mode), profile.default_gst_rate
+        if not rate:
+            mode = TaxMode.NONE
     order = booking.order
     bride, groom = _couple(order.title)
     package = None
@@ -279,8 +282,8 @@ async def _starting_content(db: AsyncSession, ctx: StudioContext, booking: _Book
         complimentary=package.complimentary if package else [],
         add_ons=package.add_ons if package else [],
         intro=package.description if package else None,
-        gst_rate=18 if registered else 0,
-        tax_mode=TaxMode.EXCLUSIVE if registered else TaxMode.NONE,
+        gst_rate=rate,
+        tax_mode=mode,
         valid_until=_now().date() + timedelta(days=QUOTE_VALID_DAYS),
     )
     content = _with_booking(content, booking)
@@ -392,6 +395,10 @@ async def _quotation_out(db: AsyncSession, q: Quotation) -> schemas.QuotationOut
         amount_paise=q.amount_paise,
         current_version=latest.version,
         accepted_version=q.accepted_version,
+        client_accepted_version=q.client_accepted_version,
+        client_accepted_at=q.client_accepted_at,
+        client_accepted_name=q.client_accepted_name,
+        client_comments=await _comments(db, q.id, newest_first=True),
         versions=versions,
         invoice_ids=invoice_ids,
         editable=editable,
@@ -573,6 +580,8 @@ async def save_draft(
             "This version was already sent. Start a revision to change it.", code="quotation_sent"
         )
     booking = await _booking(db, ctx.studio_id, q.order_id)
+    if data.content.tax_mode != TaxMode.NONE:
+        billing.check_tax_rates(ctx, [data.content.gst_rate])
     content = _with_booking(data.content, booking) if booking else data.content
     totals = quote_totals(content)
     latest.content = content.model_dump(mode="json")
@@ -712,6 +721,8 @@ async def accept_for_order(db: AsyncSession, ctx: StudioContext, order_id: uuid.
     if q is None:
         return None
     sent = [v for v in q.versions if v.sent_at is not None]
+    if q.accepted_version and any(v.version == q.accepted_version for v in sent):
+        return q.accepted_version  # the studio already confirmed the agreed version
     agreed = max(sent or q.versions, key=lambda v: v.version)
     if agreed.sent_at is None:
         await _freeze_sent(db, q)
@@ -824,6 +835,7 @@ async def _letterhead(db: AsyncSession, p: BusinessProfile) -> pdf.Letterhead:
         state_code=p.state_code,
         bank_details=p.bank_details,
         links=[(x.label, x.url) for x in social_links(studio)],
+        country=studio.country,
     )
 
 
@@ -1004,6 +1016,7 @@ async def _quotation_document(
             state_code=None,
             bank_details=None,
             links=[(x.label, x.url) for x in social_links(studio)],
+            country=studio.country,
         )
     data = pdf.QuoteData(
         letterhead=letterhead,
@@ -1079,7 +1092,14 @@ async def render(
 # --- share links ---------------------------------------------------------------------------
 
 
-def _share_url(token: str) -> str:
+def _share_url(token: str, kind: str | None = None) -> str:
+    """Quotations open a page with an Accept button around the PDF; other documents open the PDF."""
+    if kind == ShareDocument.QUOTATION:
+        return f"{get_settings().frontend_url}/q/{token}"
+    return _pdf_url(token)
+
+
+def _pdf_url(token: str) -> str:
     return f"{get_settings().api_public_url.rstrip('/')}/api/v1/share/{token}"
 
 
@@ -1088,7 +1108,8 @@ def _share_out(link: ShareLink) -> schemas.ShareOut:
         id=link.id,
         document_type=ShareDocument(link.document_type),
         document_id=link.document_id,
-        url=_share_url(link.token),
+        url=_share_url(link.token, link.document_type),
+        pdf_url=_pdf_url(link.token),
         created_at=link.created_at,
         expires_at=link.expires_at,
         open_count=link.open_count,
@@ -1193,7 +1214,7 @@ async def revoke_share(db: AsyncSession, ctx: StudioContext, share_id: uuid.UUID
     await db.commit()
 
 
-async def open_share(db: AsyncSession, token: str) -> Document:
+async def open_share(db: AsyncSession, token: str, version: int | None = None) -> Document:
     """Public: resolves a share token, records the open, and renders the document."""
     link = await db.scalar(
         select(ShareLink)
@@ -1218,7 +1239,177 @@ async def open_share(db: AsyncSession, token: str) -> Document:
         return await _invoice_document(db, link.studio_id, link.document_id)
     if kind == ShareDocument.RECEIPT:
         return await _receipt_document(db, link.studio_id, link.document_id)
-    return await _quotation_document(db, link.studio_id, link.document_id)
+    # The family only ever sees versions the studio sent: the latest sent one, or a sent one by
+    # number. A draft the studio is still editing never shows on the link.
+    q = await _shared_quotation(db, link)
+    sent = {v.version for v in q.versions if v.sent_at is not None}
+    if version is None:
+        version = max(sent, default=None)
+    if version is None or version not in sent:
+        raise NotFoundError(
+            "This quotation hasn't been sent yet. Ask the studio to send it.", code="quotation_not_sent"
+        )
+    return await _quotation_document(db, link.studio_id, link.document_id, version)
+
+
+async def _live_link(db: AsyncSession, token: str, *, lock: bool = False) -> ShareLink:
+    query = select(ShareLink).where(
+        ShareLink.token == token, ShareLink.revoked_at.is_(None), ShareLink.expires_at > _now()
+    )
+    link = await db.scalar(query.with_for_update() if lock else query)
+    if link is None:
+        raise NotFoundError(
+            "This link has expired or was withdrawn. Ask the studio for a new one.",
+            code="link_expired",
+        )
+    return link
+
+
+async def _shared_quotation(db: AsyncSession, link: ShareLink) -> Quotation:
+    q = await db.scalar(
+        select(Quotation)
+        .where(Quotation.id == link.document_id, Quotation.studio_id == link.studio_id)
+        .options(selectinload(Quotation.versions))
+    )
+    if q is None or not q.versions:
+        raise NotFoundError("Quotation not found.")
+    return q
+
+
+def _latest_sent(q: Quotation) -> QuotationVersion | None:
+    sent = [v for v in q.versions if v.sent_at is not None]
+    return max(sent, key=lambda v: v.version) if sent else None
+
+
+async def share_info(db: AsyncSession, token: str) -> schemas.ShareInfo:
+    """Public: what a share link shows, without counting an open (the PDF request counts it).
+
+    For a quotation the family reads and accepts the latest **sent** version, never a draft the
+    studio is still editing.
+    """
+    from app.features.studios.models import Studio
+
+    link = await _live_link(db, token)
+    studio = await db.get_one(Studio, link.studio_id)
+    kind = ShareDocument(link.document_type)
+    info = schemas.ShareInfo(
+        document_type=kind, studio_name=studio.name, title=kind.value.capitalize(), pdf_url=_pdf_url(token)
+    )
+    if kind == ShareDocument.QUOTATION:
+        q = await _shared_quotation(db, link)
+        sent = _latest_sent(q)
+        info.title = q.title
+        info.accepted_version = q.client_accepted_version
+        info.accepted_at = q.client_accepted_at
+        info.accepted_name = q.client_accepted_name
+        info.comments = await _comments(db, q.id, newest_first=False)
+        if sent is not None:
+            info.version = sent.version
+            info.pdf_url = f"{_pdf_url(token)}?version={sent.version}"
+            info.can_accept = q.client_accepted_version != sent.version
+    return info
+
+
+async def accept_share(db: AsyncSession, token: str, name: str) -> schemas.ShareInfo:
+    """Public: the family accepts the latest version the studio sent. It records who and when and
+    tells the studio; the studio still marks the booking as booked. Drafts can't be accepted."""
+    from app.features.notifications.service import notify
+
+    link = await _live_link(db, token, lock=True)
+    if link.document_type != ShareDocument.QUOTATION:
+        raise UnprocessableError("Only quotations can be accepted.", code="not_a_quotation")
+    q = await _shared_quotation(db, link)
+    sent = _latest_sent(q)
+    if sent is None:
+        raise ConflictError(
+            "This quotation hasn't been sent yet. Ask the studio to send it first.", code="quotation_not_sent"
+        )
+    if q.client_accepted_version != sent.version:
+        q.client_accepted_version = sent.version
+        q.client_accepted_at = _now()
+        q.client_accepted_name = name
+        audit.record(
+            db,
+            "quotation.client_accepted",
+            actor_user_id=None,
+            studio_id=q.studio_id,
+            entity_type="quotation",
+            entity_id=q.id,
+            data={"version": sent.version, "name": name},
+        )
+        notify(
+            db,
+            q.studio_id,
+            "quotation_accepted",
+            f"{name} accepted {q.title}"[:160],
+            f"Version {sent.version}. Mark the booking as booked when the advance comes in.",
+            f"/bookings/{q.order_id}" if q.order_id else "/billing",
+        )
+        await db.commit()
+    return await share_info(db, token)
+
+
+async def _comments(
+    db: AsyncSession, quotation_id: uuid.UUID, *, newest_first: bool
+) -> list[schemas.QuoteCommentOut]:
+    order = QuotationComment.created_at.desc() if newest_first else QuotationComment.created_at
+    rows = await db.scalars(
+        select(QuotationComment)
+        .where(QuotationComment.quotation_id == quotation_id)
+        .order_by(order)
+        .limit(200)
+    )
+    return [
+        schemas.QuoteCommentOut(id=c.id, version=c.version, name=c.name, body=c.body, created_at=c.created_at)
+        for c in rows
+    ]
+
+
+async def comment_share(db: AsyncSession, token: str, data: schemas.QuoteCommentIn) -> schemas.ShareInfo:
+    """Public: the family asks for changes to the sent quotation. The studio is told; it answers
+    by sending a new version (which the family can then accept)."""
+    from app.features.notifications.service import notify
+
+    link = await _live_link(db, token)
+    if link.document_type != ShareDocument.QUOTATION:
+        raise UnprocessableError("Only quotations take comments.", code="not_a_quotation")
+    q = await _shared_quotation(db, link)
+    sent = _latest_sent(q)
+    if sent is None:
+        raise ConflictError(
+            "This quotation hasn't been sent yet. Ask the studio to send it first.", code="quotation_not_sent"
+        )
+    db.add(
+        QuotationComment(
+            studio_id=q.studio_id, quotation_id=q.id, version=sent.version, name=data.name, body=data.body
+        )
+    )
+    notify(
+        db,
+        q.studio_id,
+        "quotation_comment",
+        f"{data.name} asked for changes to {q.title}"[:160],
+        data.body[:300],
+        f"/bookings/{q.order_id}?tab=money" if q.order_id else "/billing",
+    )
+    await db.commit()
+    return await share_info(db, token)
+
+
+async def agree(
+    db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID, version: int
+) -> schemas.QuotationOut:
+    """The studio's final word: fixes a sent version as the agreed quotation (usually the one the
+    family accepted). Marking the booking as booked keeps this choice."""
+    billing.require_manage(ctx)
+    q = await _load_quotation(db, ctx, quotation_id)
+    chosen = next((v for v in q.versions if v.version == version), None)
+    if chosen is None or chosen.sent_at is None:
+        raise UnprocessableError("Only a version you sent can be the agreed one.", code="quotation_not_sent")
+    q.accepted_version = version
+    _audit(db, ctx, "quotation.agreed", q, version=version)
+    await db.commit()
+    return await _quotation_out(db, await _load_quotation(db, ctx, q.id))
 
 
 class _PublicCtx:

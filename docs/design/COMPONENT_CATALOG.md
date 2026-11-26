@@ -78,3 +78,14 @@ No global search box (no search endpoint), no dark theme in V1.
 `components.json` has the ReUI registry (`@reui`, style `base-nova` = Base UI). Add a stock component with
 `npx shadcn add <name>` and a ReUI one with `npx shadcn add @reui/<name>`; answer **no** when it asks to
 overwrite existing `ui/` files. Then restyle it to Studio Slate tokens and list it here.
+
+## Marketing site — `src/components/marketing/`
+
+| Component | Use |
+|---|---|
+| `SiteHeader`, `SiteFooter`, `CtaBand` | Rendered by `app/(marketing)/layout.tsx` on every marketing page |
+| `MarketingSection`, `PageHero` (`section.tsx`) | Section width, spacing, h2 + lede and tones (`paper`, `surface`, `sunken`, `oxblood`, `ink`); the page's one h1 with the trial CTA |
+| `BrowserFrame`, `PhoneFrame` (`frames.tsx`) | Device chrome around a real screenshot (`screen` key from `features/marketing/site.ts` `SCREENS`) or a screen drawn in code |
+| `MotionRoot`, `TiltOnScroll`, `PointerTilt`, `Reveal` (`motion.tsx`) | Scroll- and pointer-driven motion; `Reveal` at most once or twice per page |
+
+Routes, nav, CTA hrefs, the feature list and screenshot metadata live in `src/features/marketing/site.ts`.

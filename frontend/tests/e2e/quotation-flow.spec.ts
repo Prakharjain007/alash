@@ -97,7 +97,7 @@ test("a query gets a quotation from the maker, survives closing midway, is sent 
   await maker.getByRole("button", { name: "Save and close" }).click();
 
   // Sending locks the version.
-  await page.getByRole("button", { name: "Send on WhatsApp" }).click();
+  await page.getByRole("button", { name: /^Send version \d+ to client$/ }).click();
   const share = page.getByRole("dialog");
   await expect(share.getByRole("link", { name: /WhatsApp/ })).toBeVisible();
   await share.getByRole("button", { name: "Close" }).click();

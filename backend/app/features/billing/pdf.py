@@ -1,9 +1,11 @@
 """Server-rendered PDFs: tax invoice, payment receipt, booking (order) summary and quotation.
 
-Built with ReportLab's standard fonts, which lack the ₹ glyph, so amounts print as "Rs.",
-the usual form on Indian invoices.
+Built with ReportLab's standard fonts, which lack the ₹ glyph, so Indian amounts print as "Rs.",
+the usual form on Indian invoices. US pilot studios get dollars and a plain "Tax" instead of GST.
+Each *_pdf function sets the studio's country (from its letterhead) for the money formatting below.
 """
 
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date
 from io import BytesIO
@@ -15,7 +17,10 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from app.core.region import format_money, format_rate, region_of
 from app.features.billing import gst
+
+_COUNTRY: ContextVar[str] = ContextVar("pdf_country", default="IN")
 
 INK = colors.HexColor("#292421")  # Studio Slate Deep Espresso
 LINE = colors.HexColor("#dce0e7")
@@ -29,19 +34,16 @@ RIGHT = ParagraphStyle("right", parent=BODY, alignment=TA_RIGHT)
 
 
 def rupees(paise: int) -> str:
-    sign = "-" if paise < 0 else ""
-    whole, frac = divmod(abs(paise), 100)
-    digits = str(whole)
-    if len(digits) > 3:  # Indian grouping: 2,50,000
-        head, tail = digits[:-3], digits[-3:]
-        groups: list[str] = []
-        while len(head) > 2:
-            groups.insert(0, head[-2:])
-            head = head[:-2]
-        if head:
-            groups.insert(0, head)
-        digits = ",".join([*groups, tail])
-    return f"{sign}Rs. {digits}.{frac:02d}"
+    """Money in the studio's currency: "Rs. 2,50,000.00" or "$2,500.00"."""
+    return format_money(paise, _COUNTRY.get())
+
+
+def _gst() -> bool:
+    return region_of(_COUNTRY.get()).gst
+
+
+def _tax_word() -> str:
+    return "GST" if _gst() else "Tax"
 
 
 def fmt_date(d: date | None) -> str:
@@ -61,6 +63,7 @@ class Letterhead:
     gstin: str | None
     state_code: str | None
     bank_details: str | None
+    country: str = "IN"
     links: list[tuple[str, str]] = field(default_factory=list)  # label, url (studio social accounts)
 
 
@@ -148,7 +151,7 @@ class InvoiceLineData:
     sac_code: str | None
     quantity: int
     unit_price_paise: int
-    gst_rate: int
+    gst_rate: float
     taxable_paise: int
     tax_paise: int
 
@@ -177,6 +180,7 @@ class InvoiceData:
 
 
 def invoice_pdf(d: InvoiceData) -> bytes:
+    _COUNTRY.set(d.letterhead.country)
     title = "TAX INVOICE" if d.letterhead.gstin and d.tax_mode != "none" else "INVOICE"
     meta = [("Invoice no.", d.number), ("Date", fmt_date(d.issue_date))]
     if d.due_date:
@@ -189,9 +193,13 @@ def invoice_pdf(d: InvoiceData) -> bytes:
         bill_to += f"<br/>{_esc(d.client_address)}"
     if d.client_phone:
         bill_to += f"<br/>{_esc(d.client_phone)}"
-    bill_to += f"<br/>Place of supply: {gst.STATES.get(d.place_of_supply, d.place_of_supply)}"
+    if _gst():
+        bill_to += f"<br/>Place of supply: {gst.STATES.get(d.place_of_supply, d.place_of_supply)}"
     story += [Paragraph(bill_to, BODY), Spacer(1, 5 * mm)]
-    rows: list[list[object]] = [["#", "Description", "SAC", "Qty", "Rate", "GST", "Taxable", "Tax"]]
+    code_header = "SAC" if _gst() else ""
+    rows: list[list[object]] = [
+        ["#", "Description", code_header, "Qty", "Rate", _tax_word() + " %", "Taxable", "Tax"]
+    ]
     for i, line in enumerate(d.lines, 1):
         rows.append(
             [
@@ -200,7 +208,7 @@ def invoice_pdf(d: InvoiceData) -> bytes:
                 line.sac_code or "",
                 str(line.quantity),
                 rupees(line.unit_price_paise),
-                f"{line.gst_rate}%",
+                f"{format_rate(line.gst_rate)}%",
                 rupees(line.taxable_paise),
                 rupees(line.tax_paise),
             ]
@@ -210,7 +218,7 @@ def invoice_pdf(d: InvoiceData) -> bytes:
     if d.cgst_paise or d.sgst_paise:
         totals += [("CGST", d.cgst_paise), ("SGST", d.sgst_paise)]
     if d.igst_paise:
-        totals.append(("IGST", d.igst_paise))
+        totals.append(("IGST" if _gst() else "Tax", d.igst_paise))
     totals += [
         ("Total", d.total_paise),
         ("Received", d.paid_paise),
@@ -229,7 +237,7 @@ def invoice_pdf(d: InvoiceData) -> bytes:
     )
     story.append(t)
     if d.tax_mode == "inclusive":
-        story.append(Paragraph("Prices include GST.", SMALL))
+        story.append(Paragraph(f"Prices include {_tax_word() if _gst() else 'tax'}.", SMALL))
     if d.notes:
         story += [Spacer(1, 5 * mm), Paragraph(f"<b>Notes</b><br/>{_esc(d.notes)}", BODY)]
     if d.letterhead.bank_details:
@@ -257,6 +265,7 @@ class ReceiptData:
 
 
 def receipt_pdf(d: ReceiptData) -> bytes:
+    _COUNTRY.set(d.letterhead.country)
     story = _header(
         d.letterhead,
         "VOID RECEIPT" if d.voided else "PAYMENT RECEIPT",
@@ -320,6 +329,7 @@ class OrderData:
 
 
 def order_pdf(d: OrderData) -> bytes:
+    _COUNTRY.set(d.letterhead.country)
     story = _header(
         d.letterhead,
         "BOOKING",
@@ -391,7 +401,7 @@ class QuoteData:
     discount_percent: float
     chosen_add_ons: list[tuple[str, str | None, int, int]]  # name, unit, price per unit, quantity
     optional_add_ons: list[tuple[str, str | None, int, int]]
-    gst_rate: int
+    gst_rate: float
     tax_mode: str
     gst_paise: int
     total_paise: int
@@ -417,6 +427,7 @@ def _add_on(name: str, unit: str | None, price: int, qty: int) -> str:
 def quotation_pdf(d: QuoteData) -> bytes:
     """A studio package quotation: who it's for, the programs covered with what's included, the
     deliverables, one price for the event, add-ons, notes, payment terms and terms."""
+    _COUNTRY.set(d.letterhead.country)
     meta = [("Date", fmt_date(d.issued_on))]
     if d.version > 1:
         meta.append(("Revision", str(d.version)))
@@ -477,7 +488,7 @@ def quotation_pdf(d: QuoteData) -> bytes:
         detail = _price(unit, price, qty) if qty > 1 or unit else ""
         money.append((f"Add-on: {name}" + (f" ({detail})" if detail else ""), price * qty))
     if d.tax_mode == "exclusive" and d.gst_rate:
-        money.append((f"GST {d.gst_rate}%", d.gst_paise))
+        money.append((f"{_tax_word()} {format_rate(d.gst_rate)}%", d.gst_paise))
     money.append(("Total", d.total_paise))
     t = Table([[k, rupees(v)] for k, v in money], colWidths=[125 * mm, 40 * mm], hAlign="LEFT")
     t.setStyle(
@@ -493,9 +504,14 @@ def quotation_pdf(d: QuoteData) -> bytes:
     )
     story.append(t)
     if d.tax_mode == "inclusive" and d.gst_rate:
-        story.append(Paragraph(f"The price includes GST at {d.gst_rate}% ({rupees(d.gst_paise)}).", SMALL))
+        story.append(
+            Paragraph(
+                f"The price includes {_tax_word()} at {format_rate(d.gst_rate)}% ({rupees(d.gst_paise)}).",
+                SMALL,
+            )
+        )
     elif d.tax_mode == "none" or not d.gst_rate:
-        story.append(Paragraph("No GST is charged on this quotation.", SMALL))
+        story.append(Paragraph(f"No {_tax_word()} is charged on this quotation.", SMALL))
     if d.optional_add_ons:
         story += [
             Spacer(1, 4 * mm),

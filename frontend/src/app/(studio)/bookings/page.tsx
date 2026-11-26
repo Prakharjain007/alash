@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { QuickGallery } from "@/features/bookings/quick-gallery";
 import { useCan } from "@/features/auth/me-context";
 import { STATUS_LABEL, StatusBadge } from "@/features/bookings/parts";
 import { useBookings, type S } from "@/features/studio-data";
@@ -27,9 +28,12 @@ export default function BookingsPage() {
   const showMoney = can("finance.read");
   const filtered = q !== "" || status !== "";
   const newBooking = can("bookings.write") ? (
-    <Link href="/bookings/new" className={buttonVariants()}>
-      New booking
-    </Link>
+    <>
+      <QuickGallery />
+      <Link href="/bookings/new" className={buttonVariants()}>
+        New booking
+      </Link>
+    </>
   ) : null;
 
   return (

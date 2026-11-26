@@ -13,6 +13,15 @@ export const galleryKeys = {
   insights: (orderId: string) => ["gallery", orderId, "insights"] as const,
 };
 
+/** Selectors with an open selection and no new pick for a week (Today view). */
+export function useStalledSelections(enabled = true) {
+  return useQuery({
+    queryKey: ["gallery", "stalled"],
+    enabled,
+    queryFn: () => call(api.GET("/api/v1/galleries/stalled")),
+  });
+}
+
 /** `live` keeps it current (every 30 s) while a studio watches selectors submit. */
 export function useGallery(orderId: string, live = false) {
   return useQuery({

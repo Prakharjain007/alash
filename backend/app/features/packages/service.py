@@ -99,3 +99,46 @@ async def archive_package(db: AsyncSession, ctx: StudioContext, package_id: uuid
         entity_id=package.id,
     )
     await db.commit()
+
+
+# Examples a new studio starts with, so its first quotation takes a minute. Prices are left at
+# zero on purpose: the studio sets its own (we never suggest what a studio should charge).
+STARTER_PACKAGES: list[dict[str, object]] = [
+    {
+        "name": "Wedding: full coverage",
+        "description": "Example package. Edit what's included and set your price.",
+        "services": [
+            {"count": 1, "name": "Traditional photographer"},
+            {"count": 1, "name": "Candid photographer"},
+            {"count": 1, "name": "Traditional videographer"},
+        ],
+        "deliverables": [
+            {"count": 1, "name": "Online gallery with face search for guests"},
+            {"count": 1, "name": "Edited photos (all functions)"},
+            {"count": 1, "name": "Highlight film"},
+            {"count": 1, "name": "Printed album (40 sheets)"},
+        ],
+        "complimentary": [{"count": 1, "name": "Pre-wedding consultation"}],
+    },
+    {
+        "name": "Wedding: photos only",
+        "description": "Example package. Edit what's included and set your price.",
+        "services": [{"count": 1, "name": "Candid photographer"}],
+        "deliverables": [
+            {"count": 1, "name": "Online gallery with face search for guests"},
+            {"count": 1, "name": "Edited photos (all functions)"},
+        ],
+    },
+    {
+        "name": "Pre-wedding shoot",
+        "description": "Example package. Edit what's included and set your price.",
+        "services": [{"count": 1, "name": "Photographer"}],
+        "deliverables": [{"count": 1, "name": "Edited photos"}],
+    },
+]
+
+
+def add_starter_packages(db: AsyncSession, studio_id: uuid.UUID) -> None:
+    """Adds the example packages in the caller's transaction (a brand-new studio only)."""
+    for position, package in enumerate(STARTER_PACKAGES):
+        db.add(StudioPackage(studio_id=studio_id, position=position, price_paise=0, **package))

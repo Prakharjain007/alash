@@ -1,11 +1,12 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import UnprocessableError
+from app.core.errors import ConflictError, UnprocessableError
 from app.core.permissions import Capability, Role
+from app.core.region import region_of
 from app.features.audit import service as audit
 from app.features.auth.service import SessionContext
 from app.features.studios import schemas
@@ -18,10 +19,20 @@ _EXT = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
 
 
 async def create_studio(db: AsyncSession, ctx: SessionContext, data: schemas.StudioCreate) -> Studio:
-    studio = Studio(name=data.name, created_by=ctx.user.id)
+    region = region_of(data.country)
+    studio = Studio(
+        name=data.name,
+        created_by=ctx.user.id,
+        solo_mode=True,
+        country=region.country,
+        timezone=region.default_timezone,
+    )
     db.add(studio)
     await db.flush()
     db.add(Membership(studio_id=studio.id, user_id=ctx.user.id, role=Role.OWNER))
+    from app.features.packages.service import add_starter_packages
+
+    add_starter_packages(db, studio.id)
     ctx.session.active_studio_id = studio.id
     audit.record(
         db,
@@ -62,7 +73,10 @@ def to_out(studio: Studio) -> schemas.StudioOut:
         youtube=studio.youtube,
         whatsapp=studio.whatsapp,
         lead_whatsapp_alerts=studio.lead_whatsapp_alerts,
+        solo_mode=studio.solo_mode,
         other_links=[schemas.OtherLinkOut(**x) for x in studio.other_links or []],
+        country=region_of(studio.country).country,
+        currency=region_of(studio.country).currency,
         timezone=studio.timezone,
         onboarding_completed=studio.onboarding_completed_at is not None,
         created_at=studio.created_at,
@@ -72,9 +86,23 @@ def to_out(studio: Studio) -> schemas.StudioOut:
 async def update_studio(db: AsyncSession, ctx: StudioContext, data: schemas.StudioUpdate) -> Studio:
     ctx.require(Capability.STUDIO_MANAGE)
     changes = data.model_dump(exclude_unset=True, mode="json")
+    country = changes.pop("country", None)
+    if country and country != ctx.studio.country:
+        if await _has_money(db, ctx.studio_id):
+            raise ConflictError(
+                "The country sets the studio's currency, so it can't change once bookings, payments, "
+                "invoices, expenses or priced packages exist.",
+                code="country_locked",
+            )
+        ctx.studio.country = country
+        if not changes.get("timezone"):
+            ctx.studio.timezone = region_of(country).default_timezone
+        changes["country"] = country
     for field, value in changes.items():
-        if field == "lead_whatsapp_alerts" and value is None:
-            continue  # a switch: leaving it out (or null) keeps it as it is
+        if field == "country":
+            continue
+        if field in ("lead_whatsapp_alerts", "solo_mode", "timezone") and value is None:
+            continue  # leaving it out (or null) keeps it as it is
         setattr(ctx.studio, field, value)
     audit.record(
         db,
@@ -141,3 +169,24 @@ async def complete_onboarding(db: AsyncSession, ctx: StudioContext) -> Studio:
         await db.commit()
         await db.refresh(ctx.studio)
     return ctx.studio
+
+
+async def _has_money(db: AsyncSession, studio_id: uuid.UUID) -> bool:
+    """Anything stored in the studio's currency: changing country would change what it means."""
+    from app.features.billing.models import Expense, Invoice, Payment
+    from app.features.bookings.models import Order
+    from app.features.crew.models import CrewMember
+    from app.features.packages.models import StudioPackage
+
+    checks = [
+        exists().where(Order.studio_id == studio_id),
+        exists().where(Invoice.studio_id == studio_id),
+        exists().where(Payment.studio_id == studio_id),
+        exists().where(Expense.studio_id == studio_id),
+        exists().where(StudioPackage.studio_id == studio_id, StudioPackage.price_paise > 0),
+        exists().where(CrewMember.studio_id == studio_id, CrewMember.daily_rate_paise > 0),
+    ]
+    for check in checks:
+        if await db.scalar(select(check)):
+            return True
+    return False

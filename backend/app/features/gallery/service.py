@@ -152,6 +152,9 @@ async def gallery_out(db: AsyncSession, gallery: Gallery) -> schemas.GalleryOut:
         expires_at=gallery.expires_at,
         instagram_url=gallery.instagram_url,
         ai_enabled=gallery.ai_enabled,
+        best_first=gallery.best_first,
+        uploads_locked=gallery.uploads_locked,
+        on_studio_qr=gallery.on_studio_qr,
         view_link=f"{frontend}/g/{gallery.code}",
         guest_link=f"{frontend}/guest/{gallery.guest_code}",
         photo_count=int(photo_count or 0),
@@ -314,6 +317,44 @@ async def reset_selector_link(
     selector.token = secrets.token_urlsafe(24)  # the old link stops working
     await db.commit()
     return await gallery_out(db, gallery)
+
+
+STALL_AFTER = timedelta(days=7)
+
+
+async def stalled_selections(db: AsyncSession, ctx: StudioContext) -> list[schemas.StalledSelection]:
+    """Open selections with no new pick for a week, oldest first, for the Today view."""
+    ctx.require(Capability.MEDIA_MANAGE)
+    now = _now()
+    last_pick = (
+        select(Pick.selector_id, func.max(Pick.updated_at).label("at"), func.count().label("n"))
+        .group_by(Pick.selector_id)
+        .subquery()
+    )
+    # No picks yet: count from when the selector was added (their link was sent then).
+    activity = func.coalesce(last_pick.c.at, Selector.created_at)
+    rows = await db.execute(
+        select(Gallery.order_id, Gallery.title, Selector.name, func.coalesce(last_pick.c.n, 0), activity)
+        .join(Selector, Selector.gallery_id == Gallery.id)
+        .outerjoin(last_pick, last_pick.c.selector_id == Selector.id)
+        .where(
+            Gallery.studio_id == ctx.studio_id,
+            Gallery.published.is_(True),
+            Gallery.selection_enabled.is_(True),
+            Gallery.expires_at > now,
+            (Gallery.selection_deadline.is_(None)) | (Gallery.selection_deadline > now),
+            Selector.submitted_at.is_(None),
+            activity < now - STALL_AFTER,
+        )
+        .order_by(activity)
+        .limit(20)
+    )
+    return [
+        schemas.StalledSelection(
+            order_id=order_id, gallery_title=title, selector_name=name, picked=int(n), last_activity_at=at
+        )
+        for order_id, title, name, n, at in rows
+    ]
 
 
 async def merged_picks(

@@ -68,6 +68,12 @@ export function DashboardTrends({ showMoney }: { showMoney: boolean }) {
   const season = useSeason(now);
   const busiest = season.data?.reduce((a, b) => (b.functions > a.functions ? b : a));
   const received = money.data?.reduce((sum, m) => sum + m.received_paise, 0) ?? 0;
+  // A new studio has nothing to plot yet; two empty grids only add noise, so hide them.
+  const moneyEmpty =
+    !showMoney ||
+    money.data?.every((m) => !m.received_paise && !m.invoiced_paise && !m.expenses_paise) === true;
+  const seasonEmpty = season.data?.every((m) => m.functions === 0) === true;
+  if (moneyEmpty && seasonEmpty) return null;
 
   return (
     <div className={showMoney ? "grid gap-4 lg:grid-cols-2" : "grid gap-4"}>

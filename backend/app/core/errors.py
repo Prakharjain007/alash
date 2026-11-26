@@ -157,16 +157,11 @@ def install_error_handlers(app: FastAPI) -> None:
 
 
 def _rupees(paise: object) -> str:
-    whole = int(paise) // 100 if isinstance(paise, int | float) else 0
-    digits = str(whole)
-    if len(digits) > 3:  # Indian grouping: 2,50,000
-        head, tail = digits[:-3], digits[-3:]
-        groups: list[str] = []
-        while len(head) > 2:
-            groups.insert(0, head[-2:])
-            head = head[:-2]
-        digits = ",".join([head, *groups, tail]) if head else ",".join([*groups, tail])
-    return f"Rs. {digits}"
+    """The limit in the signed-in studio's currency: "Rs. 10,00,00,000" (India) or "$1,000,000" (US)."""
+    from app.core.region import format_money, request_country
+
+    minor = int(paise) if isinstance(paise, int | float) else 0
+    return format_money(minor - minor % 100, request_country.get(), decimals=False)
 
 
 def _explain(err: Any) -> str:

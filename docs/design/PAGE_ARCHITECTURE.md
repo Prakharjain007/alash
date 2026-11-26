@@ -20,6 +20,11 @@ Auth: /login /register /forgot-password /reset-password /verify-email · /onboar
 "Events" in design briefs = **Bookings** in the app (route `/bookings`). Crew (freelancers, no login) and
 Team (users with roles) are separate concepts and stay on separate pages.
 
+## Public marketing site
+
+`/`, `/features`, `/features/{bookings,billing,delivery,face-search}`, `/why-studio-slate`, `/pricing`, `/faq`
+in the `(marketing)` route group. Template, sitemap and link map: `MARKETING_SITE.md`.
+
 ## Design sequence for any new page
 
 1. The user's objective and persona (owner, manager, photographer, editor; couple; guest).
@@ -53,9 +58,10 @@ Shown after sign-in and after switching studio; every figure is for the active s
 | Section | Status |
 |---|---|
 | Greeting, date, New booking | Built |
+| Get your studio ready checklist (owners, until done or hidden) | Built |
 | Today at a glance (one line, links to Today) | Built |
 | Headline figures: functions this week (featured), to collect, open tasks, functions without crew | Built (calendar, billing summary `finance.read`, tasks) |
-| Charts: money in and out (6 months, `finance.read`), the season ahead (6 months) | Built (`/billing/trends`, calendar) |
+| Charts: money in and out (6 months, `finance.read`), the season ahead (6 months); hidden while both are empty | Built (`/billing/trends`, calendar) |
 | Unpaid invoices (`finance.read`, respects the billing lock) and recent activity (`clients.read`) | Built |
 
 ### Today (/today): the working view, "what needs doing now"

@@ -7,9 +7,11 @@ import { PageContainer, PageHeader } from "@/components/layout/page";
 import { Stat, StatGroup } from "@/components/shared/stat";
 import { ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { buttonVariants } from "@/components/ui/button";
+import { QuickGallery } from "@/features/bookings/quick-gallery";
 import { useCan, useMe } from "@/features/auth/me-context";
 import { useInvoices, useLockStatus, useSummary } from "@/features/billing/api";
 import { useNotifications, useTasks } from "@/features/crm/api";
+import { GetStarted } from "@/features/dashboard/get-started";
 import { DashboardTrends } from "@/features/dashboard/trends";
 import { daysBetween, formatLongToday, hasNobody, unpaidInvoices } from "@/features/dashboard/derive";
 import { RecentActivity, TodayGlance, UnpaidInvoices } from "@/features/dashboard/sections";
@@ -64,12 +66,17 @@ export default function DashboardPage() {
         description={`${formatLongToday(now)}. How the studio is doing.`}
         actions={
           canBook ? (
-            <Link href="/bookings/new" className={buttonVariants()}>
-              New booking
-            </Link>
+            <>
+              <QuickGallery />
+              <Link href="/bookings/new" className={buttonVariants()}>
+                New booking
+              </Link>
+            </>
           ) : null
         }
       />
+
+      <GetStarted />
 
       {calendar.isPending ? <RowsSkeleton rows={3} /> : null}
       {calendar.isError ? <ErrorState error={calendar.error} onRetry={() => calendar.refetch()} /> : null}

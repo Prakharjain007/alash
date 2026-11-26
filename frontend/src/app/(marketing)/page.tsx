@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 
-import { Landing } from "@/features/marketing/landing";
-import { getMe } from "@/lib/api/server";
+import { Home as HomePage } from "@/features/marketing/home/home";
 import { PRODUCT_NAME } from "@/lib/brand";
 
 export const metadata: Metadata = {
@@ -12,9 +10,10 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-/** Signed-in people go straight to their studio; everyone else sees the landing page. */
-export default async function Home() {
-  const me = await getMe();
-  if (me) redirect(me.active_studio ? "/dashboard" : "/onboarding");
-  return <Landing />;
+/**
+ * The product landing page. Shown to everyone, signed in or not, so the logo always leads
+ * here (owner request 2026-11-16); signed-in people reach their studio through "Sign in".
+ */
+export default function Home() {
+  return <HomePage />;
 }
