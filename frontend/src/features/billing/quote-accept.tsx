@@ -39,12 +39,13 @@ export function QuoteAccept({ token }: { token: string }) {
     onSuccess: (data) => qc.setQueryData(key, data),
   });
   const [note, setNote] = useState("");
+  const [changeName, setChangeName] = useState("");
   const ask = useMutation({
     mutationFn: () =>
       call(
         api.POST("/api/v1/share/{token}/comments", {
           params: { path: { token } },
-          body: { name: name.trim(), body: note.trim() },
+          body: { name: changeName.trim(), body: note.trim() },
         }),
       ),
     onSuccess: (data) => {
@@ -68,14 +69,16 @@ export function QuoteAccept({ token }: { token: string }) {
               ) : null}
             </header>
 
-            <a
-              href={info.data.pdf_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={buttonVariants({ variant: "outline", className: "h-12 w-full text-base" })}
-            >
-              <FileText className="size-5" aria-hidden /> Read the quotation
-            </a>
+            {info.data.version || info.data.document_type !== "quotation" ? (
+              <a
+                href={info.data.pdf_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonVariants({ variant: "outline", className: "h-12 w-full text-base" })}
+              >
+                <FileText className="size-5" aria-hidden /> Read the quotation
+              </a>
+            ) : null}
 
             {info.data.document_type === "quotation" ? (
               <section
@@ -188,8 +191,8 @@ export function QuoteAccept({ token }: { token: string }) {
                       id="change-name"
                       autoComplete="name"
                       className="h-11"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      value={changeName}
+                      onChange={(e) => setChangeName(e.target.value)}
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -214,7 +217,7 @@ export function QuoteAccept({ token }: { token: string }) {
                     type="submit"
                     variant="outline"
                     className="h-11 w-full"
-                    disabled={name.trim().length < 2 || note.trim().length < 2 || ask.isPending}
+                    disabled={changeName.trim().length < 2 || note.trim().length < 2 || ask.isPending}
                   >
                     {ask.isPending ? "Sending…" : "Send to the studio"}
                   </Button>
