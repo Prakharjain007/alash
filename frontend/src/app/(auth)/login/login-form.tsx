@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
+import { Mail, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -10,13 +11,13 @@ import { z } from "zod";
 
 import { Field } from "@/components/shared/form-layout";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { GoogleButton, IconInput, OrDivider, PasswordInput } from "@/features/auth/auth-fields";
 import { useAfterSignIn } from "@/features/auth/use-after-sign-in";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
-import { cn } from "@/lib/utils";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { mobile } from "@/lib/phone";
 
@@ -51,22 +52,22 @@ function EmailLogin() {
         </Alert>
       ) : null}
       <Field label="Email" required htmlFor="email" error={errors.email?.message}>
-        <Input
-          id="email"
-          type="email"
-          autoComplete="email"
-          className="h-10"
-          aria-invalid={Boolean(errors.email)}
-          aria-describedby={errors.email ? "email-error" : undefined}
-          {...form.register("email")}
-        />
+        <IconInput icon={Mail}>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            className="h-11 pl-9 sm:h-10"
+            aria-invalid={Boolean(errors.email)}
+            aria-describedby={errors.email ? "email-error" : undefined}
+            {...form.register("email")}
+          />
+        </IconInput>
       </Field>
       <Field label="Password" required htmlFor="password" error={errors.password?.message}>
-        <Input
+        <PasswordInput
           id="password"
-          type="password"
           autoComplete="current-password"
-          className="h-10"
           aria-invalid={Boolean(errors.password)}
           aria-describedby={errors.password ? "password-error" : undefined}
           {...form.register("password")}
@@ -158,7 +159,7 @@ function PhoneLogin() {
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
-              className="h-10 tracking-[0.4em]"
+              className="h-11 tracking-[0.4em] sm:h-10"
               aria-invalid={Boolean(codeForm.formState.errors.code)}
               {...codeForm.register("code")}
             />
@@ -186,13 +187,8 @@ export function LoginForm() {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h1 className="text-ink text-title font-semibold">Sign in</h1>
-        <p className="text-ink-soft text-sm">
-          New here?{" "}
-          <Link href="/register" className="text-ink underline underline-offset-4">
-            Create a studio account
-          </Link>
-        </p>
+        <h1 className="text-ink text-title font-semibold">Welcome back</h1>
+        <p className="text-ink-soft text-sm">Sign in to your studio.</p>
       </div>
       {params.get("error") === "google" ? (
         <Alert variant="destructive">
@@ -203,25 +199,21 @@ export function LoginForm() {
       ) : null}
       {google ? (
         <>
-          {/* Full navigation: the backend redirects to Google and back. */}
-          <a
-            href="/api/v1/auth/google/start"
-            className={cn(buttonVariants({ variant: "outline", size: "lg" }), "w-full")}
-          >
-            Sign in with Google
-          </a>
-          <div className="text-ink-muted text-caption flex items-center gap-3" aria-hidden>
-            <span className="bg-line h-px flex-1" />
-            or
-            <span className="bg-line h-px flex-1" />
-          </div>
+          <GoogleButton label="Sign in with Google" />
+          <OrDivider />
         </>
       ) : null}
       {phone ? (
         <Tabs defaultValue="email">
           <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="email">Email</TabsTrigger>
-            <TabsTrigger value="phone">Phone</TabsTrigger>
+            <TabsTrigger value="email">
+              <Mail aria-hidden />
+              Email
+            </TabsTrigger>
+            <TabsTrigger value="phone">
+              <Smartphone aria-hidden />
+              Phone
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="email" className="pt-4">
             <EmailLogin />

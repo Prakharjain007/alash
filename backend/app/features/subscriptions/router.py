@@ -9,6 +9,7 @@ from app.features.auth.dependencies import DbSession
 from app.features.studios.dependencies import CurrentStudio
 from app.features.subscriptions import service
 from app.features.subscriptions.schemas import (
+    CatalogueOut,
     ChangeQuoteOut,
     CheckoutOut,
     PackCheckoutIn,
@@ -19,11 +20,22 @@ from app.features.subscriptions.schemas import (
 )
 
 router = APIRouter(prefix="/subscription", tags=["subscription"])
+public_router = APIRouter(
+    prefix="/plans",
+    tags=["plans"],
+    dependencies=[Depends(rate_limit.ceiling_by_ip("public-plans", limit=300, window_seconds=600))],
+)
 webhook_router = APIRouter(
     prefix="/webhooks",
     tags=["webhooks"],
     dependencies=[Depends(rate_limit.ceiling_by_ip("webhook", limit=600, window_seconds=60))],
 )
+
+
+@public_router.get("", response_model=CatalogueOut)
+async def plan_catalogue(db: DbSession) -> CatalogueOut:
+    """Public plans, AI packs and trial length for the pricing page. Prices come from the database."""
+    return await service.catalogue(db)
 
 
 @router.get("", response_model=SubscriptionOut)

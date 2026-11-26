@@ -171,7 +171,7 @@ async def refresh_people(
 async def name_person(
     order_id: uuid.UUID, person_id: uuid.UUID, body: schemas.PersonIn, studio: CurrentStudio, db: DbSession
 ) -> Response:
-    await guests.name_person(db, studio, order_id, person_id, body.name)
+    await guests.name_person(db, studio, order_id, person_id, body)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

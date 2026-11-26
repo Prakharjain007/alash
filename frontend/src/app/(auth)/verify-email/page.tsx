@@ -1,16 +1,19 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
+import { AuthIcon } from "@/features/auth/auth-fields";
 import { sameSitePath } from "@/features/auth/use-after-sign-in";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
+import { guessCountry } from "@/lib/region";
 
 type Result = { ok: boolean; message: string };
 
@@ -36,11 +39,16 @@ function Verify() {
       setState({ ok: false, message: e instanceof ApiError ? e.message : fallback });
     if (signup) {
       call(api.POST("/api/v1/auth/register/confirm", { body: { token: signup } }))
-        .then(async ({ me, studio_name, next }) => {
+        .then(async ({ me, studio_name, country, next }) => {
           queryClient.clear(); // anything cached while signed out is now wrong
           if (studio_name && !me.active_studio)
             try {
-              await call(api.POST("/api/v1/studios", { body: { name: studio_name } }));
+              // The country picked at sign-up (older links: a guess). It can change later in Settings.
+              await call(
+                api.POST("/api/v1/studios", {
+                  body: { name: studio_name, country: country ?? guessCountry() },
+                }),
+              );
             } catch {
               // Setup asks for the name again if this didn't go through.
             }
@@ -56,27 +64,45 @@ function Verify() {
       .catch(failed("Couldn't confirm your email."));
   }, [signup, token, router, queryClient]);
 
+  const broken = !signup && !token;
+  const failed = broken || (state !== null && !state.ok);
   return (
     <div className="space-y-6">
-      <h1 className="text-ink text-title font-semibold">
-        {signup ? "Finishing your account" : "Confirm your email"}
-      </h1>
-      {!signup && !token ? (
+      {failed ? (
+        <AuthIcon icon={CircleAlert} tone="danger" />
+      ) : state?.ok ? (
+        <AuthIcon icon={CircleCheck} />
+      ) : (
+        <span className="bg-champagne-subtle flex size-12 items-center justify-center rounded-full">
+          <LoaderCircle
+            className="text-burgundy size-6 animate-spin motion-reduce:animate-none"
+            aria-hidden
+          />
+        </span>
+      )}
+      <div className="space-y-1">
+        <h1 className="text-ink text-title font-semibold">
+          {signup ? "Finishing your account" : "Confirm your email"}
+        </h1>
+        {broken ? null : state === null ? (
+          <p className="text-ink-soft text-sm" aria-live="polite">
+            Checking your link…
+          </p>
+        ) : state.ok ? (
+          <p className="text-ink-soft text-sm" aria-live="polite">
+            {state.message}
+          </p>
+        ) : null}
+      </div>
+      {broken ? (
         <Alert variant="destructive">
           <AlertDescription>This link is incomplete. Open the link from your email again.</AlertDescription>
         </Alert>
-      ) : state === null ? (
-        <p className="text-ink-soft text-sm" aria-live="polite">
-          Checking your link…
-        </p>
-      ) : (
-        <Alert
-          variant={state.ok ? "default" : "destructive"}
-          className={state.ok ? "border-success/25 bg-success-subtle px-3 py-2.5" : undefined}
-        >
-          <AlertDescription className={state.ok ? "text-ink" : undefined}>{state.message}</AlertDescription>
+      ) : state && !state.ok ? (
+        <Alert variant="destructive">
+          <AlertDescription>{state.message}</AlertDescription>
         </Alert>
-      )}
+      ) : null}
       {signup && state && !state.ok ? (
         <Link href="/register" className={cn(buttonVariants({ size: "lg" }), "w-full")}>
           Sign up again

@@ -303,6 +303,18 @@ export function useMarkQuoteSent(quotationId: string) {
   );
 }
 
+/** The studio's final step: fix a sent version (usually the one the family accepted) as agreed. */
+export function useAgreeQuotation(quotationId: string) {
+  return useQuoteMutation((version: number) =>
+    call(
+      api.POST("/api/v1/billing/quotations/{quotation_id}/agree", {
+        params: { path: { quotation_id: quotationId } },
+        body: { version },
+      }),
+    ),
+  );
+}
+
 export function useQuoteInvoiceLines(quotationId: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: ["billing", "quotation-lines", quotationId],

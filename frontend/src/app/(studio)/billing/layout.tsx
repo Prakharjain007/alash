@@ -24,7 +24,7 @@ const TABS: SubNavItem[] = [
 function describe(pathname: string): string {
   switch (pathname) {
     case "/billing/invoices":
-      return "GST invoices with their numbers, totals and what has been received.";
+      return "Invoices with their numbers, totals and what has been received.";
     case "/billing/payments":
       return "Every payment gets a receipt number. Mistakes are voided, not deleted.";
     case "/billing/expenses":

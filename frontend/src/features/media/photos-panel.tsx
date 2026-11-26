@@ -94,10 +94,18 @@ function Uploader({ folderId, orderId, onDone }: { folderId: string; orderId: st
         )}
       >
         <CloudUpload className="text-ink-soft size-6" aria-hidden />
-        <p className="text-ink text-sm font-medium">Drop photos or a whole folder here</p>
+        {/* Phones and tablets can't drop files or pick folders: they get their own wording. */}
+        <p className="text-ink text-sm font-medium pointer-coarse:hidden">
+          Drop photos or a whole folder here
+        </p>
+        <p className="text-ink hidden text-sm font-medium pointer-coarse:block">
+          Add photos from your phone&apos;s gallery
+        </p>
         <p className="text-ink-muted text-caption">
-          JPEG or RAW. Folders are read with their sub-folders. Originals are saved to Google Drive; the
-          gallery gets web copies. Uploads carry on if the connection drops or you open another page.
+          JPEG or RAW.{" "}
+          <span className="pointer-coarse:hidden">Folders are read with their sub-folders. </span>
+          Originals are saved to Google Drive; the gallery gets web copies. Uploads carry on if the connection
+          drops or you open another page.
         </p>
         <input
           ref={input}
@@ -132,7 +140,12 @@ function Uploader({ folderId, orderId, onDone }: { folderId: string; orderId: st
           <Button type="button" variant="outline" onClick={() => void choose("files")}>
             Choose files
           </Button>
-          <Button type="button" variant="outline" onClick={() => void choose("folder")}>
+          <Button
+            type="button"
+            variant="outline"
+            className="pointer-coarse:hidden"
+            onClick={() => void choose("folder")}
+          >
             <FolderOpen data-icon="inline-start" aria-hidden />
             Choose a folder
           </Button>

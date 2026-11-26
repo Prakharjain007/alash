@@ -6,6 +6,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
 from app.core.permissions import Role
+from app.core.region import Country, Currency
 
 _PHONE_RE = re.compile(r"^\+[1-9]\d{7,14}$")
 
@@ -45,6 +46,9 @@ class RegisterRequest(BaseModel):
     studio_name: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)] | None
     ) = None
+    country: Country | None = Field(
+        default=None, description="Where the studio works: sets currency, phone code, tax and time zone"
+    )
     next: Annotated[str | None, StringConstraints(max_length=300), AfterValidator(_same_site_path)] = None
 
 
@@ -106,8 +110,11 @@ class ActiveStudioOut(BaseModel):
     role: Role
     capabilities: list[str]
     onboarding_completed: bool
+    country: Country = "IN"
+    currency: Currency = "INR"
+    timezone: str = "Asia/Kolkata"
     letterhead_ready: bool = Field(
-        description="A letterhead with its state is set up, so invoices and quotations print properly",
+        description="A letterhead is set up (in India, with its state), so documents print properly",
     )
 
 
@@ -134,4 +141,5 @@ class SignupConfirmOut(BaseModel):
 
     me: MeOut
     studio_name: str | None
+    country: Country | None = None
     next: str | None

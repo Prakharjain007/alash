@@ -203,7 +203,7 @@ async def test_quotation_versions_and_share_link(make_client: ClientFactory) -> 
         )
     ).json()
     anon = await make_client()
-    opened = await anon.get(share["url"].replace("http://testserver", ""), follow_redirects=True)
+    opened = await anon.get(share["pdf_url"].replace("http://testserver", ""), follow_redirects=True)
     assert opened.status_code == 200 and opened.content == b"%PDF-1.7 v2"
     links = (
         await owner.get(
@@ -212,7 +212,7 @@ async def test_quotation_versions_and_share_link(make_client: ClientFactory) -> 
     ).json()
     assert links[0]["open_count"] == 1
     await owner.delete(f"/api/v1/billing/shares/{share['id']}")
-    assert (await anon.get(share["url"].replace("http://testserver", ""))).status_code == 404
+    assert (await anon.get(share["pdf_url"].replace("http://testserver", ""))).status_code == 404
 
 
 async def test_staff_cannot_see_billing(make_client: ClientFactory) -> None:

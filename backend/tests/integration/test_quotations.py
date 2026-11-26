@@ -175,7 +175,7 @@ async def test_quotation_maker_drafts_revisions_and_booking(make_client: ClientF
     locked = await owner.put(f"/api/v1/billing/quotations/{q['id']}/draft", json={"content": content})
     assert locked.status_code == 409 and locked.json()["error"]["code"] == "quotation_sent"
     anon = await make_client()
-    opened = await anon.get(share["url"].replace("http://testserver", ""))
+    opened = await anon.get(share["pdf_url"].replace("http://testserver", ""))
     assert opened.status_code == 200 and opened.content.startswith(b"%PDF-")
 
     # The booking changes after sending: the studio is told what changed.

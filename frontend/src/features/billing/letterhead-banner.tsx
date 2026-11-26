@@ -8,8 +8,8 @@ import { buttonVariants } from "@/components/ui/button";
 import { useCan, useMe } from "@/features/auth/me-context";
 
 /**
- * Shown to people who handle billing until the studio has a letterhead with its state: quotations,
- * invoices and receipts print the letterhead, and GST needs the state.
+ * Shown to people who handle billing until the studio has a letterhead (in India with its state, which
+ * GST needs; elsewhere with an address): quotations, invoices and receipts print the letterhead.
  */
 export function LetterheadBanner() {
   const me = useMe();
@@ -28,7 +28,8 @@ export function LetterheadBanner() {
         <Stamp className="text-warning mt-0.5 size-4 shrink-0" aria-hidden />
         <p className="min-w-0">
           <strong className="font-semibold">Set up your letterhead first.</strong> Quotations, invoices and
-          receipts print your business name, address, state and GSTIN from it.
+          receipts print your business name, address{studio.country === "IN" ? ", state and GSTIN" : ""} from
+          it.
         </p>
       </div>
       <Link

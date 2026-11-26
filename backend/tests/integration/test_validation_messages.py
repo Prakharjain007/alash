@@ -13,7 +13,7 @@ async def test_booking_errors_name_the_field(make_client: ClientFactory) -> None
     assert res.status_code == 422
     message = res.json()["error"]["message"]
     assert message.startswith("Check these: ")
-    assert "Total amount can be at most Rs." in message, message
+    assert "Total amount can be at most 100,000,000" in message, message
     assert "Functions 1 name" in message, message
 
 

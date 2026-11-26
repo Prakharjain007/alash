@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -30,6 +30,10 @@ class Studio(UUIDPrimaryKey, Timestamps, Base):
     other_links: Mapped[list[dict[str, str]]] = mapped_column(
         JSONB, default=list, server_default=text("'[]'::jsonb")
     )
+    # Sets the currency, phone code, tax style and default time zone (app/core/region.py).
+    country: Mapped[str] = mapped_column(String(2), default="IN", server_default="IN")
+    # The studio's one QR code (/s/<qr_code>): lists its events that opted in. Made on first use.
+    qr_code: Mapped[str | None] = mapped_column(String(8), unique=True)
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata", server_default="Asia/Kolkata")
     onboarding_completed_at: Mapped[datetime | None]
     billing_passcode_hash: Mapped[str | None] = mapped_column(String(255))
@@ -39,8 +43,13 @@ class Studio(UUIDPrimaryKey, Timestamps, Base):
     # Billing setting: marking a booking as booked creates its invoice, which then follows the
     # booking total and collects the booking's payments.
     auto_invoice_on_booking: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    # Solo mode: a one-person studio doesn't see team and crew tools until it switches them on (or
+    # someone joins). New studios start in it; studios made before it existed keep everything.
+    solo_mode: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     suspended_at: Mapped[datetime | None]
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+    __table_args__ = (CheckConstraint("country IN ('IN', 'US')", name="country_supported"),)
 
 
 class MembershipStatus(StrEnum):

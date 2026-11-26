@@ -33,6 +33,14 @@ class PackOut(BaseModel):
     on_sale: bool
 
 
+class CatalogueOut(BaseModel):
+    """The public plan catalogue for the marketing site's pricing page (no studio needed)."""
+
+    plans: list[PlanOut]
+    packs: list[PackOut]
+    trial_days: int
+
+
 class SubscriptionOut(BaseModel):
     plan: PlanOut
     # trialing | active | past_due | cancelled | expired (no access: choose a plan)

@@ -1,16 +1,21 @@
-"""GST arithmetic in integer paise (ADR 0009). Pure functions, unit-tested.
+"""Tax arithmetic in integer minor units (ADR 0009). Pure functions, unit-tested.
 
-- exclusive: line amount is before tax; tax = round_half_up(taxable * rate / 100)
-- inclusive: line amount includes tax; taxable = round_half_up(gross * 100 / (100 + rate))
+Rates are percentages with up to 2 decimals, worked in basis points so the maths stays integer:
+- exclusive: line amount is before tax; tax = round_half_up(taxable * bp / 10000)
+- inclusive: line amount includes tax; taxable = round_half_up(gross * 10000 / (10000 + bp))
 - none: no tax
-Intra-state supply splits tax into CGST + SGST (CGST gets the extra paisa on odd totals is
-avoided by giving SGST the remainder); inter-state supply is IGST.
+India (GST): intra-state supply splits tax into CGST + SGST (SGST takes the odd paisa);
+inter-state supply is IGST. Other countries have one plain tax, kept in the IGST column and
+printed as "Tax" (callers pass intra_state=False).
 """
 
 import re
 from dataclasses import dataclass
 
+from app.core.region import GST_RATES, Region
 from app.features.billing.models import TaxMode
+
+__all__ = ["GST_RATES"]
 
 STATES: dict[str, str] = {
     "01": "Jammu and Kashmir",
@@ -51,7 +56,6 @@ STATES: dict[str, str] = {
     "38": "Ladakh",
 }
 
-GST_RATES = (0, 5, 12, 18, 28)
 _GSTIN_RE = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
 
 
@@ -78,14 +82,24 @@ class Totals:
     total_paise: int
 
 
-def line_amounts(quantity: int, unit_price_paise: int, rate: int, mode: TaxMode) -> LineAmounts:
+def basis_points(rate: float) -> int:
+    return round(rate * 100)
+
+
+def line_amounts(quantity: int, unit_price_paise: int, rate: float, mode: TaxMode) -> LineAmounts:
     gross = quantity * unit_price_paise
-    if mode == TaxMode.NONE or rate == 0:
+    bp = basis_points(rate)
+    if mode == TaxMode.NONE or bp == 0:
         return LineAmounts(gross, 0)
     if mode == TaxMode.EXCLUSIVE:
-        return LineAmounts(gross, _div_round_half_up(gross * rate, 100))
-    taxable = _div_round_half_up(gross * 100, 100 + rate)
+        return LineAmounts(gross, _div_round_half_up(gross * bp, 10_000))
+    taxable = _div_round_half_up(gross * 10_000, 10_000 + bp)
     return LineAmounts(taxable, gross - taxable)
+
+
+def rate_allowed(rate: float, region: Region) -> bool:
+    """India uses the GST slabs; elsewhere any rate the schema accepts (0-30, 2 decimals)."""
+    return not region.gst or rate in GST_RATES
 
 
 def totals(lines: list[LineAmounts], *, intra_state: bool) -> Totals:

@@ -20,6 +20,7 @@ import { ApiError } from "@/lib/api/errors";
 import { QUOTE_ADD_ONS, QUOTE_DELIVERABLES, QUOTE_SERVICES, WEDDING_FUNCTIONS } from "@/lib/choices";
 import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useRegion } from "@/lib/region";
 
 import { useKeepQuoteDraft, useProfiles, useSaveQuoteDraft } from "./api";
 import { amountToPercent, percentToAmount, quoteProblems, quoteTotals, type TaxMode } from "./quote-totals";
@@ -53,7 +54,8 @@ type Draft = {
   discountMode: "percent" | "amount";
   discountPercent: string;
   discountAmount: string;
-  gst: "0" | "5" | "12" | "18";
+  /** Tax rate in percent, as typed: a GST slab in India ("0", "5", "12", "18"), any rate elsewhere. */
+  gst: string;
   taxMode: TaxMode;
   addOns: AddOn[];
   notes: Line[];
@@ -121,7 +123,7 @@ function fromContent(c: S["QuoteContent"]): Draft {
     discountMode: c.discount_mode ?? "amount",
     discountPercent: c.discount_percent ? String(c.discount_percent) : "",
     discountAmount: c.discount_paise ? paiseToRupeesInput(c.discount_paise) : "",
-    gst: String(c.gst_rate ?? 18) as Draft["gst"],
+    gst: String(c.gst_rate ?? 18),
     taxMode: (c.tax_mode ?? "exclusive") as TaxMode,
     addOns: uniqueAddOns(
       (c.add_ons ?? []).map((a) => ({
@@ -144,7 +146,7 @@ const blankToNull = (v: string) => v.trim() || null;
 
 /** Saved form: rows without a name are left out, so a half-typed row never blocks the autosave. */
 function toContent(d: Draft): S["QuoteContent"] {
-  const noGst = d.taxMode === "none" || d.gst === "0";
+  const noGst = d.taxMode === "none" || !Number(d.gst);
   return {
     version: 2,
     business_profile_id: d.profileId || null,
@@ -172,7 +174,7 @@ function toContent(d: Draft): S["QuoteContent"] {
     discount_mode: d.discountMode,
     discount_paise: d.discountMode === "amount" ? paise(d.discountAmount) : 0,
     discount_percent: d.discountMode === "percent" ? Number(d.discountPercent) || 0 : 0,
-    gst_rate: noGst ? 0 : (Number(d.gst) as 0 | 5 | 12 | 18),
+    gst_rate: noGst ? 0 : Math.round(Number(d.gst) * 100) / 100,
     tax_mode: noGst ? "none" : d.taxMode,
     add_ons: d.addOns
       .filter((a) => a.name.trim())
@@ -194,17 +196,19 @@ const counted = (rows: Counted[]) =>
 
 /** Problems that stop saving (as opposed to things only needed before sending). */
 function saveError(d: Draft): string | null {
-  if (d.price.trim() && rupeesToPaise(d.price) === null)
-    return "Enter the package price in rupees, e.g. 170000.";
+  if (d.price.trim() && rupeesToPaise(d.price) === null) return "Enter the package price, e.g. 170000.";
   if (d.discountMode === "amount" && d.discountAmount.trim() && rupeesToPaise(d.discountAmount) === null)
-    return "Enter the discount in rupees.";
+    return "Enter the discount as an amount.";
   const pct = Number(d.discountPercent);
   if (d.discountMode === "percent" && d.discountPercent.trim() && (Number.isNaN(pct) || pct < 0 || pct > 100))
     return "The discount percentage must be between 0 and 100.";
   if (d.discountMode === "amount" && paise(d.discountAmount) > paise(d.price))
     return "The discount can't be more than the package price.";
+  const rate = Number(d.gst);
+  if (d.gst.trim() && (Number.isNaN(rate) || rate < 0 || rate > 30))
+    return "The tax rate must be between 0 and 30%.";
   const bad = d.addOns.find((a) => a.price.trim() && rupeesToPaise(a.price) === null);
-  if (bad) return `Enter the price of "${bad.name || "the add-on"}" in rupees.`;
+  if (bad) return `Enter the price of "${bad.name || "the add-on"}" as an amount.`;
   return null;
 }
 
@@ -460,6 +464,8 @@ export function QuoteMaker({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { symbol, gst } = useRegion();
+  const taxWord = gst ? "GST" : "tax";
   // mutateAsync is stable; the mutation object itself changes every render.
   const { mutateAsync: saveDraft } = useSaveQuoteDraft(quotation.id);
   const { mutateAsync: keepDraft, isPending: keeping } = useKeepQuoteDraft(quotation.id);
@@ -521,7 +527,7 @@ export function QuoteMaker({
   const chosenAddOns = draft.addOns.filter((a) => a.included && a.name.trim());
   const optionalAddOns = draft.addOns.filter((a) => !a.included && a.name.trim());
   const chosen = chosenAddOns.reduce((sum, a) => sum + amount(a), 0);
-  const noGst = draft.taxMode === "none" || draft.gst === "0";
+  const noGst = draft.taxMode === "none" || !Number(draft.gst);
   const totals = quoteTotals({
     packagePaise: price,
     discountPaise: Math.min(discount, price),
@@ -910,7 +916,7 @@ export function QuoteMaker({
               hint="One price for the whole event. Type the discount as a percentage or in rupees; the other follows."
             >
               <div className="grid gap-4 sm:grid-cols-3">
-                <Field label="Package price (₹)" htmlFor="qm-price">
+                <Field label={`Package price (${symbol})`} htmlFor="qm-price">
                   <Input
                     id="qm-price"
                     inputMode="decimal"
@@ -957,7 +963,7 @@ export function QuoteMaker({
                     }}
                   />
                 </Field>
-                <Field label="Discount (₹)" htmlFor="qm-damt">
+                <Field label={`Discount (${symbol})`} htmlFor="qm-damt">
                   <Input
                     id="qm-damt"
                     inputMode="decimal"
@@ -976,28 +982,40 @@ export function QuoteMaker({
                 </Field>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="GST" htmlFor="qm-gst">
-                  <NativeSelect
-                    id="qm-gst"
-                    value={draft.gst}
-                    onChange={(e) => set("gst", e.target.value as Draft["gst"])}
-                  >
-                    <option value="0">No GST</option>
-                    <option value="5">5%</option>
-                    <option value="12">12%</option>
-                    <option value="18">18%</option>
-                  </NativeSelect>
-                </Field>
+                {gst ? (
+                  <Field label="GST" htmlFor="qm-gst">
+                    <NativeSelect id="qm-gst" value={draft.gst} onChange={(e) => set("gst", e.target.value)}>
+                      <option value="0">No GST</option>
+                      <option value="5">5%</option>
+                      <option value="12">12%</option>
+                      <option value="18">18%</option>
+                    </NativeSelect>
+                  </Field>
+                ) : (
+                  <Field label="Sales tax (%)" htmlFor="qm-gst" hint="0 for no tax.">
+                    <Input
+                      id="qm-gst"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={30}
+                      step={0.01}
+                      className="tabular-nums"
+                      value={draft.gst}
+                      onChange={(e) => set("gst", e.target.value)}
+                    />
+                  </Field>
+                )}
                 <Field label="The price is" htmlFor="qm-mode">
                   <NativeSelect
                     id="qm-mode"
                     value={draft.taxMode}
-                    disabled={draft.gst === "0"}
+                    disabled={!Number(draft.gst)}
                     onChange={(e) => set("taxMode", e.target.value as TaxMode)}
                   >
-                    <option value="exclusive">Before GST</option>
-                    <option value="inclusive">Including GST</option>
-                    <option value="none">No GST charged</option>
+                    <option value="exclusive">Before {taxWord}</option>
+                    <option value="inclusive">Including {taxWord}</option>
+                    <option value="none">No {taxWord} charged</option>
                   </NativeSelect>
                 </Field>
               </div>
@@ -1014,7 +1032,7 @@ export function QuoteMaker({
                     className="text-caption text-ink-soft hidden gap-2 px-3 sm:grid sm:grid-cols-[minmax(0,1fr)_7rem_7rem_6.5rem_8.5rem_2.5rem]"
                   >
                     <span>Add-on</span>
-                    <span>Price (₹)</span>
+                    <span>Price ({symbol})</span>
                     <span>Per</span>
                     <span>Quantity</span>
                     <span>In the total</span>
@@ -1142,10 +1160,10 @@ export function QuoteMaker({
               </p>
               <p className="text-ink-muted text-caption">
                 {noGst
-                  ? "No GST charged"
+                  ? `No ${taxWord} charged`
                   : draft.taxMode === "inclusive"
-                    ? `Includes GST ${draft.gst}%`
-                    : `Including GST ${draft.gst}%`}
+                    ? `Includes ${taxWord} ${draft.gst}%`
+                    : `Including ${taxWord} ${draft.gst}%`}
               </p>
             </div>
             <dl className="space-y-1.5 text-sm">
@@ -1177,7 +1195,7 @@ export function QuoteMaker({
               ))}
               {!noGst ? (
                 <div className="flex justify-between gap-3">
-                  <dt className="text-ink-soft">GST</dt>
+                  <dt className="text-ink-soft">{gst ? "GST" : "Tax"}</dt>
                   <dd className="tabular-nums">{formatPaise(totals.gstPaise)}</dd>
                 </div>
               ) : null}

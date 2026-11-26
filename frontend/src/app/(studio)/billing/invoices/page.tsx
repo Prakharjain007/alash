@@ -43,7 +43,7 @@ export default function InvoicesPage() {
           body={
             q
               ? "Try another invoice number or client name."
-              : "Create a GST invoice for a booking or any client with New invoice."
+              : "Create an invoice for a booking or any client with New invoice."
           }
         />
       ) : null}

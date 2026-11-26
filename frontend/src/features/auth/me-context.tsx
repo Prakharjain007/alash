@@ -3,6 +3,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 
 import type { components } from "@/lib/api/schema";
+import { RegionProvider } from "@/lib/region";
 
 export type Me = components["schemas"]["MeOut"];
 export type Capability =
@@ -23,7 +24,13 @@ export type Capability =
 const MeContext = createContext<Me | null>(null);
 
 export function MeProvider({ me, children }: { me: Me; children: ReactNode }) {
-  return <MeContext.Provider value={me}>{children}</MeContext.Provider>;
+  return (
+    <MeContext.Provider value={me}>
+      <RegionProvider country={me.active_studio?.country} timeZone={me.active_studio?.timezone}>
+        {children}
+      </RegionProvider>
+    </MeContext.Provider>
+  );
 }
 
 export function useMe(): Me {

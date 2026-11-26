@@ -40,6 +40,7 @@ async def register(body: schemas.RegisterRequest, db: DbSession) -> schemas.Mess
         password=body.password,
         full_name=body.full_name,
         studio_name=body.studio_name,
+        country=body.country,
         next_path=body.next,
     )
     return schemas.MessageOut(message="Check your email for a link to finish creating your account.")
@@ -55,7 +56,9 @@ async def register_confirm(
 ) -> schemas.SignupConfirmOut:
     user, token, pending = await service.confirm_signup(db, token=body.token, client=client)
     me = await _signed_in(db, response, user, token)
-    return schemas.SignupConfirmOut(me=me, studio_name=pending.studio_name, next=pending.next_path)
+    return schemas.SignupConfirmOut(
+        me=me, studio_name=pending.studio_name, country=pending.country, next=pending.next_path
+    )
 
 
 @router.post(

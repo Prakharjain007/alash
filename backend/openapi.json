@@ -72,13 +72,31 @@
             "title": "Capabilities",
             "type": "array"
           },
+          "country": {
+            "default": "IN",
+            "enum": [
+              "IN",
+              "US"
+            ],
+            "title": "Country",
+            "type": "string"
+          },
+          "currency": {
+            "default": "INR",
+            "enum": [
+              "INR",
+              "USD"
+            ],
+            "title": "Currency",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
           },
           "letterhead_ready": {
-            "description": "A letterhead with its state is set up, so invoices and quotations print properly",
+            "description": "A letterhead is set up (in India, with its state), so documents print properly",
             "title": "Letterhead Ready",
             "type": "boolean"
           },
@@ -92,6 +110,11 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
+          },
+          "timezone": {
+            "default": "Asia/Kolkata",
+            "title": "Timezone",
+            "type": "string"
           }
         },
         "required": [
@@ -117,6 +140,21 @@
           "studio_id"
         ],
         "title": "ActiveStudioRequest",
+        "type": "object"
+      },
+      "AgreeIn": {
+        "properties": {
+          "version": {
+            "description": "A sent version: usually the one the family accepted",
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "AgreeIn",
         "type": "object"
       },
       "Attention": {
@@ -490,6 +528,36 @@
           "tentative"
         ],
         "title": "CalendarEntry",
+        "type": "object"
+      },
+      "CatalogueOut": {
+        "description": "The public plan catalogue for the marketing site's pricing page (no studio needed).",
+        "properties": {
+          "packs": {
+            "items": {
+              "$ref": "#/components/schemas/PackOut"
+            },
+            "title": "Packs",
+            "type": "array"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/PlanOut"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
+          "trial_days": {
+            "title": "Trial Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plans",
+          "packs",
+          "trial_days"
+        ],
+        "title": "CatalogueOut",
         "type": "object"
       },
       "ChangeQuoteOut": {
@@ -1765,6 +1833,14 @@
             "title": "Guests Matched",
             "type": "integer"
           },
+          "most_loved": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LovedPhoto"
+            },
+            "title": "Most Loved",
+            "type": "array"
+          },
           "photos_delivered": {
             "title": "Photos Delivered",
             "type": "integer"
@@ -2089,6 +2165,67 @@
           "error"
         ],
         "title": "FailedPhoto",
+        "type": "object"
+      },
+      "FamilyIn": {
+        "description": "A family member the couple adds as a selector from their own link.",
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "FamilyIn",
+        "type": "object"
+      },
+      "FamilyMember": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "picked": {
+            "title": "Picked",
+            "type": "integer"
+          },
+          "submitted": {
+            "title": "Submitted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "link",
+          "picked",
+          "submitted"
+        ],
+        "title": "FamilyMember",
         "type": "object"
       },
       "FileIn": {
@@ -2773,6 +2910,10 @@
             "title": "Album Id",
             "type": "string"
           },
+          "best_first": {
+            "title": "Best First",
+            "type": "boolean"
+          },
           "client_downloads": {
             "title": "Client Downloads",
             "type": "boolean"
@@ -2841,6 +2982,10 @@
             ],
             "title": "Instagram Url"
           },
+          "on_studio_qr": {
+            "title": "On Studio Qr",
+            "type": "boolean"
+          },
           "order_id": {
             "format": "uuid",
             "title": "Order Id",
@@ -2903,6 +3048,10 @@
             "title": "Title",
             "type": "string"
           },
+          "uploads_locked": {
+            "title": "Uploads Locked",
+            "type": "boolean"
+          },
           "view_link": {
             "title": "View Link",
             "type": "string"
@@ -2943,6 +3092,9 @@
           "expires_at",
           "instagram_url",
           "ai_enabled",
+          "best_first",
+          "uploads_locked",
+          "on_studio_qr",
           "view_link",
           "guest_link",
           "photo_count",
@@ -2977,6 +3129,18 @@
             ],
             "description": "Turning on uses one AI event credit",
             "title": "Ai Enabled"
+          },
+          "best_first": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sharpest photos first in each folder, with a highlights strip of the most-loved",
+            "title": "Best First"
           },
           "clear_deadline": {
             "default": false,
@@ -3058,6 +3222,18 @@
               }
             ],
             "title": "Instagram Url"
+          },
+          "on_studio_qr": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "List this event on the studio's QR page",
+            "title": "On Studio Qr"
           },
           "pick_limit": {
             "anyOf": [
@@ -3153,6 +3329,18 @@
             ],
             "title": "Title"
           },
+          "uploads_locked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Delivered: photographers and editors can no longer upload; owners and managers still can",
+            "title": "Uploads Locked"
+          },
           "visibility": {
             "anyOf": [
               {
@@ -3232,6 +3420,16 @@
           "signed_in": {
             "title": "Signed In",
             "type": "boolean"
+          },
+          "studio_country": {
+            "default": "IN",
+            "description": "Sets the phone code and currency shown",
+            "enum": [
+              "IN",
+              "US"
+            ],
+            "title": "Studio Country",
+            "type": "string"
           },
           "studio_links": {
             "default": [],
@@ -3414,6 +3612,51 @@
           "status"
         ],
         "title": "HealthOut",
+        "type": "object"
+      },
+      "Highlight": {
+        "description": "One of the top photos shown first in a \"best first\" gallery.",
+        "properties": {
+          "folder_id": {
+            "format": "uuid",
+            "title": "Folder Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "screen_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screen Url"
+          },
+          "thumb_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumb Url"
+          }
+        },
+        "required": [
+          "id",
+          "folder_id",
+          "thumb_url",
+          "screen_url"
+        ],
+        "title": "Highlight",
         "type": "object"
       },
       "InvitationAccepted": {
@@ -4143,15 +4386,10 @@
           },
           "gst_rate": {
             "default": 18,
-            "enum": [
-              0,
-              5,
-              12,
-              18,
-              28
-            ],
+            "maximum": 30.0,
+            "minimum": 0.0,
             "title": "Gst Rate",
-            "type": "integer"
+            "type": "number"
           },
           "quantity": {
             "default": 1,
@@ -4194,7 +4432,7 @@
           },
           "gst_rate": {
             "title": "Gst Rate",
-            "type": "integer"
+            "type": "number"
           },
           "id": {
             "format": "uuid",
@@ -4362,6 +4600,51 @@
           "size_bytes"
         ],
         "title": "LogoUploadRequest",
+        "type": "object"
+      },
+      "LovedPhoto": {
+        "description": "A photo the family and guests reacted to most (see gallery/scoring.py for the weights).",
+        "properties": {
+          "comments": {
+            "title": "Comments",
+            "type": "integer"
+          },
+          "downloads": {
+            "title": "Downloads",
+            "type": "integer"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "important": {
+            "title": "Important",
+            "type": "integer"
+          },
+          "photo_id": {
+            "format": "uuid",
+            "title": "Photo Id",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "photo_id",
+          "filename",
+          "score",
+          "important",
+          "selected",
+          "comments",
+          "downloads"
+        ],
+        "title": "LovedPhoto",
         "type": "object"
       },
       "Mark": {
@@ -6295,7 +6578,20 @@
         "type": "object"
       },
       "PersonIn": {
+        "description": "Only the fields sent are changed.",
         "properties": {
+          "is_vip": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "VIPs (the couple, parents) are listed first",
+            "title": "Is Vip"
+          },
           "name": {
             "anyOf": [
               {
@@ -6309,9 +6605,6 @@
             "title": "Name"
           }
         },
-        "required": [
-          "name"
-        ],
         "title": "PersonIn",
         "type": "object"
       },
@@ -6346,6 +6639,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "is_vip": {
+            "default": false,
+            "title": "Is Vip",
+            "type": "boolean"
           },
           "name": {
             "anyOf": [
@@ -7033,15 +7331,10 @@
           },
           "default_gst_rate": {
             "default": 18,
-            "enum": [
-              0,
-              5,
-              12,
-              18,
-              28
-            ],
+            "maximum": 30.0,
+            "minimum": 0.0,
             "title": "Default Gst Rate",
-            "type": "integer"
+            "type": "number"
           },
           "default_tax_mode": {
             "anyOf": [
@@ -7194,7 +7487,7 @@
           },
           "default_gst_rate": {
             "title": "Default Gst Rate",
-            "type": "integer"
+            "type": "number"
           },
           "default_tax_mode": {
             "$ref": "#/components/schemas/TaxMode"
@@ -7410,6 +7703,15 @@
             "title": "Has Access",
             "type": "boolean"
           },
+          "highlights": {
+            "default": [],
+            "description": "Top photos first; empty unless the studio turned on best first",
+            "items": {
+              "$ref": "#/components/schemas/Highlight"
+            },
+            "title": "Highlights",
+            "type": "array"
+          },
           "instagram_url": {
             "anyOf": [
               {
@@ -7450,6 +7752,16 @@
           "selection_open": {
             "title": "Selection Open",
             "type": "boolean"
+          },
+          "studio_country": {
+            "default": "IN",
+            "description": "Sets the phone code and currency shown",
+            "enum": [
+              "IN",
+              "US"
+            ],
+            "title": "Studio Country",
+            "type": "string"
           },
           "studio_links": {
             "default": [],
@@ -7667,6 +7979,37 @@
         "title": "PublicPhotoPage",
         "type": "object"
       },
+      "QrEvent": {
+        "properties": {
+          "first_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Date"
+          },
+          "guest_code": {
+            "title": "Guest Code",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "guest_code",
+          "first_date"
+        ],
+        "title": "QrEvent",
+        "type": "object"
+      },
       "QuotationBuildIn": {
         "description": "Starts a quotation in the maker, filled in from the booking.",
         "properties": {
@@ -7782,6 +8125,48 @@
               }
             ],
             "title": "Amount Paise"
+          },
+          "client_accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Accepted At"
+          },
+          "client_accepted_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Accepted Name"
+          },
+          "client_accepted_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Accepted Version"
+          },
+          "client_comments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/QuoteCommentOut"
+            },
+            "title": "Client Comments",
+            "type": "array"
           },
           "client_id": {
             "format": "uuid",
@@ -8106,6 +8491,63 @@
         "title": "QuoteAddOn",
         "type": "object"
       },
+      "QuoteCommentIn": {
+        "properties": {
+          "body": {
+            "maxLength": 2000,
+            "minLength": 2,
+            "title": "Body",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "body"
+        ],
+        "title": "QuoteCommentIn",
+        "type": "object"
+      },
+      "QuoteCommentOut": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "name",
+          "body",
+          "created_at"
+        ],
+        "title": "QuoteCommentOut",
+        "type": "object"
+      },
       "QuoteContent": {
         "properties": {
           "add_ons": {
@@ -8193,14 +8635,10 @@
           },
           "gst_rate": {
             "default": 18,
-            "enum": [
-              0,
-              5,
-              12,
-              18
-            ],
+            "maximum": 30.0,
+            "minimum": 0.0,
             "title": "Gst Rate",
-            "type": "integer"
+            "type": "number"
           },
           "intro": {
             "anyOf": [
@@ -8522,6 +8960,22 @@
       },
       "RegisterRequest": {
         "properties": {
+          "country": {
+            "anyOf": [
+              {
+                "enum": [
+                  "IN",
+                  "US"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the studio works: sets currency, phone code, tax and time zone",
+            "title": "Country"
+          },
           "email": {
             "format": "email",
             "title": "Email",
@@ -8830,6 +9284,21 @@
         "title": "SelectorOut",
         "type": "object"
       },
+      "ShareAcceptIn": {
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ShareAcceptIn",
+        "type": "object"
+      },
       "ShareDocument": {
         "enum": [
           "quotation",
@@ -8856,6 +9325,92 @@
           "document_id"
         ],
         "title": "ShareIn",
+        "type": "object"
+      },
+      "ShareInfo": {
+        "description": "What a share link opens, for the public page around the document.",
+        "properties": {
+          "accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "accepted_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Name"
+          },
+          "accepted_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Version"
+          },
+          "can_accept": {
+            "default": false,
+            "title": "Can Accept",
+            "type": "boolean"
+          },
+          "comments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/QuoteCommentOut"
+            },
+            "title": "Comments",
+            "type": "array"
+          },
+          "document_type": {
+            "$ref": "#/components/schemas/ShareDocument"
+          },
+          "pdf_url": {
+            "title": "Pdf Url",
+            "type": "string"
+          },
+          "studio_name": {
+            "title": "Studio Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "document_type",
+          "studio_name",
+          "title",
+          "pdf_url"
+        ],
+        "title": "ShareInfo",
         "type": "object"
       },
       "ShareOut": {
@@ -8899,6 +9454,10 @@
             "title": "Open Count",
             "type": "integer"
           },
+          "pdf_url": {
+            "title": "Pdf Url",
+            "type": "string"
+          },
           "url": {
             "title": "Url",
             "type": "string"
@@ -8909,6 +9468,7 @@
           "document_type",
           "document_id",
           "url",
+          "pdf_url",
           "created_at",
           "expires_at",
           "open_count",
@@ -8939,6 +9499,21 @@
       "SignupConfirmOut": {
         "description": "The new account, signed in; the studio name and page to continue to from sign-up.",
         "properties": {
+          "country": {
+            "anyOf": [
+              {
+                "enum": [
+                  "IN",
+                  "US"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
           "me": {
             "$ref": "#/components/schemas/MeOut"
           },
@@ -9049,6 +9624,42 @@
         "title": "StaffRef",
         "type": "object"
       },
+      "StalledSelection": {
+        "description": "A selector who hasn't picked anything for a while, while their selection is still open.",
+        "properties": {
+          "gallery_title": {
+            "title": "Gallery Title",
+            "type": "string"
+          },
+          "last_activity_at": {
+            "format": "date-time",
+            "title": "Last Activity At",
+            "type": "string"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "picked": {
+            "title": "Picked",
+            "type": "integer"
+          },
+          "selector_name": {
+            "title": "Selector Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "gallery_title",
+          "selector_name",
+          "picked",
+          "last_activity_at"
+        ],
+        "title": "StalledSelection",
+        "type": "object"
+      },
       "StateOut": {
         "properties": {
           "code": {
@@ -9069,6 +9680,16 @@
       },
       "StudioCreate": {
         "properties": {
+          "country": {
+            "default": "IN",
+            "description": "Sets currency, phone code, tax style and time zone",
+            "enum": [
+              "IN",
+              "US"
+            ],
+            "title": "Country",
+            "type": "string"
+          },
           "name": {
             "maxLength": 120,
             "minLength": 2,
@@ -9185,9 +9806,25 @@
             ],
             "title": "City"
           },
+          "country": {
+            "enum": [
+              "IN",
+              "US"
+            ],
+            "title": "Country",
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "enum": [
+              "INR",
+              "USD"
+            ],
+            "title": "Currency",
             "type": "string"
           },
           "email": {
@@ -9269,6 +9906,10 @@
             ],
             "title": "Phone"
           },
+          "solo_mode": {
+            "title": "Solo Mode",
+            "type": "boolean"
+          },
           "timezone": {
             "title": "Timezone",
             "type": "string"
@@ -9322,7 +9963,10 @@
           "youtube",
           "whatsapp",
           "lead_whatsapp_alerts",
+          "solo_mode",
           "other_links",
+          "country",
+          "currency",
           "timezone",
           "onboarding_completed",
           "created_at"
@@ -9382,6 +10026,74 @@
           }
         },
         "title": "StudioPatch",
+        "type": "object"
+      },
+      "StudioQrOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "events_listed": {
+            "title": "Events Listed",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "url",
+          "events_listed"
+        ],
+        "title": "StudioQrOut",
+        "type": "object"
+      },
+      "StudioQrPage": {
+        "properties": {
+          "brand_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Color"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/QrEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "studio_logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio Logo Url"
+          },
+          "studio_name": {
+            "title": "Studio Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "studio_name",
+          "studio_logo_url",
+          "brand_color",
+          "events"
+        ],
+        "title": "StudioQrPage",
         "type": "object"
       },
       "StudioRow": {
@@ -9552,6 +10264,22 @@
             ],
             "title": "City"
           },
+          "country": {
+            "anyOf": [
+              {
+                "enum": [
+                  "IN",
+                  "US"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Can change only until the studio has recorded any money",
+            "title": "Country"
+          },
           "email": {
             "anyOf": [
               {
@@ -9642,6 +10370,29 @@
               }
             ],
             "title": "Phone"
+          },
+          "solo_mode": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hide team and crew tools while the studio is one person",
+            "title": "Solo Mode"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           },
           "website": {
             "anyOf": [
@@ -17361,6 +18112,120 @@
         ]
       }
     },
+    "/api/v1/billing/quotations/{quotation_id}/agree": {
+      "post": {
+        "description": "Fixes a sent version as the agreed quotation (the studio's final step).",
+        "operationId": "billing_agree_quotation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgreeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Agree Quotation",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/v1/billing/quotations/{quotation_id}/draft": {
       "put": {
         "operationId": "billing_save_quotation_draft",
@@ -18724,7 +19589,7 @@
     },
     "/api/v1/billing/trends": {
       "get": {
-        "description": "Invoiced, received and spent per month for the last `months` months (IST calendar).",
+        "description": "Invoiced, received and spent per month for the last `months` months (studio's calendar).",
         "operationId": "billing_trends",
         "parameters": [
           {
@@ -21734,6 +22599,227 @@
         ]
       }
     },
+    "/api/v1/g/{code}/family": {
+      "get": {
+        "description": "Family selectors the couple invited, with their links (the couple's link only).",
+        "operationId": "public_gallery_family",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FamilyMember"
+                  },
+                  "title": "Response Public Gallery Family",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Family",
+        "tags": [
+          "public gallery"
+        ]
+      },
+      "post": {
+        "operationId": "public_gallery_add_family",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FamilyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FamilyMember"
+                  },
+                  "title": "Response Public Gallery Add Family",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Add Family",
+        "tags": [
+          "public gallery"
+        ]
+      }
+    },
     "/api/v1/g/{code}/folders/{folder_id}/photos": {
       "get": {
         "operationId": "public_gallery_photos",
@@ -22038,6 +23124,7 @@
             "schema": {
               "default": "web",
               "enum": [
+                "social",
                 "web",
                 "original"
               ],
@@ -23917,6 +25004,102 @@
           }
         },
         "summary": "Reset Selector Link",
+        "tags": [
+          "galleries"
+        ]
+      }
+    },
+    "/api/v1/galleries/stalled": {
+      "get": {
+        "description": "Selectors with an open selection and no new pick for 7 days.",
+        "operationId": "galleries_stalled",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StalledSelection"
+                  },
+                  "title": "Response Galleries Stalled",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Stalled",
         "tags": [
           "galleries"
         ]
@@ -28578,6 +29761,98 @@
         ]
       }
     },
+    "/api/v1/plans": {
+      "get": {
+        "description": "Public plans, AI packs and trial length for the pricing page. Prices come from the database.",
+        "operationId": "plans_plan_catalogue",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogueOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Plan Catalogue",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
     "/api/v1/privacy/delete-account": {
       "post": {
         "operationId": "privacy_delete_account",
@@ -28844,9 +30119,112 @@
         ]
       }
     },
+    "/api/v1/s/{code}": {
+      "get": {
+        "description": "Public: the studio's live events that opted in, newest first.",
+        "operationId": "public_studio_qr_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioQrPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Studio Qr Page",
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/v1/share/{token}": {
       "get": {
-        "description": "Login-free document link sent to clients; counts each open.",
+        "description": "Login-free document link sent to clients; counts each open. Quotations can ask for one\nsent version by number (the Accept page).",
         "operationId": "share_open_share",
         "parameters": [
           {
@@ -28856,6 +30234,23 @@
             "schema": {
               "title": "Token",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
             }
           }
         ],
@@ -28940,6 +30335,513 @@
         "summary": "Open Share",
         "tags": [
           "share"
+        ]
+      }
+    },
+    "/api/v1/share/{token}/accept": {
+      "post": {
+        "description": "The family accepts the quotation version they see (recorded; not a signature).",
+        "operationId": "share_accept_share",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareAcceptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Accept Share",
+        "tags": [
+          "share"
+        ]
+      }
+    },
+    "/api/v1/share/{token}/comments": {
+      "post": {
+        "description": "The family asks the studio for changes to the sent quotation.",
+        "operationId": "share_comment_share",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteCommentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Comment Share",
+        "tags": [
+          "share"
+        ]
+      }
+    },
+    "/api/v1/share/{token}/info": {
+      "get": {
+        "description": "What a share link shows (the page around a quotation, with its Accept button).",
+        "operationId": "share_share_info",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Share Info",
+        "tags": [
+          "share"
+        ]
+      }
+    },
+    "/api/v1/studio-qr": {
+      "get": {
+        "operationId": "galleries_studio_qr",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioQrOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Studio Qr",
+        "tags": [
+          "galleries"
+        ]
+      }
+    },
+    "/api/v1/studio-qr/qr.svg": {
+      "get": {
+        "operationId": "galleries_studio_qr_svg",
+        "responses": {
+          "200": {
+            "content": {
+              "image/svg+xml": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Studio Qr Svg",
+        "tags": [
+          "galleries"
         ]
       }
     },

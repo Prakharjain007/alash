@@ -1,19 +1,35 @@
-const rupees = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  maximumFractionDigits: 2,
-  minimumFractionDigits: 0,
-});
+import { currentRegion } from "@/lib/region";
 
-/** Paise (integer) → "₹2,50,000". Money is always integer paise in the API (ADR 0009). */
-export function formatPaise(paise: number | null | undefined): string {
-  if (paise === null || paise === undefined) return "—";
-  return rupees.format(paise / 100);
+const moneyFormats = new Map<string, Intl.NumberFormat>();
+
+function moneyFormat(): Intl.NumberFormat {
+  const { locale, currency } = currentRegion();
+  const key = `${locale}:${currency}`;
+  let fmt = moneyFormats.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+      maximumFractionDigits: 2,
+      minimumFractionDigits: 0,
+    });
+    moneyFormats.set(key, fmt);
+  }
+  return fmt;
 }
 
-/** "2,50,000" or "250000.50" → paise. Returns null for blank or invalid input. */
+/**
+ * Minor units (integer) → "₹2,50,000" or "$2,500" in the studio's currency. Money is always integer
+ * minor units in the API (ADR 0009): the `*_paise` fields hold paise for INR and cents for USD.
+ */
+export function formatPaise(paise: number | null | undefined): string {
+  if (paise === null || paise === undefined) return "—";
+  return moneyFormat().format(paise / 100);
+}
+
+/** "2,50,000", "$2,500.50" or "250000.50" → minor units. Returns null for blank or invalid input. */
 export function rupeesToPaise(value: string): number | null {
-  const cleaned = value.replace(/[,\s₹]/g, "");
+  const cleaned = value.replace(/[,\s₹$]/g, "");
   if (cleaned === "") return null;
   if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
   const [whole, fraction = ""] = cleaned.split(".");
@@ -61,33 +77,73 @@ export function toIsoDate(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-/** wa.me link with a prefilled message. Phone numbers are stored in E.164 (+91...). */
+/** wa.me link with a prefilled message. Phone numbers are stored in E.164 (+91…, +1…). */
 export function whatsappLink(phone: string, message: string): string {
   return `https://wa.me/${phone.replace(/\D/g, "")}?text=${encodeURIComponent(message)}`;
 }
 
-const dateTimeIst = new Intl.DateTimeFormat("en-IN", {
-  timeZone: "Asia/Kolkata",
-  day: "numeric",
-  month: "short",
-  hour: "numeric",
-  minute: "2-digit",
-});
+const dateTimeFormats = new Map<string, Intl.DateTimeFormat>();
 
-/** UTC timestamp → "9 Nov, 4:30 pm" in IST (dates are stored in UTC and shown in IST). */
+function dateTimeFormat(): Intl.DateTimeFormat {
+  const { locale, timeZone } = currentRegion();
+  const key = `${locale}:${timeZone}`;
+  let fmt = dateTimeFormats.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, {
+      timeZone,
+      day: "numeric",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    dateTimeFormats.set(key, fmt);
+  }
+  return fmt;
+}
+
+/** UTC timestamp → "9 Nov, 4:30 pm" in the studio's time zone (dates are stored in UTC). */
 export function formatDateTime(iso: string | null | undefined): string {
-  return iso ? dateTimeIst.format(new Date(iso)) : "—";
+  return iso ? dateTimeFormat().format(new Date(iso)) : "—";
 }
 
-/** "2026-11-09T16:30" (datetime-local input, read as IST) → UTC ISO string. */
-export function istLocalToUtc(local: string): string | null {
+/** Minutes the time zone is ahead of UTC at that instant (330 for IST, -300 for New York in winter). */
+export function zoneOffsetMinutes(timeZone: string, at: Date): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(at);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const asUtc = Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour"),
+    get("minute"),
+    get("second"),
+  );
+  return Math.round((asUtc - Math.floor(at.getTime() / 1000) * 1000) / 60_000);
+}
+
+/** "2026-11-09T16:30" (datetime-local input, in the studio's time zone) → UTC ISO string. */
+export function istLocalToUtc(local: string, timeZone = currentRegion().timeZone): string | null {
   if (!local) return null;
-  return new Date(`${local}:00+05:30`).toISOString();
+  const asUtc = new Date(`${local}:00Z`);
+  // Two passes so a time next to a daylight-saving change lands on the right offset.
+  let offset = zoneOffsetMinutes(timeZone, asUtc);
+  offset = zoneOffsetMinutes(timeZone, new Date(asUtc.getTime() - offset * 60_000));
+  return new Date(asUtc.getTime() - offset * 60_000).toISOString();
 }
 
-/** UTC ISO → "YYYY-MM-DDTHH:mm" in IST for a datetime-local input. */
-export function utcToIstLocal(iso: string | null | undefined): string {
+/** UTC ISO → "YYYY-MM-DDTHH:mm" in the studio's time zone, for a datetime-local input. */
+export function utcToIstLocal(iso: string | null | undefined, timeZone = currentRegion().timeZone): string {
   if (!iso) return "";
-  const shifted = new Date(new Date(iso).getTime() + 330 * 60_000);
+  const at = new Date(iso);
+  const shifted = new Date(at.getTime() + zoneOffsetMinutes(timeZone, at) * 60_000);
   return shifted.toISOString().slice(0, 16);
 }

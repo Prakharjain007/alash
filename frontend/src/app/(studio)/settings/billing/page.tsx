@@ -28,6 +28,7 @@ import { ProfileDialog } from "@/features/billing/dialogs";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { useRegion } from "@/lib/region";
 
 const passcodeSchema = z.object({
   current: z.string(),
@@ -150,6 +151,7 @@ function AutomaticInvoices() {
 }
 
 function Letterheads() {
+  const { gst } = useRegion();
   const profiles = useProfiles();
   const states = useStates();
   const [dialog, setDialog] = useState<{ open: boolean; profile?: S["ProfileOut"] }>({ open: false });
@@ -160,7 +162,11 @@ function Letterheads() {
       icon={Stamp}
       id="letterheads"
       title="Letterheads"
-      description="The business name, GSTIN, state and numbering printed on invoices and receipts."
+      description={
+        gst
+          ? "The business name, GSTIN, state and numbering printed on invoices and receipts."
+          : "The business name, address, tax and numbering printed on invoices and receipts."
+      }
       actions={
         <Button variant="outline" onClick={() => setDialog({ open: true })}>
           Add letterhead
@@ -182,7 +188,9 @@ function Letterheads() {
                     {p.is_default ? <Badge variant="neutral">Default</Badge> : null}
                   </p>
                   <p className="text-ink-soft text-sm">
-                    {p.gstin ? `GSTIN ${p.gstin}` : "No GSTIN"}, {stateName(p.state_code)}
+                    {gst
+                      ? `${p.gstin ? `GSTIN ${p.gstin}` : "No GSTIN"}, ${stateName(p.state_code)}`
+                      : (p.address ?? "Address not set")}
                   </p>
                   <p className="text-ink-muted text-caption">
                     Next invoice {p.invoice_prefix}

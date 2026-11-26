@@ -87,6 +87,8 @@ class PendingSignup(UUIDPrimaryKey, Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     full_name: Mapped[str] = mapped_column(String(120))
     studio_name: Mapped[str | None] = mapped_column(String(120))
+    # The country picked at sign-up for the studio created when the link is opened ("IN" or "US").
+    country: Mapped[str | None] = mapped_column(String(2))
     next_path: Mapped[str | None] = mapped_column(String(300))  # e.g. an invitation link
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())

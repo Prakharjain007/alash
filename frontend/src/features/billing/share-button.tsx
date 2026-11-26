@@ -81,6 +81,12 @@ function ShareBody({
         {link.data.last_opened_at ? `, last on ${formatDate(link.data.last_opened_at)}` : ""}. Works without a
         login until {formatDate(link.data.expires_at)}.
       </p>
+      {type === "quotation" ? (
+        <p className="text-ink-soft text-sm">
+          The family can read it and click Accept on the same page. You&apos;ll get an alert; you still mark
+          the booking as booked yourself.
+        </p>
+      ) : null}
       <Button type="button" variant="outline" size="sm" disabled={revoking} onClick={revoke}>
         Withdraw link
       </Button>

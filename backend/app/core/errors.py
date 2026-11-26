@@ -157,16 +157,9 @@ def install_error_handlers(app: FastAPI) -> None:
 
 
 def _rupees(paise: object) -> str:
+    """The limit in whole units, without a currency sign (the request doesn't say which studio)."""
     whole = int(paise) // 100 if isinstance(paise, int | float) else 0
-    digits = str(whole)
-    if len(digits) > 3:  # Indian grouping: 2,50,000
-        head, tail = digits[:-3], digits[-3:]
-        groups: list[str] = []
-        while len(head) > 2:
-            groups.insert(0, head[-2:])
-            head = head[:-2]
-        digits = ",".join([head, *groups, tail]) if head else ",".join([*groups, tail])
-    return f"Rs. {digits}"
+    return f"{whole:,}"
 
 
 def _explain(err: Any) -> str:

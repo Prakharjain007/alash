@@ -18,6 +18,7 @@ from app.core.errors import (
     UnprocessableError,
 )
 from app.core.permissions import Role, capabilities_for
+from app.core.region import region_of
 from app.features.audit import service as audit
 from app.features.auth import schemas
 from app.features.auth.models import AuthSession, AuthToken, OtpCode, PendingSignup, TokenPurpose, User
@@ -164,6 +165,7 @@ async def register_with_password(
     password: str,
     full_name: str,
     studio_name: str | None = None,
+    country: str | None = None,
     next_path: str | None = None,
 ) -> None:
     """Emails a link that finishes signing up. The answer is the same whether or not the email
@@ -197,6 +199,7 @@ async def register_with_password(
             password_hash=password_hash,
             full_name=full_name,
             studio_name=studio_name,
+            country=country,
             next_path=next_path,
             token_hash=security.hash_token(token),
             expires_at=_now() + SIGNUP_TTL,
@@ -332,6 +335,12 @@ async def resend_verification(db: AsyncSession, user: User) -> None:
 
 
 async def request_otp(db: AsyncSession, *, phone: str) -> datetime:
+    if not phone.startswith("+91"):
+        # Codes go out by SMS through MSG91 (India). US pilot studios sign in with email or Google.
+        raise UnprocessableError(
+            "Phone sign-in works with Indian mobile numbers. Use email or Google instead.",
+            code="phone_country_unsupported",
+        )
     if not get_settings().phone_sign_in_enabled:
         raise ServiceUnavailableError(
             "Phone sign-in isn't available yet. Use email or Google.", code="phone_sign_in_off"
@@ -498,14 +507,18 @@ def _user_out(user: User) -> schemas.UserOut:
     )
 
 
-async def _letterhead_ready(db: AsyncSession, studio_id: uuid.UUID) -> bool:
+async def _letterhead_ready(db: AsyncSession, studio_id: uuid.UUID, country: str) -> bool:
+    """India: a letterhead with its state (GST needs it). Elsewhere: one with an address."""
     from app.features.billing.models import BusinessProfile
 
+    filled = (
+        BusinessProfile.state_code.is_not(None)
+        if region_of(country).gst
+        else BusinessProfile.address.is_not(None)
+    )
     return bool(
         await db.scalar(
-            select(BusinessProfile.id)
-            .where(BusinessProfile.studio_id == studio_id, BusinessProfile.state_code.is_not(None))
-            .limit(1)
+            select(BusinessProfile.id).where(BusinessProfile.studio_id == studio_id, filled).limit(1)
         )
     )
 
@@ -527,13 +540,17 @@ async def build_me(db: AsyncSession, user: User, active_studio_id: object) -> sc
         if row is not None:
             studio, membership = row
             role = Role(membership.role)
+            region = region_of(studio.country)
             active = schemas.ActiveStudioOut(
                 id=studio.id,
                 name=studio.name,
                 role=role,
                 capabilities=capabilities_for(role),
                 onboarding_completed=studio.onboarding_completed_at is not None,
-                letterhead_ready=await _letterhead_ready(db, studio.id),
+                country=region.country,
+                currency=region.currency,
+                timezone=studio.timezone,
+                letterhead_ready=await _letterhead_ready(db, studio.id, studio.country),
             )
     return schemas.MeOut(
         user=_user_out(user),

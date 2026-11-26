@@ -27,3 +27,18 @@ export async function getMe(): Promise<Me | null> {
   if (!response.ok || !data) throw new Error(`Session check failed (${response.status})`);
   return data;
 }
+
+export type PlanCatalogue = components["schemas"]["CatalogueOut"];
+
+/**
+ * The public plan catalogue for the marketing site (no cookies, cached for 5 minutes).
+ * Returns null when the API can't be reached, so the pricing page can say so instead of failing.
+ */
+export async function getPlanCatalogue(): Promise<PlanCatalogue | null> {
+  try {
+    const res = await fetch(`${backend}/api/v1/plans`, { next: { revalidate: 300 } });
+    return res.ok ? ((await res.json()) as PlanCatalogue) : null;
+  } catch {
+    return null;
+  }
+}

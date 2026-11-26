@@ -10,6 +10,7 @@ import { useTasks } from "@/features/crm/api";
 import { daysBetween, hasNobody, openTasksByUrgency } from "@/features/dashboard/derive";
 import { NeedsAttention, TodaySection } from "@/features/dashboard/sections";
 import { DateAgenda, TodayMasthead } from "@/features/dashboard/today-agenda";
+import { useStalledSelections } from "@/features/gallery/api";
 import { useCalendar } from "@/features/studio-data";
 import { toIsoDate } from "@/lib/format";
 
@@ -30,6 +31,8 @@ export default function TodayPage() {
 
   const calendar = useCalendar(today, end);
   const tasks = useTasks({}, canClients);
+  const canGalleries = can("media.manage");
+  const stalled = useStalledSelections(canGalleries);
 
   const entries = calendar.data ?? [];
   const todays = entries.filter((e) => e.event_date === today);
@@ -70,7 +73,7 @@ export default function TodayPage() {
               isEmpty={entries.length === 0}
               canBook={canBook}
             />
-            {canClients || canBook ? (
+            {canClients || canBook || canGalleries ? (
               <div className="min-w-0">
                 <NeedsAttention
                   tasks={tasks.data ? openTasksByUrgency(tasks.data) : undefined}
@@ -78,6 +81,7 @@ export default function TodayPage() {
                   onRetryTasks={() => tasks.refetch()}
                   showTasks={canClients}
                   uncovered={uncovered}
+                  stalled={canGalleries ? (stalled.data ?? null) : null}
                 />
               </div>
             ) : null}

@@ -22,6 +22,7 @@ from app.core.errors import (
     UnprocessableError,
 )
 from app.core.permissions import Capability
+from app.features.audit import service as audit
 from app.features.auth.models import OtpCode
 from app.features.faces import schemas, service
 from app.features.faces.models import Face, Guest, GuestMatch, Person
@@ -77,6 +78,7 @@ def event_info(gallery: Gallery, studio: Studio, guest: Guest | None) -> schemas
     return schemas.GuestEvent(
         title=gallery.title,
         studio_name=studio.name,
+        studio_country=studio.country,
         studio_logo_url=get_storage().presign_download(studio.logo_key, 3600) if studio.logo_key else None,
         brand_color=studio.brand_color,
         google_enabled=google.is_configured(get_settings()),
@@ -297,7 +299,7 @@ async def people_for_order(db: AsyncSession, order_id: uuid.UUID) -> list[schema
             .outerjoin(Face, Face.id == Person.cover_face_id)
             .outerjoin(Photo, Photo.id == Face.photo_id)
             .where(Person.order_id == order_id)
-            .order_by(Person.photo_count.desc())
+            .order_by(Person.is_vip.desc(), Person.photo_count.desc())
             .limit(200)
         )
     ).all()
@@ -305,6 +307,7 @@ async def people_for_order(db: AsyncSession, order_id: uuid.UUID) -> list[schema
         schemas.PersonOut(
             id=p.id,
             name=p.name,
+            is_vip=p.is_vip,
             photo_count=p.photo_count,
             # the face is a small part of the photo: crop it from the 2048 px copy, not the 400 px thumb
             cover_url=image_url(photo.display_key or photo.thumb_key) if photo else None,
@@ -324,7 +327,7 @@ async def list_people(
 
 
 async def name_person(
-    db: AsyncSession, studio: StudioContext, order_id: uuid.UUID, person_id: uuid.UUID, name: str | None
+    db: AsyncSession, studio: StudioContext, order_id: uuid.UUID, person_id: uuid.UUID, data: schemas.PersonIn
 ) -> None:
     gallery = await get_or_create(db, studio, order_id)
     person = await db.scalar(
@@ -332,7 +335,19 @@ async def name_person(
     )
     if person is None:
         raise NotFoundError("Person not found.")
-    person.name = name or None
+    if "name" in data.model_fields_set:
+        person.name = data.name or None
+    if data.is_vip is not None:
+        person.is_vip = data.is_vip
+    audit.record(
+        db,
+        "person.updated",
+        actor_user_id=studio.user.id,
+        studio_id=studio.studio_id,
+        entity_type="person",
+        entity_id=person.id,
+        data={"fields": sorted(data.model_fields_set)},
+    )
     await db.commit()
 
 

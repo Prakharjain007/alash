@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "frontend/src/features/marketing/features/illustrations.tsx"
+        ],
+        "createdAt": "2026-11-16T16:59:36.072Z",
+        "reason": "lead triage: these are the four corner brackets of a face-scan viewfinder in the guest selfie illustration, not card accent borders"
+      },
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "frontend/src/features/marketing/features/illustrations.tsx"
+        ],
+        "createdAt": "2026-11-16T16:59:36.191Z",
+        "reason": "lead triage: these are the four corner brackets of a face-scan viewfinder in the guest selfie illustration, not card accent borders"
+      }
+    ]
+  }
+}

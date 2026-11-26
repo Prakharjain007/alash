@@ -117,8 +117,8 @@ async def summary(ctx: Billing, db: DbSession, start: date, end: date) -> schema
 async def trends(
     ctx: Billing, db: DbSession, months: Annotated[int, Query(ge=1, le=24)] = 6
 ) -> list[schemas.MonthTrend]:
-    """Invoiced, received and spent per month for the last `months` months (IST calendar)."""
-    return await billing.trends(db, ctx, months, datetime.now(ZoneInfo("Asia/Kolkata")).date())
+    """Invoiced, received and spent per month for the last `months` months (studio's calendar)."""
+    return await billing.trends(db, ctx, months, datetime.now(ZoneInfo(ctx.studio.timezone)).date())
 
 
 @router.get("/clients/{client_id}/ledger", response_model=schemas.LedgerOut)
@@ -335,6 +335,14 @@ async def revise_quotation(
     return await documents.revise_quotation(db, ctx, quotation_id, body)
 
 
+@router.post("/quotations/{quotation_id}/agree", response_model=schemas.QuotationOut)
+async def agree_quotation(
+    quotation_id: uuid.UUID, body: schemas.AgreeIn, ctx: Billing, db: DbSession
+) -> schemas.QuotationOut:
+    """Fixes a sent version as the agreed quotation (the studio's final step)."""
+    return await documents.agree(db, ctx, quotation_id, body.version)
+
+
 @router.post("/quotations/{quotation_id}/sent", response_model=schemas.QuotationOut)
 async def mark_quotation_sent(quotation_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.QuotationOut:
     return await documents.mark_sent(db, ctx, quotation_id)
@@ -393,6 +401,39 @@ async def revoke_share(share_id: uuid.UUID, ctx: Billing, db: DbSession) -> Resp
     responses={200: {"content": {"application/pdf": {}}}},
     dependencies=[Depends(rate_limit.limit_by_ip("share", limit=120, window_seconds=3600))],
 )
-async def open_share(token: str, db: DbSession) -> Response:
-    """Login-free document link sent to clients; counts each open."""
-    return _pdf_response(await documents.open_share(db, token), inline=True)
+async def open_share(
+    token: str, db: DbSession, version: Annotated[int, Query(ge=1)] | None = None
+) -> Response:
+    """Login-free document link sent to clients; counts each open. Quotations can ask for one
+    sent version by number (the Accept page)."""
+    return _pdf_response(await documents.open_share(db, token, version), inline=True)
+
+
+@public_router.get(
+    "/share/{token}/info",
+    response_model=schemas.ShareInfo,
+    dependencies=[Depends(rate_limit.limit_by_ip("share", limit=120, window_seconds=3600))],
+)
+async def share_info(token: str, db: DbSession) -> schemas.ShareInfo:
+    """What a share link shows (the page around a quotation, with its Accept button)."""
+    return await documents.share_info(db, token)
+
+
+@public_router.post(
+    "/share/{token}/comments",
+    response_model=schemas.ShareInfo,
+    dependencies=[Depends(rate_limit.limit_by_ip("share-comment", limit=20, window_seconds=3600))],
+)
+async def comment_share(token: str, body: schemas.QuoteCommentIn, db: DbSession) -> schemas.ShareInfo:
+    """The family asks the studio for changes to the sent quotation."""
+    return await documents.comment_share(db, token, body)
+
+
+@public_router.post(
+    "/share/{token}/accept",
+    response_model=schemas.ShareInfo,
+    dependencies=[Depends(rate_limit.limit_by_ip("share-accept", limit=10, window_seconds=3600))],
+)
+async def accept_share(token: str, body: schemas.ShareAcceptIn, db: DbSession) -> schemas.ShareInfo:
+    """The family accepts the quotation version they see (recorded; not a signature)."""
+    return await documents.accept_share(db, token, body.name)

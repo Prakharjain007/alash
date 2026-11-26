@@ -23,6 +23,7 @@ import type { S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
 import { QUOTE_ADD_ONS, QUOTE_DELIVERABLES, QUOTE_SERVICES } from "@/lib/choices";
 import { paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
+import { useRegion } from "@/lib/region";
 
 import { useSavePackage } from "./api";
 
@@ -56,6 +57,7 @@ export function PackageDialog({
 }
 
 function PackageForm({ pkg, onDone }: { pkg?: S["PackageOut"]; onDone: () => void }) {
+  const { symbol } = useRegion();
   const save = useSavePackage();
   const [name, setName] = useState(pkg?.name ?? "");
   const [price, setPrice] = useState(pkg?.price_paise ? paiseToRupeesInput(pkg.price_paise) : "");
@@ -132,7 +134,7 @@ function PackageForm({ pkg, onDone }: { pkg?: S["PackageOut"]; onDone: () => voi
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
-        <Field label="Price (₹)" htmlFor="pk-price" hint="For the whole event.">
+        <Field label={`Price (${symbol})`} htmlFor="pk-price" hint="For the whole event.">
           <Input
             id="pk-price"
             inputMode="decimal"

@@ -126,7 +126,7 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
         {invoices.data?.items.length === 0 ? (
           <EmptyState
             title="No invoices for this booking"
-            body="Create a GST invoice when the client needs one."
+            body="Create an invoice when the client needs one."
           />
         ) : (
           <Panel flush>

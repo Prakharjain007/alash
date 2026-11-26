@@ -11,7 +11,7 @@ export default function LegalLayout({ children }: { children: ReactNode }) {
     <div className="bg-paper flex min-h-dvh flex-col">
       <header className="border-line border-b">
         <div className="max-w-page mx-auto flex items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-10">
-          <BrandLockup size="sm" href="/register" />
+          <BrandLockup size="sm" href="/" />
           <Link
             href="/login"
             className="text-ink-soft hover:text-ink text-sm underline-offset-4 hover:underline"

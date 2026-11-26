@@ -43,8 +43,8 @@ export function useDeleteTask() {
   });
 }
 
-export function useLeads() {
-  return useQuery({ queryKey: crmKeys.leads, queryFn: () => call(api.GET("/api/v1/leads")) });
+export function useLeads(enabled = true) {
+  return useQuery({ queryKey: crmKeys.leads, enabled, queryFn: () => call(api.GET("/api/v1/leads")) });
 }
 
 export function useUpdateLead() {

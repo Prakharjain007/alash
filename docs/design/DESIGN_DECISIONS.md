@@ -186,3 +186,97 @@ page width tokens; FormSections for long forms; StatGroup for figures; shared st
   every theme so typing is always readable.
 - Times are typed or picked with `TimePicker` ("5:30 pm", or a quarter-hour list), shown in 12-hour form,
   replacing the browser's time box, which looked different in every browser.
+
+## 2026-11-15 — Auth pages: image blend, one switch, icons
+- **Image-to-page blend (owner request):** the brand image now dissolves into the ivory workspace with a
+  `transparent → paper` wash (to the right on wide screens, downwards on phones). Like the scrim, it is
+  allowed only on brand photography, never as decoration. Text stays clear of the wash (`lg:pr-36`).
+- **Phones:** the image is no longer hidden; it is a short band (brand + one Cormorant line) that the
+  form card overlaps, served at phone width by `next/image`. Inputs are 44px on phones, 40px from `sm`.
+- **One switch link:** the sign-in/sign-up switch moved from the top bar to the foot of the form card;
+  the duplicate links inside the forms ("Create a studio account", "Already have an account? Sign in")
+  and the brand lockup's self-link to `/register` on the auth pages are gone.
+- **Icons:** the platform points use line icons in champagne rings on the oxblood panel; sign-in now
+  shares the sign-up's leading input icons, show/hide password and Google "G" (`features/auth/auth-fields.tsx`).
+  Email/Phone tabs carry icons. Sign-in heading reads "Welcome back".
+- **Secondary auth pages (same day):** forgot, reset, verify-email and invite open with a 48px icon
+  tile (`AuthIcon`: champagne-subtle tile, burgundy icon; danger tone for broken links), use the shared
+  icon inputs, and end with one "Back to sign in" arrow link. Forgot-password swaps to a "Check your
+  email" state instead of a green alert. The invite card matches the auth card (`rounded-2xl shadow-card`).
+
+## 2026-11-15 — Onboarding
+- Phones show "Step 2 of 5 · Add your logo" with a thin oxblood progress bar; the five-label stepper
+  starts at `sm`. Each step title carries its icon tile from `sm` up.
+- Every step after the first has a ghost **Back** button on the left; actions sit on a rule at the foot
+  of the card and stack full-width on phones. "Skip for now" on the social step is an outline button.
+- The card matches other cards (`rounded-2xl`, `shadow-card`).
+
+## 2026-11-15 — Dashboard for a new studio (owner go-ahead)
+- **Get your studio ready** (`features/dashboard/get-started.tsx`): owners only, under the header. First
+  booking, crew, Google Drive (when configured), logo and team, each ticked off from existing data
+  (bookings total, crew list, Drive status, studio logo, members), with a progress bar. It disappears
+  when everything is done, or when the owner hides it (remembered per studio in this browser). The
+  letterhead isn't a step: the banner above every page already asks for it.
+- The two charts are hidden while there is nothing to plot (no money in six months and no functions in
+  the next six); empty grids were noise.
+- "Open Today" is dropped from the glance line when nothing is booked (Today would be empty too).
+- Stat cards: the icon tile is hidden below `sm` and padding is `p-4`, so two cards per row read cleanly at 375px.
+
+## 2026-11-15 — Marketing site (owner request)
+- The public site lives in the `(marketing)` route group: Home, Features (hub + four pages), Why Studio
+  Slate, Pricing, FAQ. Plan, sitemap, link map and motion thesis: `MARKETING_SITE.md`.
+- **Motion on the marketing site is driven by scroll and pointer** (owner asked for Apple-style, Framer
+  Motion pages). This keeps the system rule "motion only in response to a person's action": scrolling and
+  pointing are the visitor's actions, scroll-scrubbed scenes reverse when they scroll back, and nothing
+  animates on load. One focal sequence on Home ("One wedding, start to finish"); elsewhere motion is
+  feedback on clicks. `MotionConfig reducedMotion="user"` turns transforms off; pinned scenes fall back to
+  a stacked list. The studio app keeps its stricter rule.
+- 3D is CSS perspective (scroll tilt on the hero product shot, a few degrees of pointer tilt), not WebGL:
+  three.js would add ~150 KB and battery cost on the low-end phones the site must serve.
+- Product imagery is **real app screenshots** of a demo studio with fictional data and no photos
+  (`scripts/capture-marketing-screens.mjs`). Photo-led screens (gallery, selection, guest matches) are
+  drawn in code with parchment placeholder tiles, never photos (CLAUDE.md hard rule 1).
+- Competitors are never named. Comparisons use categories: spreadsheets and WhatsApp, guest photo-sharing
+  apps, generic CRMs.
+- Prices come from the public `GET /api/v1/plans`; a placeholder price shows as "to be announced".
+- The marketing header is solid ivory (no blur), sticky, with one oxblood "Start free trial".
+- Photo stand-ins on drawn screens are parchment `Tile`s (`surface-sunken` with a faint `line` frame), never
+  photographs. Feature pages mark the "how it's done today" line with a 1px `line-strong` left rule, the only
+  rule of that kind, so the old way reads as an aside.
+- Data location is written as "servers in India" (beta may run in Hyderabad, production in Mumbai; ADR 0014).
+- Renamed the unused spacing token `--spacing-block` to `--spacing-stack`. Tailwind 4 turned it into an
+  `inline-block` utility (`inline-size: 1.25rem`), which squeezed every `inline-block` element to 20px.
+
+## 2026-11-16 — Marketing site v2: Marigold Night (owner request)
+- The owner found v1 bland and chose **Marigold Night** for the public site only: aubergine-black `night`
+  surfaces, `marigold` for the one primary CTA and key figures, `rani` pink as a second accent, `ivory`
+  and `mauve` text. The signed-in app keeps Oxblood. Tokens and contrast are in `globals.css`; the plan
+  is in `MARKETING_SITE.md`.
+- On marketing pages only, the system's "no gradients, glass or decoration" rule is relaxed at the
+  owner's request: liquid glass (`glass`, `glass-strong`, a pointer-following specular highlight and a
+  marigold→rani rim), blurred glows, dot, line-grid and jaali lattice backgrounds, and glossy 3D icon
+  chips. They stay off the studio app.
+- Motion goes further on marketing pages, after Apple's product pages: pinned zoom (`StickyZoom`),
+  read-along text (`ScrollWords`), a pinned horizontal track, and parallax columns. All of it is
+  scroll-linked and flat under reduced motion.
+- `/` always shows the landing page, signed in or not, and every logo on public and sign-in pages links
+  to `/`. Signed-in people reach their studio through Sign in.
+- The time-back estimator was removed from Why Studio Slate.
+
+## 2026-11-17 — Marketing site v3: Harbour Navy, four focus features (owner request)
+
+The owner found v2 childish and repetitive. The marketing site now uses the owner's palette:
+- navy #1B3C53 and #234C6A,
+- steel #456882,
+- sand #D2C1B6.
+
+Sand is the only accent; graphics are hairline drawings and real screenshots.
+
+The site focuses on four features: AI face search, photo selection, the quotation maker and event dates. Each feature has one page. Smaller
+features are rows in one table on /features. Every page owns its content, and none repeats another's (see
+MARKETING_SITE.md); the thread hero, the scroll-zoom scenes, the read-along text and the repeated
+"every plan includes" block were removed. The signed-in app is unchanged.
+
+Later on 2026-11-17 the owner replaced the navy palette with the app's own palette, as a mix: light workspace pages with oxblood
+bands for the hero, the closing call to action and the footer. Marketing tokens became switchable role variables
+(`canvas`, `fg`, `accent`…) so one component works in both bands; no new colours were added.

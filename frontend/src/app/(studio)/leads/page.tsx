@@ -50,7 +50,7 @@ export default function LeadsPage() {
   async function toBooking(lead: S["LeadOut"]) {
     try {
       const done = lead.client_id ? lead : await convert.mutateAsync(lead.id);
-      router.push(`/bookings/new?client=${done.client_id}&stage=query`);
+      router.push(`/bookings/new?client=${done.client_id}&stage=query&lead=${lead.id}`);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't add the client.");
     }
@@ -68,7 +68,7 @@ export default function LeadsPage() {
     <PageContainer>
       <PageHeader
         title="Leads"
-        description="People who tapped Enquire in a gallery or on the guest page. Turn one into a booking to send them a quotation."
+        description="People who tapped Enquire in a gallery or on the guest page. Turn one into a booking: their date and message carry over, and the quotation opens once you save."
       />
       {leads.isPending ? <RowsSkeleton /> : null}
       {leads.isError ? <ErrorState error={leads.error} onRetry={() => leads.refetch()} /> : null}

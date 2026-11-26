@@ -47,9 +47,11 @@ import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { formatDate, formatPaise } from "@/lib/format";
+import { useRegion } from "@/lib/region";
 import { cn } from "@/lib/utils";
 
 export default function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
+  const { gst } = useRegion();
   const { id } = use(params);
   const can = useCan();
   const invoice = useInvoice(id);
@@ -167,10 +169,10 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
             <TableHeader>
               <TableRow>
                 <TableHead>Item</TableHead>
-                <TableHead>SAC</TableHead>
+                {gst ? <TableHead>SAC</TableHead> : null}
                 <TableHead className="text-right">Qty</TableHead>
                 <TableHead className="text-right">Rate</TableHead>
-                <TableHead className="text-right">GST</TableHead>
+                <TableHead className="text-right">{gst ? "GST" : "Tax %"}</TableHead>
                 <TableHead className="text-right">Taxable</TableHead>
                 <TableHead className="text-right">Tax</TableHead>
               </TableRow>
@@ -179,7 +181,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
               {inv.lines.map((l) => (
                 <TableRow key={l.id}>
                   <TableCell className="text-ink whitespace-normal">{l.description}</TableCell>
-                  <TableCell className="text-ink-soft">{l.sac_code ?? ""}</TableCell>
+                  {gst ? <TableCell className="text-ink-soft">{l.sac_code ?? ""}</TableCell> : null}
                   <TableCell className={TABLE_FIGURE}>{l.quantity}</TableCell>
                   <TableCell className={TABLE_FIGURE}>{formatPaise(l.unit_price_paise)}</TableCell>
                   <TableCell className={TABLE_FIGURE}>{l.gst_rate}%</TableCell>
@@ -214,9 +216,9 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
             <dl className="grid w-full grid-cols-[1fr_auto] gap-x-8 gap-y-1 text-sm sm:max-w-xs">
               <dt className="text-ink-soft">Taxable value</dt>
               <dd className={TABLE_FIGURE}>{formatPaise(inv.subtotal_paise)}</dd>
-              {inv.igst_paise ? (
+              {inv.igst_paise || !gst ? (
                 <>
-                  <dt className="text-ink-soft">IGST</dt>
+                  <dt className="text-ink-soft">{gst ? "IGST" : "Tax"}</dt>
                   <dd className={TABLE_FIGURE}>{formatPaise(inv.igst_paise)}</dd>
                 </>
               ) : (

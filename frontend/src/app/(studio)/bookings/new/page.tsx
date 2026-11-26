@@ -8,9 +8,9 @@ export const metadata: Metadata = { title: "New booking" };
 export default async function NewBookingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ client?: string; stage?: string }>;
+  searchParams: Promise<{ client?: string; stage?: string; lead?: string }>;
 }) {
-  const { client, stage } = await searchParams;
+  const { client, stage, lead } = await searchParams;
   return (
     <PageContainer width="form">
       <PageHeader
@@ -18,7 +18,11 @@ export default async function NewBookingPage({
         title="New booking"
         description="Add each function with its own date and venue. We'll warn you if a date or a crew member is already booked."
       />
-      <BookingForm initialClientId={client} initialStage={stage === "query" ? "quoted" : "confirmed"} />
+      <BookingForm
+        initialClientId={client}
+        initialStage={stage === "query" ? "quoted" : "confirmed"}
+        initialLeadId={lead}
+      />
     </PageContainer>
   );
 }

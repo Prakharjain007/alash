@@ -23,6 +23,7 @@ import {
   uploadQuotationFile,
   useBuildQuotation,
   useLockStatus,
+  useAgreeQuotation,
   useMarkQuoteSent,
   useQuotations,
   useRefreshBilling,
@@ -145,6 +146,11 @@ function Versions({ q }: { q: S["QuotationOut"] }) {
             </div>
             <div className="flex items-center gap-3">
               {q.accepted_version === v.version ? <Badge variant="success">Agreed</Badge> : null}
+              {q.client_accepted_version === v.version && q.client_accepted_at ? (
+                <Badge variant="info">
+                  Accepted online by {q.client_accepted_name}, {formatDate(q.client_accepted_at)}
+                </Badge>
+              ) : null}
               {v.total_paise ? (
                 <span className="text-ink text-sm tabular-nums">{formatPaise(v.total_paise)}</span>
               ) : null}
@@ -161,6 +167,63 @@ function Versions({ q }: { q: S["QuotationOut"] }) {
         ))}
       </ul>
     </Panel>
+  );
+}
+
+/** What the family said on the quotation link: their acceptance and the changes they asked for,
+ * with the studio's final step (confirm the agreed version). */
+function ClientResponse({ q, manage }: { q: S["QuotationOut"]; manage: boolean }) {
+  const agree = useAgreeQuotation(q.id);
+  const accepted = q.client_accepted_version;
+  if (!accepted && q.client_comments.length === 0) return null;
+  return (
+    <Section
+      id="bq-client"
+      title="From the family"
+      description="What they said on the quotation link. They only ever see versions you sent."
+    >
+      <Panel className="space-y-4">
+        {accepted ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-ink text-sm">
+              <span className="font-medium">{q.client_accepted_name}</span> accepted version {accepted}
+              {q.client_accepted_at ? ` on ${formatDate(q.client_accepted_at)}` : ""}.
+              {q.accepted_version === accepted ? " You confirmed it as agreed." : ""}
+            </p>
+            {manage && q.accepted_version !== accepted ? (
+              <Button
+                disabled={agree.isPending}
+                onClick={() =>
+                  agree.mutate(accepted, {
+                    onSuccess: () => toast.success(`Version ${accepted} is now the agreed quotation`),
+                    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't confirm it."),
+                  })
+                }
+              >
+                Confirm version {accepted} as agreed
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {q.client_comments.length ? (
+          <ul className="divide-line divide-y" aria-label="Changes the family asked for">
+            {q.client_comments.map((c) => (
+              <li key={c.id} className="py-3 first:pt-0 last:pb-0">
+                <p className="text-ink-muted text-caption">
+                  {c.name}, {formatDateTime(c.created_at)}, on version {c.version}
+                </p>
+                <p className="text-ink mt-1 text-sm whitespace-pre-line">{c.body}</p>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {manage && q.client_comments.length ? (
+          <p className="text-ink-muted text-caption">
+            To answer a change, revise the quotation and send the new version; the family can then accept it.
+          </p>
+        ) : null}
+      </Panel>
+    </Section>
   );
 }
 
@@ -264,7 +327,7 @@ function Current({
               onClick={() => setSharing(true)}
             >
               <MessageCircle className="size-4" aria-hidden />
-              {latest.sent_at ? "Send again on WhatsApp" : "Send on WhatsApp"}
+              {latest.sent_at ? "Send to client again" : `Send version ${q.current_version} to client`}
             </Button>
             <a
               href={latest.download_url}
@@ -331,11 +394,13 @@ function Current({
         ) : null}
         {manage && q.editable ? (
           <p className="text-ink-muted text-caption">
-            Sending locks this version. Changes after that become version {q.current_version + 1}, and the
-            link always shows the latest.
+            Sending locks this version and shares it. Changes after that become version{" "}
+            {q.current_version + 1}, which the client can&apos;t see until you send it.
           </p>
         ) : null}
       </Panel>
+
+      <ClientResponse q={q} manage={manage} />
 
       {manage && q.editable && problems.length > 0 ? (
         <p className="text-ink-soft text-sm" role="status">
@@ -346,7 +411,7 @@ function Current({
       <Section
         id="bq-versions"
         title="Versions"
-        description="Every version is kept. The family's link shows the newest one."
+        description="Every version is kept. The family's link shows the newest version you sent."
       >
         {manage ? (
           <FileDrop

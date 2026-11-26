@@ -1,5 +1,6 @@
 import type { S } from "@/features/studio-data";
 import { parseDate } from "@/lib/format";
+import { currentRegion } from "@/lib/region";
 
 /**
  * Pure helpers for the Today page. They only reshape what the API returns (calendar entries,
@@ -82,14 +83,12 @@ export function unpaidInvoices(invoices: S["InvoiceSummary"][], today: string): 
     });
 }
 
-const longDate = new Intl.DateTimeFormat("en-IN", {
-  timeZone: "Asia/Kolkata",
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-});
-
-/** "Tuesday, 10 November" in IST. */
-export function formatLongToday(now: Date): string {
-  return longDate.format(now);
+/** "Tuesday, 10 November" in the studio's time zone. */
+export function formatLongToday(now: Date, timeZone = currentRegion().timeZone): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).format(now);
 }

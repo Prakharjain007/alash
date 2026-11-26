@@ -47,6 +47,7 @@ from app.features.subscriptions.models import (
     SubscriptionCheckout,
 )
 from app.features.subscriptions.schemas import (
+    CatalogueOut,
     ChangeKind,
     ChangeQuoteOut,
     CheckoutOut,
@@ -269,6 +270,17 @@ async def enable_ai(db: AsyncSession, studio: Studio, gallery: Gallery) -> None:
         )
     sub.ai_credits -= 1
     gallery.ai_enabled = True
+
+
+async def catalogue(db: AsyncSession) -> CatalogueOut:
+    """Public plans and AI packs, in display order, as the pricing page shows them."""
+    plans = await db.scalars(select(Plan).where(Plan.is_public.is_(True)).order_by(Plan.sort_order))
+    packs = await db.scalars(select(AiPack).where(AiPack.is_public.is_(True)).order_by(AiPack.events))
+    return CatalogueOut(
+        plans=[plan_out(p) for p in plans],
+        packs=[pack_out(k) for k in packs],
+        trial_days=get_settings().trial_days,
+    )
 
 
 async def status(db: AsyncSession, ctx: StudioContext) -> SubscriptionOut:

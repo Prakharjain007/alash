@@ -14,7 +14,7 @@ A web app for Indian wedding/event photography studios. It covers booking, billi
 - Product name: **Studio Slate** (final, 2026-11-12). Never copy any competitor's name, logo, copy or visual design.
 
 ### Do NOT build (rejected scope)
-Enquiry pipeline, instalment schedules, full shoot-day details (only 1–2 POCs per wedding), production tracker, profit per wedding, contract e-sign, pay-balance-to-unlock, review requests, client portal, crew accept-flow / crew logins, Hindi, per-GB or per-seat pricing, photographer mobile apps, Mac app, desktop sync. Don't add features that aren't in the PRD unless asked.
+Enquiry pipeline, instalment schedules, full shoot-day details (only 1–2 POCs per wedding), production tracker, profit per wedding, contract e-sign, pay-balance-to-unlock, client portal, crew accept-flow / crew logins, Hindi, per-GB or per-seat pricing, photographer mobile apps, Mac app, desktop sync. Don't add features that aren't in the PRD unless asked. (2026-11-26: an optional "Review us on Google" card is now allowed, never a gate; see `docs/research/pixaconnect-gap-plan.md`.)
 
 ## Hard rules
 

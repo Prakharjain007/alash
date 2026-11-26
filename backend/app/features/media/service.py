@@ -71,7 +71,44 @@ async def order_for_media(db: AsyncSession, ctx: StudioContext, order_id: uuid.U
     )
     if assigned is None:
         raise NotFoundError("Booking not found.")
+    if write and await _delivered_lock(db, order.id):
+        raise ConflictError(
+            "This gallery is marked as delivered, so uploads are locked. Ask the studio owner.",
+            code="uploads_locked",
+        )
+    if write and await _selection_submitted(db, order.id):
+        # Once the couple has submitted, new photos would land after they chose. Owners and
+        # managers can still upload, or reopen the selection to let the team add more.
+        raise ConflictError(
+            "The couple has submitted their selection, so uploads are locked. "
+            "Ask the studio owner to reopen it.",
+            code="uploads_locked",
+        )
     return order
+
+
+async def _delivered_lock(db: AsyncSession, order_id: uuid.UUID) -> bool:
+    """The studio marked the gallery as delivered: only owners and managers change its photos."""
+    from app.features.gallery.models import Gallery
+
+    return bool(await db.scalar(select(Gallery.uploads_locked).where(Gallery.order_id == order_id)))
+
+
+async def _selection_submitted(db: AsyncSession, order_id: uuid.UUID) -> bool:
+    from app.features.gallery.models import Gallery, Selector
+
+    return bool(
+        await db.scalar(
+            select(Selector.id)
+            .join(Gallery, Gallery.id == Selector.gallery_id)
+            .where(
+                Gallery.order_id == order_id,
+                Selector.is_primary.is_(True),
+                Selector.submitted_at.is_not(None),
+            )
+            .limit(1)
+        )
+    )
 
 
 async def _folder(db: AsyncSession, ctx: StudioContext, folder_id: uuid.UUID, *, write: bool) -> Folder:
@@ -345,7 +382,7 @@ async def _uploading_photo(db: AsyncSession, ctx: StudioContext, photo_id: uuid.
     photo = await db.scalar(query.with_for_update() if lock else query)
     if photo is None:
         raise NotFoundError("Photo not found.")
-    await order_for_media(db, ctx, photo.order_id, write=True)
+    await order_for_media(db, ctx, photo.order_id, write=False)  # an upload already started may finish
     return photo
 
 

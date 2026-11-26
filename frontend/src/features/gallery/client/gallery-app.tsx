@@ -8,6 +8,7 @@ import {
   Download,
   Heart,
   RotateCw,
+  Share2,
   Star,
   X,
   ZoomIn,
@@ -32,14 +33,23 @@ import {
 import { PoweredBy } from "@/components/layout/brand";
 import { StudioLinkIcons } from "@/components/shared/studio-links";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
+import { RegionProvider } from "@/lib/region";
 
 import { FaceCrop } from "../studio-gallery-panel";
+import { FamilyInvite } from "./family-invite";
+import { pickingHint } from "./picking-hint";
 import {
   ACCENT_BUTTON,
   BrandBar,
@@ -256,6 +266,18 @@ function MarkBadge({ mark }: { mark: Mark | null | undefined }) {
   );
 }
 
+type DownloadSize = "social" | "web" | "original";
+
+/** Download sizes: the couple gets the original from the studio's Drive; guests the web copies. */
+const SIZES_COUPLE: { size: DownloadSize; label: string; help: string }[] = [
+  { size: "original", label: "Full size", help: "The original, for printing and the album" },
+  { size: "social", label: "For Instagram and WhatsApp", help: "1080 px, quick to send" },
+];
+const SIZES_GUEST: { size: DownloadSize; label: string; help: string }[] = [
+  { size: "web", label: "High quality", help: "2048 px, the sharpest copy here" },
+  { size: "social", label: "For Instagram and WhatsApp", help: "1080 px, quick to send" },
+];
+
 function Viewer({
   photos,
   index,
@@ -264,6 +286,7 @@ function Viewer({
   onPick,
   protect,
   onDownload,
+  onShare,
 }: {
   photos: S["PublicPhoto"][];
   index: number;
@@ -271,7 +294,8 @@ function Viewer({
   meta: S["PublicGallery"];
   onPick: (photo: S["PublicPhoto"], mark: Mark | null, comment?: string) => Promise<void>;
   protect: boolean;
-  onDownload: (photo: S["PublicPhoto"], size: "web" | "original") => void;
+  onDownload: (photo: S["PublicPhoto"], size: DownloadSize) => void;
+  onShare: (photo: S["PublicPhoto"]) => void;
 }) {
   const photo = photos[index];
   const [zoom, setZoom] = useState(1);
@@ -345,14 +369,40 @@ function Viewer({
             <RotateCw className="size-5" aria-hidden />
           </Button>
           {meta.can_download ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className={cn("size-11", ON_DARK)}
+                    aria-label="Download"
+                  />
+                }
+              >
+                <Download className="size-5" aria-hidden />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60">
+                {(selector ? SIZES_COUPLE : SIZES_GUEST).map((o) => (
+                  <DropdownMenuItem key={o.size} onClick={() => onDownload(photo, o.size)}>
+                    <span>
+                      <span className="block">{o.label}</span>
+                      <span className="text-ink-muted text-caption block">{o.help}</span>
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          {!protect ? (
             <Button
               size="icon"
               variant="ghost"
               className={cn("size-11", ON_DARK)}
-              aria-label="Download"
-              onClick={() => onDownload(photo, selector ? "original" : "web")}
+              aria-label="Share"
+              onClick={() => onShare(photo)}
             >
-              <Download className="size-5" aria-hidden />
+              <Share2 className="size-5" aria-hidden />
             </Button>
           ) : null}
           <Button
@@ -570,7 +620,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
     }
   }
 
-  async function download(photo: S["PublicPhoto"], size: "web" | "original") {
+  async function download(photo: S["PublicPhoto"], size: DownloadSize) {
     if (size === "original") {
       // API file response (not a page): a plain link click starts the download.
       const link = document.createElement("a");
@@ -580,7 +630,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
       try {
         const r = (await call(
           api.GET("/api/v1/g/{code}/photos/{photo_id}/download", {
-            params: { path: { code, photo_id: photo.id }, query: { size: "web" } },
+            params: { path: { code, photo_id: photo.id }, query: { size } },
           }),
         )) as { url?: string };
         if (r?.url) window.location.assign(r.url);
@@ -590,6 +640,45 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
       }
     }
     prompt();
+  }
+
+  /**
+   * Shares the photo itself through the phone's share sheet (WhatsApp, Instagram Story…) when the
+   * gallery allows downloads and the phone can share files. Otherwise shares the gallery's plain
+   * link: never the personal selection link, which carries the selector's token.
+   */
+  async function share(photo: S["PublicPhoto"]) {
+    const link = `${window.location.origin}/g/${code}`;
+    const text = `Photos from ${meta.title} by ${meta.studio_name}`;
+    try {
+      if (meta.can_download && navigator.canShare) {
+        const r = (await call(
+          api.GET("/api/v1/g/{code}/photos/{photo_id}/download", {
+            params: { path: { code, photo_id: photo.id }, query: { size: "web" } },
+          }),
+        )) as { url?: string };
+        const blob = r?.url ? await fetch(r.url).then((res) => (res.ok ? res.blob() : null)) : null;
+        const file = blob
+          ? new File(
+              [blob],
+              `${photo.filename.replace(/\.[^.]+$/, "")}.${blob.type.split("/")[1] || "jpg"}`,
+              { type: blob.type },
+            )
+          : null;
+        if (file && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], text });
+          prompt();
+          return;
+        }
+      }
+      if (navigator.share) {
+        await navigator.share({ title: meta.title, text, url: link });
+        return;
+      }
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return; // closed the share sheet
+    }
+    window.open(`https://wa.me/?text=${encodeURIComponent(`${text}: ${link}`)}`, "_blank", "noopener");
   }
 
   async function submit() {
@@ -657,21 +746,34 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
             className="pb-1 text-[var(--g-soft)]"
           />
           {me?.kind === "selector" ? (
-            <p className="text-sm text-[var(--g-soft)]">
-              Hi {me.name}.{" "}
-              {me.submitted
-                ? "You've submitted your selection."
-                : meta.selection_open
-                  ? "Tap a photo, then Selected, Important or Remove. Double-tap selects."
-                  : `Selection is closed. Ask ${meta.studio_name} to reopen it if you still need to choose.`}
-            </p>
+            <>
+              <p className="text-sm text-[var(--g-soft)]">
+                Hi {me.name}.{" "}
+                {me.submitted
+                  ? "You've submitted your selection."
+                  : meta.selection_open
+                    ? "Tap a photo, then Selected, Important or Remove. Double-tap selects."
+                    : `Selection is closed. Ask ${meta.studio_name} to reopen it if you still need to choose.`}
+              </p>
+              {meta.selection_open && !me.submitted ? (
+                <p className="text-sm text-[var(--g-soft)]">{pickingHint(me.pick_limit)}</p>
+              ) : null}
+              {me.is_primary ? (
+                <FamilyInvite
+                  code={code}
+                  title={meta.title}
+                  canAdd={meta.selection_open}
+                  className="mt-1 border-[var(--g-line)] bg-transparent text-current hover:bg-[var(--g-tint)] hover:text-current"
+                />
+              ) : null}
+            </>
           ) : meta.face_only ? (
             <p className="text-sm text-[var(--g-soft)]">
               This gallery shows guests only their own photos. Find yours with a selfie from the studio&apos;s
               guest link.
             </p>
           ) : (
-            <div className="space-y-1 rounded-lg border-l-4 border-[var(--g-accent)] bg-[var(--g-tint)] px-4 py-3 text-sm">
+            <div className="space-y-1 rounded-lg bg-[var(--g-tint)] px-4 py-3 text-sm">
               <p className="font-medium">This link is for viewing.</p>
               <p className="text-[var(--g-soft)]">
                 Choosing photos for the album? Open the personal selection link {meta.studio_name} sent you on
@@ -680,6 +782,34 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
             </div>
           )}
         </div>
+        {meta.highlights.length ? (
+          <section aria-labelledby="g-highlights" className={cn("mt-5 transition", hidden && "blur-xl")}>
+            <h2 id="g-highlights" className="text-subsection font-sans font-semibold">
+              Highlights
+            </h2>
+            <ul className="-mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6">
+              {meta.highlights.map((h, i) => (
+                <li key={h.id} className="shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setFolder(h.folder_id)}
+                    aria-label={`Highlight ${i + 1}: open its folder`}
+                    className="block overflow-hidden rounded-xl bg-[var(--g-tint)] focus-visible:outline-2"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- signed image URL */}
+                    <img
+                      src={h.thumb_url ?? undefined}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      className="h-28 w-auto object-cover sm:h-36"
+                    />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         <nav aria-label="Folders" className="-mx-4 mt-5 overflow-x-auto px-4 sm:-mx-6 sm:px-6">
           <div className="flex w-max gap-2 pb-1">
             {meta.folders.map((f) => (
@@ -866,6 +996,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
           onPick={pick}
           protect={protect}
           onDownload={download}
+          onShare={(p) => void share(p)}
         />
       ) : null}
       <AlertDialog open={confirmSubmit} onOpenChange={setConfirmSubmit}>
@@ -914,8 +1045,16 @@ export function GalleryApp({ code }: { code: string }) {
       </main>
     );
   }
-  if (!meta.data.has_access) return <AccessGate meta={meta.data} code={code} selectorToken={selectorToken} />;
-  return <GalleryView meta={meta.data} code={code} />;
+  // The studio's country sets the phone code in the family invite and selector forms.
+  return (
+    <RegionProvider country={meta.data.studio_country}>
+      {meta.data.has_access ? (
+        <GalleryView meta={meta.data} code={code} />
+      ) : (
+        <AccessGate meta={meta.data} code={code} selectorToken={selectorToken} />
+      )}
+    </RegionProvider>
+  );
 }
 
 const ZIP_POLL_MS = 2500;

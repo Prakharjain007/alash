@@ -35,6 +35,7 @@ import { PhoneInput } from "@/components/shared/phone-input";
 import { optionalMobile, toLocalMobile } from "@/lib/phone";
 import { ChoiceSelect } from "@/components/shared/choice-select";
 import { CREW_ROLES } from "@/lib/choices";
+import { useRegion } from "@/lib/region";
 
 const schema = z.object({
   name: z.string().trim().min(1, "Enter a name").max(120),
@@ -64,6 +65,7 @@ function invalid(id: string, message?: string) {
 }
 
 function CrewForm({ onOpenChange, member }: CrewDialogProps) {
+  const { symbol } = useRegion();
   const save = useSaveCrew();
   const can = useCan();
   const [error, setError] = useState<string | null>(null);
@@ -146,7 +148,7 @@ function CrewForm({ onOpenChange, member }: CrewDialogProps) {
             />
           </Field>
           {can("finance.read") ? (
-            <Field label="Daily rate (₹)" htmlFor="crew-rate" error={errors.rate?.message}>
+            <Field label={`Daily rate (${symbol})`} htmlFor="crew-rate" error={errors.rate?.message}>
               <Input
                 id="crew-rate"
                 inputMode="decimal"

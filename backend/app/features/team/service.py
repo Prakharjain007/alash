@@ -271,6 +271,7 @@ async def accept_invitation(db: AsyncSession, ctx: SessionContext, token: str) -
         db.add(Membership(studio_id=studio.id, user_id=ctx.user.id, role=Role(invitation.role)))
     invitation.accepted_at = _now()
     invitation.accepted_by = ctx.user.id
+    studio.solo_mode = False  # someone joined: show the team tools
     if ctx.user.email is None:
         # The invite link was delivered to this address, which proves control of it.
         taken = await db.scalar(select(User.id).where(User.email == invitation.email))

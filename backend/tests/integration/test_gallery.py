@@ -303,3 +303,51 @@ async def test_two_selectors_merge_reopen_and_deadline(make_client: ClientFactor
     # no Drive connected: export reports what it couldn't copy instead of failing
     export = (await owner.post(f"/api/v1/galleries/orders/{order}/export")).json()
     assert export["queued"] == 0 and export["skipped_not_in_drive"] >= 1
+
+
+async def test_couple_invites_family_and_studio_sees_stalled(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    gallery, _photos = await _gallery_with_photos(owner)
+    code = gallery["code"]
+    couple_token = parse_qs(urlparse(gallery["selectors"][0]["link"]).query)["s"][0]
+    couple = await make_client()
+    await couple.post(f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": couple_token})
+
+    assert (await couple.get(f"/api/v1/g/{code}/family")).json() == []
+    family = await couple.post(f"/api/v1/g/{code}/family", json={"name": "Mummy", "phone": "9876543210"})
+    assert family.status_code == 201
+    [mum] = family.json()
+    assert mum["name"] == "Mummy" and mum["picked"] == 0 and "?s=" in mum["link"]
+    # the studio sees the new selector and gets an alert
+    studio_view = (await owner.get(f"/api/v1/galleries/orders/{gallery['order_id']}")).json()
+    assert [s["name"] for s in studio_view["selectors"]][-1] == "Mummy"
+    assert (await owner.get("/api/v1/notifications")).json()["unread"] == 1
+
+    # the family member's own link can pick, but can't invite more people
+    mum_client = await make_client()
+    mum_token = parse_qs(urlparse(mum["link"]).query)["s"][0]
+    await mum_client.post(f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": mum_token})
+    denied = await mum_client.post(f"/api/v1/g/{code}/family", json={"name": "Chachu"})
+    assert denied.status_code == 403 and denied.json()["error"]["code"] == "not_primary"
+    viewer = await make_client()
+    await viewer.post(f"/api/v1/g/{code}/access", json={"pin": "246813"})
+    assert (await viewer.get(f"/api/v1/g/{code}/family")).status_code == 403
+
+    # nobody has picked: not stalled yet, then stalled once the links are over a week old
+    assert (await owner.get("/api/v1/galleries/stalled")).json() == []
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from app.database.session import session_factory
+    from app.features.gallery.models import Selector
+
+    async with session_factory()() as db:
+        await db.execute(update(Selector).values(created_at=datetime.now(UTC) - timedelta(days=8)))
+        await db.commit()
+    stalled = (await owner.get("/api/v1/galleries/stalled")).json()
+    assert {s["selector_name"] for s in stalled} == {gallery["selectors"][0]["name"], "Mummy"}
+    assert all(s["picked"] == 0 for s in stalled)
+    # a submitted selection is not stalled
+    await couple.post(f"/api/v1/g/{code}/submit")
+    assert [s["selector_name"] for s in (await owner.get("/api/v1/galleries/stalled")).json()] == ["Mummy"]
