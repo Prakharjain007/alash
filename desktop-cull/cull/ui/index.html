@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio Slate Cull</title>
+<link rel="stylesheet" href="/ui/app.css?v={{v}}">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Studio Slate <span>Cull</span></div>
+  <button id="open-btn" class="ghost">Open event</button>
+  <button id="ingest-btn" class="ghost">Import card</button>
+  <div class="project" id="project">No event open</div>
+  <label class="field-inline">Sensitivity
+    <select id="profile">
+      <option value="conservative">Conservative</option>
+      <option value="balanced" selected>Balanced</option>
+      <option value="aggressive">Aggressive</option>
+    </select>
+  </label>
+  <label class="field-inline check"><input type="checkbox" id="eco"> Battery saver</label>
+  <button id="analyse-btn" class="outline" disabled>Analyse</button>
+  <div class="progress" id="progress" hidden><div class="bar"><span id="bar"></span></div><span id="progress-text"></span></div>
+  <div class="spacer"></div>
+  <button id="undo-btn" class="ghost" title="Undo (Ctrl+Z)">Undo</button>
+  <button id="help-btn" class="ghost" title="Keyboard shortcuts (?)">?</button>
+  <button id="export-btn" class="primary" disabled>Approve and export</button>
+</header>
+
+<div class="layout">
+  <nav class="side" id="side" aria-label="Review">
+    <section>
+      <h2>Review</h2>
+      <ul id="buckets"></ul>
+      <button id="learn-btn" class="link" title="Use this event's picks and rejects to learn your taste">Learn my taste</button>
+      <p class="hint" id="taste"></p>
+    </section>
+    <section>
+      <h2>People <button class="link small" id="people-help" title="Mark the couple and family as VIP: their photos count for more">VIP?</button></h2>
+      <ul id="people" class="people"></ul>
+    </section>
+    <section>
+      <h2>Chapters</h2>
+      <ul id="chapters"></ul>
+      <button id="story-btn" class="link">Wedding story…</button>
+    </section>
+    <section>
+      <h2>Cameras</h2>
+      <ul id="cameras"></ul>
+      <button id="sync-btn" class="link" title="Pin two photos of the same moment from two cameras">Sync clocks by hand…</button>
+    </section>
+  </nav>
+
+  <main id="main">
+    <div class="empty" id="empty">
+      <h1>Open an event to start</h1>
+      <p>Choose the folder with the day's photos (JPEG, RAW or both). Studio Slate Cull reads them on this computer only, suggests the best frame of every burst and flags soft focus, closed eyes, mid-speech frames and duplicates.</p>
+      <button class="primary" id="empty-open">Open event</button>
+      <ul id="recent" class="recent"></ul>
+    </div>
+    <div id="grid-view" hidden>
+      <div class="toolbar">
+        <span id="view-title"></span>
+        <span class="muted" id="view-count"></span>
+        <div class="spacer"></div>
+        <label class="field-inline">Size <input type="range" id="zoom" min="120" max="320" value="180"></label>
+      </div>
+      <div class="grid" id="grid" tabindex="0" aria-label="Photos"></div>
+    </div>
+    <div id="loupe-view" hidden>
+      <div class="loupe">
+        <div class="stage" id="stage"><div id="boxes"></div></div>
+        <aside class="info" id="info"></aside>
+      </div>
+      <div class="strip" id="eyes" aria-label="Eyes at full size"></div>
+    </div>
+    <div id="compare-view" hidden>
+      <div class="toolbar"><span id="compare-title"></span><div class="spacer"></div><span class="muted">← → move · P pick · X reject · A take the suggestion · Esc back</span></div>
+      <div class="compare" id="compare"></div>
+    </div>
+  </main>
+</div>
+
+<dialog id="dialog"><form method="dialog" id="dialog-body"></form></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/ui/app.js?v={{v}}"></script>
+</body>
+</html>

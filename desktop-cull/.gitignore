@@ -3,4 +3,5 @@
 /dist/
 *.spec
 __pycache__/
-!/models/yunet.onnx
+.pytest_cache/
+/.venv-export/

@@ -4,15 +4,57 @@
     {
       "name": "api",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "--directory", "backend", "uvicorn", "app.main:app", "--reload", "--port", "8000"],
+      "runtimeArgs": [
+        "run",
+        "--directory",
+        "backend",
+        "uvicorn",
+        "app.main:app",
+        "--reload",
+        "--port",
+        "8000"
+      ],
       "port": 8000,
       "url": "http://localhost:8000"
     },
     {
       "name": "web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "frontend", "run", "dev"],
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "run",
+        "dev"
+      ],
       "port": 3000
+    },
+    {
+      "name": "cull",
+      "runtimeExecutable": "desktop-cull/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "desktop-cull/run.py"
+      ],
+      "port": 8765,
+      "env": {
+        "CULL_PORT": "8765",
+        "CULL_TOKEN": "dev-local-token",
+        "CULL_NO_BROWSER": "1"
+      }
+    },
+    {
+      "name": "cull-demo",
+      "runtimeExecutable": "desktop-cull/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "desktop-cull/run.py",
+        "C:\\Users\\jainp\\AppData\\Local\\Temp\\claude\\db64bf0f6a970a4e\\e7c2bb5e-2398-45fe-836b-16f9a7687a13\\scratchpad\\demo-event"
+      ],
+      "port": 8767,
+      "autoPort": false,
+      "env": {
+        "CULL_PORT": "8767",
+        "CULL_TOKEN": "dev-local-token",
+        "CULL_NO_BROWSER": "1"
+      }
     }
   ]
 }
