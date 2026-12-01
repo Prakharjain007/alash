@@ -29,6 +29,7 @@ select, input[type=text], input[type=number] { background: var(--panel-2); borde
 .top { display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .brand { font-family: "Cormorant Garamond", Georgia, serif; font-size: 20px; font-weight: 600; margin-right: 8px; }
 .brand span { color: var(--champagne); }
+.brand .engine { font-family: Inter, system-ui, sans-serif; font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 6px; }
 .project { color: var(--soft); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .progress { display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: 12px; }
 .bar { width: 140px; height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; }

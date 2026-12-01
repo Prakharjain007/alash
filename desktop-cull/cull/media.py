@@ -56,7 +56,7 @@ def discover(folder: Path) -> list[Source]:
     """Every photo under `folder`, JPEG and RAW of the same shot paired (the JPEG is scored)."""
     files: list[Path] = []
     for path in folder.rglob("*"):
-        if any(part in SKIP_DIRS for part in path.relative_to(folder).parts[:-1]):
+        if any(part in SKIP_DIRS or part.startswith(".studioslate-cull") for part in path.relative_to(folder).parts[:-1]):
             continue
         if path.is_file() and not path.is_symlink() and path.suffix.lower() in RASTER | RAW:
             if not path.name.startswith("._"):  # macOS resource forks on exFAT cards

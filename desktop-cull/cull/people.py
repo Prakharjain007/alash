@@ -13,7 +13,7 @@ import numpy as np
 
 from cull.catalog import Catalog
 
-SAME_PERSON = 0.42  # SFace cosine; OpenCV's published match threshold is 0.363
+SAME_PERSON = 0.42  # SFace cosine (classic engine; see cull/engines.py for the others)
 MERGE = 0.55
 
 
@@ -29,7 +29,7 @@ def cluster(cat: Catalog) -> int:
         if centroids:
             sims = np.stack(centroids) @ e
             j = int(sims.argmax())
-            if sims[j] >= SAME_PERSON:
+            if sims[j] >= cat.engine.same_person:
                 members[j].append(i)
                 c = emb[members[j]].mean(axis=0)
                 centroids[j] = c / (np.linalg.norm(c) + 1e-6)
@@ -44,7 +44,7 @@ def cluster(cat: Catalog) -> int:
         sims = c @ c.T
         np.fill_diagonal(sims, -1)
         a, b = np.unravel_index(int(sims.argmax()), sims.shape)
-        if sims[a, b] >= MERGE:
+        if sims[a, b] >= cat.engine.merge_people:
             members[a] += members[b]
             v = emb[members[a]].mean(axis=0)
             centroids[a] = v / (np.linalg.norm(v) + 1e-6)

@@ -50,7 +50,7 @@ def estimate_offsets(cat: Catalog) -> dict[str, dict]:
         diffs = []
         for i, row in enumerate(sims):
             j = int(row.argmax())
-            if row[j] >= MATCH_COSINE:
+            if row[j] >= cat.engine.match_cosine:
                 diffs.append(ref_t[j] - items[i * step]["captured"])
         offset, confidence = 0.0, 0.0
         if diffs:
@@ -140,7 +140,7 @@ def group(cat: Catalog, window: float, max_hash: int, min_cosine: float) -> None
         joined = None
         for idx, (m_end, members, m_centre) in enumerate(open_moments):
             if start - m_end <= 3 and float(centre @ m_centre) / (
-                    np.linalg.norm(centre) * np.linalg.norm(m_centre) + 1e-6) >= MATCH_COSINE:
+                    np.linalg.norm(centre) * np.linalg.norm(m_centre) + 1e-6) >= cat.engine.match_cosine:
                 joined = idx
                 break
         if joined is None:

@@ -54,6 +54,10 @@ CREATE TABLE IF NOT EXISTS cameras (
 CREATE TABLE IF NOT EXISTS chapters (
     id INTEGER PRIMARY KEY, name TEXT, start REAL, end REAL, label TEXT, user_named INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS deep (
+    photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+    aesthetic REAL, p_blurry REAL, p_badexp REAL, scene BLOB
+);
 CREATE TABLE IF NOT EXISTS history (
     id INTEGER PRIMARY KEY, at REAL, action TEXT, payload TEXT
 );
@@ -66,13 +70,21 @@ class Catalog:
     def __init__(self, folder: Path, store: Path | None = None):
         """`store` keeps the catalog and cache somewhere else (training runs leave events untouched)."""
         self.folder = folder
-        self.dir = store or folder / ".studioslate-cull"
+        from cull.engines import current
+
+        self.engine = current()
+        self.dir = store or folder / self.engine.store
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "cache").mkdir(exist_ok=True)
         self.lock = threading.RLock()
         self.db = sqlite3.connect(self.dir / "catalog.db", check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        for column in ("ai_closed REAL", "ai_talking REAL", "ai_smile REAL"):  # added for the model engines
+            try:
+                self.db.execute(f"ALTER TABLE faces ADD COLUMN {column}")
+            except sqlite3.OperationalError:
+                pass
 
     # --- helpers --------------------------------------------------------------------------------
 

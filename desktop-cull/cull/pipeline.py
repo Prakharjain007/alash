@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from cull import analysis, people, scenes, scoring, story, timeline
+from cull import analysis, deep, people, scenes, scoring, story, timeline
 from cull.catalog import Catalog
 from cull.media import discover
 
@@ -87,6 +87,14 @@ def run(cat: Catalog, progress: Progress, cancel: threading.Event, profile: str 
                     cat.save_analysis(photo_id, result, analysis.VERSION)  # type: ignore[arg-type]
                 progress.done += 1
                 progress.per_second = progress.done / max(0.001, time.time() - t0)
+    if cat.engine.deep:
+        if not deep.available():
+            progress.stage, progress.message = "error", "Model files missing: run tools/export_models.py once."
+            return progress
+        deep.run(cat, progress, cancel)
+        if cancel.is_set():
+            progress.stage, progress.message = "cancelled", "Stopped. Finished photos are kept."
+            return progress
     return finish(cat, progress, profile)
 
 
@@ -96,13 +104,17 @@ def finish(cat: Catalog, progress: Progress, profile: str = "balanced") -> Progr
     progress.stage, progress.message = "timeline", "Aligning camera clocks"
     timeline.estimate_offsets(cat)
     progress.message = "Grouping bursts"
-    timeline.group(cat, prof.burst_window, prof.burst_hash, prof.burst_cosine)
+    eng = cat.engine
+    timeline.group(cat, prof.burst_window, prof.burst_hash if eng.use_dhash else 64,
+                   prof.burst_cosine + eng.burst_cosine_shift)
     progress.stage, progress.message = "people", "Finding people"
     people.cluster(cat)
     progress.stage, progress.message = "scoring", "Choosing keepers"
     counts = scoring.score(cat, profile)
     story.chapters(cat)
-    if scenes.available():
+    if cat.engine.deep:
+        deep.label_chapters(cat)
+    elif scenes.available():
         progress.stage, progress.message = "scenes", "Naming chapters"
         scenes.label_chapters(cat)
     progress.stage, progress.finished = "done", time.time()

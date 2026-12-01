@@ -55,14 +55,17 @@ def init_worker(threads: int = 1) -> None:
         _models["yunet"] = cv2.FaceDetectorYN.create(str(MODELS / "yunet.onnx"), "", (DETECT, DETECT), 0.7, 0.3, 50)
     except Exception as exc:
         _models["problems"].append(f"face detector: {exc}")  # type: ignore[attr-defined]
+    from cull.engines import current
+
+    engine = current()
     sface = MODELS / "sface.onnx"
-    if sface.exists():
+    if sface.exists() and engine.sface:
         try:
             _models["sface"] = cv2.FaceRecognizerSF.create(str(sface), "")
         except Exception as exc:
             _models["problems"].append(f"face recognition: {exc}")  # type: ignore[attr-defined]
     task = MODELS / "face_landmarker.task"
-    if task.exists() and os.environ.get("CULL_NO_LANDMARKS") != "1":
+    if task.exists() and engine.mediapipe and os.environ.get("CULL_NO_LANDMARKS") != "1":
         try:
             from mediapipe.tasks.python import BaseOptions
             from mediapipe.tasks.python.vision import FaceLandmarker, FaceLandmarkerOptions, RunningMode

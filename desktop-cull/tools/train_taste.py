@@ -42,6 +42,7 @@ from cull.media import RASTER, Source, discover, load  # noqa: E402
 from cull.pipeline import Progress, run  # noqa: E402
 
 WORK = Path.home() / ".studioslate-cull" / "training"
+ENGINE = __import__("cull.engines", fromlist=["current"]).current().name  # set CULL_ENGINE to choose
 FLAGS = ["blurred", "closed_eyes", "mid_speech", "exposure"]
 LAMBDAS = [0.003, 0.03, 0.3]
 BLENDS = [0.25, 0.5, 0.75, 1.0]
@@ -63,7 +64,7 @@ def codes(work: Path, folders: list[Path]) -> dict[Path, str]:
 
 
 def analyse(folder: Path, code: str, work: Path, profile: str = "balanced") -> Catalog:
-    cat = Catalog(folder, store=work / code)
+    cat = Catalog(folder, store=work / ENGINE / code)
     t0 = time.time()
     p = run(cat, Progress(), threading.Event(), profile)
     if p.stage != "done":
@@ -352,10 +353,45 @@ def cmd_keepers(root: Path, work: Path) -> dict:
     return report
 
 
+def compare(work: Path) -> None:
+    """Prints the key numbers of every engine's latest reports next to each other."""
+    rows = {
+        "keepers": [("photos", lambda r: r["total"]["photos"]),
+                    ("closed eyes flagged %", lambda r: r["total"]["flagged_pct"]["closed_eyes"]),
+                    ("mid-speech flagged %", lambda r: r["total"]["flagged_pct"]["mid_speech"]),
+                    ("exposure flagged %", lambda r: r["total"]["flagged_pct"]["exposure"]),
+                    ("rejected for a flaw %", lambda r: r["total"]["rejected_for_a_flaw_pct"]),
+                    ("rejected as duplicate %", lambda r: r["total"]["rejected_as_duplicate_pct"]),
+                    ("seconds per photo", lambda r: r.get("seconds_per_photo"))],
+        "paired": [(k.replace("_pct", " %").replace("_", " "), (lambda k: lambda r: r["baseline"][k])(k))
+                   for k in ("keeper_recall_pct", "keeper_precision_pct", "wrongly_rejected_pct",
+                             "best_frame_top1_pct", "best_frame_top2_pct", "pair_order_pct")]
+                  + [("seconds per photo", lambda r: r.get("seconds_per_photo"))],
+    }
+    for mode, metrics in rows.items():
+        reports = {e: json.loads((work / f"report-{mode}-{e}.json").read_text())
+                   for e in ("classic", "models", "hybrid") if (work / f"report-{mode}-{e}.json").exists()}
+        if not reports:
+            continue
+        print()
+        print(f"{mode}: " + " | ".join(reports))
+        print(f"{'':28}" + "".join(f"{e:>12}" for e in reports))
+        for label, get in metrics:
+            vals = []
+            for r in reports.values():
+                try:
+                    v = get(r)
+                except (KeyError, TypeError):
+                    v = None
+                vals.append("-" if v is None else f"{v:>.2f}" if isinstance(v, float) else str(v))
+            print(f"{label:28}" + "".join(f"{v:>12}" for v in vals))
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--work", type=Path, default=WORK, help="where catalogs and caches go")
     sub = ap.add_subparsers(dest="mode", required=True)
+    sub.add_parser("compare", help="side-by-side table of the reports from each engine")
     k = sub.add_parser("keepers")
     k.add_argument("root", type=Path, help="folder with one sub-folder per event")
     p = sub.add_parser("paired")
@@ -363,8 +399,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--pairs", type=Path, help="CSV with columns originals,delivered")
     p.add_argument("--no-install", action="store_true", help="measure only; don't install the head")
     args = ap.parse_args(argv)
+    if args.mode == "compare":
+        compare(args.work)
+        return
     if args.mode == "keepers":
+        t0 = time.time()
         report = cmd_keepers(args.root, args.work)
+        report["seconds_per_photo"] = round((time.time() - t0) / max(1, report["total"]["photos"]), 3)
     else:
         pairs = [(Path(a), Path(b)) for a, b in args.event]
         if args.pairs:
@@ -372,8 +413,12 @@ def main(argv: list[str] | None = None) -> None:
                 pairs += [(Path(r["originals"]), Path(r["delivered"])) for r in csv.DictReader(f)]
         if not pairs:
             ap.error("give --event ORIGINALS DELIVERED (repeat per event) or --pairs CSV")
+        t0 = time.time()
         report = cmd_paired(pairs, args.work, not args.no_install)
-    out = args.work / f"report-{args.mode}.json"
+        n = sum(e["baseline"]["photos"] for e in report["events"].values())
+        report["seconds_per_photo"] = round((time.time() - t0) / max(1, n), 3)
+    report["engine"] = ENGINE
+    out = args.work / f"report-{args.mode}-{ENGINE}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))

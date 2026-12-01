@@ -18,8 +18,11 @@ import numpy as np
 
 from cull.catalog import Catalog
 
-TASTE_FILE = Path.home() / ".studioslate-cull" / "taste.json"
-HEAD_FILE = Path.home() / ".studioslate-cull" / "taste_head.json"  # trained from past deliveries (tools/train_taste.py)
+from cull.engines import current as _engine
+
+_SUFFIX = "" if _engine().name == "classic" else f"-{_engine().name}"
+TASTE_FILE = Path.home() / ".studioslate-cull" / f"taste{_SUFFIX}.json"
+HEAD_FILE = Path.home() / ".studioslate-cull" / f"taste_head{_SUFFIX}.json"  # from tools/train_taste.py
 
 
 @dataclass(frozen=True)
@@ -42,7 +45,8 @@ PROFILES = {
 }
 
 FEATURES = ["sharp", "eye_sharp", "exposure", "noise", "motion", "blink", "speech", "smile", "gaze", "faces",
-            "vip", "face_size"]
+            "vip", "face_size", "aesthetic", "ai_sharp"]
+BLUR_PROB = {"conservative": 0.75, "balanced": 0.6, "aggressive": 0.5}  # models engine: SigLIP "blurry" share
 
 
 def _ranks(values: list[float]) -> list[float]:
@@ -64,7 +68,9 @@ def _ranks(values: list[float]) -> list[float]:
 
 def _vectors(cat: Catalog) -> tuple[dict[int, dict], dict[int, np.ndarray]]:
     photos = {r["id"]: dict(r) for r in cat.q(
-        "SELECT id, camera, features, burst, moment, label, rating FROM photos WHERE error IS NULL AND analysed > 0")}
+        """SELECT p.id, p.camera, p.features, p.burst, p.moment, p.label, p.rating, d.aesthetic, d.p_blurry, d.p_badexp
+           FROM photos p LEFT JOIN deep d ON d.photo_id = p.id WHERE p.error IS NULL AND p.analysed > 0""")}
+    models_only = cat.engine.name == "models"
     vip_people = {r["id"] for r in cat.q("SELECT id FROM people WHERE vip=1")}
     faces: dict[int, list] = defaultdict(list)
     for f in cat.q("SELECT photo_id, size, blink, speech, smile, gaze_away, sharpness, person_id FROM faces"):
@@ -76,8 +82,11 @@ def _vectors(cat: Catalog) -> tuple[dict[int, dict], dict[int, np.ndarray]]:
     # Within-camera ranks for sharpness, eye sharpness and noise.
     for ids in by_cam.values():
         for key, getter in (
-            ("sharp_rank", lambda p: math.log1p(photos[p]["f"]["sharpness"])),
+            ("sharp_rank", (lambda p: 1 - (photos[p]["p_blurry"] if photos[p]["p_blurry"] is not None else 0.5))
+             if models_only else (lambda p: math.log1p(photos[p]["f"]["sharpness"]))),
             ("noise_rank", lambda p: photos[p]["f"]["noise"]),
+            ("aesthetic_rank", lambda p: photos[p]["aesthetic"] if photos[p]["aesthetic"] is not None else 0.0),
+            ("ai_sharp_rank", lambda p: 1 - (photos[p]["p_blurry"] if photos[p]["p_blurry"] is not None else 0.5)),
         ):
             for pid, rank in zip(ids, _ranks([getter(p) for p in ids])):
                 photos[pid][key] = rank
@@ -93,6 +102,8 @@ def _vectors(cat: Catalog) -> tuple[dict[int, dict], dict[int, np.ndarray]]:
         main = [fc for fc in fs if fc["size"] >= 0.5 * largest and fc["blink"] is not None]
         exposure_bad = min(1.0, f["highlights"] * 6 + max(0.0, f["shadows"] - 0.1) * 3
                            + abs(f["brightness"] - 118) / 255)
+        if models_only and p["p_badexp"] is not None:
+            exposure_bad = p["p_badexp"]
         vec = {
             "sharp": p.get("sharp_rank", 0.5),
             "eye_sharp": p.get("eye_rank", p.get("sharp_rank", 0.5)),
@@ -106,13 +117,17 @@ def _vectors(cat: Catalog) -> tuple[dict[int, dict], dict[int, np.ndarray]]:
             "faces": min(1.0, len(fs) / 4),
             "vip": min(1.0, sum(1 for fc in fs if fc["person_id"] in vip_people) / 2),
             "face_size": min(1.0, largest / 400),
+            "aesthetic": p.get("aesthetic_rank", 0.5),
+            "ai_sharp": p.get("ai_sharp_rank", 0.5),
         }
+        if models_only:
+            vec["noise"], vec["motion"], vec["gaze"] = 0.5, 0.0, 0.0
         p["vec"] = vec
         vectors[pid] = np.array([vec[k] for k in FEATURES], np.float32)
     return photos, vectors
 
 
-BASE_WEIGHTS = np.array([1.2, 1.6, -0.9, -0.25, -0.8, -1.8, -0.9, 0.5, -0.4, 0.15, 0.9, 0.3], np.float32)
+BASE_WEIGHTS = np.array(_engine().weights, np.float32)
 
 
 # --- taste: a tiny logistic model trained on this photographer's picks and rejects ---------------
@@ -130,7 +145,7 @@ def learn(cat: Catalog) -> dict:
     photos, vectors = _vectors(cat)
     taste = _load_taste()
     event = str(cat.folder)
-    samples = [s for s in taste.get("samples", []) if s["event"] != event]
+    samples = [s for s in taste.get("samples", []) if s["event"] != event and len(s["x"]) == len(FEATURES)]
     for pid, p in photos.items():
         if p["label"] in ("pick", "reject"):
             samples.append({"event": event, "x": vectors[pid].tolist(), "y": 1 if p["label"] == "pick" else 0})
@@ -159,6 +174,8 @@ def _taste_scores(vectors: dict[int, np.ndarray]) -> tuple[dict[int, float], flo
     if not model:
         return {}, 0.0
     w, mu, sd = (np.array(model[k], np.float32) for k in ("w", "mu", "sd"))
+    if len(w) != len(FEATURES):  # trained before the feature list grew: ignore until relearned
+        return {}, 0.0
     blend = min(0.6, len(taste.get("samples", [])) / 500)  # trust grows with the number of decisions
     return {pid: float((((v - mu) / sd) @ w + model["b"]) * 0.25) for pid, v in vectors.items()}, blend
 
@@ -203,7 +220,8 @@ def compute(cat: Catalog, profile_name: str = "balanced", *, head: dict | None |
     photos, vectors = _vectors(cat)
     if not photos:
         return {}
-    final = {pid: float(v @ BASE_WEIGHTS) for pid, v in vectors.items()}
+    weights = np.array(cat.engine.weights, np.float32)
+    final = {pid: float(v @ weights) for pid, v in vectors.items()}
     head = load_head() if head == "installed" else head
     if head:
         logits = head_logits(head, head_inputs(photos, vectors))
@@ -220,7 +238,10 @@ def compute(cat: Catalog, profile_name: str = "balanced", *, head: dict | None |
     for pid, p in photos.items():
         vec = p["vec"]
         f: list[str] = []
-        soft = vec["eye_sharp"] < prof.blur_rank if p.get("eye_rank") is not None else vec["sharp"] < prof.blur_rank
+        if cat.engine.name == "models":
+            soft = p["p_blurry"] is not None and p["p_blurry"] >= BLUR_PROB[profile_name]
+        else:
+            soft = vec["eye_sharp"] < prof.blur_rank if p.get("eye_rank") is not None else vec["sharp"] < prof.blur_rank
         if soft:
             f.append("blurred")
         if vec["blink"] >= prof.blink:

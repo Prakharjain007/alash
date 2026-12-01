@@ -70,7 +70,10 @@ async def guard(request: Request, call_next):
 def index() -> str:
     # Version the app files by their change time so a browser never runs a stale copy.
     v = int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js")))
-    return (STATIC / "index.html").read_text(encoding="utf-8").replace("{{v}}", str(v))
+    from cull.engines import current
+
+    page = (STATIC / "index.html").read_text(encoding="utf-8").replace("{{v}}", str(v))
+    return page.replace("{{engine}}", current().label)
 
 
 # --- projects --------------------------------------------------------------------------------
