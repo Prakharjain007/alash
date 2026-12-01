@@ -56,7 +56,7 @@ export function BookingLinks({ orderId, bookingUrl }: { orderId: string; booking
           </Badge>
         </div>
         <p className="text-ink-soft text-caption">
-          The only link that lets them choose photos.
+          Lets the couple choose photos.
           {others > 0 ? ` ${others} family ${others === 1 ? "link" : "links"} on the Gallery tab.` : ""}
         </p>
         {couple ? (
@@ -79,7 +79,7 @@ export function BookingLinks({ orderId, bookingUrl }: { orderId: string; booking
           <Eye className="text-burgundy size-4" aria-hidden />
           <p className="text-ink text-sm font-semibold">View-only link</p>
         </div>
-        <p className="text-ink-soft text-caption">Shows the photos. Nobody can choose with it.</p>
+        <p className="text-ink-soft text-caption">For browsing the gallery.</p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => copy(g.view_link, "View-only link")}>
             <Copy data-icon="inline-start" aria-hidden /> Copy

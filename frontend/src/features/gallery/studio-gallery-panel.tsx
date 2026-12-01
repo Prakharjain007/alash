@@ -11,7 +11,6 @@ import {
   Star,
   UserPlus,
 } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -135,48 +134,19 @@ function GalleryStatus({
   );
 }
 
-/** The links and poster the studio sends out, and stopping sharing. */
+/** Publishing controls for the links in the booking's share strip. */
 function Sharing({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
   const save = useSaveGallery(orderId);
+  if (!g.published) {
+    return <p className="text-ink-soft text-sm">Publish the gallery to activate the links above.</p>;
+  }
   return (
-    <Panel className="space-y-4">
-      <ul className="grid gap-3 sm:grid-cols-3">
-        <li className="space-y-1.5">
-          <Button variant="outline" className="w-full" onClick={() => copy(g.view_link, "View-only link")}>
-            <Copy className="size-4" aria-hidden /> View-only link
-          </Button>
-          <p className="text-ink-muted text-caption">Shows the photos. Nobody can choose with it.</p>
-        </li>
-        <li className="space-y-1.5">
-          <Button variant="outline" className="w-full" onClick={() => copy(g.guest_link, "Guest link")}>
-            <Copy className="size-4" aria-hidden /> Guest link
-          </Button>
-          <p className="text-ink-muted text-caption">
-            Guests find their photos with a selfie. Event code{" "}
-            <span className="text-ink font-medium tracking-wider tabular-nums">{g.guest_code}</span>.
-          </p>
-        </li>
-        <li className="space-y-1.5">
-          <Link
-            href={`/bookings/${orderId}/poster`}
-            className={buttonVariants({ variant: "outline", className: "w-full" })}
-          >
-            QR poster
-          </Link>
-          <p className="text-ink-muted text-caption">Print for the venue. Opens the guest link.</p>
-        </li>
-      </ul>
-      <div className="border-line flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-        <p className="text-ink-soft text-sm">
-          To let the family choose photos, send each person their own link in Album selection.
-        </p>
-        {g.published ? (
-          <Button variant="outline" onClick={() => save({ published: false }, "Gallery hidden")}>
-            Stop sharing the gallery
-          </Button>
-        ) : null}
-      </div>
-    </Panel>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <p className="text-ink-soft text-sm">Stop sharing to turn off access to the gallery.</p>
+      <Button variant="outline" onClick={() => save({ published: false }, "Gallery hidden")}>
+        Stop sharing the gallery
+      </Button>
+    </div>
   );
 }
 
@@ -633,7 +603,7 @@ type StepId = "share" | "selection" | "picks";
  * The booking's gallery tab. A status bar on top says where the gallery stands and holds the one next
  * action; every setting lives in the Gallery settings side panel. Below, the work in the order a studio
  * does it, as steps that open in place:
- * 1. Sharing: the view-only and guest links, the QR poster
+ * 1. Sharing: publication status and controls
  * 2. Album selection: who is choosing (personal links) and their progress
  * 3. Picks and download: everyone's marks as counts, the Drive copy and reports
  * Insights (numbers and people found) stay on their own tab.
