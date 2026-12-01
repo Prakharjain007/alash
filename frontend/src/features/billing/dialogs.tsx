@@ -157,7 +157,7 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
   return (
     <>
       <DialogHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
           <DialogTitle>Record payment</DialogTitle>
           <AiFillButton
             kind="payment"
@@ -394,7 +394,7 @@ function ExpenseForm({
   return (
     <>
       <DialogHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
           <DialogTitle>{expense ? "Edit expense" : "Add expense"}</DialogTitle>
           <AiFillButton
             kind="expense"

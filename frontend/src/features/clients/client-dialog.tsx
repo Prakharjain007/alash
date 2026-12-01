@@ -132,7 +132,7 @@ function ClientDialogBody({
   return (
     <>
       <DialogHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
           <DialogTitle>{client ? "Edit client" : "Add client"}</DialogTitle>
           {client ? null : (
             <AiFillButton
