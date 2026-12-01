@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { PageContainer, PageHeader, Panel } from "@/components/layout/page";
+import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +13,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { QuickGallery } from "@/features/bookings/quick-gallery";
 import { useCan } from "@/features/auth/me-context";
 import { STATUS_LABEL, StatusBadge } from "@/features/bookings/parts";
-import { useBookings, type S } from "@/features/studio-data";
+import { useBookingList, useBookingTotals } from "@/features/bookings/api";
+import { useCrew, type S } from "@/features/studio-data";
 import { formatDate, formatPaise } from "@/lib/format";
 
 const PAGE = 25;
@@ -23,10 +25,14 @@ export default function BookingsPage() {
   const can = useCan();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<S["OrderStatus"] | "">("");
+  const [crewId, setCrewId] = useState("");
   const [offset, setOffset] = useState(0);
-  const query = useBookings({ q, status: status || undefined, offset });
+  const filters = { q, status: status || undefined, crew_id: crewId || undefined };
+  const query = useBookingList({ ...filters, offset });
+  const totals = useBookingTotals(filters);
+  const crew = useCrew(false, can("crew.read"));
   const showMoney = can("finance.read");
-  const filtered = q !== "" || status !== "";
+  const filtered = q !== "" || status !== "" || crewId !== "";
   const newBooking = can("bookings.write") ? (
     <>
       <QuickGallery />
@@ -53,7 +59,7 @@ export default function BookingsPage() {
           <Input
             type="search"
             aria-label="Search bookings"
-            placeholder="Search by booking or client name"
+            placeholder="Search by name, number or client"
             className="w-full sm:max-w-xs"
             value={q}
             onChange={(e) => {
@@ -77,13 +83,57 @@ export default function BookingsPage() {
               </option>
             ))}
           </NativeSelect>
+          {crew.data && crew.data.length > 0 ? (
+            <NativeSelect
+              aria-label="Filter by crew"
+              className="w-48"
+              value={crewId}
+              onChange={(e) => {
+                setCrewId(e.target.value);
+                setOffset(0);
+              }}
+            >
+              <option value="">All crew</option>
+              {crew.data.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </NativeSelect>
+          ) : null}
         </div>
+
+        {totals.data && totals.data.count > 0 ? (
+          <section aria-labelledby="booking-totals">
+            <h2 id="booking-totals" className="sr-only">
+              Totals for these bookings
+            </h2>
+            <StatGroup variant="strip" columns={showMoney ? 4 : undefined}>
+              <Stat label="Bookings" value={totals.data.count} />
+              {totals.data.total_amount_paise !== null ? (
+                <>
+                  <Stat
+                    label="Total value"
+                    value={formatPaise(totals.data.total_amount_paise)}
+                    hint={status ? undefined : "Cancelled and declined left out"}
+                  />
+                  <Stat label="Received" value={formatPaise(totals.data.received_paise)} tone="success" />
+                  <Stat
+                    label="Balance"
+                    value={formatPaise(totals.data.balance_paise)}
+                    tone={(totals.data.balance_paise ?? 0) > 0 ? "warning" : "default"}
+                  />
+                </>
+              ) : null}
+            </StatGroup>
+          </section>
+        ) : null}
 
         {query.isPending ? <RowsSkeleton /> : null}
         {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
         {query.data && query.data.items.length === 0 ? (
           filtered ? (
-            <EmptyState title="No bookings match" body="Try another name or clear the status filter." />
+            <EmptyState title="No bookings match" body="Try another name or clear the filters." />
           ) : (
             <EmptyState
               title="No bookings yet"
@@ -119,7 +169,9 @@ export default function BookingsPage() {
                         >
                           {b.title}
                         </Link>
-                        <p className="text-ink-soft text-sm">{b.client_name}</p>
+                        <p className="text-ink-soft text-sm">
+                          <span className="tabular-nums">{b.number}</span>, {b.client_name}
+                        </p>
                       </TableCell>
                       <TableCell className="text-ink text-base whitespace-nowrap tabular-nums">
                         {b.first_date === b.last_date

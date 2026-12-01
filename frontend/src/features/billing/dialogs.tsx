@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 
 import { FileDrop } from "@/components/shared/file-drop";
 import { Field } from "@/components/shared/form-layout";
+import { AiFillButton } from "@/components/shared/ai-fill";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -45,7 +46,9 @@ import {
   useRecordPayment,
   useRefreshBilling,
   useStates,
+  useSuppliers,
 } from "./api";
+import { SignatureUpload } from "./signature-upload";
 
 const amount = z.string().refine((v) => (rupeesToPaise(v) ?? 0) > 0, "Enter an amount in rupees");
 const METHODS = Object.keys(METHOD_LABELS) as S["PaymentMethod"][];
@@ -154,7 +157,20 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Record payment</DialogTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <DialogTitle>Record payment</DialogTitle>
+          <AiFillButton
+            kind="payment"
+            onDraft={(d) => {
+              const p = d.payment;
+              if (!p) return;
+              if (p.amount_rupees) form.setValue("amount", String(p.amount_rupees));
+              if (p.paid_on) form.setValue("paid_on", p.paid_on);
+              if (p.method) form.setValue("method", p.method);
+              if (p.reference) form.setValue("reference", p.reference);
+            }}
+          />
+        </div>
         <DialogDescription>
           {context.invoiceId
             ? "Counts towards this invoice. A receipt number is assigned when you save."
@@ -305,6 +321,9 @@ const expenseSchema = z.object({
   membership_id: z.string(),
   method: z.enum(["cash", "upi", "bank_transfer", "card", "cheque", "other"]),
   notes: z.string().max(500),
+  supplier_id: z.string(),
+  gst: z.string().refine((v) => v === "" || rupeesToPaise(v) !== null, "Enter the GST amount, e.g. 1800"),
+  bill_number: z.string().max(40),
 });
 
 function ExpenseForm({
@@ -312,8 +331,9 @@ function ExpenseForm({
   expense,
   orderId,
 }: Props & { expense?: S["ExpenseOut"]; orderId?: string }) {
-  const { symbol } = useRegion();
+  const { symbol, gst: gstRegion } = useRegion();
   const refresh = useRefreshBilling();
+  const suppliers = useSuppliers();
   const crew = useCrew(true);
   const members = useMembers();
   const [error, setError] = useState<string | null>(null);
@@ -328,6 +348,9 @@ function ExpenseForm({
       membership_id: expense?.membership_id ?? "",
       method: expense?.method ?? "cash",
       notes: expense?.notes ?? "",
+      supplier_id: expense?.supplier_id ?? "",
+      gst: expense?.gst_paise ? paiseToRupeesInput(expense.gst_paise) : "",
+      bill_number: expense?.bill_number ?? "",
     },
   });
   const draft = useFormDraft(`expense:${expense?.id ?? orderId ?? "new"}`, form);
@@ -344,6 +367,9 @@ function ExpenseForm({
       membership_id: v.category === "team" && v.membership_id ? v.membership_id : null,
       method: v.method,
       notes: v.notes.trim() || null,
+      supplier_id: v.category !== "crew" && v.category !== "team" && v.supplier_id ? v.supplier_id : null,
+      gst_paise: rupeesToPaise(v.gst) ?? 0,
+      bill_number: v.bill_number.trim() || null,
     };
     try {
       if (expense) {
@@ -368,7 +394,31 @@ function ExpenseForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{expense ? "Edit expense" : "Add expense"}</DialogTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <DialogTitle>{expense ? "Edit expense" : "Add expense"}</DialogTitle>
+          <AiFillButton
+            kind="expense"
+            onDraft={(d) => {
+              const x = d.expense;
+              if (!x) return;
+              if (x.category) form.setValue("category", x.category);
+              if (x.amount_rupees) form.setValue("amount", String(x.amount_rupees));
+              if (x.gst_rupees) form.setValue("gst", String(x.gst_rupees));
+              if (x.spent_on) form.setValue("spent_on", x.spent_on);
+              if (x.bill_number) form.setValue("bill_number", x.bill_number);
+              if (x.notes) form.setValue("notes", x.notes);
+              if (x.paid_to) {
+                const match = (suppliers.data ?? []).find(
+                  (s) =>
+                    s.name.toLowerCase() === x.paid_to!.toLowerCase() ||
+                    (x.supplier_gstin && s.gstin === x.supplier_gstin),
+                );
+                if (match) form.setValue("supplier_id", match.id);
+                else form.setValue("paid_to", x.paid_to);
+              }
+            }}
+          />
+        </div>
         <DialogDescription>
           {orderId || expense?.order_id
             ? "Counted against this booking."
@@ -418,10 +468,41 @@ function ExpenseForm({
             </NativeSelect>
           </Field>
         ) : (
-          <Field label="Paid to" required htmlFor="exp-paid-to">
-            <Input id="exp-paid-to" {...form.register("paid_to")} />
-          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="Supplier"
+              htmlFor="exp-supplier"
+              hint={suppliers.data?.length ? undefined : "Add suppliers in Billing, Suppliers"}
+            >
+              <NativeSelect id="exp-supplier" {...form.register("supplier_id")}>
+                <option value="">None</option>
+                {(suppliers.data ?? []).map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field label="Paid to" htmlFor="exp-paid-to" hint="If not a saved supplier">
+              <Input id="exp-paid-to" {...form.register("paid_to")} />
+            </Field>
+          </div>
         )}
+        {gstRegion && category !== "crew" && category !== "team" ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label={`GST on the bill (${symbol})`}
+              htmlFor="exp-gst"
+              hint="Part of the amount; counts as input tax when the supplier has a GSTIN"
+              error={errors.gst?.message}
+            >
+              <Input id="exp-gst" inputMode="decimal" {...form.register("gst")} />
+            </Field>
+            <Field label="Bill number" htmlFor="exp-bill">
+              <Input id="exp-bill" {...form.register("bill_number")} />
+            </Field>
+          </div>
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Date" required htmlFor="exp-date">
             <Controller
@@ -646,12 +727,21 @@ const profileSchema = z.object({
   phone: optionalMobile,
   email: z.union([z.literal(""), z.email("Enter a valid email")]),
   bank_details: z.string().max(400),
+  upi_id: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || /^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9.-]{1,63}$/.test(v), {
+      message: "A UPI ID looks like yourstudio@okhdfcbank",
+    }),
   quote_payment_terms: z.string().max(2000, "Keep the payment policy under 2,000 characters"),
   quote_terms: z.string().max(6000, "Keep the terms under 6,000 characters"),
   invoice_prefix: z.string().regex(/^[A-Za-z0-9/\-_.]{0,20}$/, "Letters, numbers and / - _ . only"),
   next_invoice_number: z.coerce.number().int().min(1),
   receipt_prefix: z.string().regex(/^[A-Za-z0-9/\-_.]{0,20}$/, "Letters, numbers and / - _ . only"),
   next_receipt_number: z.coerce.number().int().min(1),
+  quote_prefix: z.string().regex(/^[A-Za-z0-9/\-_.]{0,20}$/, "Letters, numbers and / - _ . only"),
+  next_quote_number: z.coerce.number().int().min(1),
+  quote_valid_days: z.coerce.number().int().min(1, "At least 1 day").max(365, "At most 365 days"),
   is_default: z.boolean(),
   default_tax_mode: z.enum(["exclusive", "inclusive", "none"]),
   // India: a GST slab from the list. US pilot: any rate up to 30% with 2 decimals (the server checks).
@@ -679,12 +769,16 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
       phone: toLocalMobile(profile?.phone),
       email: profile?.email ?? "",
       bank_details: profile?.bank_details ?? "",
+      upi_id: profile?.upi_id ?? "",
       quote_payment_terms: profile?.quote_payment_terms ?? "",
       quote_terms: profile?.quote_terms ?? "",
       invoice_prefix: profile?.invoice_prefix ?? "INV-",
       next_invoice_number: profile?.next_invoice_number ?? 1,
       receipt_prefix: profile?.receipt_prefix ?? "RCPT-",
       next_receipt_number: profile?.next_receipt_number ?? 1,
+      quote_prefix: profile?.quote_prefix ?? "QT-",
+      next_quote_number: profile?.next_quote_number ?? 1,
+      quote_valid_days: profile?.quote_valid_days ?? 30,
       is_default: profile?.is_default ?? false,
       default_tax_mode: profile?.default_tax_mode ?? "none",
       default_gst_rate: profile?.default_gst_rate ?? (gst ? 18 : 0),
@@ -703,6 +797,7 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
       phone: v.phone.trim() || null,
       email: v.email || null,
       bank_details: v.bank_details.trim() || null,
+      upi_id: gst ? v.upi_id || null : null,
       quote_payment_terms: v.quote_payment_terms.trim() || null,
       quote_terms: v.quote_terms.trim() || null,
       default_gst_rate: v.default_gst_rate,
@@ -782,6 +877,16 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
         >
           <Input id="pf-bank" {...form.register("bank_details")} />
         </Field>
+        {gst ? (
+          <Field
+            label="UPI ID for payments"
+            htmlFor="pf-upi"
+            hint="Invoices show a QR for the exact balance. Clients scan it with any UPI app and the money goes straight to your bank."
+            error={errors.upi_id?.message}
+          >
+            <Input id="pf-upi" placeholder="e.g. yourstudio@okhdfcbank" {...form.register("upi_id")} />
+          </Field>
+        ) : null}
         <Field
           label="Payment policy on quotations"
           htmlFor="pf-pay-policy"
@@ -863,6 +968,35 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
           <Field label="Next no." htmlFor="pf-rc-next">
             <Input id="pf-rc-next" type="number" min={1} {...form.register("next_receipt_number")} />
           </Field>
+          <Field label="Quotation prefix" htmlFor="pf-qt-prefix" error={errors.quote_prefix?.message}>
+            <Input id="pf-qt-prefix" {...form.register("quote_prefix")} />
+          </Field>
+          <Field label="Next no." htmlFor="pf-qt-next">
+            <Input id="pf-qt-next" type="number" min={1} {...form.register("next_quote_number")} />
+          </Field>
+          <Field
+            label="Quotes valid for (days)"
+            htmlFor="pf-qt-valid"
+            className="sm:col-span-2"
+            error={errors.quote_valid_days?.message}
+          >
+            <Input
+              id="pf-qt-valid"
+              type="number"
+              min={1}
+              max={365}
+              className="tabular-nums"
+              {...form.register("quote_valid_days")}
+            />
+          </Field>
+        </div>
+        <div className="space-y-2">
+          <p className="text-ink text-sm font-medium">Signature</p>
+          {profile ? (
+            <SignatureUpload profile={profile} />
+          ) : (
+            <p className="text-ink-muted text-caption">Save the letterhead first, then add a signature.</p>
+          )}
         </div>
         <label className="text-ink flex items-center gap-2 text-sm">
           <Checkbox checked={isDefault} onCheckedChange={(v) => form.setValue("is_default", Boolean(v))} />

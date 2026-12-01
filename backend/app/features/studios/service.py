@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import ConflictError, UnprocessableError
+from app.core.errors import ConflictError, ForbiddenError, UnprocessableError
 from app.core.permissions import Capability, Role
 from app.core.region import region_of
 from app.features.audit import service as audit
@@ -56,6 +56,16 @@ async def list_my_studios(db: AsyncSession, user_id: uuid.UUID) -> list[schemas.
     return [schemas.MyStudioOut(id=r.id, name=r.name, role=Role(r.role)) for r in rows]
 
 
+async def _check_white_label_allowed(db: AsyncSession, studio: Studio) -> None:
+    from app.features.subscriptions import service as plans
+    from app.features.subscriptions.models import Plan
+
+    sub = await plans.ensure(db, studio)
+    plan = await db.get_one(Plan, sub.plan_id)
+    if not plan.white_label:
+        raise ForbiddenError("White label isn't part of your plan. Upgrade to turn it on.", code="plan_limit")
+
+
 def to_out(studio: Studio) -> schemas.StudioOut:
     logo_url = get_storage().presign_download(studio.logo_key, 3600) if studio.logo_key else None
     return schemas.StudioOut(
@@ -69,17 +79,20 @@ def to_out(studio: Studio) -> schemas.StudioOut:
         city=studio.city,
         website=studio.website,
         instagram=studio.instagram,
+        google_review_url=studio.google_review_url,
         facebook=studio.facebook,
         youtube=studio.youtube,
         whatsapp=studio.whatsapp,
         lead_whatsapp_alerts=studio.lead_whatsapp_alerts,
         solo_mode=studio.solo_mode,
+        white_label=studio.white_label,
         other_links=[schemas.OtherLinkOut(**x) for x in studio.other_links or []],
         country=region_of(studio.country).country,
         currency=region_of(studio.country).currency,
         timezone=studio.timezone,
         onboarding_completed=studio.onboarding_completed_at is not None,
         created_at=studio.created_at,
+        message_templates=studio.message_templates or {},
     )
 
 
@@ -101,7 +114,12 @@ async def update_studio(db: AsyncSession, ctx: StudioContext, data: schemas.Stud
     for field, value in changes.items():
         if field == "country":
             continue
-        if field in ("lead_whatsapp_alerts", "solo_mode", "timezone") and value is None:
+        if field == "white_label" and value:
+            await _check_white_label_allowed(db, ctx.studio)
+        if (
+            field in ("lead_whatsapp_alerts", "solo_mode", "timezone", "message_templates", "white_label")
+            and value is None
+        ):
             continue  # leaving it out (or null) keeps it as it is
         setattr(ctx.studio, field, value)
     audit.record(

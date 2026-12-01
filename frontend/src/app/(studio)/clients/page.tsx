@@ -5,7 +5,9 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { PageContainer, PageHeader, Panel } from "@/components/layout/page";
+import { PhoneActions } from "@/components/shared/phone-actions";
 import { RowActions } from "@/components/shared/row-actions";
+import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import {
   AlertDialog,
@@ -22,8 +24,15 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/features/auth/me-context";
 import { ClientDialog } from "@/features/clients/client-dialog";
+import { ImportClientsDialog } from "@/features/clients/import-dialog";
 import { displayPhone } from "@/features/clients/people";
-import { useClients, useDeleteClient, type ClientStage, type S } from "@/features/studio-data";
+import {
+  useClientSummary,
+  useClients,
+  useDeleteClient,
+  type ClientStage,
+  type S,
+} from "@/features/studio-data";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { ApiError } from "@/lib/api/errors";
@@ -39,6 +48,8 @@ export default function ClientsPage() {
   const [stage, setStage] = useState<ClientStage | "all">("all");
   const query = useClients(q, offset, PAGE, stage === "all" ? undefined : stage);
   const remove = useDeleteClient();
+  const summary = useClientSummary();
+  const [importing, setImporting] = useState(false);
   const writable = can("clients.write");
 
   async function confirmDelete() {
@@ -67,10 +78,34 @@ export default function ClientsPage() {
             >
               Export to Excel
             </a>
+            {writable ? (
+              <Button variant="outline" onClick={() => setImporting(true)}>
+                Import from Excel
+              </Button>
+            ) : null}
             {writable ? <Button onClick={() => setDialog({ open: true })}>Add client</Button> : null}
           </>
         }
       />
+      {summary.data && summary.data.total > 0 ? (
+        <section aria-label="Client counts">
+          <StatGroup>
+            <Stat label="Clients" value={String(summary.data.total)} />
+            <Stat label="Booked" value={String(summary.data.booked)} tone="success" />
+            <Stat
+              label="Queries"
+              value={String(summary.data.queries)}
+              tone={summary.data.queries > 0 ? "warning" : "default"}
+              hint="Not booked yet"
+            />
+            <Stat
+              label="No bookings"
+              value={String(summary.data.no_bookings)}
+              hint="Leads and past enquiries"
+            />
+          </StatGroup>
+        </section>
+      ) : null}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
           <Input
@@ -164,9 +199,7 @@ export default function ClientsPage() {
                       </TableCell>
                       <TableCell className="tabular-nums">
                         {c.phone ? (
-                          <a href={`tel:${c.phone}`} className="hover:underline">
-                            {displayPhone(c.phone)}
-                          </a>
+                          <PhoneActions phone={c.phone} display={displayPhone(c.phone)} name={c.full_name} />
                         ) : (
                           <span className="text-ink-muted">—</span>
                         )}
@@ -222,6 +255,7 @@ export default function ClientsPage() {
         ) : null}
       </div>
 
+      <ImportClientsDialog open={importing} onOpenChange={setImporting} />
       <ClientDialog
         open={dialog.open}
         client={dialog.client}

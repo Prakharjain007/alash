@@ -1,0 +1,13 @@
+{
+  "id": "P003",
+  "buys": true,
+  "purchases_first_month": 1,
+  "reason_code": "convenience",
+  "reason": "Getting photo numbers on WhatsApp from five family members is the worst part of my week, and an online quote the family accepts makes us look far more professional. At ₹6,999 for the whole team, and with a free trial on a real wedding first, it's an easy yes for me if the trial goes well.",
+  "objection": "My CA wants my GST invoices in Tally or Vyapar. 'A quarterly export your CA can file from' sounds vague. If he has to re-type everything, I'm keeping two systems and the billing part is useless to me.",
+  "would_change_my_mind": "If the export turned out not to import into Tally or Vyapar and my CA refused it, I would use it only for selection and probably not renew.",
+  "price_too_cheap": 1500,
+  "price_cheap": 5000,
+  "price_expensive": 15000,
+  "price_too_expensive": 30000
+}

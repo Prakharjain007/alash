@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { PageContainer, PageHeader, Panel } from "@/components/layout/page";
@@ -13,6 +14,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useCan } from "@/features/auth/me-context";
 import { displayPhone } from "@/features/clients/people";
 import { useConvertLead, useLeads, useUpdateLead } from "@/features/crm/api";
+import { FollowUpDialog } from "@/features/crm/follow-up-dialog";
+import { VIA_LABEL, useEnquiryFunnel, type Via } from "@/features/profile/api";
 import type { S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
 import { formatDate, formatDateTime, whatsappLink } from "@/lib/format";
@@ -22,7 +25,47 @@ const SOURCE: Record<string, string> = {
   gallery: "Gallery",
   portfolio: "Portfolio page",
   guest: "Guest selfie page",
+  profile: "Studio page",
 };
+
+/** Which channel links bring enquiries, and how many become clients and bookings (last 90 days). */
+function Funnel() {
+  const funnel = useEnquiryFunnel();
+  const rows = funnel.data?.rows ?? [];
+  if (!rows.length) return null;
+  return (
+    <Panel flush>
+      <div className="border-line border-b px-5 py-4">
+        <h2 className="text-subsection text-ink font-semibold">Where enquiries come from</h2>
+        <p className="text-ink-soft text-caption">Your studio page, last 90 days, by the link people used</p>
+      </div>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Link</TableHead>
+            <TableHead className="text-right">Opened</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">Started form</TableHead>
+            <TableHead className="text-right">Enquiries</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">Clients</TableHead>
+            <TableHead className="text-right">Booked</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((r) => (
+            <TableRow key={r.via}>
+              <TableCell className="text-ink font-medium">{VIA_LABEL[r.via as Via] ?? r.via}</TableCell>
+              <TableCell className="text-right tabular-nums">{r.opens}</TableCell>
+              <TableCell className="hidden text-right tabular-nums sm:table-cell">{r.starts}</TableCell>
+              <TableCell className="text-right tabular-nums">{r.enquiries}</TableCell>
+              <TableCell className="hidden text-right tabular-nums sm:table-cell">{r.clients}</TableCell>
+              <TableCell className="text-right tabular-nums">{r.booked}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Panel>
+  );
+}
 const STATUS: Record<string, { label: string; variant: "info" | "warning" | "success" | "neutral" }> = {
   new: { label: "New", variant: "info" },
   contacted: { label: "Contacted", variant: "warning" },
@@ -38,6 +81,7 @@ export default function LeadsPage() {
   const convert = useConvertLead();
   const router = useRouter();
   const canBook = can("bookings.write");
+  const [followUp, setFollowUp] = useState<S["LeadOut"] | null>(null);
 
   async function setStatus(lead: S["LeadOut"], status: Status) {
     try {
@@ -68,14 +112,20 @@ export default function LeadsPage() {
     <PageContainer>
       <PageHeader
         title="Leads"
-        description="People who tapped Enquire in a gallery or on the guest page. Turn one into a booking: their date and message carry over, and the quotation opens once you save."
+        description="People who enquired on your studio page, in a gallery or on the guest page. Turn one into a booking: their date and message carry over, and the quotation opens once you save."
+        actions={
+          <Link href="/settings/page" className={buttonVariants({ variant: "outline" })}>
+            Studio page and links
+          </Link>
+        }
       />
+      <Funnel />
       {leads.isPending ? <RowsSkeleton /> : null}
       {leads.isError ? <ErrorState error={leads.error} onRetry={() => leads.refetch()} /> : null}
       {leads.data?.length === 0 ? (
         <EmptyState
           title="No leads yet"
-          body="Every gallery and guest page has an Enquire button. New enquiries also show in the bell."
+          body="Share your studio page, or wait for the Enquire button in galleries and guest pages. New enquiries also show in the bell."
         />
       ) : null}
       {leads.data?.length ? (
@@ -101,6 +151,17 @@ export default function LeadsPage() {
                     <TableCell className="align-top">
                       <p className="text-ink font-medium">{l.name}</p>
                       <p className="text-ink-muted text-caption">Received {formatDateTime(l.created_at)}</p>
+                      {l.next_follow_up ? (
+                        <p
+                          className={
+                            new Date(l.next_follow_up) < new Date()
+                              ? "text-danger text-caption"
+                              : "text-champagne-deep text-caption"
+                          }
+                        >
+                          Follow up {formatDateTime(l.next_follow_up)}
+                        </p>
+                      ) : null}
                     </TableCell>
                     <TableCell className="align-top text-sm">
                       {l.phone ? (
@@ -121,6 +182,8 @@ export default function LeadsPage() {
                       {!l.phone && !l.email ? <span className="text-ink-muted">—</span> : null}
                     </TableCell>
                     <TableCell className="max-w-xs align-top text-sm whitespace-normal">
+                      {l.service ? <p className="text-ink-soft">Asked about {l.service}</p> : null}
+                      {l.slot ? <p className="text-ink-soft">Time: {l.slot}</p> : null}
                       {l.event_date ? (
                         <p className="text-ink-soft">
                           Event{" "}
@@ -135,6 +198,11 @@ export default function LeadsPage() {
                     </TableCell>
                     <TableCell className="text-ink-soft align-top text-sm">
                       {SOURCE[l.source] ?? l.source}
+                      {l.source_ref ? (
+                        <span className="text-ink-muted text-caption block">
+                          {VIA_LABEL[l.source_ref as Via] ?? l.source_ref}
+                        </span>
+                      ) : null}
                     </TableCell>
                     <TableCell className="align-top">
                       {writable && l.status !== "converted" ? (
@@ -154,6 +222,11 @@ export default function LeadsPage() {
                     </TableCell>
                     <TableCell className="text-right align-top">
                       <div className="flex flex-wrap justify-end gap-1.5">
+                        {writable && l.status !== "closed" ? (
+                          <Button size="sm" variant="ghost" onClick={() => setFollowUp(l)}>
+                            Follow up
+                          </Button>
+                        ) : null}
                         {writable && canBook ? (
                           <Button size="sm" disabled={convert.isPending} onClick={() => toBooking(l)}>
                             Turn into booking
@@ -184,6 +257,14 @@ export default function LeadsPage() {
             </TableBody>
           </Table>
         </Panel>
+      ) : null}
+      {followUp ? (
+        <FollowUpDialog
+          key={followUp.id}
+          lead={followUp}
+          open
+          onOpenChange={(o) => !o && setFollowUp(null)}
+        />
       ) : null}
     </PageContainer>
   );

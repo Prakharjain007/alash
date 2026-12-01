@@ -6,7 +6,6 @@ const backend = process.env.API_INTERNAL_URL ?? "http://localhost:8000";
 // The Content Security Policy is set per request, with a nonce, in src/proxy.ts.
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
@@ -23,6 +22,9 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // Framing: nowhere, except the studio's enquiry form, which its own website embeds (the CSP
+      // frame-ancestors in src/proxy.ts says the same for browsers that read it).
+      { source: "/:path((?!p/[^/]+/embed/?$).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
       // Guest selfie search is the only feature that uses the camera, so only the guest pages
       // allow it (for this site only). This later rule overrides the site-wide camera=() above.
       {

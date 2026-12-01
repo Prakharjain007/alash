@@ -22,7 +22,8 @@ function task(over: Partial<S["TaskOut"]>): S["TaskOut"] {
     client_name: null,
     order_id: null,
     order_title: null,
-    assignee_membership_id: null,
+    assignees: [],
+    priority: "normal",
     ...over,
   };
 }

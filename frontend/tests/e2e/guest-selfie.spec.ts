@@ -2,7 +2,15 @@ import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
-import { createBooking, openBookingTab, lastMessageTo, registerOwner, solidPng } from "./helpers";
+import {
+  createBooking,
+  gallerySettings,
+  lastMessageTo,
+  openBookingTab,
+  openSettingsGroup,
+  registerOwner,
+  solidPng,
+} from "./helpers";
 
 // Synthetic colour blocks stand in for faces (FACE_PROVIDER=mock): same colour = sure match, near colour = maybe.
 const RED: [number, number, number] = [200, 40, 40];
@@ -16,12 +24,14 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await registerOwner(page);
   const bookingUrl = await createBooking(page, "Kavya Rao");
   const gallery = page.locator('section[aria-labelledby="gallery"]');
-  const access = page.locator('section[aria-labelledby="access"]');
+  const access = gallerySettings(page);
   await openBookingTab(page, "Access");
+  await openSettingsGroup(page, "Guest selfie search");
   await access.getByText("Selfie photo search for guests").click();
   await expect(access.getByText("On for this event.")).toBeVisible();
+  await openSettingsGroup(page, "Downloads");
   await access.getByText("Guests can download (2048 px)").click();
-  await expect(access.getByRole("checkbox", { name: "Guests can download (2048 px)" }).first()).toBeChecked();
+  await expect(access.getByRole("switch", { name: "Guests can download (2048 px)" })).toBeChecked();
   await openBookingTab(page, "Photos");
   await page.locator('section[aria-labelledby="photos"] input[id^="files-"]').setInputFiles(
     [RED, NEAR_RED, BLUE].map((rgb, i) => ({
@@ -32,13 +42,13 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   );
   await expect(page.getByText("3 of 3 uploaded")).toBeVisible({ timeout: 30_000 });
   await openBookingTab(page, "Gallery");
-  await expect(gallery.getByRole("button", { name: "Share the gallery" })).toBeDisabled();
-  await openBookingTab(page, "Access");
+  await expect(page.getByRole("button", { name: "Share the gallery" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Set a PIN", exact: true }).click();
   await access.getByLabel("Set a PIN (6 digits)").fill("864213");
   await access.getByRole("button", { name: "Save PIN" }).click();
   await expect(page.getByText("PIN saved").first()).toBeVisible();
   await openBookingTab(page, "Gallery");
-  await gallery.getByRole("button", { name: "Share the gallery" }).click();
+  await page.getByRole("button", { name: "Share the gallery" }).click();
   await expect(gallery.getByRole("button", { name: "Stop sharing the gallery" })).toBeVisible();
 
   // The venue poster shows the event code guests type in.
@@ -58,16 +68,8 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await guest.getByRole("button", { name: "Continue" }).click();
   await expect(guest.getByText("Find your photos", { exact: true })).toBeVisible();
   await expect(guest.getByRole("heading", { name: "Kavya Rao wedding" })).toBeVisible();
-  await guest.getByLabel("Your name").fill("Ishaan");
-  await guest.getByLabel("WhatsApp number").fill("9876501234");
-  await guest.getByRole("button", { name: "Send code on WhatsApp" }).click();
-  const message = await lastMessageTo(guest.request, "+919876501234");
-  const otp = message.body.match(/\d{6}$/)![0];
-  await guest.getByLabel("Code").fill(otp);
-  await guest.getByRole("button", { name: "Continue" }).click();
 
-  // Consent comes first (DPDP); the button stays off until the box is ticked.
-  await expect(guest.getByRole("heading", { name: "Before we look at your selfie" })).toBeVisible();
+  // Consent comes first (DPDP), with no sign-in; the button stays off until the box is ticked.
   await expect(guest.getByText(/deleted as soon as the search finishes/)).toBeVisible();
   await expect(guest.getByRole("button", { name: "Agree and continue" })).toBeDisabled();
   await guest.getByLabel(/I agree to/).check();
@@ -83,12 +85,29 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   expect(matched.ok()).toBe(true);
   await guest.reload();
 
-  await expect(guest.getByRole("heading", { name: "Ishaan, here are your photos" })).toBeVisible();
+  await expect(guest.getByRole("heading", { name: "Here are your photos" })).toBeVisible();
   await expect(guest.getByRole("heading", { name: /Your photos\s*1/ })).toBeVisible();
   await expect(guest.getByRole("heading", { name: /Maybe you\s*1/ })).toBeVisible();
   await guest.getByRole("button", { name: "This is me" }).click();
   await expect(guest.getByRole("heading", { name: /Your photos\s*2/ })).toBeVisible();
   await expect(guest.getByRole("heading", { name: /Maybe you/ })).toHaveCount(0);
+  // "Find more" searches again with the guest's own photos; nothing else in this event looks like them.
+  await guest.getByRole("button", { name: "Find more of my photos" }).click();
+  await expect(guest.getByText("No more photos of you found.")).toBeVisible();
+  await expect(guest.getByRole("heading", { name: /Your photos\s*2/ })).toBeVisible();
+
+  // Saving everything asks the guest to sign in first; the photos found stay found.
+  await guest.getByRole("button", { name: "Download all" }).click();
+  const signIn = guest.getByRole("dialog");
+  await signIn.getByLabel("Your name").fill("Ishaan");
+  await signIn.getByLabel("WhatsApp number").fill("9876501234");
+  await signIn.getByRole("button", { name: "Send code on WhatsApp" }).click();
+  const message = await lastMessageTo(guest.request, "+919876501234");
+  const otp = message.body.match(/\d{6}$/)![0];
+  await signIn.getByLabel("Code").fill(otp);
+  await signIn.getByRole("button", { name: "Continue" }).click();
+  await expect(guest.getByRole("heading", { name: "Ishaan, here are your photos" })).toBeVisible();
+  await expect(guest.getByRole("heading", { name: /Your photos\s*2/ })).toBeVisible();
 
   // Download all: the phone packs the photos it was shown into a ZIP; nothing is zipped on the server.
   const [zip] = await Promise.all([
@@ -117,7 +136,7 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   guest.once("dialog", (d) => void d.accept());
   await guest.getByRole("button", { name: "Forget me" }).click();
   await expect(guest.getByText("Done. We've deleted your details for this event.")).toBeVisible();
-  await expect(guest.getByRole("button", { name: "Send code on WhatsApp" })).toBeVisible();
+  await expect(guest.getByRole("button", { name: "Agree and continue" })).toBeVisible();
 
   // The enquiry lands in the studio's Leads list.
   await page.goto("/leads");

@@ -37,6 +37,12 @@ class DriveConnection(UUIDPrimaryKey, Timestamps, Base):
     root_folder_id: Mapped[str | None] = mapped_column(String(128))
     status: Mapped[DriveStatus] = mapped_column(String(10), default=DriveStatus.ACTIVE)
     last_error: Mapped[str | None] = mapped_column(String(300))
+    # Google's own storage figures for the account (bytes), refreshed now and then. No limit: unlimited.
+    quota_limit: Mapped[int | None] = mapped_column(BigInteger)
+    quota_used: Mapped[int | None] = mapped_column(BigInteger)
+    quota_checked_at: Mapped[datetime | None]
+    # Set when Drive said "storage full"; cleared once it accepts files again or shows free space.
+    full_since: Mapped[datetime | None]
     connected_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
 

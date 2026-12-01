@@ -1,6 +1,6 @@
 "use client";
 
-import { AtSign, Building2, Globe, Image, Plus, QrCode, X } from "lucide-react";
+import { AtSign, Building2, Globe, Image, Plus, QrCode, Stamp, X } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -19,6 +19,7 @@ import { SocialIcon } from "@/components/shared/social-icon";
 import { StudioQrCard } from "@/features/gallery/studio-qr-card";
 import { LogoUpload } from "@/features/studio/logo-upload";
 import { RegionSettings } from "@/features/studio/region-settings";
+import { WhiteLabelSetting } from "@/features/studio/white-label";
 import { keys, useStudio, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
@@ -35,6 +36,7 @@ const schema = z.object({
   city: z.string().max(80),
   website: url,
   instagram: url,
+  google_review_url: url,
   facebook: url,
   youtube: url,
   whatsapp: optionalMobile,
@@ -88,6 +90,12 @@ const LINKS: FieldDef[] = [
     icon: "youtube",
   },
   {
+    name: "google_review_url",
+    label: "Google review link",
+    type: "url",
+    placeholder: "e.g. https://g.page/r/yourstudio/review",
+  },
+  {
     name: "website",
     label: "Website",
     type: "url",
@@ -119,6 +127,7 @@ export default function StudioSettingsPage() {
       city: s.city ?? "",
       website: s.website ?? "",
       instagram: s.instagram ?? "",
+      google_review_url: s.google_review_url ?? "",
       facebook: s.facebook ?? "",
       youtube: s.youtube ?? "",
       whatsapp: toLocalMobile(s.whatsapp),
@@ -143,6 +152,7 @@ export default function StudioSettingsPage() {
             city: blank(v.city),
             website: blank(v.website),
             instagram: blank(v.instagram),
+            google_review_url: blank(v.google_review_url),
             facebook: blank(v.facebook),
             youtube: blank(v.youtube),
             whatsapp: blank(v.whatsapp),
@@ -228,6 +238,15 @@ export default function StudioSettingsPage() {
         description="Where your studio works: it sets the currency, phone code, tax and time zone."
       >
         <RegionSettings key={`${studio.data.country}:${studio.data.timezone}`} studio={studio.data} />
+      </Section>
+
+      <Section
+        icon={Stamp}
+        id="white-label"
+        title="White label"
+        description="Show clients only your brand, never ours."
+      >
+        <WhiteLabelSetting studio={studio.data} />
       </Section>
 
       <Section

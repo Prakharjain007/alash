@@ -2,12 +2,12 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from app.core.permissions import Role
+from app.core.permissions import Capability, Role
 from app.features.auth.schemas import Email
 
-AssignableRole = Literal["manager", "photographer", "editor"]
+AssignableRole = Literal["manager", "photographer", "editor", "sales", "accountant", "viewer"]
 
 
 class MemberOut(BaseModel):
@@ -18,6 +18,14 @@ class MemberOut(BaseModel):
     phone: str | None
     role: Role
     joined_at: datetime
+    capabilities: list[str] = Field(default_factory=list, description="What this member may do now")
+    custom_access: bool = Field(default=False, description="True when the studio set their own access list")
+
+
+class AccessUpdate(BaseModel):
+    """The member's own access list; null goes back to their role's defaults."""
+
+    capabilities: list[Capability] | None
 
 
 class MemberUpdate(BaseModel):

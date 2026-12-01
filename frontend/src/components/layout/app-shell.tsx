@@ -9,6 +9,7 @@ import {
   Inbox,
   IndianRupee,
   ListChecks,
+  PackageCheck,
   LogOut,
   Menu,
   Settings,
@@ -56,6 +57,7 @@ const GROUPS: NavGroup[] = [
       { href: "/bookings", label: "Bookings", icon: ClipboardList },
       { href: "/calendar", label: "Calendar", icon: CalendarDays },
       { href: "/tasks", label: "Tasks", icon: ListChecks, needs: ["clients.read"] },
+      { href: "/deliverables", label: "Deliverables", icon: PackageCheck },
     ],
   },
   {
@@ -127,7 +129,6 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
 
 function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
   const me = useMe();
-  const can = useCan();
   const router = useRouter();
   const [leaving, setLeaving] = useState(false);
 
@@ -139,7 +140,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
   }
 
   const settings: NavItem = {
-    href: can("studio.manage") ? "/settings/studio" : "/settings/data",
+    href: "/settings",
     label: "Settings",
     icon: Settings,
     match: "/settings",
@@ -156,7 +157,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         >
           <StudioMark name={me.active_studio?.name ?? ""} />
           <span className="min-w-0 flex-1">
-            <span className="text-paper font-display block truncate text-xl leading-6 font-semibold group-hover:underline group-hover:underline-offset-4">
+            <span className="text-paper font-display line-clamp-2 block text-xl leading-6 font-semibold break-words group-hover:underline group-hover:underline-offset-4">
               {me.active_studio?.name}
             </span>
             <span className="text-paper/70 mt-1 block truncate text-xs">
@@ -171,7 +172,27 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       <StudioSwitcher />
       <NavLinks onNavigate={onNavigate} />
-      <div className="mt-auto flex flex-col gap-0.5 border-t border-white/10 pt-4">
+      <div className="mt-auto rounded-lg bg-white/6 px-3 py-3">
+        <p className="text-paper text-sm font-medium">Need help?</p>
+        <p className="text-paper/70 mt-0.5 text-xs">Answers to common questions, or write to us.</p>
+        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+          <Link
+            href="/faq"
+            onClick={onNavigate}
+            className="text-champagne hover:text-paper underline-offset-4 hover:underline"
+          >
+            Questions and answers
+          </Link>
+          <Link
+            href="/contact"
+            onClick={onNavigate}
+            className="text-champagne hover:text-paper underline-offset-4 hover:underline"
+          >
+            Contact support
+          </Link>
+        </div>
+      </div>
+      <div className="flex flex-col gap-0.5 border-t border-white/10 pt-4">
         <NavLink item={settings} onNavigate={onNavigate} />
         <button
           type="button"

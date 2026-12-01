@@ -49,6 +49,8 @@ import { RegionProvider } from "@/lib/region";
 
 import { FaceCrop } from "../studio-gallery-panel";
 import { FamilyInvite } from "./family-invite";
+import { RenewalOffer } from "./renewal-offer";
+import { ClientDeliverables } from "@/features/bookings/deliverables";
 import { pickingHint } from "./picking-hint";
 import {
   ACCENT_BUTTON,
@@ -58,12 +60,19 @@ import {
   ClientLabel,
   EnquireButton,
   PrivateNote,
+  ReviewCard,
   TAP,
   themeStyle,
   useInstagramPrompt,
+  FollowCard,
 } from "./shared";
 
 type Mark = S["Mark"];
+
+/** True for the gallery's own data, not the lists cached under the same key prefix. */
+function isGallery(m: unknown): m is S["PublicGallery"] {
+  return typeof m === "object" && m !== null && !Array.isArray(m) && "folders" in m && "code" in m;
+}
 type Page = S["PublicPhotoPage"];
 const PAGE = 100;
 
@@ -225,7 +234,7 @@ function AccessGate({
           <PrivateNote />
         </div>
       </main>
-      <PoweredBy className="mt-auto text-[var(--g-soft)]" />
+      <PoweredBy className="mt-auto text-[var(--g-soft)]" whiteLabel={meta.white_label} />
     </div>
   );
 }
@@ -246,6 +255,18 @@ function Countdown({ until }: { until: string }) {
 const MARK_LABEL: Record<Mark, string> = { selected: "Selected", important: "Important", removed: "Remove" };
 
 const MARK_ICON: Record<Mark, typeof Heart> = { selected: Heart, important: Star, removed: Trash2 };
+
+const MY_MARK: Record<Mark, string> = {
+  selected: "My selected",
+  important: "My important",
+  removed: "My removed",
+};
+
+/** "Selected, Important or Remove", for the choices this gallery offers. */
+function listMarks(marks: Mark[]) {
+  const words = marks.map((m) => MARK_LABEL[m]);
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}` : words[0];
+}
 
 /** The viewer's own mark on a grid tile: icon + word, so it never relies on colour alone. */
 function MarkBadge({ mark }: { mark: Mark | null | undefined }) {
@@ -268,15 +289,15 @@ function MarkBadge({ mark }: { mark: Mark | null | undefined }) {
 
 type DownloadSize = "social" | "web" | "original";
 
-/** Download sizes: the couple gets the original from the studio's Drive; guests the web copies. */
-const SIZES_COUPLE: { size: DownloadSize; label: string; help: string }[] = [
-  { size: "original", label: "Full size", help: "The original, for printing and the album" },
-  { size: "social", label: "For Instagram and WhatsApp", help: "1080 px, quick to send" },
-];
-const SIZES_GUEST: { size: DownloadSize; label: string; help: string }[] = [
-  { size: "web", label: "High quality", help: "2048 px, the sharpest copy here" },
-  { size: "social", label: "For Instagram and WhatsApp", help: "1080 px, quick to send" },
-];
+/**
+ * Download sizes, largest first. The server lists the ones this visitor may have (the studio's
+ * download quality: the couple up to the original from Drive, guests up to 2048 px).
+ */
+const SIZE_OPTIONS: Record<DownloadSize, { label: string; help: string }> = {
+  original: { label: "Full size", help: "The original, for printing and the album" },
+  web: { label: "High quality", help: "2048 px, the sharpest copy here" },
+  social: { label: "For Instagram and WhatsApp", help: "1080 px, quick to send" },
+};
 
 function Viewer({
   photos,
@@ -383,11 +404,11 @@ function Viewer({
                 <Download className="size-5" aria-hidden />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-60">
-                {(selector ? SIZES_COUPLE : SIZES_GUEST).map((o) => (
-                  <DropdownMenuItem key={o.size} onClick={() => onDownload(photo, o.size)}>
+                {meta.download_sizes.map((size) => (
+                  <DropdownMenuItem key={size} onClick={() => onDownload(photo, size)}>
                     <span>
-                      <span className="block">{o.label}</span>
-                      <span className="text-ink-muted text-caption block">{o.help}</span>
+                      <span className="block">{SIZE_OPTIONS[size].label}</span>
+                      <span className="text-ink-muted text-caption block">{SIZE_OPTIONS[size].help}</span>
                     </span>
                   </DropdownMenuItem>
                 ))}
@@ -483,8 +504,19 @@ function Viewer({
       ) : null}
       {canPick ? (
         <div className="space-y-2 px-3 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <div className="mx-auto grid max-w-md grid-cols-3 gap-2" role="group" aria-label="Your choice">
-            {(["selected", "important", "removed"] as Mark[]).map((m) => {
+          <div
+            className={cn(
+              "mx-auto grid max-w-md gap-2",
+              meta.marks.length === 3
+                ? "grid-cols-3"
+                : meta.marks.length === 2
+                  ? "grid-cols-2"
+                  : "grid-cols-1",
+            )}
+            role="group"
+            aria-label="Your choice"
+          >
+            {meta.marks.map((m) => {
               const Icon = MARK_ICON[m];
               const on = photo.my_mark === m;
               return (
@@ -537,8 +569,9 @@ function Viewer({
 function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string }) {
   const qc = useQueryClient();
   const [folder, setFolder] = useState<string | null>(meta.folders[0]?.id ?? null);
-  const [mark, setMark] = useState<Mark | "">("");
+  const [mark, setMark] = useState<Mark | "" | "favourites">("");
   const [person, setPerson] = useState<string | null>(null);
+  const [naming, setNaming] = useState<string>("");
   const [open, setOpen] = useState<number | null>(null);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -550,6 +583,17 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
     queryFn: () => call(api.GET("/api/v1/g/{code}/people", { params: { path: { code } } })),
     enabled: selector,
   });
+  const favs = useQuery({
+    queryKey: ["g", code, "favourites"],
+    queryFn: () => call(api.GET("/api/v1/g/{code}/favourites", { params: { path: { code } } })),
+    enabled: selector,
+  });
+  const favSet = new Set(favs.data ?? []);
+  const films = useQuery({
+    queryKey: ["g", code, "videos"],
+    queryFn: () => call(api.GET("/api/v1/g/{code}/videos", { params: { path: { code } } })),
+    staleTime: 60 * 60_000, // the play links last a few hours
+  });
   const key = ["g", code, "photos", folder, mark, person] as const;
   const photos = useInfiniteQuery({
     queryKey: key,
@@ -560,7 +604,13 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
         api.GET("/api/v1/g/{code}/folders/{folder_id}/photos", {
           params: {
             path: { code, folder_id: folder! },
-            query: { offset: pageParam, limit: PAGE, mark: mark || undefined, person: person ?? undefined },
+            query: {
+              offset: pageParam,
+              limit: PAGE,
+              mark: mark && mark !== "favourites" ? mark : undefined,
+              favourites: mark === "favourites" || undefined,
+              person: person ?? undefined,
+            },
           },
         }),
       ),
@@ -590,6 +640,54 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
     };
   }, [protect]);
 
+  async function toggleFavourite(photoId: string) {
+    const on = !favSet.has(photoId);
+    qc.setQueryData<string[]>(["g", code, "favourites"], (ids = []) =>
+      on ? [...ids, photoId] : ids.filter((x) => x !== photoId),
+    );
+    try {
+      await call(
+        api.PUT("/api/v1/g/{code}/favourites/{photo_id}", {
+          params: { path: { code, photo_id: photoId } },
+          body: { on },
+        }),
+      );
+      if (mark === "favourites") void qc.invalidateQueries({ queryKey: key });
+    } catch (e) {
+      void qc.invalidateQueries({ queryKey: ["g", code, "favourites"] });
+      toast.error(e instanceof ApiError ? e.message : "Couldn't save your favourite.");
+    }
+  }
+
+  async function selectFavourites() {
+    try {
+      const r = await call(api.POST("/api/v1/g/{code}/favourites/select", { params: { path: { code } } }));
+      await qc.invalidateQueries({ queryKey: ["g", code] });
+      toast.success(
+        r.skipped
+          ? `${r.picked} favourites selected. ${r.skipped} didn't fit your pick limit.`
+          : `${r.picked} favourites selected for the album.`,
+      );
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't select your favourites.");
+    }
+  }
+
+  async function namePerson(personId: string) {
+    try {
+      await call(
+        api.PUT("/api/v1/g/{code}/people/{person_id}", {
+          params: { path: { code, person_id: personId } },
+          body: { name: naming.trim() || null },
+        }),
+      );
+      await qc.invalidateQueries({ queryKey: ["g", code, "people"] });
+      toast.success(naming.trim() ? `Named ${naming.trim()}` : "Name removed");
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't save the name.");
+    }
+  }
+
   async function pick(photo: S["PublicPhoto"], next: Mark | null, comment?: string) {
     try {
       const result = await call(
@@ -611,8 +709,9 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
             })),
           },
       );
+      // Only the gallery itself: other queries under ["g", code] hold lists (photos, favourites, films).
       qc.setQueriesData<S["PublicGallery"]>({ queryKey: ["g", code] }, (m) =>
-        m && m.me ? { ...m, me: { ...m.me, picked: result.picked } } : m,
+        isGallery(m) && m.me ? { ...m, me: { ...m.me, picked: result.picked } } : m,
       );
       if (comment !== undefined) toast.success("Note saved");
     } catch (e) {
@@ -651,10 +750,12 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
     const link = `${window.location.origin}/g/${code}`;
     const text = `Photos from ${meta.title} by ${meta.studio_name}`;
     try {
-      if (meta.can_download && navigator.canShare) {
+      // The sharpest web copy this visitor may download (never the original: too big to share).
+      const shareSize = meta.download_sizes.find((s) => s !== "original");
+      if (shareSize && navigator.canShare) {
         const r = (await call(
           api.GET("/api/v1/g/{code}/photos/{photo_id}/download", {
-            params: { path: { code, photo_id: photo.id }, query: { size: "web" } },
+            params: { path: { code, photo_id: photo.id }, query: { size: shareSize } },
           }),
         )) as { url?: string };
         const blob = r?.url ? await fetch(r.url).then((res) => (res.ok ? res.blob() : null)) : null;
@@ -686,7 +787,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
       const me = await call(api.POST("/api/v1/g/{code}/submit", { params: { path: { code } } }));
       qc.setQueriesData<S["PublicGallery"]>(
         { queryKey: ["g", code] },
-        (m) => m && { ...m, me, selection_open: false },
+        (m) => (isGallery(m) ? { ...m, me, selection_open: false } : m),
       );
       toast.success("Thank you. The studio has your selection.");
     } catch (e) {
@@ -752,7 +853,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
                 {me.submitted
                   ? "You've submitted your selection."
                   : meta.selection_open
-                    ? "Tap a photo, then Selected, Important or Remove. Double-tap selects."
+                    ? `Tap a photo, then ${listMarks(meta.marks)}. Double-tap selects.`
                     : `Selection is closed. Ask ${meta.studio_name} to reopen it if you still need to choose.`}
               </p>
               {meta.selection_open && !me.submitted ? (
@@ -838,14 +939,30 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
                 <select
                   className="native-select h-11 w-44 text-base sm:text-sm"
                   value={mark}
-                  onChange={(e) => setMark(e.target.value as Mark | "")}
+                  onChange={(e) => setMark(e.target.value as Mark | "" | "favourites")}
                 >
                   <option value="">All photos</option>
-                  <option value="selected">My selected</option>
-                  <option value="important">My important</option>
-                  <option value="removed">My removed</option>
+                  <option value="favourites">My favourites ({favSet.size})</option>
+                  {meta.marks.map((m) => (
+                    <option key={m} value={m}>
+                      {MY_MARK[m]}
+                    </option>
+                  ))}
                 </select>
               </label>
+            ) : null}
+            {selector && favSet.size > 0 && meta.selection_open ? (
+              <Button
+                type="button"
+                variant="outline"
+                className={cn(
+                  TAP,
+                  "border-[var(--g-accent)]/60 bg-transparent text-current hover:bg-[var(--g-tint)]",
+                )}
+                onClick={selectFavourites}
+              >
+                <Heart className="size-4" aria-hidden /> Select my favourites
+              </Button>
             ) : null}
             {meta.can_download && folder ? (
               <ZipDownload code={code} folderId={folder} onStart={prompt} />
@@ -862,7 +979,10 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
                     type="button"
                     aria-pressed={person === p.id}
                     title={p.name ?? "Person"}
-                    onClick={() => setPerson(person === p.id ? null : p.id)}
+                    onClick={() => {
+                      setPerson(person === p.id ? null : p.id);
+                      setNaming(p.name ?? "");
+                    }}
                     className={cn(
                       "size-11 shrink-0 overflow-hidden rounded-full ring-offset-2 ring-offset-[var(--g-bg)]",
                       person === p.id && "ring-2 ring-[var(--g-accent)]",
@@ -872,6 +992,32 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
                   </button>
                 ))}
               </div>
+            ) : null}
+            {selector && person && meta.me?.is_primary ? (
+              <form
+                className="flex w-full items-end gap-2 sm:w-auto"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void namePerson(person);
+                }}
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <Label htmlFor="person-name" className="text-caption text-[var(--g-soft)]">
+                    Who is this?
+                  </Label>
+                  <Input
+                    id="person-name"
+                    className="h-11"
+                    maxLength={120}
+                    placeholder="e.g. Dadi"
+                    value={naming}
+                    onChange={(e) => setNaming(e.target.value)}
+                  />
+                </div>
+                <Button type="submit" variant="outline" className={cn(TAP, "bg-transparent text-current")}>
+                  Save name
+                </Button>
+              </form>
             ) : null}
           </div>
         ) : null}
@@ -884,10 +1030,57 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
           hidden && "blur-xl",
         )}
       >
+        {selector ? <ClientDeliverables code={code} /> : null}
+        {selector ? <RenewalOffer code={code} /> : null}
+        {meta.instagram_step ? (
+          <div className="mb-6 px-3 sm:px-0">
+            <FollowCard
+              studioName={meta.studio_name}
+              handle={meta.instagram_step.handle}
+              url={meta.instagram_step.url}
+              facebookUrl={meta.instagram_step.facebook_url}
+            />
+          </div>
+        ) : null}
+        {films.data?.length ? (
+          <section aria-labelledby="films" className="mb-8 space-y-3 px-3 sm:px-0">
+            <h2 id="films" className="font-display text-2xl font-semibold">
+              Films
+            </h2>
+            <ul className="grid gap-4 md:grid-cols-2">
+              {films.data.map((f) => (
+                <li key={f.id} className="space-y-2">
+                  <video
+                    controls
+                    preload="metadata"
+                    playsInline
+                    controlsList={f.download_url ? undefined : "nodownload"}
+                    className="aspect-video w-full rounded-lg bg-black"
+                    src={f.url}
+                  >
+                    <track kind="captions" />
+                  </video>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-medium">{f.title}</p>
+                    {f.download_url ? (
+                      <a href={f.download_url} className="text-sm underline underline-offset-4">
+                        Save film
+                      </a>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         {photos.isPending ? <p className="px-3 py-8 text-sm text-[var(--g-soft)]">Loading photos…</p> : null}
         {!photos.isPending && items.length === 0 ? (
           <p className="px-3 py-8 text-sm text-[var(--g-soft)]">
-            {mark || person ? "No photos match this filter." : "No photos here."}
+            {mark === "favourites"
+              ? "No favourites in this folder yet. Tap the heart on a photo to keep it here, just for you."
+              : mark || person
+                ? "No photos match this filter."
+                : "No photos here."}
           </p>
         ) : null}
         <ul className="grid grid-cols-3 gap-1 sm:grid-cols-4 sm:gap-1.5 lg:grid-cols-6">
@@ -913,6 +1106,21 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
                 />
               </button>
               <MarkBadge mark={p.my_mark} />
+              {selector ? (
+                <button
+                  type="button"
+                  aria-pressed={favSet.has(p.id)}
+                  aria-label={
+                    favSet.has(p.id)
+                      ? `Remove ${p.filename} from favourites`
+                      : `Add ${p.filename} to favourites`
+                  }
+                  onClick={() => toggleFavourite(p.id)}
+                  className="absolute right-0.5 bottom-0.5 flex size-9 items-center justify-center rounded-full text-white drop-shadow"
+                >
+                  <Heart className="size-5" fill={favSet.has(p.id) ? "currentColor" : "none"} aria-hidden />
+                </button>
+              ) : null}
               {p.others.length ? (
                 <span className="pointer-events-none absolute bottom-1 left-1 flex gap-0.5">
                   {p.others.map((o, k) => (
@@ -943,7 +1151,12 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
             </Button>
           </div>
         ) : null}
-        <PoweredBy className="text-[var(--g-soft)]" />
+        {items.length > 0 ? (
+          <div className="mt-10 px-3 sm:px-0">
+            <ReviewCard url={meta.review_url} studioName={meta.studio_name} />
+          </div>
+        ) : null}
+        <PoweredBy className="text-[var(--g-soft)]" whiteLabel={meta.white_label} />
       </main>
       {me?.kind === "selector" ? (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--g-line)] bg-[var(--g-surface)]/90 pb-[env(safe-area-inset-bottom)] shadow-[0_-16px_40px_-28px_rgb(0_0_0/0.45)] backdrop-blur-md">
@@ -1049,12 +1262,17 @@ export function GalleryApp({ code }: { code: string }) {
   return (
     <RegionProvider country={meta.data.studio_country}>
       {meta.data.has_access ? (
-        <GalleryView meta={meta.data} code={code} />
+        <OpenGallery meta={meta.data} code={code} />
       ) : (
         <AccessGate meta={meta.data} code={code} selectorToken={selectorToken} />
       )}
     </RegionProvider>
   );
+}
+
+/** The gallery. View-only visitors may also see the studio's optional "Follow us" card in it. */
+function OpenGallery({ meta, code }: { meta: S["PublicGallery"]; code: string }) {
+  return <GalleryView meta={meta} code={code} />;
 }
 
 const ZIP_POLL_MS = 2500;

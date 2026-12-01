@@ -305,3 +305,70 @@ async def test_booking_can_start_as_quotation_sent_then_be_booked(make_client: C
     assert booked.json()["status"] == "confirmed"
     bad = await owner.post("/api/v1/bookings", json=booking_payload(client_id, status="completed"))
     assert bad.status_code == 422
+
+
+async def test_next_steps_chase_each_open_booking(make_client: ClientFactory) -> None:
+    from datetime import date, timedelta
+
+    from tests.helpers import add_member
+    from tests.integration.test_media import jpeg, upload
+
+    owner = await owner_with_studio(make_client)
+    client_id = await create_client_record(owner)
+    past = (date.today() - timedelta(days=30)).isoformat()
+    future = (date.today() + timedelta(days=40)).isoformat()
+
+    query = (
+        await owner.post(
+            "/api/v1/bookings",
+            json=booking_payload(
+                client_id,
+                title="Query wedding",
+                status="quoted",
+                advance_paise=0,
+                functions=[{"name": "Wedding", "event_date": future}],
+            ),
+        )
+    ).json()
+    no_advance = (
+        await owner.post(
+            "/api/v1/bookings",
+            json=booking_payload(
+                client_id,
+                title="Booked, no advance",
+                advance_paise=0,
+                functions=[{"name": "Haldi", "event_date": future}],
+            ),
+        )
+    ).json()
+    shot = (
+        await owner.post(
+            "/api/v1/bookings",
+            json=booking_payload(
+                client_id,
+                title="Shot last month",
+                functions=[{"name": "Wedding", "event_date": past}],
+                acknowledge_clashes=True,
+            ),
+        )
+    ).json()
+
+    steps = {s["order_id"]: s for s in (await owner.get("/api/v1/bookings/next-steps")).json()}
+    assert steps[query["id"]]["key"] == "send_quotation" and steps[query["id"]]["tab"] == "quotation"
+    assert steps[no_advance["id"]]["key"] == "record_advance"
+    assert steps[shot["id"]]["key"] == "upload" and steps[shot["id"]]["late"] is True
+    # late steps come first
+    assert (await owner.get("/api/v1/bookings/next-steps")).json()[0]["order_id"] == shot["id"]
+
+    # photos uploaded but the gallery isn't shared yet
+    folder = (await owner.get(f"/api/v1/media/orders/{shot['id']}/folders")).json()[0]
+    await upload(owner, folder["id"], jpeg(), "IMG_1.jpg")
+    steps = {s["order_id"]: s for s in (await owner.get("/api/v1/bookings/next-steps")).json()}
+    assert steps[shot["id"]]["key"] == "share_gallery"
+    await owner.patch(f"/api/v1/galleries/orders/{shot['id']}", json={"pin": "246813", "published": True})
+    steps = {s["order_id"]: s for s in (await owner.get("/api/v1/bookings/next-steps")).json()}
+    assert steps[shot["id"]]["key"] == "selection"
+
+    # assigned-only staff don't get the studio-wide list
+    staff, _ = await add_member(owner, make_client, "p@example.com", "photographer", "P")
+    assert (await staff.get("/api/v1/bookings/next-steps")).status_code == 403

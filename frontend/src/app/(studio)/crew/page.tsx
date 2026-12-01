@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -12,7 +13,7 @@ import { RowActions } from "@/components/shared/row-actions";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -31,6 +32,7 @@ import { ApiError } from "@/lib/api/errors";
 import { useFormDraft } from "@/lib/form-draft";
 import { formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { PhoneActions } from "@/components/shared/phone-actions";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { optionalMobile, toLocalMobile } from "@/lib/phone";
 import { ChoiceSelect } from "@/components/shared/choice-select";
@@ -215,7 +217,14 @@ export default function CrewPage() {
       <PageHeader
         title="Crew"
         description="Freelancers you hire per function. They don't need an account; send them details on WhatsApp."
-        actions={writable ? <Button onClick={() => setDialog({ open: true })}>Add crew member</Button> : null}
+        actions={
+          <>
+            <Link href="/crew/schedule" className={buttonVariants({ variant: "outline" })}>
+              Schedule
+            </Link>
+            {writable ? <Button onClick={() => setDialog({ open: true })}>Add crew member</Button> : null}
+          </>
+        }
       />
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -264,7 +273,11 @@ export default function CrewPage() {
                     </TableCell>
                     <TableCell className="text-ink-soft">{m.role}</TableCell>
                     <TableCell className="tabular-nums">
-                      {m.phone ? displayPhone(m.phone) : <span className="text-ink-muted">—</span>}
+                      {m.phone ? (
+                        <PhoneActions phone={m.phone} display={displayPhone(m.phone)} name={m.name} />
+                      ) : (
+                        <span className="text-ink-muted">—</span>
+                      )}
                     </TableCell>
                     {showRate ? (
                       <TableCell className="text-right tabular-nums">

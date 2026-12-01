@@ -85,6 +85,7 @@ export function DatePicker({
   disabled,
   className,
   fromDate,
+  unavailable,
   size = "default",
   "aria-describedby": describedBy,
 }: {
@@ -99,6 +100,8 @@ export function DatePicker({
   className?: string;
   /** Earliest selectable day in the calendar (typing is still validated by the form). */
   fromDate?: Date;
+  /** Days that can't be picked in the calendar (yyyy-MM-dd), e.g. dates a studio is already booked. */
+  unavailable?: string[];
   /** "lg" is the 44px field used on public phone pages. */
   size?: "default" | "lg";
   "aria-describedby"?: string;
@@ -161,7 +164,10 @@ export function DatePicker({
             endMonth={new Date(new Date().getFullYear() + 5, 11)}
             selected={selected}
             defaultMonth={selected ?? fromDate}
-            disabled={fromDate ? { before: fromDate } : undefined}
+            disabled={[
+              ...(fromDate ? [{ before: fromDate }] : []),
+              ...(unavailable ?? []).map((d) => toDate(d)).filter((d): d is Date => Boolean(d)),
+            ]}
             onSelect={(d) => {
               if (d) onChange(format(d, "yyyy-MM-dd"));
               setDraft(null);

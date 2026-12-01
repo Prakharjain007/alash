@@ -1,0 +1,13 @@
+{
+  "id": "P018",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "timing",
+  "reason": "The price is nothing for my studio and starting only on new bookings is sensible, but I'm in the middle of season and I won't put a family through a new link until I've tried it myself on a quiet wedding. I'd look again in March, before the founding price ends.",
+  "objection": "If one bride's mother can't open the selection on her phone, or a guest feels odd about the selfie, it's my name they complain about, not yours. A refund doesn't fix an unhappy family.",
+  "would_change_my_mind": "Seeing a real family, ideally older relatives, finish selection on cheap Android phones without calling me, or another studio I trust telling me their clients didn't complain.",
+  "price_too_cheap": 2000,
+  "price_cheap": 5000,
+  "price_expensive": 15000,
+  "price_too_expensive": 30000
+}

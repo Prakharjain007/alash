@@ -1,0 +1,13 @@
+{
+  "id": "P006",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "timing",
+  "reason": "It's end of November, I have back-to-back weddings till February and my team of fifteen runs fine on our WhatsApp groups and the sheet. The price is nothing for us, but I'm not asking my editors and photographers to learn a new system in December.",
+  "objection": "Switching tools in the middle of wedding season is too risky. If one family's selection gets stuck or picks go missing in Drive during peak, that's my name on the line, and a refund doesn't fix an angry client.",
+  "would_change_my_mind": "Let me run the free trial on one small wedding in March after season, and show me another studio my size that has done a full season on it without problems.",
+  "price_too_cheap": 2000,
+  "price_cheap": 6000,
+  "price_expensive": 25000,
+  "price_too_expensive": 50000
+}

@@ -1,0 +1,13 @@
+{
+  "id": "P009",
+  "buys": true,
+  "purchases_first_month": 1,
+  "reason_code": "convenience",
+  "reason": "I like tools that make the studio look sharp to families, and online quotations plus phone selection landing in my Drive does exactly that. At about seven thousand a year it costs me less than one freelancer's day, and the free trial on a real wedding means I risk nothing.",
+  "objection": "My freelancers and the second shooter won't learn another app. If they have to log in or check something new instead of WhatsApp, it falls apart within a week and I'm back to Sheets.",
+  "would_change_my_mind": "If the trial wedding showed the family struggling with selection on their phones, or I found my crew had to install or log into anything, I would drop it.",
+  "price_too_cheap": 1500,
+  "price_cheap": 5000,
+  "price_expensive": 15000,
+  "price_too_expensive": 30000
+}

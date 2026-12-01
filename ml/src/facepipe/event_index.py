@@ -53,7 +53,12 @@ class EventIndex:
 
 
 # --------------------------------------------------------------------------- calibration
-def same_photo_sims(E: np.ndarray, face_photo: np.ndarray) -> np.ndarray:
+def same_photo_sims(E: np.ndarray, face_photo: np.ndarray, boxes: np.ndarray | None = None) -> np.ndarray:
+    """Similarities of face pairs from the same photo (= different people). With `boxes` (x, y, w, h), pairs
+    whose boxes overlap or whose centres are within one face width are dropped: those are the same face
+    detected twice (tiles, mirror pass), and on W01 they were 74 of the 82 pairs above 0.8, enough to push
+    the 99.99% "sure" level from ~0.6 to 0.95 and hide every real match."""
+    face_photo = np.asarray(face_photo)
     order = np.argsort(face_photo, kind="stable")
     fp = face_photo[order]
     cuts = np.flatnonzero(np.diff(fp)) + 1
@@ -61,30 +66,45 @@ def same_photo_sims(E: np.ndarray, face_photo: np.ndarray) -> np.ndarray:
     for idx in np.split(order, cuts):
         if len(idx) > 1:
             S = E[idx] @ E[idx].T
-            v = S[np.triu_indices(len(idx), 1)]
-            sims.append(v[v < 0.98])   # >0.98 = the same face detected twice, not two people
+            a, b = np.triu_indices(len(idx), 1)
+            v = S[a, b]
+            keep = v < 0.98   # >0.98 = the same face detected twice, not two people
+            if boxes is not None:
+                bx = boxes[idx]
+                cx, cy = bx[:, 0] + bx[:, 2] / 2, bx[:, 1] + bx[:, 3] / 2
+                ix = np.minimum(bx[a, 0] + bx[a, 2], bx[b, 0] + bx[b, 2]) - np.maximum(bx[a, 0], bx[b, 0])
+                iy = np.minimum(bx[a, 1] + bx[a, 3], bx[b, 1] + bx[b, 3]) - np.maximum(bx[a, 1], bx[b, 1])
+                near = np.hypot(cx[a] - cx[b], cy[a] - cy[b]) < np.minimum(bx[a, 2], bx[b, 2])
+                keep &= ~(((ix > 0) & (iy > 0)) | near)
+            sims.append(v[keep])
     return np.concatenate(sims) if sims else np.zeros(0)
 
 
-def calibrate(E: np.ndarray, face_photo: np.ndarray, ok: np.ndarray, cfg: PipeConfig, pooled: dict | None = None) -> dict:
+def calibrate(E: np.ndarray, face_photo: np.ndarray, ok: np.ndarray, cfg: PipeConfig, pooled: dict | None = None,
+              boxes: np.ndarray | None = None) -> dict:
     """Faces in the same photo are always different people, so their similarities show this event's
-    'different person' level (camera, light, model). Thresholds sit above it."""
-    sims = same_photo_sims(E[ok], face_photo[ok])
+    'different person' level (camera, light, model). Thresholds sit above it. Pass `boxes` so duplicate
+    detections of one face are not counted as two different people."""
+    sims = same_photo_sims(E[ok], np.asarray(face_photo)[ok], None if boxes is None else boxes[ok])
     n = len(sims)
     if n >= 20000:
         sure = float(np.percentile(sims, cfg.sure_quantile)) + cfg.sure_margin
         maybe = float(np.percentile(sims, cfg.maybe_quantile))
+        strict = float(np.percentile(sims, cfg.strict_quantile)) + cfg.strict_margin
+        p999 = float(np.percentile(sims, 99.9))
         src = f"this event ({n} same-photo pairs)"
-    elif n >= cfg.min_pairs:   # too few pairs for a 99.99% estimate: 99.9% plus a safety margin
-        p999 = float(np.percentile(sims, cfg.maybe_quantile))
-        sure, maybe, src = p999 + cfg.sure_margin + 0.04, p999, f"this event, small ({n} pairs)"
+    elif n >= cfg.min_pairs:   # too few pairs for a fine percentile: 99.9% plus a safety margin
+        p999 = float(np.percentile(sims, 99.9))
+        sure, maybe = p999 + cfg.sure_margin + 0.04, float(np.percentile(sims, cfg.maybe_quantile))
+        strict, src = p999 + 0.06, f"this event, small ({n} pairs)"
     else:
         sure = (pooled or {}).get("sure", cfg.fallback_sure)
         maybe = (pooled or {}).get("maybe", cfg.fallback_maybe)
-        src = "pooled defaults (too few group photos)"
+        strict, p999, src = sure, maybe, "pooled defaults (too few group photos)"
     if pooled:   # a small event may only be stricter than the pooled level, never looser
         sure, maybe = max(sure, pooled.get("sure", sure)), max(maybe, pooled.get("maybe", maybe))
-    return {"sure": sure, "maybe": maybe, "pairs": int(n), "source": src}
+    # strict / p999: the older, tighter levels, used only to link people groups
+    return {"sure": sure, "maybe": maybe, "strict": max(strict, sure), "p999": p999, "pairs": int(n), "source": src}
 
 
 # --------------------------------------------------------------------------- grouping
@@ -160,7 +180,7 @@ def build_index(photos: list[str], cfg: PipeConfig, finder, embedder, threads: i
     ok = matchable(rows, q, cfg)
     fp = np.array(face_photo, np.int64)
     th = calibrate(E, fp, ok, cfg, pooled)
-    group = group_faces(E, fp, ok, max(th["sure"] + cfg.group_margin, cfg.group_link_min), cfg.group_k)
+    group = group_faces(E, fp, ok, max(th["strict"] + cfg.group_margin, cfg.group_link_min), cfg.group_k)
     attrs = {k: np.array([r[k] for r in rows], np.float32) for k in ("size", "blur", "bright", "frontal", "det")}
     boxes = np.array([r["box"] for r in rows], np.float32).reshape(-1, 4)
     idx = EventIndex(photos, fp, boxes, E, N, q, ok, attrs, group, th, embedder.tag)

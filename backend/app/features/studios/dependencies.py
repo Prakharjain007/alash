@@ -30,7 +30,7 @@ class StudioContext:
         return Role(self.membership.role)
 
     def can(self, capability: Capability) -> bool:
-        return has_capability(self.role, capability)
+        return has_capability(self.role, capability, self.membership.capabilities)
 
     def require(self, capability: Capability) -> None:
         if not self.can(capability):

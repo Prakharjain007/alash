@@ -1,0 +1,13 @@
+{
+  "id": "P001",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "My team of a dozen already runs 60-plus weddings a year on WhatsApp groups, Sheets and Drive links, and my clients don't complain. I'd maybe start the free trial in the off-season, but I'm not paying ₹10,000 plus GST just to move everyone onto a new tool.",
+  "objection": "Getting my whole team and every family to change how they work in the middle of the season. If half of them keep using WhatsApp anyway, I've paid for a second system on top of the first.",
+  "would_change_my_mind": "A trial where my accountant takes the GST invoices straight from it for one quarter, and a family actually finishes their album selection on their phone without my team chasing them.",
+  "price_too_cheap": 1500,
+  "price_cheap": 4000,
+  "price_expensive": 9000,
+  "price_too_expensive": 15000
+}

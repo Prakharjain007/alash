@@ -230,9 +230,25 @@ def save_split(split: dict, path: str):
 
 
 # --------------------------------------------------------------------------- datasets
+def _to_tensor(img: np.ndarray) -> torch.Tensor:
+    x = img[..., ::-1].astype(np.float32)
+    x = (x - 127.5) / 127.5
+    return torch.from_numpy(np.ascontiguousarray(x.transpose(2, 0, 1)))
+
+
+def _train_views(img: np.ndarray, strength: float, with_clean: bool):
+    """-> (augmented,) or (augmented, clean). The clean copy has the same flip but no damage, so the frozen
+    teacher can say what this face *should* look like while the student sees the degraded version."""
+    if not with_clean:
+        return (_to_tensor(augment(img, strength)),)
+    if random.random() < 0.5:
+        img = np.ascontiguousarray(img[:, ::-1])
+    return _to_tensor(augment(img, strength, allow_flip=False)), _to_tensor(img)
+
+
 class CropDataset(Dataset):
-    def __init__(self, items: list[tuple[str, int]], train: bool, aug_strength: float = 1.0):
-        self.items, self.train, self.s = items, train, aug_strength
+    def __init__(self, items: list[tuple[str, int]], train: bool, aug_strength: float = 1.0, with_clean: bool = False):
+        self.items, self.train, self.s, self.with_clean = items, train, aug_strength, with_clean
 
     def __len__(self):
         return len(self.items)
@@ -245,19 +261,18 @@ class CropDataset(Dataset):
         if img.shape[:2] != (112, 112):
             img = cv2.resize(img, (112, 112))
         if self.train:
-            img = augment(img, self.s)
-        x = img[..., ::-1].astype(np.float32)
-        x = (x - 127.5) / 127.5
-        return torch.from_numpy(np.ascontiguousarray(x.transpose(2, 0, 1))), label
+            return (*_train_views(img, self.s, self.with_clean), label)
+        return _to_tensor(img), label
 
 
 class LmdbFaceDataset(Dataset):
     """Vec2Face HSFace LMDB (msgpack [jpeg, label]); optionally limited to the first N classes."""
 
     def __init__(self, path: str, label_offset: int = 0, max_classes: int | None = None,
-                 train: bool = True, aug_strength: float = 1.0):
+                 train: bool = True, aug_strength: float = 1.0, with_clean: bool = False):
         import lmdb, msgpack
         self.path, self.offset, self.train, self.s = path, label_offset, train, aug_strength
+        self.with_clean = with_clean
         env = lmdb.open(path, subdir=False, readonly=True, lock=False, readahead=False)
         with env.begin() as txn:
             keys = msgpack.unpackb(txn.get(b"__keys__"))
@@ -291,7 +306,98 @@ class LmdbFaceDataset(Dataset):
             rec = msgpack.unpackb(txn.get(self.keys[i]))
         img = cv2.imdecode(np.frombuffer(rec[0], np.uint8), cv2.IMREAD_COLOR)
         if self.train:
-            img = augment(img, self.s)
-        x = img[..., ::-1].astype(np.float32)
-        x = (x - 127.5) / 127.5
-        return torch.from_numpy(np.ascontiguousarray(x.transpose(2, 0, 1))), self.labels[i] + self.offset
+            return (*_train_views(img, self.s, self.with_clean), self.labels[i] + self.offset)
+        return _to_tensor(img), self.labels[i] + self.offset
+
+
+# --------------------------------------------------------------------------- PK sampling (hybrid training)
+class PKBatchSampler(torch.utils.data.Sampler):
+    """Batches of P people x K faces each, so every batch holds positive pairs for the pair loss.
+
+    Wedding twist: `cooccur` maps a person to people photographed in the same photo. Those are guaranteed
+    different people seen under the same light, camera and white balance - the hardest and most honest
+    negatives there are. A `cooccur_frac` share of each batch's people is drawn as such photo-mates.
+    `weights` (one per item) make weak-spot faces (dark, side, soft) likelier inside each person.
+    """
+
+    def __init__(self, labels: list[int], p: int, k: int, batches: int, cooccur: dict | None = None,
+                 cooccur_frac: float = 0.5, weights: list[float] | None = None, seed: int = 0,
+                 pose: list[int] | None = None):
+        """`pose` (one per item: 1 side face, 0 frontal, -1 unknown): a person who has both gets at least one
+        side and one frontal face in every batch, so each batch holds cross-pose positive pairs."""
+        self.p, self.k, self.batches = p, k, batches
+        self.pose = np.asarray(pose) if pose is not None else None
+        self.by = defaultdict(list)
+        for i, l in enumerate(labels):
+            self.by[l].append(i)
+        self.people = [l for l, v in self.by.items() if len(v) >= 2]
+        self.w = np.asarray(weights, np.float64) if weights is not None else None
+        self.cooccur = {a: [b for b in bs if b in self.by and len(self.by[b]) >= 2] for a, bs in (cooccur or {}).items()}
+        self.cooccur = {a: bs for a, bs in self.cooccur.items() if bs and a in self.by}
+        self.cooccur_frac = cooccur_frac
+        self.rng = random.Random(seed)
+
+    def __len__(self):
+        return self.batches
+
+    def _faces(self, person: int) -> list[int]:
+        idx = self.by[person]
+        if self.pose is not None and self.k >= 2:
+            side = [i for i in idx if self.pose[i] == 1]
+            front = [i for i in idx if self.pose[i] == 0]
+            if side and front:
+                rest = self.rng.choices(idx, weights=None if self.w is None else self.w[idx].tolist(), k=self.k - 2)
+                return [self.rng.choice(side), self.rng.choice(front)] + rest
+        if self.w is None:
+            return self.rng.choices(idx, k=self.k) if len(idx) < self.k else self.rng.sample(idx, self.k)
+        w = self.w[idx]
+        return self.rng.choices(idx, weights=w.tolist(), k=self.k)
+
+    def __iter__(self):
+        seeds = list(self.cooccur)
+        for _ in range(self.batches):
+            chosen: list[int] = []
+            want_pairs = int(self.p * self.cooccur_frac) if seeds else 0
+            while len(chosen) < want_pairs:
+                a = self.rng.choice(seeds)
+                for q in [a, self.rng.choice(self.cooccur[a])]:
+                    if q not in chosen and len(chosen) < want_pairs:
+                        chosen.append(q)
+            while len(chosen) < self.p:
+                q = self.rng.choice(self.people)
+                if q not in chosen:
+                    chosen.append(q)
+            yield [i for q in chosen for i in self._faces(q)]
+
+
+class PoseTagged(Dataset):
+    """Adds each item's pose flag (1 side, 0 frontal, -1 unknown) just before the label."""
+
+    def __init__(self, ds, pose: list[int]):
+        self.ds, self.pose = ds, pose
+
+    def __len__(self):
+        return len(self.ds)
+
+    def __getitem__(self, i):
+        *x, y = self.ds[i]
+        return (*x, self.pose[i], y)
+
+
+def cooccurrence(train_rows: list[dict], id_map: dict, attr_files) -> dict:
+    """Person -> set of other training people who share at least one photo (from the builder's cache, matched
+    by face id = file stem, the same way the weak-spot sampler matches faces)."""
+    import json as _json
+    ids = {Path(r["source"]).stem: id_map[r["identity"]] for r in train_rows}
+    photo_people = defaultdict(set)
+    for f in attr_files:
+        with open(f, encoding="utf-8") as fh:
+            for line in fh:
+                r = _json.loads(line)
+                if r.get("id") in ids:
+                    photo_people[r["photo"]].add(ids[r["id"]])
+    out = defaultdict(set)
+    for people in photo_people.values():
+        for a in people:
+            out[a] |= people - {a}
+    return dict(out)

@@ -116,6 +116,9 @@ class ActiveStudioOut(BaseModel):
     letterhead_ready: bool = Field(
         description="A letterhead is set up (in India, with its state), so documents print properly",
     )
+    payments_ready: bool = Field(
+        default=False, description="A letterhead has a UPI ID or bank details, so clients know how to pay"
+    )
 
 
 class MeOut(BaseModel):

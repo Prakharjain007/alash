@@ -1,0 +1,13 @@
+{
+  "id": "P002",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I already pay a few thousand a year for selection and face search and it mostly works, so why would I move to something new for my 15-odd weddings? The booking and GST stuff is nice, but my Sheets and my CA manage fine.",
+  "objection": "Is scanning guests' faces actually legal and safe under the new data law, and who is liable if a guest complains? Deleting the selfie is one line on a page, I want to know where the face data sits and who signs for it, and I don't want to switch to a new company nobody in my WhatsApp groups has used yet.",
+  "would_change_my_mind": "A couple of photographers I trust in my WhatsApp groups using it through a full season, plus a clear written explanation of the consent and face-data deletion that I can show a family if they ask.",
+  "price_too_cheap": 1500,
+  "price_cheap": 3500,
+  "price_expensive": 6000,
+  "price_too_expensive": 10000
+}

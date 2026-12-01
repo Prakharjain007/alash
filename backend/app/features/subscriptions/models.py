@@ -24,6 +24,8 @@ class Plan(UUIDPrimaryKey, Timestamps, Base):
     max_active_events: Mapped[int | None] = mapped_column(Integer)  # None = unlimited
     ai_events_included: Mapped[int] = mapped_column(Integer, default=0)
     gallery_days: Mapped[int] = mapped_column(Integer, default=365)
+    # Whether studios on this plan may turn on white label (set per plan by the platform admin).
+    white_label: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
     # True while the price is a seeded placeholder: production won't sell it (pricing is open).
     price_placeholder: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     is_public: Mapped[bool] = mapped_column(default=True, server_default=text("true"))

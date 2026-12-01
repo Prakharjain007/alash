@@ -1,16 +1,19 @@
 """Request and response models for the guest app and the studio people view."""
 
 import uuid
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
 from app.core.region import Country
-from app.features.auth.schemas import Phone
+from app.features.auth.schemas import Email, Phone
+from app.features.gallery.schemas import GuestDetailsAsk, InstagramStep
 from app.features.studios.links import SocialLink
 
 
 class GuestEvent(BaseModel):
+    white_label: bool = Field(default=False, description="The studio hides Studio Slate on client pages")
     title: str
     studio_name: str
     studio_country: Country = Field(default="IN", description="Sets the phone code and currency shown")
@@ -24,9 +27,46 @@ class GuestEvent(BaseModel):
     matched: bool
     downloads: bool
     instagram_url: str | None
+    review_url: str | None = Field(default=None, description="The studio's Google review link, if set")
     studio_phone: str | None
     studio_links: list[SocialLink] = []
     theme: str = Field(default="classic", description="The event gallery's colour theme")
+    instagram_step: InstagramStep | None = Field(
+        default=None, description="Shown once after consent, before the search; a follow isn't checked"
+    )
+    details: GuestDetailsAsk | None = Field(
+        default=None, description="What to ask after consent, before the search; none when nothing is asked"
+    )
+    details_done: bool = Field(default=False, description="This guest answered the details form")
+    phone_verified: bool = Field(
+        default=False, description="This guest's mobile was checked by WhatsApp code"
+    )
+    download_size: Literal["social", "web"] = Field(
+        default="web", description="The size guests' downloads come in"
+    )
+
+
+class GuestDetailsIn(BaseModel):
+    """The details form. Fields the gallery doesn't ask for are ignored, never stored."""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+    mobile: Phone | None = Field(
+        default=None, description="Unverified; a required mobile is checked by WhatsApp code instead"
+    )
+    email: Email | None = None
+    may_contact: bool = Field(default=False, description="The guest's own 'the studio may contact me' tick")
+
+
+class GuestContact(BaseModel):
+    """A guest's details as the studio sees them (only guests who gave any)."""
+
+    id: uuid.UUID
+    name: str | None
+    mobile: str | None
+    mobile_verified: bool
+    email: str | None
+    may_contact: bool
+    joined_at: datetime
 
 
 class OtpIn(BaseModel):
@@ -45,6 +85,10 @@ class ConsentIn(BaseModel):
 
 class MatchOut(BaseModel):
     found: int
+
+
+class FindMoreOut(BaseModel):
+    added: int  # new photos found; they appear under "Maybe you"
 
 
 class ConfirmIn(BaseModel):

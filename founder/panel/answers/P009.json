@@ -1,0 +1,13 @@
+{
+  "id": "P009",
+  "buys": true,
+  "purchases_first_month": 1,
+  "reason_code": "convenience",
+  "reason": "I like tools that make the studio look sharp to families, and online quotes plus phone selection that lands in my Drive is exactly that. At ₹6,999 with a free trial wedding and a refund, trying it on my next booking costs me almost nothing.",
+  "objection": "My freelance candid guys and videographers won't log into another app. If they have to install or learn something, it dies in week one.",
+  "would_change_my_mind": "If the freelancers or the family had to sign up or learn a new app to make it work, I'd drop it.",
+  "price_too_cheap": 1500,
+  "price_cheap": 5000,
+  "price_expensive": 15000,
+  "price_too_expensive": 30000
+}

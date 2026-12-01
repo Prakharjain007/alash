@@ -11,7 +11,17 @@ export const galleryKeys = {
   picks: (orderId: string) => ["gallery", orderId, "picks"] as const,
   people: (orderId: string) => ["gallery", orderId, "people"] as const,
   insights: (orderId: string) => ["gallery", orderId, "insights"] as const,
+  guests: (orderId: string) => ["gallery", orderId, "guests"] as const,
 };
+
+/** The next thing to do for every open booking, late ones first (Today view). */
+export function useNextSteps(enabled = true) {
+  return useQuery({
+    queryKey: ["bookings", "next-steps"],
+    enabled,
+    queryFn: () => call(api.GET("/api/v1/bookings/next-steps")),
+  });
+}
 
 /** Selectors with an open selection and no new pick for a week (Today view). */
 export function useStalledSelections(enabled = true) {
@@ -43,6 +53,18 @@ export function useUpdateGallery(orderId: string) {
         }),
       ),
     onSuccess: (data) => qc.setQueryData(galleryKeys.gallery(orderId), data),
+  });
+}
+
+/** Guests who left their details on the guest page (needs the clients permission). */
+export function useGuestContacts(orderId: string, enabled = true) {
+  return useQuery({
+    queryKey: galleryKeys.guests(orderId),
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/galleries/orders/{order_id}/guests", { params: { path: { order_id: orderId } } }),
+      ),
+    enabled,
   });
 }
 
@@ -78,3 +100,41 @@ export const THEMES: { value: S["Theme"]; label: string }[] = [
   { value: "peacock", label: "Peacock (teal)" },
   { value: "royal", label: "Royal (maroon and gold)" },
 ];
+
+const defaultsKey = ["gallery", "defaults"] as const;
+
+/** Settings every new gallery starts with (Settings, Gallery defaults). */
+export function useGalleryDefaults() {
+  return useQuery({ queryKey: defaultsKey, queryFn: () => call(api.GET("/api/v1/galleries/defaults")) });
+}
+
+export function useSaveGalleryDefaults() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: S["GalleryDefaults"]) => call(api.PUT("/api/v1/galleries/defaults", { body })),
+    onSuccess: (data) => qc.setQueryData(defaultsKey, data),
+  });
+}
+
+const watermarkKey = ["gallery", "watermark"] as const;
+
+/** How the studio's watermark looks (text or logo, position, size, strength). */
+export function useWatermark(enabled = true) {
+  return useQuery({
+    queryKey: watermarkKey,
+    enabled,
+    queryFn: () => call(api.GET("/api/v1/galleries/watermark")),
+  });
+}
+
+export function useSaveWatermark() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: S["WatermarkStyle"]) => call(api.PUT("/api/v1/galleries/watermark", { body })),
+    onSuccess: (data) => {
+      qc.setQueryData(watermarkKey, data);
+      // Gallery image links carry the style: reload them so the new watermark shows.
+      void qc.invalidateQueries({ queryKey: ["gallery"] });
+    },
+  });
+}

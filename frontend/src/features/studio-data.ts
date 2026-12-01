@@ -157,6 +157,23 @@ export function useCalendar(start: string, end: string) {
   });
 }
 
+/** What else is due on each day (payments, tasks, selection deadlines, gallery expiry), for the calendar. */
+export function useCalendarLayers(start: string, end: string) {
+  return useQuery({
+    queryKey: [...keys.calendar(start, end), "layers"],
+    queryFn: () => call(api.GET("/api/v1/calendar/layers", { params: { query: { start, end } } })),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Counts for the cards above the client list. */
+export function useClientSummary() {
+  return useQuery({
+    queryKey: ["clients", "summary"],
+    queryFn: () => call(api.GET("/api/v1/clients/summary", {})),
+  });
+}
+
 /** Call after any booking change so lists, the calendar and the detail view agree. */
 export function useRefreshBookings() {
   const qc = useQueryClient();

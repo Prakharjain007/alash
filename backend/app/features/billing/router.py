@@ -9,10 +9,12 @@ from fastapi.responses import RedirectResponse
 
 from app.core import rate_limit
 from app.core.pagination import Page, PageParams, page_params
-from app.features.auth.dependencies import CurrentSession, DbSession
-from app.features.billing import documents, gst, schemas
+from app.features.auth.dependencies import CurrentSession, DbSession, OptionalSession
+from app.features.billing import documents, gst, proofs, schemas, suppliers
 from app.features.billing import service as billing
+from app.features.billing import terms as terms_library
 from app.features.billing.models import ShareDocument
+from app.features.exports import service as exports
 from app.features.studios.dependencies import CurrentStudio, StudioContext
 
 router = APIRouter(prefix="/billing", tags=["billing"])
@@ -84,6 +86,40 @@ async def get_settings(ctx: Billing) -> schemas.BillingSettings:
     return await billing.billing_settings(ctx)
 
 
+@router.get("/invoices/design", response_model=schemas.InvoiceDesign)
+async def invoice_design(ctx: Billing) -> schemas.InvoiceDesign:
+    return await billing.invoice_design(ctx)
+
+
+@router.put("/invoices/design", response_model=schemas.InvoiceDesign)
+async def save_invoice_design(
+    body: schemas.InvoiceDesign, ctx: Billing, db: DbSession
+) -> schemas.InvoiceDesign:
+    return await billing.save_invoice_design(db, ctx, body)
+
+
+@router.post(
+    "/invoices/design/preview",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def invoice_design_preview(body: schemas.InvoiceDesign, ctx: Billing, db: DbSession) -> Response:
+    """Your latest invoice (or a sample) drawn with this design, before you save it."""
+    return _pdf_response(await documents.invoice_design_preview(db, ctx, body), inline=True)
+
+
+@router.get("/quotations/default-layout", response_model=schemas.QuoteLayoutDefault)
+async def quote_layout_default(ctx: Billing) -> schemas.QuoteLayoutDefault:
+    return await billing.quote_layout_default(ctx)
+
+
+@router.put("/quotations/default-layout", response_model=schemas.QuoteLayoutDefault)
+async def save_quote_layout_default(
+    body: schemas.QuoteLayoutDefault, ctx: Billing, db: DbSession
+) -> schemas.QuoteLayoutDefault:
+    return await billing.save_quote_layout_default(db, ctx, body)
+
+
 @router.put("/settings", response_model=schemas.BillingSettings)
 async def save_settings(
     body: schemas.BillingSettings, ctx: Billing, db: DbSession
@@ -106,6 +142,60 @@ async def update_profile(
     profile_id: uuid.UUID, body: schemas.ProfileIn, ctx: Billing, db: DbSession
 ) -> schemas.ProfileOut:
     return await billing.save_profile(db, ctx, body, profile_id)
+
+
+@router.post("/profiles/{profile_id}/signature/upload", response_model=schemas.UploadTicket)
+async def signature_upload(
+    profile_id: uuid.UUID, body: schemas.SignatureUploadIn, ctx: Billing, db: DbSession
+) -> schemas.UploadTicket:
+    """A presigned upload for the letterhead's signature image (PNG or JPG, up to 1 MB)."""
+    return await billing.signature_upload(db, ctx, profile_id, body)
+
+
+@router.put("/profiles/{profile_id}/signature", response_model=schemas.ProfileOut)
+async def set_signature(
+    profile_id: uuid.UUID, body: schemas.SignatureConfirm, ctx: Billing, db: DbSession
+) -> schemas.ProfileOut:
+    """Saves the uploaded signature; it prints above "Authorised signatory" (not an e-signature)."""
+    return await billing.set_signature(db, ctx, profile_id, body.key)
+
+
+@router.delete("/profiles/{profile_id}/signature", response_model=schemas.ProfileOut)
+async def remove_signature(profile_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.ProfileOut:
+    return await billing.set_signature(db, ctx, profile_id, None)
+
+
+# --- terms library --------------------------------------------------------------------------
+
+
+@router.get("/terms", response_model=list[schemas.TermsSnippetOut])
+async def list_terms(ctx: Billing, db: DbSession) -> list[schemas.TermsSnippetOut]:
+    return await terms_library.list_snippets(db, ctx)
+
+
+@router.post("/terms", response_model=schemas.TermsSnippetOut, status_code=status.HTTP_201_CREATED)
+async def create_terms(body: schemas.TermsSnippetIn, ctx: Billing, db: DbSession) -> schemas.TermsSnippetOut:
+    return await terms_library.create_snippet(db, ctx, body)
+
+
+@router.put("/terms/order", response_model=list[schemas.TermsSnippetOut])
+async def reorder_terms(
+    body: schemas.TermsOrderIn, ctx: Billing, db: DbSession
+) -> list[schemas.TermsSnippetOut]:
+    return await terms_library.reorder(db, ctx, body)
+
+
+@router.put("/terms/{snippet_id}", response_model=schemas.TermsSnippetOut)
+async def update_terms(
+    snippet_id: uuid.UUID, body: schemas.TermsSnippetIn, ctx: Billing, db: DbSession
+) -> schemas.TermsSnippetOut:
+    return await terms_library.update_snippet(db, ctx, snippet_id, body)
+
+
+@router.delete("/terms/{snippet_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_terms(snippet_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    await terms_library.delete_snippet(db, ctx, snippet_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/summary", response_model=schemas.SummaryOut)
@@ -143,6 +233,39 @@ async def list_invoices(
     return await billing.list_invoices(
         db, ctx, page, client_id=client_id, order_id=order_id, q=q, start=start, end=end
     )
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get(
+    "/exports/gst-register.xlsx",
+    response_class=Response,
+    responses={200: {"content": {XLSX: {}}}},
+    summary="GST sales register for the accountant",
+)
+async def export_gst_register(
+    ctx: Billing,
+    db: DbSession,
+    start: Annotated[date | None, Query(description="Issued on or after")] = None,
+    end: Annotated[date | None, Query(description="Issued on or before")] = None,
+) -> Response:
+    data = await exports.gst_register_xlsx(db, ctx, start, end)
+    name = f"gst-register-{start or 'all'}-to-{end or 'today'}.xlsx"
+    return Response(
+        content=data,
+        media_type=XLSX,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.post("/invoices/{invoice_id}/reminder", response_model=schemas.ReminderOut)
+async def payment_reminder(invoice_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.ReminderOut:
+    """A WhatsApp reminder for the balance due, with the invoice link (and UPI ID in India)."""
+    return await documents.payment_reminder(db, ctx, invoice_id)
 
 
 @router.post("/invoices", response_model=schemas.InvoiceOut, status_code=status.HTTP_201_CREATED)
@@ -246,6 +369,29 @@ async def receipt_pdf(payment_id: uuid.UUID, ctx: Billing, db: DbSession) -> Res
 # --- expenses -------------------------------------------------------------------------------
 
 
+@router.get("/suppliers", response_model=list[suppliers.SupplierOut])
+async def list_suppliers(ctx: Billing, db: DbSession) -> list[suppliers.SupplierOut]:
+    return await suppliers.list_suppliers(db, ctx)
+
+
+@router.post("/suppliers", response_model=suppliers.SupplierOut, status_code=status.HTTP_201_CREATED)
+async def create_supplier(body: suppliers.SupplierIn, ctx: Billing, db: DbSession) -> suppliers.SupplierOut:
+    return await suppliers.save_supplier(db, ctx, body)
+
+
+@router.put("/suppliers/{supplier_id}", response_model=suppliers.SupplierOut)
+async def update_supplier(
+    supplier_id: uuid.UUID, body: suppliers.SupplierIn, ctx: Billing, db: DbSession
+) -> suppliers.SupplierOut:
+    return await suppliers.save_supplier(db, ctx, body, supplier_id)
+
+
+@router.delete("/suppliers/{supplier_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def archive_supplier(supplier_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    await suppliers.archive_supplier(db, ctx, supplier_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/expenses", response_model=Page[schemas.ExpenseOut])
 async def list_expenses(
     ctx: Billing,
@@ -280,6 +426,13 @@ async def delete_expense(expense_id: uuid.UUID, ctx: Billing, db: DbSession) -> 
 
 
 # --- quotations -----------------------------------------------------------------------------
+
+
+@router.post("/quotations/images/upload", response_model=schemas.UploadTicket)
+async def quotation_image_upload(body: schemas.QuoteImageUploadIn, ctx: Billing) -> schemas.UploadTicket:
+    """A presigned upload for an image block in the quotation designer (PNG or JPG, up to 2 MB).
+    Save the returned key in the block; only this studio's quotation images print."""
+    return documents.quote_image_upload(ctx, body)
 
 
 @router.post("/quotations/upload", response_model=schemas.UploadTicket)
@@ -364,6 +517,18 @@ async def quotation_file(quotation_id: uuid.UUID, version: int, ctx: Billing, db
     return _pdf_response(await documents.quotation_file(db, ctx, quotation_id, version), inline=True)
 
 
+@router.post(
+    "/quotations/{quotation_id}/preview",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def quotation_preview(
+    quotation_id: uuid.UUID, body: schemas.QuotationDraftIn, ctx: Billing, db: DbSession
+) -> Response:
+    """The PDF of unsaved maker content (the live preview). Nothing is saved."""
+    return _pdf_response(await documents.preview_draft(db, ctx, quotation_id, body.content), inline=True)
+
+
 # --- booking PDF and share links ------------------------------------------------------------
 
 
@@ -402,11 +567,15 @@ async def revoke_share(share_id: uuid.UUID, ctx: Billing, db: DbSession) -> Resp
     dependencies=[Depends(rate_limit.limit_by_ip("share", limit=120, window_seconds=3600))],
 )
 async def open_share(
-    token: str, db: DbSession, version: Annotated[int, Query(ge=1)] | None = None
+    token: str,
+    db: DbSession,
+    viewer: OptionalSession,
+    version: Annotated[int, Query(ge=1)] | None = None,
 ) -> Response:
-    """Login-free document link sent to clients; counts each open. Quotations can ask for one
-    sent version by number (the Accept page)."""
-    return _pdf_response(await documents.open_share(db, token, version), inline=True)
+    """Login-free document link sent to clients; counts each open, except the studio's own team
+    checking the link while signed in. Quotations can ask for one sent version by number."""
+    viewer_id = viewer.user.id if viewer else None
+    return _pdf_response(await documents.open_share(db, token, version, viewer_id), inline=True)
 
 
 @public_router.get(
@@ -437,3 +606,33 @@ async def comment_share(token: str, body: schemas.QuoteCommentIn, db: DbSession)
 async def accept_share(token: str, body: schemas.ShareAcceptIn, db: DbSession) -> schemas.ShareInfo:
     """The family accepts the quotation version they see (recorded; not a signature)."""
     return await documents.accept_share(db, token, body.name)
+
+
+@public_router.post(
+    "/share/{token}/payment-reports",
+    status_code=204,
+    dependencies=[Depends(rate_limit.limit_by_ip("share-payment-report", limit=12, window_seconds=3600))],
+)
+async def report_payment(token: str, body: schemas.ProofIn, db: DbSession) -> Response:
+    await proofs.submit(db, token, body)
+    return Response(status_code=204)
+
+
+@router.get("/invoices/{invoice_id}/payment-reports", response_model=list[schemas.ProofOut])
+async def payment_reports(invoice_id: uuid.UUID, ctx: Billing, db: DbSession) -> list[schemas.ProofOut]:
+    return await proofs.list_proofs(db, ctx, invoice_id)
+
+
+@router.post("/invoices/{invoice_id}/payment-reports/{proof_id}", status_code=204)
+async def review_payment_report(
+    invoice_id: uuid.UUID, proof_id: uuid.UUID, body: schemas.ReviewProof, ctx: Billing, db: DbSession
+) -> Response:
+    await proofs.review(db, ctx, invoice_id, proof_id, body.decision)
+    return Response(status_code=204)
+
+
+@router.get("/payment-reports/{proof_id}/screenshot", response_class=Response)
+async def proof_screenshot(proof_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    return Response(
+        await proofs.image(db, ctx, proof_id), media_type="image/jpeg", headers={"Cache-Control": "no-store"}
+    )

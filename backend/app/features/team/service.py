@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import rate_limit, security
 from app.core.config import get_settings
 from app.core.errors import ConflictError, ForbiddenError, NotFoundError
-from app.core.permissions import Capability, Role
+from app.core.permissions import Capability, Role, capabilities_for, capability_set
 from app.features.audit import service as audit
 from app.features.auth.models import AuthSession, User
 from app.features.auth.service import SessionContext
@@ -45,6 +45,8 @@ async def list_members(db: AsyncSession, ctx: StudioContext) -> list[schemas.Mem
             phone=u.phone,
             role=Role(m.role),
             joined_at=m.created_at,
+            capabilities=capabilities_for(Role(m.role), m.capabilities),
+            custom_access=m.capabilities is not None and m.role != Role.OWNER,
         )
         for m, u in rows
     ]
@@ -78,6 +80,7 @@ async def change_role(
     _guard_target(ctx, member)
     old = member.role
     member.role = Role(role)
+    member.capabilities = None  # a new role starts from its own defaults
     audit.record(
         db,
         "team.role_changed",
@@ -86,6 +89,33 @@ async def change_role(
         entity_type="membership",
         entity_id=member.id,
         data={"from": old, "to": role},
+    )
+    await db.commit()
+    return next(m for m in await list_members(db, ctx) if m.id == member.id)
+
+
+async def set_access(
+    db: AsyncSession, ctx: StudioContext, membership_id: uuid.UUID, data: schemas.AccessUpdate
+) -> schemas.MemberOut:
+    """Sets which sections a member may see and change, or (None) goes back to their role's defaults.
+    Nobody can grant what they can't do themselves."""
+    member = await _get_member(db, ctx, membership_id)
+    _guard_target(ctx, member)
+    if data.capabilities is None:
+        member.capabilities = None
+    else:
+        mine = capability_set(ctx.role, ctx.membership.capabilities)
+        if not set(data.capabilities) <= mine:
+            raise ForbiddenError("You can only give access you have yourself.", code="access_exceeds_own")
+        member.capabilities = sorted(c.value for c in set(data.capabilities))
+    audit.record(
+        db,
+        "team.access_changed",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="membership",
+        entity_id=member.id,
+        data={"capabilities": member.capabilities},
     )
     await db.commit()
     return next(m for m in await list_members(db, ctx) if m.id == member.id)

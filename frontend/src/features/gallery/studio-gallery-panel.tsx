@@ -4,34 +4,34 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   ChartColumn,
   Copy,
-  Download,
-  Eye,
-  KeyRound,
   MessageCircle,
   RefreshCw,
   ScanFace,
-  ShieldCheck,
-  Sparkles,
+  Settings2,
   Star,
-  type LucideIcon,
+  UserPlus,
 } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
-import { themeSwatch } from "./client/shared";
 
 import { Panel, Section } from "@/components/layout/page";
-import { DateTimePicker } from "@/components/shared/date-picker";
 import { FlowStep } from "@/components/shared/flow-step";
 import { RowActions } from "@/components/shared/row-actions";
 import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
 import { useCan } from "@/features/auth/me-context";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
@@ -40,7 +40,13 @@ import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { PhoneInput } from "@/components/shared/phone-input";
 
-import { galleryKeys, THEMES, useGallery, useInsights, usePeople, useUpdateGallery } from "./api";
+import { galleryKeys, useGallery, useInsights, usePeople } from "./api";
+import {
+  GallerySettingsSheet,
+  settingsSummary,
+  useSaveGallery,
+  type SettingsGroup,
+} from "./gallery-settings";
 import { MergedPicks, pickCounts, SelectionProgress, usePicks } from "./selection-panel";
 
 function copy(text: string, what: string) {
@@ -51,379 +57,126 @@ function wa(phone: string | null | undefined, text: string) {
   return `https://wa.me/${(phone ?? "").replace(/\D/g, "")}?text=${encodeURIComponent(text)}`;
 }
 
-function Toggle({
-  label,
-  help,
-  checked,
-  onChange,
+const selectionMessage = (g: S["GalleryOut"], link: string) =>
+  `Your photos from ${g.title} are ready to choose: ${link}${g.access_mode === "pin" ? " (we'll share the PIN separately)" : ""}`;
+
+/**
+ * The top of the gallery tab: where the gallery stands, how it is set up in one line, the settings
+ * button, and the one thing to do next as the only primary button.
+ */
+function GalleryStatus({
+  g,
+  orderId,
+  clientPhone,
+  onSettings,
 }: {
-  label: string;
-  help?: string;
-  checked: boolean;
-  onChange: (v: boolean) => void;
+  g: S["GalleryOut"];
+  orderId: string;
+  clientPhone: string | null;
+  onSettings: (group?: SettingsGroup) => void;
 }) {
-  return (
-    <label className="flex items-start gap-2.5 text-sm">
-      <Checkbox checked={checked} onCheckedChange={(v) => onChange(Boolean(v))} className="mt-0.5" />
-      <span>
-        <span className="text-ink">{label}</span>
-        {help ? <span className="text-ink-muted text-caption mt-0.5 block">{help}</span> : null}
-      </span>
-    </label>
-  );
-}
-
-/** Saves gallery settings and reports the result as a toast. */
-function useSaveGallery(orderId: string) {
-  const update = useUpdateGallery(orderId);
-  return async function save(body: Partial<S["GallerySettingsIn"]>, done?: string) {
-    try {
-      await update.mutateAsync(body);
-      if (done) toast.success(done);
-    } catch (e) {
-      toast.error(
-        e instanceof ApiError ? (Object.values(e.fieldErrors())[0] ?? e.message) : "Couldn't save.",
-      );
-    }
-  };
-}
-
-/** Share or stop sharing, plus the links and poster the studio sends out. */
-function Sharing({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
   const save = useSaveGallery(orderId);
+  const summary = settingsSummary(g);
   const needsPin = !g.published && g.access_mode === "pin" && !g.pin_set;
+  const submitted = g.selectors.filter((x) => x.submitted_at).length;
+  const couple = g.selectors.find((s) => s.is_primary);
+  const setup = [
+    summary.access,
+    g.watermark ? "watermarked" : "no watermark",
+    g.client_downloads || g.guest_downloads ? "downloads on" : "downloads off",
+    g.ai_enabled ? "selfie search on" : "selfie search off",
+  ].join(", ");
+
+  let next: React.ReactNode = null;
+  if (needsPin) next = <Button onClick={() => onSettings("access")}>Set a PIN</Button>;
+  else if (!g.published)
+    next = <Button onClick={() => save({ published: true }, "Gallery shared")}>Share the gallery</Button>;
+  else if (couple && !couple.submitted_at)
+    next = (
+      <a
+        className={buttonVariants()}
+        target="_blank"
+        rel="noopener noreferrer"
+        href={wa(couple.phone ?? clientPhone, selectionMessage(g, couple.link))}
+      >
+        <MessageCircle className="size-4" aria-hidden /> Send to the couple
+      </a>
+    );
+
   return (
-    <Panel className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={g.published ? "success" : "neutral"}>
-              {g.published ? "Shared" : "Not shared yet"}
-            </Badge>
-            <span className="text-ink-soft text-sm">{g.photo_count} photos</span>
-          </div>
-          <p className="text-ink-soft text-sm">
-            {g.access_mode === "pin"
-              ? g.pin_set
-                ? "The couple opens it with the PIN from step 1."
-                : ""
-              : "The couple opens it with the album ID and shoot date (step 1)."}{" "}
-            Links work until {formatDate(g.expires_at)}.
-          </p>
-          {needsPin ? (
-            <p className="text-warning text-sm">
-              Set a PIN in step 1 before sharing, or switch to album ID and shoot date there.
-            </p>
+    <Panel className="flex flex-wrap items-center justify-between gap-4">
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Badge variant={g.published ? "success" : "neutral"}>
+            {g.published ? "Shared" : "Not shared yet"}
+          </Badge>
+          <span className="text-ink text-sm font-medium tabular-nums">{g.photo_count} photos</span>
+          {g.selectors.length ? (
+            <span className="text-ink-soft text-sm tabular-nums">
+              {submitted} of {g.selectors.length} submitted
+            </span>
+          ) : null}
+          {g.published ? (
+            <span className="text-ink-soft text-sm">Links work until {formatDate(g.expires_at)}</span>
           ) : null}
         </div>
-        <Button
-          variant={g.published ? "outline" : "default"}
-          disabled={needsPin}
-          onClick={() => save({ published: !g.published }, g.published ? "Gallery hidden" : "Gallery shared")}
-        >
-          {g.published ? "Stop sharing the gallery" : "Share the gallery"}
+        <p className="text-ink-muted text-caption">
+          {needsPin ? "Set a PIN before sharing, or let clients in with the album ID and shoot date. " : null}
+          {setup}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" onClick={() => onSettings()}>
+          <Settings2 className="size-4" aria-hidden /> Gallery settings
         </Button>
-      </div>
-      <div className="border-line space-y-3 border-t pt-5">
-        <div className="bg-champagne-subtle text-ink rounded-lg px-4 py-3 text-sm">
-          <span className="font-semibold">To let the family choose photos,</span> send each person their own
-          selection link in <span className="font-medium">Album selection</span> (step 3). The links here only
-          show photos.
-        </div>
-        <ul className="grid gap-3 sm:grid-cols-3">
-          <li className="space-y-1.5">
-            <Button variant="outline" className="w-full" onClick={() => copy(g.view_link, "View-only link")}>
-              <Copy className="size-4" aria-hidden /> View-only link
-            </Button>
-            <p className="text-ink-muted text-caption">Shows the photos. Nobody can choose with it.</p>
-          </li>
-          <li className="space-y-1.5">
-            <Button variant="outline" className="w-full" onClick={() => copy(g.guest_link, "Guest link")}>
-              <Copy className="size-4" aria-hidden /> Guest link
-            </Button>
-            <p className="text-ink-muted text-caption">
-              Guests find the photos they are in with a selfie. Their event code is{" "}
-              <span className="text-ink font-medium tracking-wider tabular-nums">{g.guest_code}</span> (also
-              on the QR poster).
-            </p>
-          </li>
-          <li className="space-y-1.5">
-            <Link
-              href={`/bookings/${orderId}/poster`}
-              className={buttonVariants({ variant: "outline", className: "w-full" })}
-            >
-              QR poster
-            </Link>
-            <p className="text-ink-muted text-caption">Print for the venue. Opens the guest link.</p>
-          </li>
-        </ul>
-      </div>
-      <div className="border-line border-t pt-5">
-        <Toggle
-          label="Delivered: lock uploads"
-          help="Photographers and editors can no longer add photos to this booking. Owners and managers still can."
-          checked={g.uploads_locked}
-          onChange={(v) => save({ uploads_locked: v }, v ? "Uploads locked" : "Uploads open again")}
-        />
+        {next}
       </div>
     </Panel>
   );
 }
 
-/** How clients open the gallery and what viewers and guests may do. */
-/** One topic of the Access tab, as its own card with a short heading and a line of help. */
-function AccessCard({
-  icon: Icon,
-  title,
-  help,
-  children,
-}: {
-  icon: LucideIcon;
-  title: string;
-  help: string;
-  children: ReactNode;
-}) {
+/** The links and poster the studio sends out, and stopping sharing. */
+function Sharing({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
+  const save = useSaveGallery(orderId);
   return (
     <Panel className="space-y-4">
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden
-          className="bg-champagne-subtle text-burgundy flex size-8 shrink-0 items-center justify-center rounded-lg"
-        >
-          <Icon className="size-4" />
-        </span>
-        <div>
-          <h3 className="text-ink text-subsection font-semibold">{title}</h3>
-          <p className="text-ink-soft text-sm">{help}</p>
-        </div>
-      </div>
-      <div className="space-y-4">{children}</div>
-    </Panel>
-  );
-}
-
-/** Access tab: how people get in, what they see, what they can take away, protection, extras. */
-function Access({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
-  const save = useSaveGallery(orderId);
-  const [pin, setPin] = useState("");
-  return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <AccessCard
-        icon={KeyRound}
-        title="How clients get in"
-        help="The couple and family open the gallery with this."
-      >
-        <div className="space-y-1.5">
-          <Label htmlFor="g-access">Clients open it with</Label>
-          <NativeSelect
-            id="g-access"
-            value={g.access_mode}
-            onChange={(e) => save({ access_mode: e.target.value as S["AccessMode"] })}
-          >
-            <option value="pin">A PIN</option>
-            <option value="album_date">Album ID and shoot date</option>
-          </NativeSelect>
-        </div>
-        {g.access_mode === "pin" ? (
-          <div className="flex items-end gap-2">
-            <div className="flex-1 space-y-1.5">
-              <Label htmlFor="g-pin">{g.pin_set ? "Change PIN (6 digits)" : "Set a PIN (6 digits)"}</Label>
-              <Input
-                id="g-pin"
-                inputMode="numeric"
-                value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-                maxLength={6}
-                placeholder="e.g. 482915"
-              />
-            </div>
-            <Button
-              variant="outline"
-              disabled={pin.length !== 6}
-              onClick={() => save({ pin }, "PIN saved").then(() => setPin(""))}
-            >
-              Save PIN
-            </Button>
-          </div>
-        ) : (
-          <p className="text-ink-soft text-sm">
-            Album ID: <span className="text-ink font-medium">{g.album_id}</span>, with the date of the first
-            function. Share the album ID separately from the link.
+      <ul className="grid gap-3 sm:grid-cols-3">
+        <li className="space-y-1.5">
+          <Button variant="outline" className="w-full" onClick={() => copy(g.view_link, "View-only link")}>
+            <Copy className="size-4" aria-hidden /> View-only link
+          </Button>
+          <p className="text-ink-muted text-caption">Shows the photos. Nobody can choose with it.</p>
+        </li>
+        <li className="space-y-1.5">
+          <Button variant="outline" className="w-full" onClick={() => copy(g.guest_link, "Guest link")}>
+            <Copy className="size-4" aria-hidden /> Guest link
+          </Button>
+          <p className="text-ink-muted text-caption">
+            Guests find their photos with a selfie. Event code{" "}
+            <span className="text-ink font-medium tracking-wider tabular-nums">{g.guest_code}</span>.
           </p>
-        )}
-        {g.access_mode === "pin" ? (
-          <p className="text-ink-muted text-caption">{g.pin_set ? "A PIN is set." : "No PIN set yet."}</p>
-        ) : null}
-      </AccessCard>
-
-      <AccessCard icon={Eye} title="What people see" help="Who sees which photos, and how the gallery looks.">
-        <div className="space-y-1.5">
-          <Label htmlFor="g-visibility">Who sees what</Label>
-          <NativeSelect
-            id="g-visibility"
-            value={g.visibility}
-            onChange={(e) => save({ visibility: e.target.value as S["Visibility"] })}
+        </li>
+        <li className="space-y-1.5">
+          <Link
+            href={`/bookings/${orderId}/poster`}
+            className={buttonVariants({ variant: "outline", className: "w-full" })}
           >
-            <option value="private">Everyone with access sees all photos</option>
-            <option value="face_only">Guests see only photos they appear in</option>
-          </NativeSelect>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="g-theme">Theme</Label>
-          <div className="flex items-center gap-2">
-            <NativeSelect
-              id="g-theme"
-              value={g.theme}
-              onChange={(e) => save({ theme: e.target.value as S["Theme"] })}
-            >
-              {THEMES.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </NativeSelect>
-            {/* The theme's own colours (studio-chosen content), so the studio sees it before sharing. */}
-            <span aria-hidden className="border-line flex h-10 shrink-0 overflow-hidden rounded-lg border">
-              {themeSwatch(g.theme).map((c, i) => (
-                <span key={i} className="w-5" style={{ background: c }} />
-              ))}
-            </span>
-          </div>
-        </div>
-        <Toggle
-          label="Show the best photos first"
-          help="Sharper photos lead each folder, and the family's favourites show in a highlights strip at the top."
-          checked={g.best_first}
-          onChange={(v) => save({ best_first: v }, v ? "Best photos first" : "Photos in upload order")}
-        />
-      </AccessCard>
-
-      <AccessCard
-        icon={Download}
-        title="Downloads"
-        help="What the family and guests can save to their phones."
-      >
-        <Toggle
-          label="Couple and family can download full-size"
-          checked={g.client_downloads}
-          onChange={(v) => save({ client_downloads: v })}
-        />
-        <Toggle
-          label="Guests can download (2048 px)"
-          checked={g.guest_downloads}
-          onChange={(v) => save({ guest_downloads: v })}
-        />
-      </AccessCard>
-
-      <AccessCard icon={ShieldCheck} title="Protection" help="Make copying the photos harder.">
-        <Toggle
-          label="Watermark for viewers and guests"
-          checked={g.watermark}
-          onChange={(v) => save({ watermark: v })}
-        />
-        <Toggle
-          label="Discourage screenshots"
-          help="Blocks right-click and blurs the photo when the window loses focus. Phones can't fully prevent screenshots."
-          checked={g.screenshot_protection}
-          onChange={(v) => save({ screenshot_protection: v })}
-        />
-      </AccessCard>
-
-      <AccessCard icon={Sparkles} title="Guests" help="Let guests find their own photos with a selfie.">
-        <Toggle
-          label="Selfie photo search for guests"
-          help={
-            g.ai_enabled
-              ? "On for this event."
-              : "Uses one AI event from your plan. Turn it on before uploading for the best small-face matches."
-          }
-          checked={g.ai_enabled}
-          onChange={(v) => v && save({ ai_enabled: true }, "Selfie search is on")}
-        />
-        <Toggle
-          label="List on your studio QR"
-          help={
-            g.ai_enabled
-              ? "Guests who scan your studio QR find this event by typing the couple's name, while it is shared."
-              : "Turn on selfie search first; only events with it appear on the studio QR."
-          }
-          checked={g.on_studio_qr}
-          onChange={(v) =>
-            save({ on_studio_qr: v }, v ? "Listed on your studio QR" : "Removed from your studio QR")
-          }
-        />
-      </AccessCard>
-    </div>
-  );
-}
-
-/** Album selection rules: open or closed, pick limit, deadline, reminders. */
-function SelectionRules({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
-  const save = useSaveGallery(orderId);
-  const [limit, setLimit] = useState(g.pick_limit ? String(g.pick_limit) : "");
-  const [deadline, setDeadline] = useState(g.selection_deadline ? g.selection_deadline.slice(0, 16) : "");
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-x-8 gap-y-3">
-        <Toggle
-          label="Album selection is open"
-          checked={g.selection_enabled}
-          onChange={(v) => save({ selection_enabled: v })}
-        />
-        <Toggle
-          label="WhatsApp reminders until they submit (up to 5, spread over 3 weeks)"
-          checked={g.daily_reminders}
-          onChange={(v) => save({ daily_reminders: v })}
-        />
+            QR poster
+          </Link>
+          <p className="text-ink-muted text-caption">Print for the venue. Opens the guest link.</p>
+        </li>
+      </ul>
+      <div className="border-line flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+        <p className="text-ink-soft text-sm">
+          To let the family choose photos, send each person their own link in Album selection.
+        </p>
+        {g.published ? (
+          <Button variant="outline" onClick={() => save({ published: false }, "Gallery hidden")}>
+            Stop sharing the gallery
+          </Button>
+        ) : null}
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="g-limit">Pick limit</Label>
-          <div className="flex gap-2">
-            <Input
-              id="g-limit"
-              inputMode="numeric"
-              placeholder="No limit"
-              value={limit}
-              onChange={(e) => setLimit(e.target.value.replace(/\D/g, ""))}
-            />
-            <Button
-              variant="outline"
-              onClick={() =>
-                save(limit ? { pick_limit: Number(limit) } : { clear_pick_limit: true }, "Pick limit saved")
-              }
-            >
-              Save
-            </Button>
-          </div>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="g-deadline">Selection closes</Label>
-          <div className="flex gap-2">
-            <DateTimePicker
-              id="g-deadline"
-              value={deadline}
-              onChange={setDeadline}
-              timeLabel="Selection closes at"
-              placeholder="No deadline"
-            />
-            <Button
-              variant="outline"
-              onClick={() =>
-                save(
-                  deadline
-                    ? { selection_deadline: new Date(deadline).toISOString() }
-                    : { clear_deadline: true },
-                  "Deadline saved",
-                )
-              }
-            >
-              Save
-            </Button>
-          </div>
-        </div>
-      </div>
-    </div>
+    </Panel>
   );
 }
 
@@ -442,6 +195,7 @@ function Selectors({
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [adding, setAdding] = useState(false);
   const refresh = (data: S["GalleryOut"]) => qc.setQueryData(galleryKeys.gallery(orderId), data);
 
   async function add() {
@@ -456,6 +210,8 @@ function Selectors({
       );
       setName("");
       setPhone("");
+      setAdding(false);
+      toast.success("Added");
     } catch (e) {
       toast.error(e instanceof ApiError ? (Object.values(e.fieldErrors())[0] ?? e.message) : "Couldn't add.");
     }
@@ -504,8 +260,7 @@ function Selectors({
     }
   }
 
-  const message = (link: string) =>
-    `Your photos from ${g.title} are ready to choose: ${link}${g.access_mode === "pin" ? " (we'll share the PIN separately)" : ""}`;
+  const message = (link: string) => selectionMessage(g, link);
   const couple = g.selectors.find((s) => s.is_primary);
 
   return (
@@ -514,17 +269,14 @@ function Selectors({
         <div className="border-line bg-champagne-subtle flex flex-wrap items-center justify-between gap-3 rounded-t-2xl border-b px-5 py-4 sm:px-6">
           <div className="min-w-0">
             <p className="text-ink font-medium">Couple&apos;s selection link</p>
-            <p className="text-ink-soft text-sm">
-              Opens the gallery for {couple.name} to pick Selected, Important and Remove. Family members below
-              get their own links, so everyone&apos;s picks stay separate.
-            </p>
+            <p className="text-ink-soft text-sm">Family members below get their own links.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => copy(couple.link, "Selection link")}>
               <Copy className="size-4" aria-hidden /> Copy selection link
             </Button>
             <a
-              className={buttonVariants()}
+              className={buttonVariants({ variant: "outline" })}
               target="_blank"
               rel="noopener noreferrer"
               href={wa(couple.phone ?? clientPhone, message(couple.link))}
@@ -571,29 +323,24 @@ function Selectors({
             </div>
             <div className="flex items-center gap-1">
               {s.is_primary ? null : (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Copy ${s.name}'s selection link`}
-                    onClick={() => copy(s.link, "Selection link")}
-                  >
-                    <Copy className="size-3.5" aria-hidden /> Copy link
-                  </Button>
-                  <a
-                    className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-success")}
-                    aria-label={`Send ${s.name}'s selection link on WhatsApp`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    href={wa(s.phone, message(s.link))}
-                  >
-                    <MessageCircle className="size-3.5" aria-hidden /> WhatsApp
-                  </a>
-                </>
+                <a
+                  className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-success")}
+                  aria-label={`Send ${s.name}'s selection link on WhatsApp`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href={wa(s.phone, message(s.link))}
+                >
+                  <MessageCircle className="size-3.5" aria-hidden /> WhatsApp
+                </a>
               )}
               <RowActions
                 label={`Actions for ${s.name}`}
                 actions={[
+                  {
+                    label: "Copy link",
+                    onSelect: () => copy(s.link, "Selection link"),
+                    hidden: s.is_primary,
+                  },
                   { label: "Reopen selection", onSelect: () => act(s, "reopen"), hidden: !s.submitted_at },
                   { label: "New link", onSelect: () => act(s, "reset") },
                   {
@@ -608,26 +355,52 @@ function Selectors({
           </li>
         ))}
       </ul>
-      <div className="border-line bg-surface-sunken/50 flex flex-wrap items-end gap-3 border-t px-5 py-4 sm:px-6">
-        <div className="space-y-1.5">
-          <Label required htmlFor="sel-name">
-            Add a family selector
-          </Label>
-          <Input
-            id="sel-name"
-            placeholder="e.g. Bride's mother"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="sel-phone">Mobile (optional)</Label>
-          <PhoneInput id="sel-phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        </div>
-        <Button variant="outline" disabled={!name.trim()} onClick={add}>
-          Add selector
+      <div className="border-line border-t px-5 py-3 sm:px-6">
+        <Button variant="ghost" size="sm" onClick={() => setAdding(true)}>
+          <UserPlus className="size-4" aria-hidden /> Add a family member
         </Button>
       </div>
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add a family member</DialogTitle>
+            <DialogDescription>
+              They get their own selection link, so their picks stay separate.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void add();
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label required htmlFor="sel-name">
+                Name
+              </Label>
+              <Input
+                id="sel-name"
+                placeholder="e.g. Bride's mother"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="sel-phone">Mobile (optional)</Label>
+              <PhoneInput id="sel-phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setAdding(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={!name.trim()}>
+                Add
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </Panel>
   );
 }
@@ -640,7 +413,7 @@ function People({ orderId, enabled }: { orderId: string; enabled: boolean }) {
     return (
       <EmptyState
         title="Selfie search is off"
-        body="Turn on selfie search under Access and protection to group photos by person."
+        body="Turn on selfie search in Gallery settings, under Guest selfie search, to group photos by person."
       />
     );
   async function refresh() {
@@ -854,14 +627,15 @@ function Downloads({ orderId }: { orderId: string }) {
   );
 }
 
-type StepId = "access" | "share" | "selection" | "picks";
+type StepId = "share" | "selection" | "picks";
 
 /**
- * The booking page's gallery work in the order a studio does it, as steps that open in place:
- * 1. Access and protection: how people get in, what they see and download, selfie search
- * 2. Sharing: publish the gallery, view-only and guest links, the QR poster
- * 3. Album selection: the rules, who is choosing (personal links) and their progress
- * 4. Picks and download: everyone's marks as counts, the Drive copy and reports
+ * The booking's gallery tab. A status bar on top says where the gallery stands and holds the one next
+ * action; every setting lives in the Gallery settings side panel. Below, the work in the order a studio
+ * does it, as steps that open in place:
+ * 1. Sharing: the view-only and guest links, the QR poster
+ * 2. Album selection: who is choosing (personal links) and their progress
+ * 3. Picks and download: everyone's marks as counts, the Drive copy and reports
  * Insights (numbers and people found) stay on their own tab.
  */
 export function StudioGalleryPanel({
@@ -876,7 +650,7 @@ export function StudioGalleryPanel({
   /** The couple's second mobile, if the booking has one. */
   secondPhone?: string | null;
   view: "gallery" | "insights";
-  /** A step to open first (from the address, e.g. a notification); otherwise the next step. */
+  /** A step to open first, or "access" for the settings (from the address); otherwise the next step. */
   focus?: string | null;
 }) {
   const can = useCan();
@@ -936,15 +710,16 @@ function GalleryFlow({
   const submitted = g.selectors.filter((x) => x.submitted_at).length;
   const counts = picks.data ? pickCounts(picks.data) : null;
   const done: Record<StepId, boolean> = {
-    access: g.access_mode !== "pin" || g.pin_set,
     share: g.published,
     selection: g.selectors.length > 0 && submitted === g.selectors.length,
     picks: g.drive_export_urls.length > 0,
   };
-  const order: StepId[] = ["access", "share", "selection", "picks"];
+  const order: StepId[] = ["share", "selection", "picks"];
   const next = order.find((id) => !done[id]) ?? "picks";
   const first = order.includes(focus as StepId) ? (focus as StepId) : next;
   const [open, setOpen] = useState<Set<StepId>>(() => new Set([first]));
+  const [settingsOpen, setSettingsOpen] = useState(focus === "access");
+  const [group, setGroup] = useState<SettingsGroup | null>(focus === "access" ? "access" : null);
   const toggle = (id: StepId) =>
     setOpen((cur) => {
       const out = new Set(cur);
@@ -953,15 +728,12 @@ function GalleryFlow({
       return out;
     });
   const state = (id: StepId) => (done[id] ? "done" : id === next ? "next" : "waiting");
+  function openSettings(at?: SettingsGroup) {
+    setGroup(at ?? (g.access_mode === "pin" && !g.pin_set ? "access" : null));
+    setSettingsOpen(true);
+  }
 
-  const downloads = g.client_downloads || g.guest_downloads ? "downloads on" : "downloads off";
   const summaries: Record<StepId, string> = {
-    access: [
-      g.access_mode === "pin" ? (g.pin_set ? "PIN set" : "PIN not set yet") : "Album ID and shoot date",
-      g.watermark ? "watermarked" : "no watermark",
-      downloads,
-      g.ai_enabled ? "selfie search on" : "selfie search off",
-    ].join(", "),
     share: g.published
       ? `Shared, ${g.photo_count} photos. Links work until ${formatDate(g.expires_at)}.`
       : `Not shared yet. ${g.photo_count} photos ready.`,
@@ -979,20 +751,18 @@ function GalleryFlow({
 
   return (
     <div className="space-y-3">
-      <FlowStep
-        id="access"
-        number={1}
-        title="Access and protection"
-        summary={summaries.access}
-        state={state("access")}
-        open={open.has("access")}
-        onToggle={() => toggle("access")}
-      >
-        <Access g={g} orderId={orderId} />
-      </FlowStep>
+      <GalleryStatus g={g} orderId={orderId} clientPhone={clientPhone} onSettings={openSettings} />
+      <GallerySettingsSheet
+        g={g}
+        orderId={orderId}
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        group={group}
+        onGroupChange={setGroup}
+      />
       <FlowStep
         id="gallery"
-        number={2}
+        number={1}
         title="Sharing"
         summary={summaries.share}
         state={state("share")}
@@ -1003,7 +773,7 @@ function GalleryFlow({
       </FlowStep>
       <FlowStep
         id="selection"
-        number={3}
+        number={2}
         title="Album selection"
         summary={summaries.selection}
         state={state("selection")}
@@ -1011,14 +781,21 @@ function GalleryFlow({
         onToggle={() => toggle("selection")}
       >
         <SelectionProgress g={g} picks={picks.data} />
-        <Panel>
-          <SelectionRules g={g} orderId={orderId} />
-        </Panel>
         <Selectors g={g} orderId={orderId} clientPhone={clientPhone} secondPhone={secondPhone} />
+        <p className="text-ink-muted text-caption">
+          Pick limit, deadline and reminders:{" "}
+          <button
+            type="button"
+            className="text-burgundy underline-offset-2 hover:underline"
+            onClick={() => openSettings("selection")}
+          >
+            change selection rules
+          </button>
+        </p>
       </FlowStep>
       <FlowStep
         id="picks"
-        number={4}
+        number={3}
         title="Picks and download"
         summary={summaries.picks}
         state={state("picks")}

@@ -136,7 +136,7 @@ def guest_search(E, rows, att, cfg, rng, margins, suspects=frozenset()):
         ok = np.ones(len(m), bool)
         th = calibrate(Ee, fpe, ok, cfg)
         cal[e] = th
-        grp = group_faces(Ee, fpe, ok, max(th["sure"] + cfg.group_margin, cfg.group_link_min), cfg.group_k)
+        grp = group_faces(Ee, fpe, ok, max(th["strict"] + cfg.group_margin, cfg.group_link_min), cfg.group_k)
         cents = group_centroids(Ee, grp)
         q = att["quality"][m]
         for person in sorted(set(ide)):

@@ -11,14 +11,14 @@ Sidebar (oxblood)
   Money      Billing (/billing: Overview · Invoices · Payments · Expenses · Quotations)
   ─────
   Settings   (/settings/*: Studio profile · Plan and AI credits · Google Drive ·
-              Billing and invoices · Portfolio and referrals · Data and privacy)
+              Billing and invoices · Gallery defaults · Packages · Services and pricing · Data and privacy)
   Sign out
-Public, no sidebar: /g/[code] client gallery · /guest selfie search · /p/[slug] portfolio
+Public, no sidebar: /g/[code] client gallery · /guest and /guest/[code] selfie search
+                    /s/[code] studio QR event lookup · /q/[token] family quotation
 Auth: /login /register /forgot-password /reset-password /verify-email · /onboarding · /invite/[token]
 ```
 
-"Events" in design briefs = **Bookings** in the app (route `/bookings`). Crew (freelancers, no login) and
-Team (users with roles) are separate concepts and stay on separate pages.
+"Events" in design briefs = **Bookings** in the app (route `/bookings`). Crew are freelancers without a login. Team members sign in with assigned roles. New studios start in solo mode, which hides Crew and Team until team tools are enabled.
 
 ## Public marketing site
 
@@ -46,7 +46,7 @@ in the `(marketing)` route group. Template, sitemap and link map: `MARKETING_SIT
 | Form | PageContainer `form` → FormSections → FormActions | New booking, invoice |
 | Settings | Settings layout (side list) → PageHeader → Panel per topic → FormActions | /settings/* |
 | Calendar | PageHeader → month title + controls → grid Panel; agenda list on phones | Calendar |
-| Public | Brand bar → one task per screen → sticky bottom action; 44px targets | /g, /guest, /p |
+| Public | Brand bar → one task per screen → sticky bottom action; 44px targets | /g, /guest, /s, /q |
 
 ## The seven core pages
 
@@ -73,7 +73,7 @@ No money, no charts.
 | Needs attention: open tasks (by urgency) and functions without crew in the next 14 days, as two labelled groups | Built |
 
 ### Billing
-Overview figures · Invoices · Quotations · Expenses · Payments: **Built**. Passcode lock with 15-min idle
+Overview figures · Invoices · Quotations · Expenses · Payments · Reports: **Built**. Passcode lock with 15-min idle
 relock: **Built**. Tables are data-first: figures right-aligned, status badges, row menus.
 
 ### Crew
@@ -88,7 +88,7 @@ history: **Needs PRD/API** (audit log has no studio endpoint).
 
 ### Events (Bookings)
 Couple/client and POCs, functions with venue, crew and team, money, photos, gallery and selection,
-deliverables (exports): **Built**, as tabs Functions · Quotation · Photos · Gallery · Access · Insights · Money, with the links strip above the tabs. Event cover image and an
+deliverables (exports): **Built**, as tabs Functions · Quotation · Photos · Gallery · Insights · Money, with the links strip above the tabs. The Gallery tab is a status bar (one next action, Gallery settings button) over three steps; every gallery setting lives in the Gallery settings sheet. Settings, Gallery defaults sets what new galleries start with. Event cover image and an
 activity timeline: **Needs PRD/API**.
 
 ### Calendar
@@ -98,3 +98,8 @@ views, crew filter: **Data exists**. Drag-to-reschedule: **Needs PRD/API** (no p
 ### Tasks
 To do / All, due dates, overdue, linked client/booking, mark done: **Built**. Assignee (`assignee_membership_id`
 exists), "Today", "Upcoming", "Mine" filters: **Data exists**. Priorities: **Needs PRD/API** (no field).
+
+### Settings
+Home `/settings`: grouped rows that open a page, open in place, or open a window (2026-11-30). Pages: Studio
+profile, Plan and AI credits, Google Drive, Gallery defaults, Packages, Services and pricing, Billing and invoices, Data and privacy.
+In place: Alerts and team tools, Google Drive summary. Window: Watermark. **Built.**

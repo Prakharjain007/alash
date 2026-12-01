@@ -1,7 +1,17 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Check, Download, Images, MessageCircle, RefreshCw, ShieldCheck, X } from "lucide-react";
+import {
+  Camera,
+  Check,
+  Download,
+  Images,
+  MessageCircle,
+  RefreshCw,
+  ScanSearch,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -9,6 +19,7 @@ import { toast } from "sonner";
 import { PoweredBy } from "@/components/layout/brand";
 import { StudioLinkIcons } from "@/components/shared/studio-links";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { S } from "@/features/studio-data";
@@ -20,11 +31,12 @@ import { isMobile, toE164 } from "@/lib/phone";
 import { RegionProvider, useRegion } from "@/lib/region";
 
 import {
-  CLIENT_CARD,
   ClientBackdrop,
   ClientLabel,
   EnquireButton,
+  FollowCard,
   PrivateNote,
+  ReviewCard,
   TAP,
   themeStyle,
   useInstagramPrompt,
@@ -38,21 +50,24 @@ type Photo = S["GuestPhoto"];
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
-const STEPS = ["Sign in", "Consent", "Selfie", "Your photos"] as const;
+/** The progress steps; "Your details" only when the studio asks for any. */
+function stepsFor(event: Event | undefined): string[] {
+  return ["Agree", ...(event?.details ? ["Your details"] : []), "Selfie", "Your photos"];
+}
 
 /** Outline-style links on the themed guest pages. */
 const THEMED_OUTLINE = "border-[var(--g-line)] bg-transparent text-current hover:bg-[var(--g-tint)]";
 
-/** Where the guest is in the flow: sign in → consent → selfie + blink → results. */
-function Steps({ current }: { current: number }) {
+/** Where the guest is in the flow: consent → selfie + blink → results. Sign-in comes later, only to send or save. */
+function Steps({ current, steps }: { current: number; steps: string[] }) {
   return (
     <nav aria-label="Progress" className="space-y-2">
       <p className="text-caption text-[var(--g-soft)]">
-        Step {current + 1} of {STEPS.length}:{" "}
-        <span className="font-medium text-[var(--g-ink)]">{STEPS[current]}</span>
+        Step {current + 1} of {steps.length}:{" "}
+        <span className="font-medium text-[var(--g-ink)]">{steps[current]}</span>
       </p>
-      <ol className="grid grid-cols-4 gap-1.5">
-        {STEPS.map((label, i) => (
+      <ol className={cn("grid gap-1.5", steps.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
+        {steps.map((label, i) => (
           <li key={label} aria-current={i === current ? "step" : undefined}>
             <span
               className={cn(
@@ -110,16 +125,20 @@ function Shell({ event, step, children }: { event?: Event; step?: number; childr
         )}
       </header>
       <main id="main" className="mx-auto max-w-3xl space-y-6 px-4 pt-6 pb-28 sm:px-6">
-        {step !== undefined ? <Steps current={step} /> : null}
+        {step !== undefined ? <Steps current={step} steps={stepsFor(event)} /> : null}
         {children}
         <PrivateNote>Your selfie is deleted right after matching</PrivateNote>
-        <PoweredBy className="text-[var(--g-soft)]" />
+        <PoweredBy className="text-[var(--g-soft)]" whiteLabel={event?.white_label} />
       </main>
     </div>
   );
 }
 
-function SignIn({ code, event }: { code: string; event: Event }) {
+/**
+ * WhatsApp code or Google. Asked only when a guest wants their photos sent to WhatsApp or saved all at
+ * once (owner decision 2026-11-26); searching needs no sign-in. Signing in keeps the matches found.
+ */
+function SignInForm({ code, event, onDone }: { code: string; event: Event; onDone: () => void }) {
   const region = useRegion();
   const qc = useQueryClient();
   const [phone, setPhone] = useState("");
@@ -163,6 +182,7 @@ function SignIn({ code, event }: { code: string; event: Event }) {
         }),
       );
       await qc.invalidateQueries({ queryKey: ["guest", code] });
+      onDone();
     } catch (err) {
       setError(message(err, "Couldn't check the code."));
     } finally {
@@ -171,37 +191,10 @@ function SignIn({ code, event }: { code: string; event: Event }) {
   }
 
   return (
-    <div className="space-y-6">
-      <section className={cn(CLIENT_CARD, "space-y-4 px-5 py-7 text-center sm:px-8")}>
-        <ClientLabel>Find your photos</ClientLabel>
-        <h1 className="text-title font-semibold text-balance">{event.title}</h1>
-        <p className="mx-auto max-w-prose text-[var(--g-soft)]">
-          Take a selfie and we&apos;ll show you every photo you&apos;re in. Sign in first so we can send them
-          to you.
-        </p>
-        <ol className="grid gap-2 text-left sm:grid-cols-3">
-          {[
-            event.whatsapp_enabled
-              ? { icon: MessageCircle, text: "Sign in with WhatsApp" }
-              : { icon: ShieldCheck, text: "Sign in with Google" },
-            { icon: Camera, text: "Take one selfie" },
-            { icon: Images, text: "Get every photo you're in" },
-          ].map(({ icon: Icon, text }) => (
-            <li
-              key={text}
-              className="flex items-center gap-3 rounded-xl bg-[var(--g-tint)] px-3 py-2.5 text-sm font-medium"
-            >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--g-accent)] text-[var(--g-on-accent)]">
-                <Icon className="size-4.5" aria-hidden />
-              </span>
-              {text}
-            </li>
-          ))}
-        </ol>
-      </section>
+    <div className="space-y-4">
       {!event.whatsapp_enabled ? (
         // Until WhatsApp is set up, guests sign in with Google only.
-        <div className={cn(CLIENT_CARD, "mx-auto max-w-md space-y-4 p-6")}>
+        <div className="space-y-4">
           {event.google_enabled ? (
             <a
               href={`/api/v1/guest/${code}/google`}
@@ -216,7 +209,7 @@ function SignIn({ code, event }: { code: string; event: Event }) {
           )}
         </div>
       ) : !sent ? (
-        <form onSubmit={send} className={cn(CLIENT_CARD, "mx-auto max-w-md space-y-4 p-6")}>
+        <form onSubmit={send} className="space-y-4">
           <div>
             <Label htmlFor="g-name">Your name</Label>
             <Input
@@ -264,7 +257,7 @@ function SignIn({ code, event }: { code: string; event: Event }) {
           ) : null}
         </form>
       ) : (
-        <form onSubmit={verify} className={cn(CLIENT_CARD, "mx-auto max-w-md space-y-4 p-6")}>
+        <form onSubmit={verify} className="space-y-4">
           <p className="text-sm text-[var(--g-soft)]">
             We sent a 6-digit code to <span className="font-medium text-[var(--g-ink)]">{phone}</span> on
             WhatsApp.
@@ -329,12 +322,32 @@ function Consent({ code, event }: { code: string; event: Event }) {
   }
   return (
     <section aria-labelledby="consent-title" className="max-w-xl space-y-5">
-      <div className="flex items-start gap-3">
-        <ShieldCheck className="text-success mt-1 size-8 shrink-0" aria-hidden />
+      <div className="space-y-2">
+        <ClientLabel>Find your photos</ClientLabel>
         <h1 id="consent-title" className="text-title font-semibold text-balance">
-          Before we look at your selfie
+          {event.title}
         </h1>
+        <p className="text-[var(--g-soft)]">
+          Take a selfie and see every photo you&apos;re in. No app and no sign-up.
+        </p>
       </div>
+      <ol className="grid gap-2 sm:grid-cols-3">
+        {[
+          { icon: ShieldCheck, text: "Agree below" },
+          { icon: Camera, text: "Take one selfie" },
+          { icon: Images, text: "See your photos" },
+        ].map(({ icon: Icon, text }) => (
+          <li
+            key={text}
+            className="flex items-center gap-3 rounded-xl bg-[var(--g-tint)] px-3 py-2.5 text-sm font-medium"
+          >
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--g-accent)] text-[var(--g-on-accent)]">
+              <Icon className="size-4.5" aria-hidden />
+            </span>
+            {text}
+          </li>
+        ))}
+      </ol>
       <div className="rounded-lg border border-[var(--g-line)] bg-[var(--g-surface)] p-5">
         <ul className="list-disc space-y-3 pl-5 text-sm leading-relaxed text-[var(--g-soft)]">
           <li>
@@ -346,8 +359,8 @@ function Consent({ code, event }: { code: string; event: Event }) {
           </li>
           <li>Your two selfies are deleted as soon as the search finishes. They are never saved.</li>
           <li>
-            We keep the list of photos you&apos;re in, and your name and number, until the gallery expires.
-            Then they are deleted.
+            We keep the list of photos you&apos;re in until the gallery expires, then delete it. If you later
+            sign in to get your photos on WhatsApp, we keep your name and number until then too.
           </li>
           <li>You can delete everything about you at any time with &ldquo;Forget me&rdquo;.</li>
         </ul>
@@ -376,6 +389,172 @@ function Consent({ code, event }: { code: string; event: Event }) {
       <Button className="h-12 w-full text-base sm:w-auto sm:px-6" disabled={!agree || busy} onClick={accept}>
         {busy ? "Saving…" : "Agree and continue"}
       </Button>
+    </section>
+  );
+}
+
+type Ask = S["GuestDetailsAsk"]["name"];
+
+function AskLabel({ htmlFor, ask, children }: { htmlFor: string; ask: Ask; children: React.ReactNode }) {
+  return (
+    <Label htmlFor={htmlFor} required={ask === "required"}>
+      {children}
+      {ask === "optional" ? <span className="font-normal text-[var(--g-soft)]"> (optional)</span> : null}
+    </Label>
+  );
+}
+
+/**
+ * The details the studio asks for (owner decision 2026-11-29), after consent and before the search.
+ * A required mobile is confirmed with a WhatsApp code first; the other fields are just typed. Only
+ * the fields asked are sent, and the guest's own tick says whether the studio may contact them.
+ */
+function DetailsForm({ code, event }: { code: string; event: Event }) {
+  const region = useRegion();
+  const qc = useQueryClient();
+  const ask = event.details!;
+  const verifyFirst = ask.mobile === "required" && event.whatsapp_enabled && !event.phone_verified;
+  const typedMobile = ask.mobile !== "off" && !event.phone_verified;
+  const nothingRequired = ![ask.name, ask.mobile, ask.email].includes("required");
+  const [name, setName] = useState(event.name ?? "");
+  const [mobile, setMobile] = useState("");
+  const [email, setEmail] = useState("");
+  const [mayContact, setMayContact] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(skip: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      await call(
+        api.POST("/api/v1/guest/{guest_code}/details", {
+          params: { path: { guest_code: code } },
+          body: skip
+            ? { may_contact: false }
+            : {
+                name: ask.name !== "off" ? name.trim() || null : null,
+                mobile: typedMobile && mobile ? toE164(mobile, region) : null,
+                email: ask.email !== "off" ? email.trim() || null : null,
+                may_contact: mayContact,
+              },
+        }),
+      );
+      await qc.invalidateQueries({ queryKey: ["guest", code] });
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? (Object.values(err.fieldErrors())[0] ?? err.message)
+          : "Couldn't save your details.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="details-title" className="max-w-xl space-y-5">
+      <div className="space-y-2">
+        <h1 id="details-title" className="text-title font-semibold text-balance">
+          A few details for {event.studio_name}
+        </h1>
+        <p className="text-[var(--g-soft)]">
+          {verifyFirst
+            ? "First confirm your WhatsApp number with a code. Then take your selfie."
+            : "So the studio knows who found their photos. Then take your selfie."}
+        </p>
+      </div>
+      <div className="rounded-lg border border-[var(--g-line)] bg-[var(--g-surface)] p-5">
+        {verifyFirst ? (
+          // The code sign-in, without Google: a Google account doesn't confirm a mobile number.
+          <SignInForm code={code} event={{ ...event, google_enabled: false }} onDone={() => undefined} />
+        ) : (
+          <form
+            noValidate
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save(false);
+            }}
+          >
+            {ask.name !== "off" ? (
+              <div>
+                <AskLabel htmlFor="gd-name" ask={ask.name}>
+                  Your name
+                </AskLabel>
+                <Input
+                  id="gd-name"
+                  autoComplete="name"
+                  className="mt-1.5 h-12"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+            ) : null}
+            {typedMobile ? (
+              <div>
+                <AskLabel htmlFor="gd-mobile" ask={ask.mobile}>
+                  Mobile number
+                </AskLabel>
+                <PhoneInput
+                  id="gd-mobile"
+                  className="mt-1.5"
+                  value={mobile}
+                  onChange={(e) => setMobile(e.target.value)}
+                />
+              </div>
+            ) : null}
+            {ask.email !== "off" ? (
+              <div>
+                <AskLabel htmlFor="gd-email" ask={ask.email}>
+                  Email
+                </AskLabel>
+                <Input
+                  id="gd-email"
+                  type="email"
+                  autoComplete="email"
+                  className="mt-1.5 h-12"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+            ) : null}
+            <label className="flex cursor-pointer items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                className="accent-ink mt-0.5 size-5 shrink-0"
+                checked={mayContact}
+                onChange={(e) => setMayContact(e.target.checked)}
+              />
+              <span>{event.studio_name} may contact me about their work.</span>
+            </label>
+            {error ? (
+              <p role="alert" className="text-danger text-sm">
+                {error}
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button type="submit" className="h-12 text-base sm:px-6" disabled={busy}>
+                {busy ? "Saving…" : "Continue"}
+              </Button>
+              {nothingRequired ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className={TAP}
+                  disabled={busy}
+                  onClick={() => save(true)}
+                >
+                  Skip
+                </Button>
+              ) : null}
+            </div>
+            <p className="text-caption text-[var(--g-soft)]">
+              Kept until the gallery expires, then deleted with everything else about you.
+            </p>
+          </form>
+        )}
+      </div>
     </section>
   );
 }
@@ -591,7 +770,10 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
   const qc = useQueryClient();
   const [open, setOpen] = useState<Photo | null>(null);
   const [forgetting, setForgetting] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
+  /** What the guest wanted when we asked them to sign in; it runs once they have. */
+  const [pending, setPending] = useState<"whatsapp" | "save" | null>(null);
   const prompt = useInstagramPrompt(event.instagram_url);
   const photos = useQuery({
     queryKey: ["guest", code, "photos"],
@@ -613,7 +795,28 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
       toast.error(message(e, "Couldn't save that."));
     }
   }
+  /** Searches the event again with the photos already found of the guest; new finds land in "Maybe you". */
+  async function findMore() {
+    setSearching(true);
+    try {
+      const { added } = await call(
+        api.POST("/api/v1/guest/{guest_code}/find-more", { params: { path: { guest_code: code } } }),
+      );
+      await qc.invalidateQueries({ queryKey: ["guest", code, "photos"] });
+      if (added)
+        toast.success(`Found ${added} more ${added === 1 ? "photo" : "photos"}. Check "Maybe you" below.`);
+      else toast("No more photos of you found.");
+    } catch (e) {
+      toast.error(message(e, "Couldn't search for more photos."));
+    } finally {
+      setSearching(false);
+    }
+  }
   async function sendWhatsApp() {
+    if (!event.signed_in) {
+      setPending("whatsapp");
+      return;
+    }
     try {
       await call(api.POST("/api/v1/guest/{guest_code}/whatsapp", { params: { path: { guest_code: code } } }));
       toast.success("Sent. Check WhatsApp for your link.");
@@ -642,6 +845,10 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
   const downloadable = yours.flatMap((p) => (p.download_url ? [p.download_url] : []));
 
   async function downloadAll() {
+    if (!event.signed_in) {
+      setPending("save");
+      return;
+    }
     setSaving({ done: 0, total: downloadable.length });
     try {
       await saveAll(downloadable, event.title, (done, total) => setSaving({ done, total }));
@@ -703,6 +910,16 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
             {saving ? `Saving photo ${saving.done} of ${saving.total}` : ""}
           </p>
           <PhotoGrid photos={yours} onOpen={setOpen} />
+          <div className="flex flex-col gap-3 rounded-lg border border-[var(--g-line)] bg-[var(--g-surface)] p-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-[var(--g-soft)]">
+              Missing some? We can look again using the photos we&apos;ve found of you. That helps with
+              side-on and veiled shots.
+            </p>
+            <Button variant="outline" className={cn(TAP, "shrink-0")} disabled={searching} onClick={findMore}>
+              <ScanSearch className="size-4" aria-hidden />
+              {searching ? "Searching…" : "Find more of my photos"}
+            </Button>
+          </div>
         </section>
       ) : null}
       {maybe.length ? (
@@ -766,6 +983,15 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
           />
         </section>
       ) : null}
+      {yours.length && event.instagram_step ? (
+        <FollowCard
+          studioName={event.studio_name}
+          handle={event.instagram_step.handle}
+          url={event.instagram_step.url}
+          facebookUrl={event.instagram_step.facebook_url}
+        />
+      ) : null}
+      {yours.length ? <ReviewCard url={event.review_url} studioName={event.studio_name} /> : null}
       <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--g-line)] pt-6">
         <Button variant="ghost" className={cn(TAP, "text-danger")} disabled={forgetting} onClick={forget}>
           Forget me
@@ -785,6 +1011,29 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
           </div>
         </div>
       ) : null}
+      <Dialog open={pending !== null} onOpenChange={(o) => !o && setPending(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {pending === "whatsapp" ? "Where should we send your photos?" : "Sign in to save them all"}
+            </DialogTitle>
+            <DialogDescription>
+              One quick step. Your photos stay found; nothing to search again.
+            </DialogDescription>
+          </DialogHeader>
+          <SignInForm
+            code={code}
+            event={event}
+            onDone={() => {
+              const next = pending;
+              setPending(null);
+              toast.success(
+                next === "whatsapp" ? "Signed in. Tap Send to my WhatsApp." : "Signed in. Tap Download all.",
+              );
+            }}
+          />
+        </DialogContent>
+      </Dialog>
       {open ? (
         <div
           role="dialog"
@@ -861,16 +1110,18 @@ export function GuestApp({ code }: { code: string }) {
       </Shell>
     );
   const e = event.data;
+  const detailsStep = e.details ? 1 : 0;
   let body: React.ReactNode;
   let step: number;
-  if (!e.signed_in) {
+  if (!e.consented) {
     step = 0;
-    body = <SignIn code={code} event={e} />;
-  } else if (!e.consented) {
-    step = 1;
     body = <Consent code={code} event={e} />;
+  } else if (e.details && !e.details_done) {
+    step = 1;
+    // remounts once the number is confirmed, so the name given with the code fills in
+    body = <DetailsForm key={String(e.phone_verified)} code={code} event={e} />;
   } else if (!e.matched || retake) {
-    step = 2;
+    step = 1 + detailsStep;
     body = (
       <SelfieCheck
         code={code}
@@ -882,7 +1133,7 @@ export function GuestApp({ code }: { code: string }) {
       />
     );
   } else {
-    step = 3;
+    step = 2 + detailsStep;
     body = <Results code={code} event={e} onRetake={() => setRetake(true)} />;
   }
   return (

@@ -1,12 +1,15 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useFieldArray, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { ChoiceSelect } from "@/components/shared/choice-select";
 import { Field } from "@/components/shared/form-layout";
+import { PhoneInput } from "@/components/shared/phone-input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,16 +24,32 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useSaveClient, type S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
+import { CLIENT_SOURCES, CONTACT_RELATIONS } from "@/lib/choices";
+import { AiFillButton } from "@/components/shared/ai-fill";
 import { useFormDraft } from "@/lib/form-draft";
-import { PhoneInput } from "@/components/shared/phone-input";
-import { mobile, toLocalMobile } from "@/lib/phone";
+import { mobile, optionalMobile, toLocalMobile } from "@/lib/phone";
+import { useRegion } from "@/lib/region";
+
+const MAX_CONTACTS = 4;
 
 const schema = z.object({
   full_name: z.string().trim().min(1, "Enter the client's name").max(120),
   phone: mobile,
   email: z.union([z.literal(""), z.email("Enter a valid email address")]),
   city: z.string().trim().max(80),
+  source: z.string().trim().max(40),
+  company: z.string().trim().max(120),
+  gstin: z.string().trim().max(20),
   notes: z.string().max(5000),
+  contacts: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1, "Enter a name").max(120),
+        phone: optionalMobile,
+        relation: z.string().trim().max(60),
+      }),
+    )
+    .max(MAX_CONTACTS),
 });
 type Values = z.infer<typeof schema>;
 
@@ -47,17 +66,29 @@ function ClientDialogBody({
   onSaved?: (client: S["ClientOut"]) => void;
 }) {
   const save = useSaveClient();
+  const { gst } = useRegion();
   const [error, setError] = useState<string | null>(null);
+  const hasBusiness = Boolean(client?.company || client?.gstin);
+  const [showBusiness, setShowBusiness] = useState(hasBusiness);
   const form = useForm<Values>({
     defaultValues: {
       full_name: client?.full_name ?? "",
       phone: toLocalMobile(client?.phone),
       email: client?.email ?? "",
       city: client?.city ?? "",
+      source: client?.source ?? "",
+      company: client?.company ?? "",
+      gstin: client?.gstin ?? "",
       notes: client?.notes ?? "",
+      contacts: (client?.contacts ?? []).map((c) => ({
+        name: c.name,
+        phone: toLocalMobile(c.phone),
+        relation: c.relation ?? "",
+      })),
     },
     resolver: zodResolver(schema),
   });
+  const contacts = useFieldArray({ control: form.control, name: "contacts" });
   const draft = useFormDraft(`client:${client?.id ?? "new"}`, form);
 
   const onSubmit = form.handleSubmit(async (values) => {
@@ -70,7 +101,15 @@ function ClientDialogBody({
           phone: blank(values.phone),
           email: blank(values.email),
           city: blank(values.city),
+          source: blank(values.source),
+          company: blank(values.company),
+          gstin: blank(values.gstin),
           notes: blank(values.notes),
+          contacts: values.contacts.map((c) => ({
+            name: c.name,
+            phone: blank(c.phone),
+            relation: blank(c.relation),
+          })),
         },
       });
       toast.success(client ? "Client updated" : "Client added");
@@ -83,6 +122,7 @@ function ClientDialogBody({
         for (const [field, message] of Object.entries(fields)) {
           form.setError(field as keyof Values, { message });
         }
+        if (fields.gstin) setShowBusiness(true);
         if (Object.keys(fields).length === 0) setError(e.message);
       } else setError("Couldn't save the client.");
     }
@@ -92,14 +132,38 @@ function ClientDialogBody({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{client ? "Edit client" : "Add client"}</DialogTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <DialogTitle>{client ? "Edit client" : "Add client"}</DialogTitle>
+          {client ? null : (
+            <AiFillButton
+              kind="client"
+              onDraft={(d) => {
+                const c = d.client;
+                if (!c) return;
+                if (c.full_name) form.setValue("full_name", c.full_name);
+                if (c.phone) form.setValue("phone", toLocalMobile(c.phone));
+                if (c.email) form.setValue("email", c.email);
+                if (c.city) form.setValue("city", c.city);
+                const note = [c.message, c.event_date ? `Event date: ${c.event_date}` : null]
+                  .filter(Boolean)
+                  .join(". ");
+                if (note) form.setValue("notes", note);
+              }}
+            />
+          )}
+        </div>
         <DialogDescription>
           {client
             ? "Changes show on all of this client's bookings."
-            : "Only the name is required. Add a mobile to share quotations on WhatsApp."}
+            : "Name and mobile are needed. Quotations, reminders and galleries go to this mobile on WhatsApp."}
         </DialogDescription>
       </DialogHeader>
-      <form onSubmit={onSubmit} className="space-y-4" noValidate id="client-form">
+      <form
+        onSubmit={onSubmit}
+        className="-mx-1 max-h-[65vh] space-y-4 overflow-y-auto px-1"
+        noValidate
+        id="client-form"
+      >
         {error ? (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
@@ -127,15 +191,121 @@ function ClientDialogBody({
             <Input id="client-city" {...form.register("city")} />
           </Field>
         </div>
-        <Field label="Email" htmlFor="client-email" error={errors.email?.message}>
-          <Input
-            id="client-email"
-            type="email"
-            aria-invalid={errors.email ? true : undefined}
-            aria-describedby={errors.email ? "client-email-error" : undefined}
-            {...form.register("email")}
-          />
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Email" htmlFor="client-email" error={errors.email?.message}>
+            <Input
+              id="client-email"
+              type="email"
+              aria-invalid={errors.email ? true : undefined}
+              aria-describedby={errors.email ? "client-email-error" : undefined}
+              {...form.register("email")}
+            />
+          </Field>
+          <Field label="Where they found you" htmlFor="client-source">
+            <Controller
+              control={form.control}
+              name="source"
+              render={({ field }) => (
+                <ChoiceSelect
+                  id="client-source"
+                  options={CLIENT_SOURCES}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  placeholder="Choose"
+                />
+              )}
+            />
+          </Field>
+        </div>
+
+        <fieldset className="space-y-3">
+          <legend className="text-ink text-subsection font-semibold">Family contacts</legend>
+          <p className="text-ink-soft text-caption">
+            Others you speak to, like the bride&apos;s father or the groom&apos;s sister. Up to {MAX_CONTACTS}
+            .
+          </p>
+          {contacts.fields.map((field, index) => (
+            <div
+              key={field.id}
+              className="border-line grid items-start gap-3 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+            >
+              <Field
+                label="Name"
+                required
+                htmlFor={`cc-${index}-name`}
+                error={errors.contacts?.[index]?.name?.message}
+              >
+                <Input id={`cc-${index}-name`} {...form.register(`contacts.${index}.name`)} />
+              </Field>
+              <Field label="Relation" htmlFor={`cc-${index}-relation`}>
+                <Controller
+                  control={form.control}
+                  name={`contacts.${index}.relation`}
+                  render={({ field }) => (
+                    <ChoiceSelect
+                      id={`cc-${index}-relation`}
+                      options={CONTACT_RELATIONS}
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      placeholder="Choose"
+                    />
+                  )}
+                />
+              </Field>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="sm:mt-6.5"
+                aria-label={`Remove family contact ${index + 1}`}
+                onClick={() => contacts.remove(index)}
+              >
+                <Trash2 className="size-4" aria-hidden />
+              </Button>
+              <Field
+                label="Mobile"
+                htmlFor={`cc-${index}-phone`}
+                error={errors.contacts?.[index]?.phone?.message}
+                className="sm:col-span-2"
+              >
+                <PhoneInput id={`cc-${index}-phone`} {...form.register(`contacts.${index}.phone`)} />
+              </Field>
+            </div>
+          ))}
+          {contacts.fields.length < MAX_CONTACTS ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => contacts.append({ name: "", phone: "", relation: "" })}
+            >
+              <Plus className="size-4" aria-hidden /> Add family contact
+            </Button>
+          ) : null}
+        </fieldset>
+
+        {showBusiness ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Company" htmlFor="client-company">
+              <Input id="client-company" {...form.register("company")} />
+            </Field>
+            <Field
+              label={gst ? "GSTIN" : "Tax ID"}
+              htmlFor="client-gstin"
+              error={errors.gstin?.message}
+              hint={gst ? "Printed on invoices to a business." : undefined}
+            >
+              <Input id="client-gstin" className="uppercase" {...form.register("gstin")} />
+            </Field>
+          </div>
+        ) : (
+          <Button type="button" variant="ghost" size="sm" onClick={() => setShowBusiness(true)}>
+            <Plus className="size-4" aria-hidden /> Add company and {gst ? "GSTIN" : "tax ID"}
+          </Button>
+        )}
+
         <Field label="Notes" htmlFor="client-notes">
           <Textarea id="client-notes" rows={3} {...form.register("notes")} />
         </Field>
@@ -168,7 +338,7 @@ export function ClientDialog(props: {
   // The form mounts only while open, so each opening starts from fresh values.
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-xl">
         {props.open ? <ClientDialogBody {...props} /> : null}
       </DialogContent>
     </Dialog>

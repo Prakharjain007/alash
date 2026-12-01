@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { Panel, Section } from "@/components/layout/page";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
+import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useInvoices } from "@/features/billing/api";
@@ -22,7 +23,7 @@ export default function InvoicesPage() {
   const query = useInvoices({ q, offset, start: range.start, end: range.end });
   return (
     <Section>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Input
           type="search"
           aria-label="Search invoices"
@@ -34,6 +35,14 @@ export default function InvoicesPage() {
             setOffset(0);
           }}
         />
+        <a
+          href={`/api/v1/billing/exports/gst-register.xlsx?start=${range.start}&end=${range.end}`}
+          download
+          title={`Invoices issued in ${range.label.toLowerCase()}, one row per GST rate, for your accountant`}
+          className={buttonVariants({ variant: "outline" })}
+        >
+          Download GST register
+        </a>
       </div>
       {query.isPending ? <RowsSkeleton /> : null}
       {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}

@@ -1,0 +1,222 @@
+[
+ {
+  "id": "P001",
+  "name": "Celine",
+  "age": 37,
+  "segment": "Established studio, 7-15 people (60+ weddings a year)",
+  "income": 20775000,
+  "behaviour": "Price-first",
+  "behaviour_how": "Compares every tool on yearly price first; seasonal income makes ₹10,000 feel big.",
+  "objection": "My clients are fine with a WhatsApp group and a Drive link",
+  "habit": "your accountant files GST every quarter from your invoices"
+ },
+ {
+  "id": "P002",
+  "name": "Wes",
+  "age": 49,
+  "segment": "Solo or two-person studio (10-25 weddings a year)",
+  "income": 1180000,
+  "behaviour": "Already on Camtom or PixaConnect",
+  "behaviour_how": "Pays a few thousand rupees a year for selection and face search and is mostly happy with it.",
+  "objection": "Is it legal and safe to scan guests' faces?",
+  "habit": "you are in two or three photographer WhatsApp groups where people share tools"
+ },
+ {
+  "id": "P003",
+  "name": "Freya",
+  "age": 25,
+  "segment": "Small studio, 3-6 people plus freelancers (25-60 weddings a year)",
+  "income": 2187000,
+  "behaviour": "Early adopter",
+  "behaviour_how": "Tries new tools quickly, likes software that makes the studio look professional to clients.",
+  "objection": "My CA wants my GST invoices in Tally or Vyapar",
+  "habit": "families send you photo numbers on WhatsApp to pick the album"
+ },
+ {
+  "id": "P004",
+  "name": "Ethan",
+  "age": 32,
+  "segment": "Small studio, 3-6 people plus freelancers (25-60 weddings a year)",
+  "income": 2780000,
+  "behaviour": "WhatsApp and Sheets only",
+  "behaviour_how": "Runs everything on WhatsApp groups, a spreadsheet of dates and Drive links; has never paid for studio software.",
+  "objection": "My clients are fine with a WhatsApp group and a Drive link",
+  "habit": "your peak season is October to February and you barely sleep in December"
+ },
+ {
+  "id": "P005",
+  "name": "Tess",
+  "age": 39,
+  "segment": "Small studio, 3-6 people plus freelancers (25-60 weddings a year)",
+  "income": 3173000,
+  "behaviour": "Price-first",
+  "behaviour_how": "Compares every tool on yearly price first; seasonal income makes ₹10,000 feel big.",
+  "objection": "₹10,000 a year is a lot when my income comes in one season",
+  "habit": "you shoot 3-5 functions for most weddings: haldi, mehendi, sangeet, wedding, reception"
+ },
+ {
+  "id": "P006",
+  "name": "Ben",
+  "age": 50,
+  "segment": "Established studio, 7-15 people (60+ weddings a year)",
+  "income": 18664000,
+  "behaviour": "WhatsApp and Sheets only",
+  "behaviour_how": "Runs everything on WhatsApp groups, a spreadsheet of dates and Drive links; has never paid for studio software.",
+  "objection": "Switching tools in the middle of wedding season is too risky",
+  "habit": "your peak season is October to February and you barely sleep in December"
+ },
+ {
+  "id": "P007",
+  "name": "Nia",
+  "age": 40,
+  "segment": "Small studio, 3-6 people plus freelancers (25-60 weddings a year)",
+  "income": 1781000,
+  "behaviour": "WhatsApp and Sheets only",
+  "behaviour_how": "Runs everything on WhatsApp groups, a spreadsheet of dates and Drive links; has never paid for studio software.",
+  "objection": "Camtom gives selection, face search, quotations and GST bills for ₹3,499 a year",
+  "habit": "your accountant files GST every quarter from your invoices"
+ },
+ {
+  "id": "P008",
+  "name": "Nico",
+  "age": 48,
+  "segment": "Small studio, 3-6 people plus freelancers (25-60 weddings a year)",
+  "income": 3491000,
+  "behaviour": "Already on Camtom or PixaConnect",
+  "behaviour_how": "Pays a few thousand rupees a year for selection and face search and is mostly happy with it.",
+  "objection": "Switching tools in the middle of wedding season is too risky",
+  "habit": "families send you photo numbers on WhatsApp to pick the album"
+ },
+ {
+  "id": "P009",
+  "name": "Emil",
+  "age": 44,
+  "segment": "Solo or two-person studio (10-25 weddings a year)",
+  "income": 541000,
+  "behaviour": "Early adopter",
+  "behaviour_how": "Tries new tools quickly, likes software that makes the studio look professional to clients.",
+  "objection": "My team and freelancers won't learn another app",
+  "habit": "you hire freelance candid photographers and videographers per wedding"
+ },
+ {
+  "id": "P010",
+  "name": "Beatriz",
+  "age": 44,
+  "segment": "Established studio, 7-15 people (60+ weddings a year)",
+  "income": 10433000,
+  "behaviour": "Client-experience first",
+  "behaviour_how": "Worries most about how families and guests feel; has had clients complain about apps and links.",
+  "objection": "My clients are fine with a WhatsApp group and a Drive link",
+  "habit": "you shoot 3-5 functions for most weddings: haldi, mehendi, sangeet, wedding, reception"
+ },
+ {
+  "id": "P011",
+  "name": "Cole",
+  "age": 45,
+  "segment": "Solo or two-person studio (10-25 weddings a year)",
+  "income": 699000,
+  "behaviour": "Asks other photographers",
+  "behaviour_how": "Buys only what friends in photographer WhatsApp groups and associations already use.",
+  "objection": "Is it legal and safe to scan guests' faces?",
+  "habit": "you are in two or three photographer WhatsApp groups where people share tools"
+ },
+ {
+  "id": "P012",
+  "name": "Rosa",
+  "age": 43,
+  "segment": "Small studio, 3-6 people plus freelancers (25-60 weddings a year)",
+  "income": 3532000,
+  "behaviour": "Already on Camtom or PixaConnect",
+  "behaviour_how": "Pays a few thousand rupees a year for selection and face search and is mostly happy with it.",
+  "objection": "My CA wants my GST invoices in Tally or Vyapar",
+  "habit": "you are in two or three photographer WhatsApp groups where people share tools"
+ },
+ {
+  "id": "P013",
+  "name": "Ada",
+  "age": 33,
+  "segment": "Solo or two-person studio (10-25 weddings a year)",
+  "income": 1291000,
+  "behaviour": "Asks other photographers",
+  "behaviour_how": "Buys only what friends in photographer WhatsApp groups and associations already use.",
+  "objection": "My team and freelancers won't learn another app",
+  "habit": "your peak season is October to February and you barely sleep in December"
+ },
+ {
+  "id": "P014",
+  "name": "Ravi",
+  "age": 43,
+  "segment": "Solo or two-person studio (10-25 weddings a year)",
+  "income": 1288000,
+  "behaviour": "Asks other photographers",
+  "behaviour_how": "Buys only what friends in photographer WhatsApp groups and associations already use.",
+  "objection": "Is it legal and safe to scan guests' faces?",
+  "habit": "your peak season is October to February and you barely sleep in December"
+ },
+ {
+  "id": "P015",
+  "name": "Gabriel",
+  "age": 48,
+  "segment": "Small studio, 3-6 people plus freelancers (25-60 weddings a year)",
+  "income": 5097000,
+  "behaviour": "WhatsApp and Sheets only",
+  "behaviour_how": "Runs everything on WhatsApp groups, a spreadsheet of dates and Drive links; has never paid for studio software.",
+  "objection": "My team and freelancers won't learn another app",
+  "habit": "you are in two or three photographer WhatsApp groups where people share tools"
+ },
+ {
+  "id": "P016",
+  "name": "Dev",
+  "age": 43,
+  "segment": "Solo or two-person studio (10-25 weddings a year)",
+  "income": 1474000,
+  "behaviour": "Client-experience first",
+  "behaviour_how": "Worries most about how families and guests feel; has had clients complain about apps and links.",
+  "objection": "Is it legal and safe to scan guests' faces?",
+  "habit": "you shoot 3-5 functions for most weddings: haldi, mehendi, sangeet, wedding, reception"
+ },
+ {
+  "id": "P017",
+  "name": "Callum",
+  "age": 27,
+  "segment": "Solo or two-person studio (10-25 weddings a year)",
+  "income": 1024000,
+  "behaviour": "Price-first",
+  "behaviour_how": "Compares every tool on yearly price first; seasonal income makes ₹10,000 feel big.",
+  "objection": "₹10,000 a year is a lot when my income comes in one season",
+  "habit": "you shoot 3-5 functions for most weddings: haldi, mehendi, sangeet, wedding, reception"
+ },
+ {
+  "id": "P018",
+  "name": "Darius",
+  "age": 44,
+  "segment": "Small studio, 3-6 people plus freelancers (25-60 weddings a year)",
+  "income": 3921000,
+  "behaviour": "Client-experience first",
+  "behaviour_how": "Worries most about how families and guests feel; has had clients complain about apps and links.",
+  "objection": "Switching tools in the middle of wedding season is too risky",
+  "habit": "your peak season is October to February and you barely sleep in December"
+ },
+ {
+  "id": "P019",
+  "name": "Leah",
+  "age": 25,
+  "segment": "Established studio, 7-15 people (60+ weddings a year)",
+  "income": 13448000,
+  "behaviour": "Already on Camtom or PixaConnect",
+  "behaviour_how": "Pays a few thousand rupees a year for selection and face search and is mostly happy with it.",
+  "objection": "Will the Drive upload and WhatsApp reminders actually work on a wedding day?",
+  "habit": "your accountant files GST every quarter from your invoices"
+ },
+ {
+  "id": "P020",
+  "name": "Maya",
+  "age": 46,
+  "segment": "Solo or two-person studio (10-25 weddings a year)",
+  "income": 926000,
+  "behaviour": "WhatsApp and Sheets only",
+  "behaviour_how": "Runs everything on WhatsApp groups, a spreadsheet of dates and Drive links; has never paid for studio software.",
+  "objection": "My team and freelancers won't learn another app",
+  "habit": "families send you photo numbers on WhatsApp to pick the album"
+ }
+]

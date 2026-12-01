@@ -65,10 +65,20 @@ export function QuoteAccept({ token }: { token: string }) {
               <p className="text-ink-soft text-sm">{info.data.studio_name}</p>
               <h1 className="text-title font-semibold text-balance">{info.data.title}</h1>
               {info.data.version ? (
-                <p className="text-ink-soft text-sm">Version {info.data.version}</p>
+                <p className="text-ink-soft text-sm">
+                  {info.data.number ? `Quotation ${info.data.number}, version` : "Version"}{" "}
+                  {info.data.version}
+                </p>
               ) : null}
             </header>
 
+            {info.data.payment_summary && (
+              <section className="space-y-3 rounded-xl border p-4">
+                <h2 className="font-semibold">{info.data.payment_summary}</h2>
+                {info.data.bank_details && <p className="whitespace-pre-line">{info.data.bank_details}</p>}
+                {info.data.upi_link && <a className={buttonVariants()} href={info.data.upi_link}>Pay with UPI</a>}
+              </section>
+            )}
             {info.data.version || info.data.document_type !== "quotation" ? (
               <a
                 href={info.data.pdf_url}
@@ -76,7 +86,7 @@ export function QuoteAccept({ token }: { token: string }) {
                 rel="noopener noreferrer"
                 className={buttonVariants({ variant: "outline", className: "h-12 w-full text-base" })}
               >
-                <FileText className="size-5" aria-hidden /> Read the quotation
+                <FileText className="size-5" aria-hidden /> Read the {info.data.document_type}
               </a>
             ) : null}
 

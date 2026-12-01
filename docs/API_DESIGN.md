@@ -82,13 +82,14 @@ The full list is `backend/openapi.json`. Groups, all under `/api/v1`:
 | Group | Paths | Auth |
 | --- | --- | --- |
 | Billing | `/billing/*` (letterheads, invoices, payments, receipts, expenses, quotations, order PDF, lock and unlock) | Session + `finance.read` or `billing.manage`, plus the billing unlock |
-| Share | `/share/{token}` | Public signed token, rate limited |
-| Media | `/media/*` (folders, presigned uploads, Drive connect and import) | Session + `media.upload` or `media.manage` |
+| Share | `/share/{token}` and quotation `/info`, `/comments` and `/accept` under the token | Public signed token, rate limited |
+| Media | `/media/*` (folders, multipart upload tickets, resume, complete, abort, Drive connect and import) | Session + `media.upload` or `media.manage` |
 | Gallery (studio) | `/galleries/orders/{id}*` (settings, selectors, people, QR, Drive export) | Session + `media.manage` |
 | Gallery (client) | `/g/{code}*` (access, photos, picks, submit, downloads, ZIP, people, enquire) | Gallery cookie `g_<code>` from PIN or album ID + date |
 | Images | `/img/{token}` | Signed expiring token (ADR 0013) |
 | Guest | `/guest/{guest_code}*` (OTP, Google, consent, match, confirm, photos, WhatsApp, forget, enquire) | Guest cookie after WhatsApp OTP or Google |
-| CRM and growth | `/tasks`, `/leads`, `/portfolio`, `/referral`, `/analytics/orders/{id}`, `/exports/*.xlsx`, `/public/studios/{slug}*` | Session; public routes rate limited |
+| Studio QR | `/studio-qr`, `/studio-qr/qr.svg`, `/s/{code}?q=...` | Session for studio QR settings and artwork. Public event lookup is rate limited. |
+| CRM and growth | `/tasks`, `/leads`, `/analytics/orders/{id}`, `/exports/*.xlsx`, `/g/{code}/enquire`, `/guest/{guest_code}/enquire` | Session for staff routes. Public enquiry routes are rate limited. |
 | Notifications | `/notifications*` | Session |
 | Subscription | `/subscription*`, `/webhooks/razorpay` | Session + `studio.manage`; webhook verified by signature |
 | Admin | `/admin/*` | `users.is_superadmin` |

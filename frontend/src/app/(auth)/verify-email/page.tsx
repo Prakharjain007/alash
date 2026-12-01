@@ -13,7 +13,7 @@ import { sameSitePath } from "@/features/auth/use-after-sign-in";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
-import { guessCountry } from "@/lib/region";
+import { guessCountry, PENDING_STUDIO_KEY } from "@/lib/region";
 
 type Result = { ok: boolean; message: string };
 
@@ -50,7 +50,12 @@ function Verify() {
                 }),
               );
             } catch {
-              // Setup asks for the name again if this didn't go through.
+              // Setup asks for the name again if this didn't go through, pre-filled with this one.
+              try {
+                sessionStorage.setItem(PENDING_STUDIO_KEY, studio_name);
+              } catch {
+                // Storage blocked: the owner types it again.
+              }
             }
           setState({ ok: true, message: "Your account is ready." });
           router.replace(sameSitePath(next) ?? "/onboarding");

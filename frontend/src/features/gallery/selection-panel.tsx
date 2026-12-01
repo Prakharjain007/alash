@@ -14,6 +14,7 @@ import { ApiError, call } from "@/lib/api/errors";
 import { formatDate } from "@/lib/format";
 
 import { galleryKeys } from "./api";
+import { OriginalMatcher } from "./original-matcher";
 
 type Filter = "all" | "important" | "removed" | "disagree" | "comments";
 
@@ -126,6 +127,9 @@ export function MergedPicks({
       />
     );
 
+  const pickedNames = picks.data
+    .filter((photo) => photo.picks.some(({ mark }) => mark === "selected" || mark === "important"))
+    .map((photo) => photo.filename);
   async function exportToDrive() {
     setBusy(true);
     try {
@@ -168,7 +172,24 @@ export function MergedPicks({
             from Drive. Copy again after changes: Drive follows the latest picks.
           </p>
         </div>
+        {canExport && pickedNames.length > 0 && <OriginalMatcher names={pickedNames} />}
         <div className="flex flex-wrap gap-2">
+          {canExport && c.selected + c.important > 0 ? (
+            <Button
+              variant="outline"
+              onClick={async () => {
+                const names = pickedNames;
+                try {
+                  await navigator.clipboard.writeText(names.join("\n"));
+                  toast.success(`Copied filenames for ${names.length} photos`);
+                } catch {
+                  toast.error("Clipboard access failed. Download Selections (Excel) under Reports.");
+                }
+              }}
+            >
+              Copy picked filenames
+            </Button>
+          ) : null}
           {driveUrls.map((url, i) => (
             <a
               key={url}

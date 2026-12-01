@@ -1,0 +1,13 @@
+{
+  "id": "P013",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "I only pick up tools that the photographers in my WhatsApp groups already use, and nobody I know has mentioned Studio Slate. With 10-25 weddings a year, WhatsApp, Sheets and Drive links work well enough, and I'm not trying something new that no one has vouched for.",
+  "objection": "My freelancers and the families already work on WhatsApp. If one family gets stuck on the selection link in December, I'm the one fixing it at 2 a.m., and I don't know who you are.",
+  "would_change_my_mind": "Two or three studios I know from my group or association using it through a full season and telling me the family selection really went smoothly.",
+  "price_too_cheap": 1500,
+  "price_cheap": 4000,
+  "price_expensive": 9000,
+  "price_too_expensive": 15000
+}

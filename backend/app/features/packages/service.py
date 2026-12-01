@@ -9,7 +9,7 @@ from app.core.errors import ConflictError, NotFoundError
 from app.core.permissions import Capability
 from app.features.audit import service as audit
 from app.features.packages import schemas
-from app.features.packages.models import StudioPackage
+from app.features.packages.models import StudioPackage, StudioService
 from app.features.studios.dependencies import StudioContext
 
 
@@ -142,3 +142,86 @@ def add_starter_packages(db: AsyncSession, studio_id: uuid.UUID) -> None:
     """Adds the example packages in the caller's transaction (a brand-new studio only)."""
     for position, package in enumerate(STARTER_PACKAGES):
         db.add(StudioPackage(studio_id=studio_id, position=position, price_paise=0, **package))
+
+
+# --- the price list (services, deliverables and add-ons with cost and price) -----------------
+
+
+def service_out(ctx: StudioContext, s: StudioService) -> schemas.ServiceOut:
+    money = ctx.can(Capability.FINANCE_READ)
+    return schemas.ServiceOut.model_validate(
+        {
+            "id": s.id,
+            "name": s.name,
+            "kind": s.kind,
+            "cost_paise": s.cost_paise if money else None,
+            "price_paise": s.price_paise if money else None,
+            "unit": s.unit,
+        }
+    )
+
+
+async def list_services(db: AsyncSession, ctx: StudioContext) -> list[schemas.ServiceOut]:
+    if not (ctx.can(Capability.BOOKINGS_WRITE) or ctx.can(Capability.STUDIO_MANAGE)):
+        ctx.require(Capability.FINANCE_READ)
+    rows = await db.scalars(
+        select(StudioService)
+        .where(StudioService.studio_id == ctx.studio_id, StudioService.archived.is_(False))
+        .order_by(StudioService.kind, StudioService.name)
+    )
+    return [service_out(ctx, s) for s in rows]
+
+
+async def save_service(
+    db: AsyncSession, ctx: StudioContext, data: schemas.ServiceIn, service_id: uuid.UUID | None = None
+) -> schemas.ServiceOut:
+    ctx.require(Capability.STUDIO_MANAGE)
+    same = select(StudioService).where(
+        StudioService.studio_id == ctx.studio_id, func.lower(StudioService.name) == data.name.lower()
+    )
+    if service_id is not None:
+        same = same.where(StudioService.id != service_id)
+    clash = await db.scalar(same)
+    if clash is not None and not clash.archived:
+        raise ConflictError(f"{data.name} is already on your price list.", code="service_exists")
+    if service_id is None:
+        if clash is not None:  # bring an archived one back instead of a duplicate name
+            row = clash
+            row.archived = False
+        else:
+            row = StudioService(studio_id=ctx.studio_id)
+            db.add(row)
+    else:
+        found = await db.scalar(
+            select(StudioService).where(
+                StudioService.id == service_id, StudioService.studio_id == ctx.studio_id
+            )
+        )
+        if found is None:
+            raise NotFoundError("Not on your price list.")
+        row = found
+    for field, value in data.model_dump().items():
+        setattr(row, field, value)
+    await db.flush()
+    audit.record(
+        db,
+        "service.saved",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="studio_service",
+        entity_id=row.id,
+    )
+    await db.commit()
+    await db.refresh(row)
+    return service_out(ctx, row)
+
+
+async def archive_service(db: AsyncSession, ctx: StudioContext, service_id: uuid.UUID) -> None:
+    ctx.require(Capability.STUDIO_MANAGE)
+    found = await db.scalar(
+        select(StudioService).where(StudioService.id == service_id, StudioService.studio_id == ctx.studio_id)
+    )
+    if found is None:
+        raise NotFoundError("Not on your price list.")
+    found.archived = True
+    await db.commit()

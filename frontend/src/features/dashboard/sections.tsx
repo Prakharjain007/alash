@@ -178,6 +178,7 @@ export function NeedsAttention({
   showTasks,
   uncovered,
   stalled,
+  nextSteps,
 }: {
   tasks: S["TaskOut"][] | undefined;
   tasksError: unknown;
@@ -186,12 +187,36 @@ export function NeedsAttention({
   uncovered: S["CalendarEntry"][] | null;
   /** Selections with no new pick for a week; null hides the group (no gallery access). */
   stalled?: S["StalledSelection"][] | null;
+  /** The next thing to do per open booking; null hides the group (no studio-wide booking access). */
+  nextSteps?: S["NextStep"][] | null;
 }) {
   const shownTasks = (tasks ?? []).slice(0, SIDE_LIMIT);
   const shownUncovered = (uncovered ?? []).slice(0, 3);
   const loadingTasks = showTasks && !tasks && !tasksError;
   return (
     <Section id="attention" icon={BellRing} title="Needs attention">
+      {nextSteps && nextSteps.length > 0 ? (
+        <AttentionGroup title="Next steps" count={nextSteps.length} action={null}>
+          <ul className="divide-line divide-y" aria-label="Next steps">
+            {nextSteps.slice(0, SIDE_LIMIT).map((s) => (
+              <li key={s.order_id} className={cn(LIST_ROW, "hover:bg-paper")}>
+                <Link href={`/bookings/${s.order_id}?tab=${s.tab}`} className={ROW_LINK}>
+                  {s.label}
+                </Link>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                  {s.late ? <Badge variant="warning">Late</Badge> : null}
+                  <span className="text-ink-soft">{s.title}</span>
+                </div>
+              </li>
+            ))}
+            {nextSteps.length > SIDE_LIMIT ? (
+              <li className="text-ink-soft px-5 py-3 text-sm sm:px-6">
+                {nextSteps.length - SIDE_LIMIT} more bookings have a next step.
+              </li>
+            ) : null}
+          </ul>
+        </AttentionGroup>
+      ) : null}
       {showTasks ? (
         <AttentionGroup
           title="Open tasks"

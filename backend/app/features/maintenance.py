@@ -97,6 +97,40 @@ async def expire_galleries(now: datetime | None = None) -> int:
     return count
 
 
+async def expiry_warnings(now: datetime | None = None) -> int:
+    """Tells the studio 7 days and 1 day before a live gallery closes and its web copies go."""
+    from app.features.notifications.service import notify
+
+    now = now or datetime.now(UTC)
+    sent = 0
+    async with session_factory()() as db:
+        soon = await db.scalars(
+            select(Gallery).where(
+                Gallery.published.is_(True),
+                Gallery.expires_at > now,
+                Gallery.expires_at <= now + timedelta(days=7),
+            )
+        )
+        for gallery in soon:
+            days = 1 if gallery.expires_at <= now + timedelta(days=1) else 7
+            if gallery.expiry_warned is not None and gallery.expiry_warned <= days:
+                continue
+            when = "tomorrow" if days == 1 else "in a week"
+            notify(
+                db,
+                gallery.studio_id,
+                "gallery_expiring",
+                f"{gallery.title} closes {when}",
+                "Its web copies and guest faceprints will be deleted (originals stay in Drive). "
+                "Extend the date in Gallery settings to keep it open.",
+                f"/bookings/{gallery.order_id}?tab=gallery",
+            )
+            gallery.expiry_warned = days
+            sent += 1
+        await db.commit()
+    return sent
+
+
 async def prune_removed_copies() -> int:
     """After the couple submits, display copies of photos they marked Remove are deleted (cost)."""
     from app.features.media.models import Photo
@@ -159,6 +193,13 @@ async def abandoned_uploads(now: datetime | None = None) -> int:
     return len(rows)
 
 
+async def _gst_reminders() -> int:
+    from app.features.reports.gst_report import monthly_reminders
+
+    async with session_factory()() as db:
+        return await monthly_reminders(db)
+
+
 async def run_hourly() -> None:
     from app.features.crm.service import task_reminders
     from app.features.gallery.zips import delete_old_zips
@@ -166,9 +207,11 @@ async def run_hourly() -> None:
     results = {
         "selection_reminders": await selection_reminders(),
         "task_reminders": await task_reminders(),
+        "expiry_warnings": await expiry_warnings(),
         "expired_galleries": await expire_galleries(),
         "pruned_copies": await prune_removed_copies(),
         "old_zips": await delete_old_zips(),
         "abandoned_uploads": await abandoned_uploads(),
+        "gst_reminders": await _gst_reminders(),
     }
     log.info("hourly_maintenance", **results)

@@ -1,0 +1,13 @@
+{
+  "id": "P020",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I do 10 to 25 weddings a year and WhatsApp, my sheet and Drive links already work. Families send me photo numbers and I sort it, so I don't see why I'd pay every year to change that.",
+  "objection": "My freelancers won't learn another app, and the families already know WhatsApp. If half of them still send numbers on WhatsApp I'm doing the work twice.",
+  "would_change_my_mind": "Seeing the free trial wedding go through with a family that actually finishes the picks on their phones without me chasing them, and the picks landing in my Drive.",
+  "price_too_cheap": 999,
+  "price_cheap": 2500,
+  "price_expensive": 5000,
+  "price_too_expensive": 8000
+}

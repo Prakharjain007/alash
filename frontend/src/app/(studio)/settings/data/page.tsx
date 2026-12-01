@@ -10,6 +10,7 @@ import { Field } from "@/components/shared/form-layout";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useMe } from "@/features/auth/me-context";
+import { BusinessExport } from "@/features/studio/business-export";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
@@ -66,6 +67,10 @@ export default function DataPage() {
             <a className={cn(buttonVariants({ variant: "outline" }))} href="/api/v1/privacy/export" download>
               Download ZIP
             </a>
+          </Panel>
+          <Panel className="space-y-2">
+            <h3 className="text-subsection text-ink font-semibold">Business data for Excel</h3>
+            <BusinessExport />
           </Panel>
         </Section>
       ) : null}

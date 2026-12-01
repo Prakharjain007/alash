@@ -8,11 +8,15 @@ import { toast } from "sonner";
 import { ChoiceSelect } from "@/components/shared/choice-select";
 import { DatePicker } from "@/components/shared/date-picker";
 import { Field } from "@/components/shared/form-layout";
+import { SettingSwitch } from "@/components/shared/setting-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import type { S } from "@/features/studio-data";
@@ -22,8 +26,12 @@ import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/li
 import { cn } from "@/lib/utils";
 import { useRegion } from "@/lib/region";
 
-import { useKeepQuoteDraft, useProfiles, useSaveQuoteDraft } from "./api";
+import { useKeepQuoteDraft, useProfiles, useSaveQuoteDraft, useTermsLibrary } from "./api";
+import { quoteCost, useServices } from "@/features/packages/api";
+import { useCan } from "@/features/auth/me-context";
+import { pickedTerms, QuoteTerms } from "./quote-terms";
 import { amountToPercent, percentToAmount, quoteProblems, quoteTotals, type TaxMode } from "./quote-totals";
+import { layoutFrom, QuoteDesigner, QuotePreview, type QuoteLayout } from "./quote-layout";
 
 // --- the draft the studio edits (rupee strings; converted to paise when saved) -----------------
 
@@ -38,6 +46,9 @@ type Program = {
   venue: string;
   services: Counted[];
   note: string;
+  /** Per-function pricing: this function's price (rupees, as typed), or included in another's. */
+  price: string;
+  included: boolean;
 };
 type AddOn = { key: number; name: string; price: string; unit: string; quantity: number; included: boolean };
 type Line = { key: number; text: string };
@@ -48,6 +59,8 @@ type Draft = {
   groom: string;
   intro: string;
   programs: Program[];
+  /** One price for the event, or a price per function that adds up to the package price. */
+  pricing: "package" | "per_function";
   deliverables: Counted[];
   complimentary: Counted[];
   price: string;
@@ -60,8 +73,12 @@ type Draft = {
   addOns: AddOn[];
   notes: Line[];
   validUntil: string | null;
+  /** Terms picked from the studio's library, in print order; null prints the letterhead's terms. */
+  termIds: string[] | null;
   /** Kept as they were: the PDF prints the payment policy and terms from the business profile. */
   policy: Pick<S["QuoteContent"], "payment_terms" | "terms">;
+  /** How the PDF prints: section order, headings, style and what shows. */
+  layout: QuoteLayout;
 };
 
 /** Add-on names used by earlier drafts, so an old draft doesn't list the same add-on twice. */
@@ -116,7 +133,10 @@ function fromContent(c: S["QuoteContent"]): Draft {
       venue: p.venue ?? "",
       services: (p.services ?? []).map((s) => ({ key: key(), count: s.count ?? 1, name: s.name })),
       note: p.note ?? "",
+      price: p.price_paise ? paiseToRupeesInput(p.price_paise) : "",
+      included: Boolean(p.included),
     })),
+    pricing: c.pricing ?? "package",
     deliverables: (c.deliverables ?? []).map((d) => ({ key: key(), count: d.count ?? 1, name: d.name })),
     complimentary: (c.complimentary ?? []).map((d) => ({ key: key(), count: d.count ?? 1, name: d.name })),
     price: paiseToRupeesInput(c.package_price_paise ?? 0),
@@ -137,11 +157,28 @@ function fromContent(c: S["QuoteContent"]): Draft {
     ),
     notes: (c.notes ?? []).map((text) => ({ key: key(), text })),
     validUntil: c.valid_until ?? null,
+    termIds: c.terms_snippet_ids ?? null,
     policy: { payment_terms: c.payment_terms ?? [], terms: c.terms ?? null },
+    layout: layoutFrom(c.layout),
   };
 }
 
 const paise = (rupees: string) => rupeesToPaise(rupees) ?? 0;
+
+/** Per-function pricing: the package price is the sum of the functions' prices; the discount
+ * keeps whichever side the studio typed. Package pricing leaves the draft as it is. */
+export function withFunctionTotal(d: Draft): Draft {
+  if (d.pricing !== "per_function") return d;
+  const total = d.programs.reduce((sum, p) => sum + (p.included ? 0 : paise(p.price)), 0);
+  const price = paiseToRupeesInput(total);
+  return d.discountMode === "amount"
+    ? { ...d, price, discountPercent: String(amountToPercent(total, paise(d.discountAmount)) || "") }
+    : {
+        ...d,
+        price,
+        discountAmount: paiseToRupeesInput(percentToAmount(total, Number(d.discountPercent) || 0)),
+      };
+}
 const blankToNull = (v: string) => v.trim() || null;
 
 /** Saved form: rows without a name are left out, so a half-typed row never blocks the autosave. */
@@ -167,7 +204,10 @@ function toContent(d: Draft): S["QuoteContent"] {
           .filter((s) => s.name.trim())
           .map((s) => ({ count: s.count, name: s.name.trim() })),
         note: blankToNull(p.note),
+        price_paise: p.price.trim() ? paise(p.price) : null,
+        included: p.included,
       })),
+    pricing: d.pricing,
     deliverables: counted(d.deliverables),
     complimentary: counted(d.complimentary),
     package_price_paise: paise(d.price),
@@ -187,7 +227,9 @@ function toContent(d: Draft): S["QuoteContent"] {
       })),
     notes: d.notes.map((n) => n.text.trim()).filter(Boolean),
     ...d.policy,
+    terms_snippet_ids: d.termIds,
     valid_until: d.validUntil,
+    layout: { ...d.layout, closing_note: d.layout.closing_note?.trim() || null },
   };
 }
 
@@ -197,6 +239,10 @@ const counted = (rows: Counted[]) =>
 /** Problems that stop saving (as opposed to things only needed before sending). */
 function saveError(d: Draft): string | null {
   if (d.price.trim() && rupeesToPaise(d.price) === null) return "Enter the package price, e.g. 170000.";
+  const badFn =
+    d.pricing === "per_function" &&
+    d.programs.find((p) => !p.included && p.price.trim() && rupeesToPaise(p.price) === null);
+  if (badFn) return `Enter the price for ${badFn.name || "a function"}, e.g. 60000.`;
   if (d.discountMode === "amount" && d.discountAmount.trim() && rupeesToPaise(d.discountAmount) === null)
     return "Enter the discount as an amount.";
   const pct = Number(d.discountPercent);
@@ -471,12 +517,17 @@ export function QuoteMaker({
   const { mutateAsync: keepDraft, isPending: keeping } = useKeepQuoteDraft(quotation.id);
   const [naming, setNaming] = useState(false);
   const [versionName, setVersionName] = useState("");
+  // Content: what's quoted. Design: how the PDF looks, with the real PDF beside it.
+  const [view, setView] = useState<"content" | "design">("content");
+  const [livePreview, setLivePreview] = useState(true);
   const [draft, setDraft] = useState<Draft>(() => fromContent(quotation.content!));
   const lastSaved = useRef(JSON.stringify(toContent(draft)));
   const [state, setState] = useState<SaveState>({ kind: "saved", at: new Date(quotation.updated_at) });
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }));
   const setProgram = (pk: number, patch: Partial<Program>) =>
-    setDraft((d) => ({ ...d, programs: d.programs.map((p) => (p.key === pk ? { ...p, ...patch } : p)) }));
+    setDraft((d) =>
+      withFunctionTotal({ ...d, programs: d.programs.map((p) => (p.key === pk ? { ...p, ...patch } : p)) }),
+    );
 
   const blocked = saveError(draft);
   const flush = useCallback(async (): Promise<boolean> => {
@@ -540,14 +591,32 @@ export function QuoteMaker({
     programs: (content.programs ?? []).map((p) => ({ services: p.services ?? [] })),
     packagePaise: price,
   });
+  const can = useCan();
+  const priceList = useServices(open);
+  const listed = (kind: S["ServiceOut"]["kind"], base: readonly string[]) => [
+    ...new Set([...(priceList.data ?? []).filter((x) => x.kind === kind).map((x) => x.name), ...base]),
+  ];
+  const usualPrice = (name: string) =>
+    priceList.data?.find((x) => x.name.toLowerCase() === name.trim().toLowerCase())?.price_paise ?? null;
+  // What it costs the studio (from the price list): only people who see money, never printed.
+  const cost = can("finance.read") ? quoteCost(content, priceList.data) : null;
   const profiles = useProfiles();
   const defaultProfile = profiles.data?.find((x) => x.is_default) ?? profiles.data?.[0];
   const profile = profiles.data?.find((x) => x.id === draft.profileId) ?? defaultProfile;
+  const library = useTermsLibrary(open);
+  const noTerms =
+    draft.termIds === null
+      ? profiles.data && !profile?.quote_terms?.trim()
+      : library.data && pickedTerms(draft.termIds, library.data).length === 0;
   // Not required to send, but easy to miss: the PDF prints these only when they exist.
   const checks = [
     (content.deliverables ?? []).length === 0 ? "No deliverables listed yet" : null,
     profiles.data && !profile?.quote_payment_terms?.trim() ? "No payment policy on this letterhead" : null,
-    profiles.data && !profile?.quote_terms?.trim() ? "No terms and conditions on this letterhead" : null,
+    noTerms
+      ? draft.termIds === null
+        ? "No terms and conditions on this letterhead"
+        : "No terms and conditions picked"
+      : null,
   ].filter((x): x is string => Boolean(x));
 
   return (
@@ -560,7 +629,8 @@ export function QuoteMaker({
           <div className="min-w-0">
             <DialogTitle>Quotation maker</DialogTitle>
             <DialogDescription>
-              Version {quotation.current_version}, a draft for {quotation.client_name}. It saves by itself.
+              {quotation.number ? `${quotation.number}, version` : "Version"} {quotation.current_version}, a
+              draft for {quotation.client_name}. It saves by itself.
             </DialogDescription>
           </div>
           <div className="flex items-center gap-3">
@@ -621,8 +691,57 @@ export function QuoteMaker({
           </div>
         </DialogHeader>
 
-        <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_20rem]">
-          <div className="space-y-4 p-4 sm:p-6">
+        <div className="border-line flex items-center justify-between gap-3 border-b px-6 py-2">
+          <Tabs value={view} onValueChange={(v) => setView(v as "content" | "design")}>
+            <TabsList aria-label="Quotation maker view">
+              <TabsTrigger value="content">Content</TabsTrigger>
+              <TabsTrigger value="design">Design</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <div className="flex items-center gap-3">
+            <p className="text-ink-soft text-caption hidden md:block">
+              {view === "content"
+                ? "What you're quoting: programs, price, add-ons and terms."
+                : "How the PDF looks. The preview is the real PDF and updates as you type."}
+            </p>
+            {view === "content" ? (
+              <div className="flex items-center gap-2">
+                <Label htmlFor="qm-live" className="text-ink text-sm">
+                  Live preview
+                </Label>
+                <Switch id="qm-live" checked={livePreview} onCheckedChange={setLivePreview} />
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {view === "design" ? (
+          <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:overflow-hidden">
+            <div className="p-4 sm:p-6 lg:overflow-y-auto">
+              <QuoteDesigner layout={draft.layout} onChange={(v) => set("layout", v)} />
+            </div>
+            <div className="border-line bg-paper flex min-h-0 flex-col border-t p-4 sm:p-6 lg:border-t-0 lg:border-l">
+              <QuotePreview
+                quotationId={quotation.id}
+                content={content}
+                paused={blocked}
+                className="flex-1"
+              />
+            </div>
+          </div>
+        ) : null}
+
+        <div
+          className={cn(
+            "grid min-h-0 flex-1 overflow-y-auto",
+            livePreview
+              ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:overflow-hidden"
+              : "lg:grid-cols-[minmax(0,1fr)_20rem]",
+            view === "design" && "hidden",
+          )}
+        >
+          {/* With the live preview on, the form and the preview scroll on their own, so the PDF stays in view. */}
+          <div className={cn("space-y-4 p-4 sm:p-6", livePreview && "lg:overflow-y-auto")}>
             {blocked ? (
               <p
                 role="alert"
@@ -683,8 +802,20 @@ export function QuoteMaker({
 
             <Block
               title="Programs covered"
-              hint="Each function and what's included. There's one price for the whole event, set below."
+              hint={
+                draft.pricing === "per_function"
+                  ? "Each function, what's included and its price. The total adds up below."
+                  : "Each function and what's included. There's one price for the whole event, set below."
+              }
             >
+              <SettingSwitch
+                label="Price each function separately"
+                help="Give every function its own price, or mark later days Included. The quotation, invoice and message list them by date."
+                checked={draft.pricing === "per_function"}
+                onChange={(on) =>
+                  setDraft((d) => withFunctionTotal({ ...d, pricing: on ? "per_function" : "package" }))
+                }
+              />
               {draft.programs.map((p, pi) => (
                 <div
                   key={p.key}
@@ -824,7 +955,7 @@ export function QuoteMaker({
                                 services: p.services.map((x) => (x.key === s.key ? { ...x, name } : x)),
                               })
                             }
-                            options={QUOTE_SERVICES}
+                            options={listed("service", QUOTE_SERVICES)}
                             placeholder="Choose what's included"
                             otherLabel="Something else…"
                           />
@@ -853,6 +984,28 @@ export function QuoteMaker({
                       <Plus className="size-4" aria-hidden /> Add to {p.name || "this program"}
                     </Button>
                   </div>
+                  {draft.pricing === "per_function" ? (
+                    <div className="flex flex-wrap items-end gap-4">
+                      <Field label={`Price (${symbol})`} htmlFor={`qm-pp${p.key}`} className="w-44">
+                        <Input
+                          id={`qm-pp${p.key}`}
+                          inputMode="decimal"
+                          placeholder="e.g. 60000"
+                          value={p.included ? "" : p.price}
+                          disabled={p.included}
+                          aria-invalid={Boolean(p.price.trim()) && rupeesToPaise(p.price) === null}
+                          onChange={(e) => setProgram(p.key, { price: e.target.value })}
+                        />
+                      </Field>
+                      <label className="text-ink flex h-10 items-center gap-2 text-sm">
+                        <Checkbox
+                          checked={p.included}
+                          onCheckedChange={(v) => setProgram(p.key, { included: v === true })}
+                        />
+                        Included (no separate price)
+                      </label>
+                    </div>
+                  ) : null}
                   <Field label="Note" htmlFor={`qm-n${p.key}`} hint="Optional, e.g. Coverage till Vidaai.">
                     <Input
                       id={`qm-n${p.key}`}
@@ -878,6 +1031,8 @@ export function QuoteMaker({
                       venue: "",
                       services: [{ key: key(), count: 1, name: "" }],
                       note: "",
+                      price: "",
+                      included: false,
                     },
                   ])
                 }
@@ -894,6 +1049,7 @@ export function QuoteMaker({
                 itemLabel="Deliverable"
                 noun="deliverable"
                 addLabel="Add deliverable"
+                options={listed("deliverable", QUOTE_DELIVERABLES)}
               />
             </Block>
 
@@ -908,6 +1064,7 @@ export function QuoteMaker({
                 itemLabel="Complimentary item"
                 noun="complimentary item"
                 addLabel="Add complimentary item"
+                options={listed("deliverable", QUOTE_DELIVERABLES)}
               />
             </Block>
 
@@ -916,12 +1073,21 @@ export function QuoteMaker({
               hint="One price for the whole event. Type the discount as a percentage or in rupees; the other follows."
             >
               <div className="grid gap-4 sm:grid-cols-3">
-                <Field label={`Package price (${symbol})`} htmlFor="qm-price">
+                <Field
+                  label={
+                    draft.pricing === "per_function"
+                      ? `Functions total (${symbol})`
+                      : `Package price (${symbol})`
+                  }
+                  htmlFor="qm-price"
+                >
                   <Input
                     id="qm-price"
                     inputMode="decimal"
                     placeholder="e.g. 170000"
                     value={draft.price}
+                    readOnly={draft.pricing === "per_function"}
+                    title={draft.pricing === "per_function" ? "The sum of the functions' prices" : undefined}
                     onChange={(e) => {
                       const v = e.target.value;
                       setDraft((d) =>
@@ -1059,8 +1225,17 @@ export function QuoteMaker({
                             <ChoiceSelect
                               id={`qm-ao${a.key}`}
                               value={a.name}
-                              onChange={(next) => patch({ name: next, ...addOnDefaults(next, a) })}
-                              options={QUOTE_ADD_ONS.filter((o) => !taken.has(o))}
+                              onChange={(next) => {
+                                const usual = usualPrice(next);
+                                patch({
+                                  name: next,
+                                  ...addOnDefaults(next, a),
+                                  ...(usual !== null && !a.price.trim()
+                                    ? { price: paiseToRupeesInput(usual) }
+                                    : {}),
+                                });
+                              }}
+                              options={listed("add_on", QUOTE_ADD_ONS).filter((o) => !taken.has(o))}
                               placeholder="Choose an add-on"
                               otherLabel="Something else…"
                               otherPlaceholder="e.g. Haldi highlights reel"
@@ -1135,13 +1310,21 @@ export function QuoteMaker({
                 addLabel="Add note"
               />
               <p className="text-ink-soft text-sm">
-                The payment policy and terms and conditions print from your{" "}
+                The payment policy prints from your{" "}
                 <Link href="/settings/billing" className="text-ink hover:text-burgundy font-medium underline">
                   billing profile
                 </Link>
                 .
               </p>
-              <Field label="Valid until" htmlFor="qm-valid" hint="Optional.">
+              <Field
+                label="Valid until"
+                htmlFor="qm-valid"
+                hint={
+                  profile
+                    ? `Optional. New quotations start ${profile.quote_valid_days} days ahead.`
+                    : "Optional."
+                }
+              >
                 <DatePicker
                   id="qm-valid"
                   value={draft.validUntil}
@@ -1150,9 +1333,31 @@ export function QuoteMaker({
                 />
               </Field>
             </Block>
+
+            <Block title="Terms" hint="Printed in the PDF under Terms and conditions, in this order.">
+              <QuoteTerms
+                ids={draft.termIds}
+                library={library.data}
+                letterheadTerms={profile?.quote_terms}
+                onChange={(v) => set("termIds", v)}
+              />
+            </Block>
           </div>
 
-          <aside className="border-line bg-paper space-y-4 border-t p-4 sm:p-6 lg:sticky lg:top-0 lg:self-start lg:border-t-0 lg:border-l">
+          <aside
+            className={cn(
+              "border-line bg-paper space-y-4 border-t p-4 sm:p-6 lg:border-t-0 lg:border-l",
+              livePreview ? "lg:overflow-y-auto" : "lg:sticky lg:top-0 lg:self-start",
+            )}
+          >
+            {livePreview && view === "content" ? (
+              <QuotePreview
+                quotationId={quotation.id}
+                content={content}
+                paused={blocked}
+                className="h-[70dvh] lg:h-[calc(100%-1rem)] lg:min-h-[28rem]"
+              />
+            ) : null}
             <div>
               <p className="text-ink-soft text-sm">Total</p>
               <p className="font-display text-ink text-4xl leading-tight font-semibold tabular-nums">
@@ -1200,6 +1405,35 @@ export function QuoteMaker({
                 </div>
               ) : null}
             </dl>
+            {cost ? (
+              <div className="border-line bg-surface rounded-lg border p-3 text-sm">
+                <div className="flex justify-between gap-3">
+                  <span className="text-ink-soft">Your cost</span>
+                  <span className="tabular-nums">{formatPaise(cost.costPaise)}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-ink-soft">Your margin</span>
+                  <span
+                    className={cn(
+                      "font-medium tabular-nums",
+                      totals.totalPaise - totals.gstPaise - cost.costPaise < 0 ? "text-danger" : "text-ink",
+                    )}
+                  >
+                    {formatPaise(totals.totalPaise - totals.gstPaise - cost.costPaise)}
+                    {totals.totalPaise - totals.gstPaise > 0
+                      ? ` (${Math.round(((totals.totalPaise - totals.gstPaise - cost.costPaise) * 100) / (totals.totalPaise - totals.gstPaise))}%)`
+                      : ""}
+                  </span>
+                </div>
+                <p className="text-ink-muted text-caption mt-1">
+                  From {cost.matched} {cost.matched === 1 ? "item" : "items"} on your{" "}
+                  <Link href="/settings/services" className="text-ink underline">
+                    price list
+                  </Link>
+                  , before {taxWord}. Only you see this; it never prints.
+                </p>
+              </div>
+            ) : null}
             {optionalAddOns.length > 0 ? (
               <div className="border-line border-t pt-4">
                 <p className="text-ink text-sm font-medium">Optional add-ons</p>

@@ -8,6 +8,9 @@ class Role(StrEnum):
     MANAGER = "manager"
     PHOTOGRAPHER = "photographer"
     EDITOR = "editor"
+    SALES = "sales"  # front desk: enquiries, clients, bookings and quotations
+    ACCOUNTANT = "accountant"  # money: invoices, payments, expenses, reports
+    VIEWER = "viewer"  # sees bookings, clients and money, changes nothing (e.g. a partner)
 
 
 class Capability(StrEnum):
@@ -35,15 +38,47 @@ ROLE_CAPABILITIES: dict[Role, frozenset[Capability]] = {
     Role.MANAGER: frozenset(Capability),
     Role.PHOTOGRAPHER: _STAFF_ASSIGNED_ONLY,
     Role.EDITOR: _STAFF_ASSIGNED_ONLY,
+    Role.SALES: frozenset(
+        {
+            Capability.CLIENTS_READ,
+            Capability.CLIENTS_WRITE,
+            Capability.CREW_READ,
+            Capability.BOOKINGS_READ_ALL,
+            Capability.BOOKINGS_WRITE,
+            Capability.FINANCE_READ,
+            Capability.BILLING_MANAGE,
+        }
+    ),
+    Role.ACCOUNTANT: frozenset(
+        {
+            Capability.CLIENTS_READ,
+            Capability.CREW_READ,
+            Capability.BOOKINGS_READ_ALL,
+            Capability.FINANCE_READ,
+            Capability.BILLING_MANAGE,
+        }
+    ),
+    Role.VIEWER: frozenset(
+        {Capability.CLIENTS_READ, Capability.CREW_READ, Capability.BOOKINGS_READ_ALL, Capability.FINANCE_READ}
+    ),
 }
 
 # Roles a member with TEAM_MANAGE may grant. Ownership transfer is a 1.1 feature.
-ASSIGNABLE_ROLES = frozenset({Role.MANAGER, Role.PHOTOGRAPHER, Role.EDITOR})
+ASSIGNABLE_ROLES = frozenset(
+    {Role.MANAGER, Role.PHOTOGRAPHER, Role.EDITOR, Role.SALES, Role.ACCOUNTANT, Role.VIEWER}
+)
 
 
-def has_capability(role: Role, capability: Capability) -> bool:
-    return capability in ROLE_CAPABILITIES[role]
+def capability_set(role: Role, custom: list[str] | None = None) -> frozenset[Capability]:
+    """What a member may do: their own access list when the studio set one, else their role's."""
+    if role == Role.OWNER or custom is None:
+        return ROLE_CAPABILITIES[role]
+    return frozenset(Capability(c) for c in custom if c in Capability._value2member_map_)
 
 
-def capabilities_for(role: Role) -> list[str]:
-    return sorted(c.value for c in ROLE_CAPABILITIES[role])
+def has_capability(role: Role, capability: Capability, custom: list[str] | None = None) -> bool:
+    return capability in capability_set(role, custom)
+
+
+def capabilities_for(role: Role, custom: list[str] | None = None) -> list[str]:
+    return sorted(c.value for c in capability_set(role, custom))

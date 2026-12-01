@@ -9,7 +9,7 @@ from fastapi.responses import RedirectResponse
 
 from app.core import rate_limit
 from app.core.config import get_settings
-from app.core.errors import PayloadTooLargeError
+from app.core.errors import PayloadTooLargeError, UnprocessableError
 from app.features.auth.dependencies import DbSession
 from app.features.faces import guests, schemas, service
 from app.features.faces.models import Guest
@@ -29,10 +29,11 @@ studio_router = APIRouter(prefix="/galleries", tags=["galleries"])
 SELFIE_MAX_BYTES = 6 * 1024 * 1024
 
 
-async def _signed_in(db: DbSession, request: Request, guest_code: str) -> tuple[Gallery, Studio, Guest]:
+async def _guest(db: DbSession, request: Request, guest_code: str) -> tuple[Gallery, Studio, Guest]:
+    """The guest on this browser, signed in or not."""
     gallery, studio = await guests.get_event(db, guest_code)
     cookie = request.cookies.get(public.guest_cookie_name(gallery.code), "")
-    guest = guests.require_signed_in(await guests.guest_from_cookie(db, gallery, cookie))
+    guest = guests.require_guest(await guests.guest_from_cookie(db, gallery, cookie))
     return gallery, studio, guest
 
 
@@ -60,9 +61,13 @@ async def request_code(guest_code: str, body: schemas.OtpIn, db: DbSession) -> R
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(rate_limit.limit_by_ip("guest-verify", limit=30, window_seconds=900))],
 )
-async def verify_code(guest_code: str, body: schemas.VerifyIn, response: Response, db: DbSession) -> Response:
+async def verify_code(
+    guest_code: str, body: schemas.VerifyIn, request: Request, response: Response, db: DbSession
+) -> Response:
     gallery, _ = await guests.get_event(db, guest_code)
-    guest = await guests.verify_code(db, gallery, body)
+    cookie = request.cookies.get(public.guest_cookie_name(gallery.code), "")
+    current = await guests.guest_from_cookie(db, gallery, cookie)
+    guest = await guests.verify_code(db, gallery, body, current)
     public.grant(
         response, gallery, {"k": "guest", "u": str(guest.id)}, cookie=public.guest_cookie_name(gallery.code)
     )
@@ -77,10 +82,10 @@ async def google_start(guest_code: str, db: DbSession) -> RedirectResponse:
 
 @router.get("/google/callback", status_code=status.HTTP_302_FOUND, response_class=RedirectResponse)
 async def google_callback(
-    db: DbSession, code: str | None = None, state: str | None = None
+    request: Request, db: DbSession, code: str | None = None, state: str | None = None
 ) -> RedirectResponse:
     frontend = get_settings().frontend_url
-    result = await guests.google_sign_in(db, code or "", state or "")
+    result = await guests.google_sign_in(db, code or "", state or "", dict(request.cookies))
     if result is None:
         return RedirectResponse(f"{frontend}/", status_code=302)
     guest_code, gallery, guest = result
@@ -91,10 +96,44 @@ async def google_callback(
     return response
 
 
-@router.post("/{guest_code}/consent", status_code=status.HTTP_204_NO_CONTENT)
-async def consent(guest_code: str, body: schemas.ConsentIn, request: Request, db: DbSession) -> Response:
-    _, _, guest = await _signed_in(db, request, guest_code)
-    await guests.give_consent(db, guest, body.accept)
+@router.post(
+    "/{guest_code}/consent",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit.limit_by_ip("guest-start", limit=60, window_seconds=3600))],
+)
+async def consent(
+    guest_code: str, body: schemas.ConsentIn, request: Request, response: Response, db: DbSession
+) -> Response:
+    """The first step: agreeing starts the guest on this browser, with no sign-in."""
+    gallery, _ = await guests.get_event(db, guest_code)
+    cookie = request.cookies.get(public.guest_cookie_name(gallery.code), "")
+    guest = await guests.guest_from_cookie(db, gallery, cookie)
+    if not body.accept:
+        raise UnprocessableError(
+            "You need to agree before we can look for your photos.", code="consent_required"
+        )
+    if guest is None:
+        guest = await guests.start_guest(db, gallery)
+        public.grant(
+            response,
+            gallery,
+            {"k": "guest", "u": str(guest.id)},
+            cookie=public.guest_cookie_name(gallery.code),
+        )
+    await guests.give_consent(db, guest, True)
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
+
+
+@router.post(
+    "/{guest_code}/details",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit.limit_by_ip("guest-details", limit=60, window_seconds=3600))],
+)
+async def details(guest_code: str, body: schemas.GuestDetailsIn, request: Request, db: DbSession) -> Response:
+    """The details form the studio may ask for after consent, before the search."""
+    gallery, _, guest = await _guest(db, request, guest_code)
+    await guests.save_details(db, gallery, guest, body)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -107,7 +146,7 @@ async def match(
     liveness: Annotated[str, Form()],
     selfie_turn: Annotated[UploadFile | None, File()] = None,
 ) -> schemas.MatchOut:
-    gallery, _, guest = await _signed_in(db, request, guest_code)
+    gallery, _, guest = await _guest(db, request, guest_code)
     selfies: list[bytes] = []
     for upload in (selfie_front, selfie_turn):
         if upload is None:
@@ -124,20 +163,27 @@ async def match(
 
 @router.post("/{guest_code}/confirm", status_code=status.HTTP_204_NO_CONTENT)
 async def confirm(guest_code: str, body: schemas.ConfirmIn, request: Request, db: DbSession) -> Response:
-    gallery, _, guest = await _signed_in(db, request, guest_code)
+    gallery, _, guest = await _guest(db, request, guest_code)
     await service.confirm(db, guest, gallery.order_id, body.confirmed[:200], body.rejected[:200])
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.post("/{guest_code}/find-more", response_model=schemas.FindMoreOut)
+async def find_more(guest_code: str, request: Request, db: DbSession) -> schemas.FindMoreOut:
+    """'Find more of my photos': the guest's own photos search the event again; new finds are 'Maybe you'."""
+    gallery, _, guest = await _guest(db, request, guest_code)
+    return await guests.find_more(db, gallery, guest)
+
+
 @router.get("/{guest_code}/photos", response_model=schemas.GuestPhotos)
 async def photos(guest_code: str, request: Request, db: DbSession) -> schemas.GuestPhotos:
-    gallery, studio, guest = await _signed_in(db, request, guest_code)
+    gallery, studio, guest = await _guest(db, request, guest_code)
     return await guests.guest_photos(db, gallery, studio, guest)
 
 
 @router.post("/{guest_code}/whatsapp", status_code=status.HTTP_202_ACCEPTED)
 async def whatsapp_delivery(guest_code: str, request: Request, db: DbSession) -> Response:
-    gallery, studio, guest = await _signed_in(db, request, guest_code)
+    gallery, studio, guest = await _guest(db, request, guest_code)
     await guests.send_to_whatsapp(db, gallery, studio, guest, guest_code)
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
@@ -145,7 +191,7 @@ async def whatsapp_delivery(guest_code: str, request: Request, db: DbSession) ->
 @router.post("/{guest_code}/forget", status_code=status.HTTP_204_NO_CONTENT)
 async def forget_me(guest_code: str, request: Request, response: Response, db: DbSession) -> Response:
     """Deletes this guest's account and matches (DPDP: right to erasure)."""
-    gallery, _, guest = await _signed_in(db, request, guest_code)
+    gallery, _, guest = await _guest(db, request, guest_code)
     await guests.forget(db, guest)
     response.delete_cookie(public.guest_cookie_name(gallery.code), path="/")
     response.status_code = status.HTTP_204_NO_CONTENT
@@ -158,6 +204,14 @@ async def forget_me(guest_code: str, request: Request, response: Response, db: D
 @studio_router.get("/orders/{order_id}/people", response_model=list[schemas.PersonOut])
 async def people(order_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> list[schemas.PersonOut]:
     return await guests.list_people(db, studio, order_id)
+
+
+@studio_router.get("/orders/{order_id}/guests", response_model=list[schemas.GuestContact])
+async def guest_contacts(
+    order_id: uuid.UUID, studio: CurrentStudio, db: DbSession
+) -> list[schemas.GuestContact]:
+    """Guests who left their details, with their own 'may contact me' tick."""
+    return await guests.guest_contacts(db, studio, order_id)
 
 
 @studio_router.post("/orders/{order_id}/people/refresh", response_model=list[schemas.PersonOut])

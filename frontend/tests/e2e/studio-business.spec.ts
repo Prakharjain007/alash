@@ -24,7 +24,7 @@ test("owner manages tasks, enquiries and sees their plan", async ({ page, browse
   await expect(page.getByRole("dialog").getByLabel("Name")).toHaveValue("");
   await page.keyboard.press("Escape");
 
-  await page.getByRole("link", { name: "Sana Khan" }).click();
+  await page.getByRole("link", { name: "Sana Khan", exact: true }).click();
   const tasks = page.locator('section[aria-labelledby="c-tasks"]');
   await tasks.getByRole("button", { name: "Add task" }).click();
   const dialog = page.getByRole("dialog");

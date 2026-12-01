@@ -33,8 +33,12 @@ component only when two or more features need it, and list it here.
 | `Pager` (`features/billing/parts.tsx`) | Page navigation for long lists |
 | `MoneyByMonthChart`, `SeasonChart` (`charts.tsx`) | shadcn/ReUI Chart (recharts). Load with `next/dynamic` so recharts only ships where a chart is shown. Oxblood main series, champagne comparison, burgundy line. Always pair with a text summary |
 | `BillingRangeFilter` + `useBillingRange` (`features/billing/date-range.tsx`) | One period for the whole billing area, kept in the URL; presets plus custom from/to |
-| `BookingLinks` (`features/gallery/booking-links.tsx`) | Strip between the booking's figures and tabs: couple's selection link, view-only link, guest link + event code, QR poster |
-| `FlowStep` (`flow-step.tsx`) | One step of a real sequence that opens in place (accordion item): number (tick when done, oxblood when it's the next step), title, one-line summary of where it stands, chevron. Several may be open. Use only when the content is a sequence the studio works through; the booking's Gallery tab uses four |
+| `BookingLinks` (`features/gallery/booking-links.tsx`) | Strip between the booking's figures and tabs: couple's selection link, view-only link, guest link + event code, QR poster. Each link's Message opens `ShareLinkDialog` (what the link allows + an editable WhatsApp message) |
+| `PhoneActions` (`phone-actions.tsx`) | A phone number with one-tap Call and WhatsApp icon buttons; `name` makes the labels unique in lists. Use wherever a client, contact or crew mobile shows |
+| `ShareConfirmationDialog` (`features/bookings/share-confirmation-dialog.tsx`) | After a booking is saved (`?share=1`) or from Share booking: ready, editable WhatsApp messages for the family and each crew member. Opens WhatsApp on the studio's phone; nothing is sent by us |
+| `QuoteLayoutEditor` (`features/billing/quote-layout.tsx`) | The quotation maker's How it prints block: style, program columns, line prices, discount, section order/headings/visibility, closing note |
+| `FlowStep` (`flow-step.tsx`) | One step of a real sequence that opens in place (accordion item): number (tick when done, oxblood when it's the next step), title, one-line summary of where it stands, chevron. Several may be open. Use only when the content is a sequence the studio works through; the booking's Gallery tab uses three (Sharing, Album selection, Picks and download) |
+| `Accordion` (`ui/accordion.tsx`) | Groups of settings in one card that open in place, one at a time; each trigger shows the group's title and a one-line summary of how it is set. Used in the Gallery settings sheet and Settings, Gallery defaults. Never inside a `FlowStep` or another accordion |
 | `StudioLinks` + `SocialIcon` (`studio-links.tsx`, `social-icon.tsx`) | The studio's WhatsApp, Instagram, Facebook, YouTube, website and custom links as pills with their logos (Simple Icons, `currentColor`) on client and guest pages |
 | Row separation | Built in: table header tint, alternate-row shading (`TableRow`, lists directly inside a `Panel`) and darker dividers |
 
@@ -47,17 +51,21 @@ component only when two or more features need it, and list it here.
 | `FormActions` | Cancel then primary, right-aligned, below the cards |
 | `PhoneInput` (`phone-input.tsx`) + `mobile` / `optionalMobile` (`lib/phone.ts`) | Every mobile field: fixed +91, digits only, exactly 10 starting 6-9. Defaults from stored E.164 via `toLocalMobile` |
 | Required marker | `Field required` / `Label required` add a CSS asterisk (not part of the label text, so tests and screen-reader names stay exact) |
+| `PeoplePicker` (`features/bookings/parts.tsx`) | Crew/team toggle chips; `busy` marks people already on another booking that day (warning tint + icon + a Busy line) before anyone picks them |
 | `DatePicker` (`date-picker.tsx`) | Every date field. Type ("12/12/2026", "2026-12-12", "12 Dec 2026") or pick from the calendar; value is an ISO date. Use through RHF `<Controller>`. Public phone pages keep the native date input |
 | `Calendar`, `Popover` (`ui/`) | From the shadcn/ReUI registry (react-day-picker). Use for any inline calendar |
 | Dropdowns | `NativeSelect` (styled with a chevron; native picker on phones) for choices; `DropdownMenu` for actions |
 | Primitives | `Input`, `Textarea`, `Checkbox`, `Select` (`ui/`). React Hook Form + Zod where validated |
+| `SettingSwitch` (`setting-row.tsx`) + `Switch` (`ui/switch.tsx`) | A setting that saves the moment it changes: name, one line of help, switch on the right (oxblood when on). Clicking the name flips it; the switch's accessible name is the setting's name. Use checkboxes for choices inside a form that has a Save button |
+| `MarksChoice` (`features/gallery/marks-choice.tsx`) | Which choice buttons the family gets, as four radio cards that show the buttons themselves |
+| `WatermarkDesigner` / `WatermarkLook` (`features/gallery/watermark-designer.tsx`) | Large dialog: text or logo, size, strength and margin sliders, 9-position grid, landscape/portrait preview, try on a local photo (never uploaded). `WatermarkLook` is its one-line summary + button inside a Protection group |
 
 ## Overlays and feedback
 
 | Component | Use |
 |---|---|
 | `Dialog` | ≤ 6 fields or a focused task. Title (Cormorant), one-line description, fields, footer Cancel + primary |
-| `Sheet` | Side panels (notifications, phone nav) |
+| `Sheet` | Side panels (notifications, phone nav, a gallery's settings). A settings sheet holds an `Accordion` of groups and saves as you go; full width on phones |
 | `AlertDialog` | Confirm destructive or irreversible actions; name the thing being changed |
 | `DropdownMenu` | Menus; `shadow-overlay` |
 | `EmptyState`, `ErrorState`, `RowsSkeleton`, `FieldError` (`states.tsx`) | Every list/section has loading, empty and error states. Empty states say what to do next |
@@ -68,6 +76,17 @@ component only when two or more features need it, and list it here.
 `variant`: `default` (oxblood, one per view) · `outline` · `secondary` (parchment) · `ghost` · `destructive` · `link`.
 `size`: `default` 40px · `sm` 36px · `lg` 44px · `icon` 40px · `icon-sm` 32px. For links styled as buttons use
 `buttonVariants({...})` (already merged with tailwind-merge).
+
+## Added 2026-12-01 (Wedza gap list)
+
+| Component | Use |
+|---|---|
+| `AiFillButton` (`components/shared/ai-fill.tsx`) | Ghost "Fill with AI" beside a dialog title; reads a screenshot or text into a draft that fills the form. Says the input is read by Claude (Anthropic) and not kept |
+| `InvoiceDesigner` (`features/billing/invoice-design.tsx`) | Invoice look with a live PDF preview (blob URL, like the quotation preview) |
+| `DeliveryPanel`, `EditorsPanel` (`features/bookings/`) | Booking Gallery tab: dispatch dates + courier label; who may edit this booking |
+| `FilmsPanel` (`features/gallery/films-panel.tsx`) | Upload films with progress (XHR) and remove them |
+| `WhatsAppNumber` (`features/studio/whatsapp-number.tsx`) | Connect the studio's WhatsApp Business number; lists the templates to create |
+| `EnquiryForm`, `StudioPublicPage`, `EmbeddedEnquiry` (`features/profile/public-page.tsx`) | The public studio page and its framable form; consent checkbox required |
 
 ## Not provided (on purpose)
 

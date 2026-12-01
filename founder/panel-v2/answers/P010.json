@@ -1,0 +1,13 @@
+{
+  "id": "P010",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "The price is nothing for a studio my size, but my families already know the WhatsApp group and Drive link, and I've been burned before when I pushed a new app or link on them and the aunties called me instead. I might let one smaller family try the free wedding, but I won't pay until I've watched a real family finish selection without calling me.",
+  "objection": "What happens when a 60-year-old mother of the bride can't open the link or gets confused picking photos on her phone, and the complaint lands on my studio's name, not yours?",
+  "would_change_my_mind": "Seeing one of my own families finish album selection on their phones in the free trial with no help from my team, and hearing them say it was easier than the WhatsApp group.",
+  "price_too_cheap": 2000,
+  "price_cheap": 6000,
+  "price_expensive": 20000,
+  "price_too_expensive": 40000
+}

@@ -203,3 +203,56 @@ async def test_admin_and_privacy(make_client: ClientFactory) -> None:
         await owner.post("/api/v1/privacy/delete-studio", json={"confirm_name": "Lens & Light Studio"})
     ).status_code == 204
     assert (await owner.get("/api/v1/studios/current")).status_code == 403
+
+
+async def test_task_priority_and_several_assignees(make_client: ClientFactory) -> None:
+    from app.features.crm.service import task_reminders
+    from app.integrations import messaging
+    from tests.helpers import add_member
+
+    owner = await owner_with_studio(make_client)
+    _, pooja = await add_member(owner, make_client, "pooja@example.com", "manager", "Pooja Manager")
+    _, ravi = await add_member(owner, make_client, "ravi@example.com", "editor", "Ravi Editor")
+    plain = (await owner.post("/api/v1/tasks", json={"title": "Plain"})).json()
+    assert plain["priority"] == "normal" and plain["assignees"] == []
+    created = await owner.post(
+        "/api/v1/tasks",
+        json={
+            "title": "Send album draft",
+            "priority": "urgent",
+            "due_at": "2026-01-01T10:00:00Z",
+            "assignee_membership_ids": [pooja, ravi, pooja],  # repeats are ignored
+        },
+    )
+    assert created.status_code == 201, created.text
+    task = created.json()
+    assert task["priority"] == "urgent"
+    assert [a["name"] for a in task["assignees"]] == ["Pooja Manager", "Ravi Editor"]
+    bad = await owner.post("/api/v1/tasks", json={"title": "x", "priority": "someday"})
+    assert bad.status_code == 422
+
+    # Someone else's team member can't be assigned.
+    other = await owner_with_studio(make_client, "other@example.com", "Other Studio")
+    _, outsider = await add_member(other, make_client, "out@example.com", "manager", "Outsider")
+    foreign = await owner.put(
+        f"/api/v1/tasks/{task['id']}",
+        json={"title": task["title"], "assignee_membership_ids": [outsider]},
+    )
+    assert foreign.status_code == 422 and foreign.json()["error"]["code"] == "invalid_staff"
+
+    # Each assignee gets the reminder; the bell names who it is for.
+    messaging.OUTBOX.clear()
+    assert await task_reminders() == 1
+    emailed = {m.to for m in messaging.OUTBOX if m.channel == "email"}
+    assert {"pooja@example.com", "ravi@example.com"} <= emailed
+    bell = (await owner.get("/api/v1/notifications")).json()
+    items = bell["items"] if isinstance(bell, dict) else bell
+    assert any(n.get("body") == "For Pooja Manager, Ravi Editor" for n in items)
+
+    edited = await owner.put(
+        f"/api/v1/tasks/{task['id']}",
+        json={"title": task["title"], "priority": "low", "assignee_membership_ids": [ravi]},
+    )
+    assert [a["membership_id"] for a in edited.json()["assignees"]] == [ravi]
+    listed = (await owner.get("/api/v1/tasks")).json()
+    assert {t["title"]: t["priority"] for t in listed} == {"Plain": "normal", "Send album draft": "low"}

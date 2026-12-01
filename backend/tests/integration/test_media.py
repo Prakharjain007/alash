@@ -667,3 +667,131 @@ async def test_staff_uploads_lock_once_the_couple_submits(make_client: ClientFac
         json={"name": couple_sel["name"], "phone": couple_sel["phone"]},
     )
     assert (await upload(photographer, folder["id"], jpeg(color="green"), "IMG_3.jpg"))["status"] == "ready"
+
+
+FULL = httpx.Response(
+    403, json={"error": {"errors": [{"reason": "storageQuotaExceeded"}], "code": 403, "message": "full"}}
+)
+
+
+async def _two_drives(owner: Api, *, spillover: bool = True) -> tuple[dict, dict, object, object]:  # type: ignore[type-arg]
+    booking = (
+        await owner.post("/api/v1/bookings", json=booking_payload(await create_client_record(owner)))
+    ).json()
+    folder = (await owner.get(f"/api/v1/media/orders/{booking['id']}/folders")).json()[0]
+    studio_id = (await owner.get("/api/v1/studios/current")).json()["id"]
+    async with session_factory()() as db:
+        first = DriveConnection(
+            studio_id=studio_id,
+            google_email="a@x.com",
+            is_default=True,
+            refresh_token_encrypted=crypto.encrypt("r1"),
+        )
+        second = DriveConnection(
+            studio_id=studio_id, google_email="b@x.com", refresh_token_encrypted=crypto.encrypt("r2")
+        )
+        db.add_all([first, second])
+        await db.commit()
+        ids = (first.id, second.id)
+    if not spillover:
+        assert (await owner.put("/api/v1/media/drive/settings", json={"spillover": False})).status_code == 204
+    return booking, folder, ids[0], ids[1]
+
+
+def _google(
+    mock: respx.MockRouter, uploads: list[httpx.Response], quota: tuple[str, str] = ("1000", "10")
+) -> None:
+    made = iter(range(1, 1000))
+    mock.post("https://oauth2.googleapis.com/token").mock(
+        return_value=httpx.Response(200, json={"access_token": "a"})
+    )
+    mock.post("https://www.googleapis.com/drive/v3/files").mock(
+        side_effect=lambda req: httpx.Response(200, json={"id": f"f{next(made)}"})
+    )
+    mock.get(re.compile(r"https://www.googleapis.com/drive/v3/files/.*")).mock(
+        return_value=httpx.Response(200, json={"id": "x", "trashed": False})
+    )
+    mock.get("https://www.googleapis.com/drive/v3/about").mock(
+        return_value=httpx.Response(200, json={"storageQuota": {"limit": quota[0], "usage": quota[1]}})
+    )
+    mock.post(re.compile(r"https://www.googleapis.com/upload/drive/v3/files.*")).mock(
+        return_value=httpx.Response(200, headers={"Location": "https://upload.example/session"})
+    )
+    mock.put("https://upload.example/session").mock(side_effect=uploads)
+
+
+async def test_full_drive_hands_the_booking_to_the_next_drive(make_client: ClientFactory) -> None:
+    from pydantic import SecretStr
+
+    from app.core.config import get_settings
+    from app.features.bookings.models import Order
+    from app.features.media.drive import forward_to_drive
+    from app.features.media.models import Folder
+
+    owner = await owner_with_studio(make_client)
+    booking, folder, first_id, second_id = await _two_drives(owner)
+    photo = await upload(owner, folder["id"], jpeg())
+    settings = get_settings()
+    settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
+    try:
+        with respx.mock(assert_all_called=False) as mock:
+            _google(mock, [FULL, httpx.Response(200, json={"id": "file-2"})])
+            await forward_to_drive(photo["id"])
+            space = (await owner.get(f"/api/v1/media/folders/{folder['id']}/drive-space")).json()
+    finally:
+        settings.google_client_id, settings.google_client_secret = "", None
+
+    async with session_factory()() as db:
+        stored = await db.scalar(select(Photo).where(Photo.id == photo["id"]))
+        assert (
+            stored is not None and stored.drive_status == "done" and stored.drive_connection_id == second_id
+        )
+        full = await db.get_one(DriveConnection, first_id)
+        assert full.full_since is not None
+        order = await db.get_one(Order, booking["id"])
+        assert order.drive_connection_id == second_id  # later uploads go straight to the new Drive
+        assert (await db.get_one(Folder, folder["id"])).drive_connection_id is None
+    alerts = (await owner.get("/api/v1/notifications")).json()["items"]
+    assert any(a["kind"] == "drive_switched" and "b@x.com" in a["title"] for a in alerts)
+    # the space check reads Google's figures for where the folder now goes, and lists the full one
+    assert space["google_email"] == "b@x.com" and space["free_bytes"] == 990
+    assert [(o["google_email"], o["full"]) for o in space["others"]] == [("a@x.com", True)]
+    accounts = (await owner.get("/api/v1/media/drive")).json()["accounts"]
+    assert accounts[0]["full"] is True and accounts[1]["free_bytes"] == 990
+
+
+async def test_full_drive_without_spillover_waits_and_alerts_the_owner(make_client: ClientFactory) -> None:
+    from pydantic import SecretStr
+
+    from app.core.config import get_settings
+    from app.features.media.drive import forward_to_drive
+    from app.integrations import messaging
+
+    owner = await owner_with_studio(make_client)
+    _booking, folder, first_id, _ = await _two_drives(owner, spillover=False)
+    photo = await upload(owner, folder["id"], jpeg())
+    settings = get_settings()
+    settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
+    try:
+        with respx.mock(assert_all_called=False) as mock:
+            _google(mock, [FULL, FULL])
+            await forward_to_drive(photo["id"])
+            await forward_to_drive(photo["id"])  # a retry: still full, no second alert
+            # the studio frees space: the periodic check clears "full" and the photo goes through
+            mock.put("https://upload.example/session").mock(
+                return_value=httpx.Response(200, json={"id": "f"})
+            )
+            await requeue_waiting()
+    finally:
+        settings.google_client_id, settings.google_client_secret = "", None
+
+    alerts = [
+        a for a in (await owner.get("/api/v1/notifications")).json()["items"] if a["kind"] == "drive_full"
+    ]
+    assert len(alerts) == 1 and "a@x.com" in alerts[0]["title"]
+    emails = [m for m in messaging.OUTBOX if m.subject == "Your Google Drive is full"]
+    assert len(emails) == 1 and "a@x.com" in emails[0].body
+    async with session_factory()() as db:
+        stored = await db.scalar(select(Photo).where(Photo.id == photo["id"]))
+        assert stored is not None and stored.drive_status == "done" and stored.drive_connection_id == first_id
+        assert (await db.get_one(DriveConnection, first_id)).full_since is None

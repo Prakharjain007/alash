@@ -28,9 +28,11 @@ class PipeConfig:
     min_blur: float = 15.0               # variance of Laplacian on the aligned crop
     min_quality: float = 0.25            # below: only "Maybe you"
     # ---- calibration (per event, from same-photo pairs = guaranteed different people)
-    sure_quantile: float = 99.99         # percentile of different-person similarity
-    sure_margin: float = 0.02            # "Your photos" threshold = quantile + margin
-    maybe_quantile: float = 99.9         # "Maybe you" threshold = this percentile
+    sure_quantile: float = 99.9          # percentile of different-person similarity (was 99.99 + 0.02 until
+    sure_margin: float = 0.0             #   2026-11-29: on a checked wedding every photo above 99.5% was right)
+    maybe_quantile: float = 99.5         # "Maybe you" threshold = this percentile
+    strict_quantile: float = 99.99       # people groups keep the old, stricter level so relatives don't merge
+    strict_margin: float = 0.02
     default_impostor: float = 0.30       # fallback when an event has too few group photos
     fallback_sure: float = 0.62          # measured on held-out weddings (round 2 model): 1 selfie 99.4% precision
     fallback_maybe: float = 0.44

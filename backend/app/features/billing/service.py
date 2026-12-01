@@ -37,7 +37,8 @@ from app.features.bookings.models import Order
 from app.features.clients.models import Client
 from app.features.crew.models import CrewMember
 from app.features.studios.dependencies import StudioContext
-from app.features.studios.models import Membership, MembershipStatus
+from app.features.studios.models import Membership, MembershipStatus, Studio
+from app.integrations.storage import get_storage, sniff_image
 
 UNLOCK_WINDOW = timedelta(minutes=15)
 
@@ -121,6 +122,60 @@ async def save_billing_settings(
     return await billing_settings(ctx)
 
 
+def invoice_layout_of(studio: Studio) -> schemas.InvoiceLayout:
+    try:
+        return schemas.InvoiceLayout.model_validate(studio.invoice_layout or {})
+    except ValueError:  # an old design that no longer fits: ours
+        return schemas.InvoiceLayout()
+
+
+async def invoice_design(ctx: StudioContext) -> schemas.InvoiceDesign:
+    require_read(ctx)
+    return schemas.InvoiceDesign(layout=invoice_layout_of(ctx.studio))
+
+
+async def save_invoice_design(
+    db: AsyncSession, ctx: StudioContext, data: schemas.InvoiceDesign
+) -> schemas.InvoiceDesign:
+    """How every invoice prints (also invoices already made: they're drawn when opened)."""
+    require_manage(ctx)
+    ctx.studio.invoice_layout = data.layout.model_dump(mode="json")
+    audit.record(
+        db,
+        "billing.invoice_design_saved",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="studio",
+        entity_id=ctx.studio_id,
+    )
+    await db.commit()
+    return await invoice_design(ctx)
+
+
+async def quote_layout_default(ctx: StudioContext) -> schemas.QuoteLayoutDefault:
+    require_read(ctx)
+    saved = ctx.studio.quote_layout_default
+    return schemas.QuoteLayoutDefault(layout=schemas.QuoteLayout.model_validate(saved) if saved else None)
+
+
+async def save_quote_layout_default(
+    db: AsyncSession, ctx: StudioContext, data: schemas.QuoteLayoutDefault
+) -> schemas.QuoteLayoutDefault:
+    """The design every new quotation starts with (itemised or total-only prices, sections, look)."""
+    require_manage(ctx)
+    ctx.studio.quote_layout_default = data.layout.model_dump(mode="json") if data.layout else None
+    audit.record(
+        db,
+        "billing.quote_design_default_saved",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="studio",
+        entity_id=ctx.studio_id,
+    )
+    await db.commit()
+    return await quote_layout_default(ctx)
+
+
 async def set_passcode(
     db: AsyncSession, ctx: StudioContext, session: AuthSession, data: schemas.PasscodeSet
 ) -> schemas.LockStatus:
@@ -155,12 +210,17 @@ def profile_out(p: BusinessProfile) -> schemas.ProfileOut:
         phone=p.phone,
         email=p.email,
         bank_details=p.bank_details,
+        upi_id=p.upi_id,
         quote_payment_terms=p.quote_payment_terms,
         quote_terms=p.quote_terms,
         invoice_prefix=p.invoice_prefix,
         next_invoice_number=p.next_invoice_number,
         receipt_prefix=p.receipt_prefix,
         next_receipt_number=p.next_receipt_number,
+        quote_prefix=p.quote_prefix,
+        next_quote_number=p.next_quote_number,
+        quote_valid_days=p.quote_valid_days,
+        signature_url=get_storage().presign_download(p.signature_key, 3600) if p.signature_key else None,
         is_default=p.is_default,
         default_tax_mode=TaxMode(p.default_tax_mode),
         default_gst_rate=p.default_gst_rate,
@@ -186,6 +246,9 @@ async def default_profile(db: AsyncSession, ctx: StudioContext) -> BusinessProfi
             next_invoice_number=1,
             receipt_prefix="RCPT-",
             next_receipt_number=1,
+            quote_prefix="QT-",
+            next_quote_number=1,
+            quote_valid_days=30,
             is_default=True,
             default_tax_mode=TaxMode.NONE,  # no GSTIN yet
         )
@@ -280,6 +343,75 @@ async def _next_receipt_number(db: AsyncSession, profile_id: uuid.UUID) -> str:
     number = f"{profile.receipt_prefix}{profile.next_receipt_number:04d}"
     profile.next_receipt_number += 1
     return number
+
+
+async def next_quote_number(db: AsyncSession, profile_id: uuid.UUID) -> str:
+    profile = await _lock_profile(db, profile_id)
+    number = f"{profile.quote_prefix}{profile.next_quote_number:04d}"
+    profile.next_quote_number += 1
+    return number
+
+
+# --- signature image (printed on documents; not an e-signature) ------------------------------
+
+_SIGNATURE_EXT = {"image/png": "png", "image/jpeg": "jpg"}
+
+
+def _signature_prefix(ctx: StudioContext, profile_id: uuid.UUID) -> str:
+    return f"studios/{ctx.studio_id}/signatures/{profile_id}/"
+
+
+async def signature_upload(
+    db: AsyncSession, ctx: StudioContext, profile_id: uuid.UUID, data: schemas.SignatureUploadIn
+) -> schemas.UploadTicket:
+    require_manage(ctx)
+    profile = await get_profile(db, ctx, profile_id)
+    key = f"{_signature_prefix(ctx, profile.id)}{uuid.uuid4().hex}.{_SIGNATURE_EXT[data.content_type]}"
+    signed = get_storage().presign_upload(key, data.content_type, schemas.SIGNATURE_MAX_BYTES)
+    return schemas.UploadTicket(
+        key=key,
+        upload_url=signed.url,
+        method=signed.method,
+        headers=signed.headers,
+        expires_in=signed.expires_in,
+    )
+
+
+async def set_signature(
+    db: AsyncSession, ctx: StudioContext, profile_id: uuid.UUID, key: str | None
+) -> schemas.ProfileOut:
+    """Saves an uploaded signature image (checked to be a small PNG or JPEG under this letterhead's
+    prefix), or removes it with `key=None`. The old image is deleted."""
+    require_manage(ctx)
+    profile = await get_profile(db, ctx, profile_id)
+    storage = get_storage()
+    if key is not None:
+        if not key.startswith(_signature_prefix(ctx, profile.id)):
+            raise UnprocessableError("Upload not found.", code="invalid_upload")
+        info = await storage.head(key)
+        if info is None:
+            raise UnprocessableError("Upload not found. Please upload the file again.", code="invalid_upload")
+        kind = sniff_image(await storage.read_prefix(key, 16))
+        if info.size > schemas.SIGNATURE_MAX_BYTES or kind not in _SIGNATURE_EXT:
+            await storage.delete(key)
+            raise UnprocessableError(
+                "The signature must be a PNG or JPG image under 1 MB.", code="invalid_image"
+            )
+    old_key = profile.signature_key
+    profile.signature_key = key
+    audit.record(
+        db,
+        "billing.signature_updated" if key else "billing.signature_removed",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="business_profile",
+        entity_id=profile.id,
+    )
+    await db.commit()
+    if old_key and old_key != key:
+        await storage.delete(old_key)
+    await db.refresh(profile)
+    return profile_out(profile)
 
 
 # --- shared validation ----------------------------------------------------------------------
@@ -986,6 +1118,11 @@ async def _expense_out(db: AsyncSession, e: Expense) -> schemas.ExpenseOut:
             .join(Membership, Membership.user_id == User.id)
             .where(Membership.id == e.membership_id)
         )
+    supplier = None
+    if e.supplier_id:
+        from app.features.billing.models import Supplier
+
+        supplier = await db.scalar(select(Supplier.name).where(Supplier.id == e.supplier_id))
     return schemas.ExpenseOut(
         id=e.id,
         order_id=e.order_id,
@@ -996,9 +1133,13 @@ async def _expense_out(db: AsyncSession, e: Expense) -> schemas.ExpenseOut:
         paid_to=e.paid_to,
         crew_member_id=e.crew_member_id,
         membership_id=e.membership_id,
-        payee_name=payee or e.paid_to,
+        payee_name=payee or supplier or e.paid_to,
         method=PaymentMethod(e.method),
         notes=e.notes,
+        supplier_id=e.supplier_id,
+        supplier_name=supplier,
+        gst_paise=e.gst_paise,
+        bill_number=e.bill_number,
         created_at=e.created_at,
     )
 
@@ -1020,6 +1161,9 @@ async def _validate_expense(db: AsyncSession, ctx: StudioContext, data: schemas.
         )
     ):
         raise UnprocessableError("Team member not found.", code="invalid_staff")
+    from app.features.billing.suppliers import check_expense_supplier
+
+    await check_expense_supplier(db, ctx, data.supplier_id, data.amount_paise, data.gst_paise)
 
 
 async def save_expense(

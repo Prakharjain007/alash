@@ -11,6 +11,7 @@ export const billingKeys = {
   lock: ["billing", "lock"] as const,
   settings: ["billing", "settings"] as const,
   profiles: ["billing", "profiles"] as const,
+  terms: ["billing", "terms"] as const,
   states: ["billing", "states"] as const,
   summary: (start: string, end: string) => ["billing", "summary", start, end] as const,
   trends: (months: number) => ["billing", "trends", months] as const,
@@ -70,6 +71,53 @@ export function useProfiles() {
     queryKey: billingKeys.profiles,
     queryFn: () => call(api.GET("/api/v1/billing/profiles")),
   });
+}
+
+/** The studio's terms library (named terms and conditions a quotation picks from), in order. */
+export function useTermsLibrary(enabled = true) {
+  return useQuery({
+    queryKey: billingKeys.terms,
+    queryFn: () => call(api.GET("/api/v1/billing/terms")),
+    enabled,
+  });
+}
+
+export function useSaveTerms() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: S["TermsSnippetIn"] & { id?: string }) =>
+      id
+        ? call(api.PUT("/api/v1/billing/terms/{snippet_id}", { params: { path: { snippet_id: id } }, body }))
+        : call(api.POST("/api/v1/billing/terms", { body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: billingKeys.terms }),
+  });
+}
+
+export function useDeleteTerms() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      call(api.DELETE("/api/v1/billing/terms/{snippet_id}", { params: { path: { snippet_id: id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: billingKeys.terms }),
+  });
+}
+
+export function useReorderTerms() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) => call(api.PUT("/api/v1/billing/terms/order", { body: { ids } })),
+    onSuccess: (data) => qc.setQueryData(billingKeys.terms, data),
+    onError: () => qc.invalidateQueries({ queryKey: billingKeys.terms }),
+  });
+}
+
+/** `ids` with the item at `index` moved one place up (-1) or down (+1). */
+export function moveItem<T>(ids: readonly T[], index: number, step: -1 | 1): T[] {
+  const to = index + step;
+  if (index < 0 || to < 0 || to >= ids.length) return [...ids];
+  const next = [...ids];
+  [next[index], next[to]] = [next[to], next[index]];
+  return next;
 }
 
 export function useSummary(start: string, end: string, enabled = true) {
@@ -173,6 +221,14 @@ export function usePayments(f: PaymentFilters, enabled = true) {
 
 export type ExpenseFilters = Range & { order_id?: string; offset?: number };
 
+export function useSuppliers(enabled = true) {
+  return useQuery({
+    queryKey: ["billing", "suppliers"],
+    queryFn: () => call(api.GET("/api/v1/billing/suppliers")),
+    enabled,
+  });
+}
+
 export function useExpenses(f: ExpenseFilters, enabled = true) {
   return useQuery({
     queryKey: billingKeys.expenses(f),
@@ -252,11 +308,19 @@ function useQuoteMutation<TArgs>(fn: (args: TArgs) => Promise<S["QuotationOut"]>
   return useMutation({ mutationFn: fn, onSuccess: () => refresh() });
 }
 
-/** Starts the quotation maker for a booking (or opens its draft). */
+/**
+ * Starts the quotation maker for a booking (or opens its draft). With `copyFrom`, it starts from
+ * another quotation's items, price, add-ons, notes, terms and layout.
+ */
 export function useBuildQuotation() {
-  return useQuoteMutation((orderId: string) =>
-    call(api.POST("/api/v1/billing/quotations/build", { body: { order_id: orderId } })),
-  );
+  return useQuoteMutation((args: string | { orderId: string; copyFrom?: string | null }) => {
+    const { orderId, copyFrom } = typeof args === "string" ? { orderId: args, copyFrom: null } : args;
+    return call(
+      api.POST("/api/v1/billing/quotations/build", {
+        body: { order_id: orderId, copy_from: copyFrom || null },
+      }),
+    );
+  });
 }
 
 export function useSaveQuoteDraft(quotationId: string) {

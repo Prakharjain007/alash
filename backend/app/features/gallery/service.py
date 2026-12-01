@@ -17,15 +17,15 @@ from app.core.permissions import Capability
 from app.features.audit import service as audit
 from app.features.bookings.models import Order
 from app.features.clients.models import Client
-from app.features.gallery import schemas
+from app.features.gallery import growth, schemas
 from app.features.gallery.images import image_url
 from app.features.gallery.models import Gallery, GalleryView, Pick, Selector
 from app.features.media.models import Folder, Photo, PhotoStatus
 from app.features.media.service import ensure_function_folders
 from app.features.studios.dependencies import StudioContext
+from app.features.studios.models import Studio
 from app.jobs.queue import enqueue
 
-VALIDITY = timedelta(days=365)
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I
 
 
@@ -49,6 +49,40 @@ def selector_link(gallery: Gallery, selector: Selector) -> str:
     return f"{get_settings().frontend_url}/g/{gallery.code}?s={selector.token}"
 
 
+def defaults_of(stored: dict[str, object] | None) -> schemas.GalleryDefaults:
+    """The studio's saved gallery defaults; anything missing or no longer valid falls back to built-in."""
+    base = schemas.GalleryDefaults().model_dump()
+    for key, value in (stored or {}).items():
+        if key in base:
+            try:
+                base = schemas.GalleryDefaults(**{**base, key: value}).model_dump()
+            except ValueError:
+                continue
+    return schemas.GalleryDefaults(**base)
+
+
+async def get_defaults(ctx: StudioContext) -> schemas.GalleryDefaults:
+    ctx.require(Capability.MEDIA_MANAGE)
+    return defaults_of(ctx.studio.gallery_defaults)
+
+
+async def set_defaults(
+    db: AsyncSession, ctx: StudioContext, data: schemas.GalleryDefaults
+) -> schemas.GalleryDefaults:
+    ctx.require(Capability.STUDIO_MANAGE)
+    ctx.studio.gallery_defaults = data.model_dump(mode="json")
+    audit.record(
+        db,
+        "studio.gallery_defaults_updated",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="studio",
+        entity_id=ctx.studio_id,
+    )
+    await db.commit()
+    return data
+
+
 async def get_or_create(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) -> Gallery:
     ctx.require(Capability.MEDIA_MANAGE)
     order = await db.scalar(select(Order).where(Order.id == order_id, Order.studio_id == ctx.studio_id))
@@ -60,16 +94,35 @@ async def get_or_create(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUI
         await db.execute(select(Order.id).where(Order.id == order.id).with_for_update())
         gallery = await db.scalar(select(Gallery).where(Gallery.order_id == order.id))
     if gallery is None:
+        d = defaults_of(ctx.studio.gallery_defaults)
+        now = _now()
         gallery = Gallery(
             studio_id=ctx.studio_id,
             order_id=order.id,
             title=order.title,
+            theme=d.theme,
+            access_mode=d.access_mode,
+            visibility=d.visibility,
+            watermark=d.watermark,
+            client_downloads=d.client_downloads,
+            guest_downloads=d.guest_downloads,
+            screenshot_protection=d.screenshot_protection,
+            best_first=d.best_first,
+            selection_enabled=d.selection_enabled,
+            selection_marks=d.selection_marks,
+            daily_reminders=d.daily_reminders,
+            pick_limit=d.pick_limit,
+            instagram_step=d.instagram_step,
+            guest_details=d.guest_details.model_dump(mode="json"),
+            guest_download_size=d.guest_download_size,
+            client_download_size=d.client_download_size,
+            selection_deadline=now + timedelta(days=d.selection_days) if d.selection_days else None,
             code=await _unique(db, Gallery.code, _new_code),
             album_id=_new_code(),
             guest_code=await _unique(
                 db, Gallery.guest_code, lambda: f"{secrets.randbelow(900_000) + 100_000}"
             ),
-            expires_at=_now() + VALIDITY,
+            expires_at=now + timedelta(days=d.validity_days),
             export_state={},
         )
         db.add(gallery)
@@ -126,6 +179,7 @@ async def gallery_out(db: AsyncSession, gallery: Gallery) -> schemas.GalleryOut:
         ).all()
     )
     frontend = get_settings().frontend_url
+    studio = await db.get_one(Studio, gallery.studio_id)
     roots = (gallery.export_state or {}).get("roots", {})
     return schemas.GalleryOut(
         drive_export_urls=[f"https://drive.google.com/drive/folders/{fid}" for fid in roots.values()],
@@ -145,6 +199,7 @@ async def gallery_out(db: AsyncSession, gallery: Gallery) -> schemas.GalleryOut:
         guest_downloads=gallery.guest_downloads,
         client_downloads=gallery.client_downloads,
         selection_enabled=gallery.selection_enabled,
+        selection_marks=gallery.selection_marks,
         pick_limit=gallery.pick_limit,
         selection_deadline=gallery.selection_deadline,
         screenshot_protection=gallery.screenshot_protection,
@@ -155,6 +210,11 @@ async def gallery_out(db: AsyncSession, gallery: Gallery) -> schemas.GalleryOut:
         best_first=gallery.best_first,
         uploads_locked=gallery.uploads_locked,
         on_studio_qr=gallery.on_studio_qr,
+        instagram_step=gallery.instagram_step,
+        studio_instagram=studio.instagram or studio.facebook,
+        guest_details=growth.guest_details(gallery),
+        guest_download_size="social" if gallery.guest_download_size == "social" else "web",
+        client_download_size="web" if gallery.client_download_size == "web" else "original",
         view_link=f"{frontend}/g/{gallery.code}",
         guest_link=f"{frontend}/guest/{gallery.guest_code}",
         photo_count=int(photo_count or 0),
@@ -202,6 +262,10 @@ async def update_gallery(
     turn_on_ai = bool(data.ai_enabled) and not gallery.ai_enabled
     if turn_on_ai:
         await plans.enable_ai(db, ctx.studio, gallery)
+    if data.instagram_step and not growth.instagram_handle(ctx.studio.instagram or ""):
+        raise UnprocessableError(
+            "Add your Instagram link in Settings, Studio profile first.", code="instagram_missing"
+        )
     if data.cover_photo_id and not await db.scalar(
         select(Photo.id).where(Photo.id == data.cover_photo_id, Photo.order_id == gallery.order_id)
     ):
@@ -226,6 +290,8 @@ async def update_gallery(
                 code="plan_limit",
             )
         gallery.expires_at = min(gallery.expires_at, limit)
+    if data.expires_at is not None:
+        gallery.expiry_warned = None  # a new closing date gets fresh warnings
     if data.pin:
         gallery.pin_hash = security.hash_password(data.pin)
     if data.clear_pick_limit:

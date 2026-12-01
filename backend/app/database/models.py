@@ -14,22 +14,28 @@ from app.features.billing.models import (
     Quotation,
     QuotationVersion,
     ShareLink,
+    Supplier,
 )
+from app.features.bookings.deliverables import Deliverable
 from app.features.bookings.models import (
     EventFunction,
     FunctionCrew,
     FunctionStaff,
     Order,
     OrderContact,
+    OrderEditor,
 )
 from app.features.clients.models import Client
 from app.features.crew.models import CrewMember
 from app.features.crm.models import Lead, Task
 from app.features.faces.models import Face, Guest, GuestMatch, Person
-from app.features.gallery.models import Gallery, GalleryView, Pick, Selector
+from app.features.gallery.models import Favourite, Gallery, GalleryView, Pick, Selector
+from app.features.gallery.renewals import GalleryRenewal
+from app.features.gallery.videos import GalleryVideo
 from app.features.media.models import DriveConnection, Folder, Photo
 from app.features.notifications.models import MessageLog, Notification
-from app.features.packages.models import StudioPackage
+from app.features.packages.models import StudioPackage, StudioService
+from app.features.profile.models import ProfileVisit, StudioProfile
 from app.features.studios.models import Invitation, Membership, Studio
 from app.features.subscriptions.models import (
     AiPack,
@@ -50,14 +56,18 @@ __all__ = [
     "BusinessProfile",
     "Client",
     "CrewMember",
+    "Deliverable",
     "DriveConnection",
     "EventFunction",
     "Expense",
     "Face",
+    "Favourite",
     "Folder",
     "FunctionCrew",
     "FunctionStaff",
     "Gallery",
+    "GalleryRenewal",
+    "GalleryVideo",
     "GalleryView",
     "Guest",
     "GuestMatch",
@@ -72,6 +82,7 @@ __all__ = [
     "Notification",
     "Order",
     "OrderContact",
+    "OrderEditor",
     "OtpCode",
     "Payment",
     "PaymentEvent",
@@ -80,6 +91,7 @@ __all__ = [
     "Pick",
     "Plan",
     "PlatformPayment",
+    "ProfileVisit",
     "Quotation",
     "QuotationVersion",
     "RateLimitBucket",
@@ -87,8 +99,11 @@ __all__ = [
     "ShareLink",
     "Studio",
     "StudioPackage",
+    "StudioProfile",
+    "StudioService",
     "Subscription",
     "SubscriptionCheckout",
+    "Supplier",
     "Task",
     "User",
 ]

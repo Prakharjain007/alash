@@ -13,6 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useCan } from "@/features/auth/me-context";
 import { mediaKeys, useDriveStatus } from "@/features/media/api";
+import { StorageBar } from "@/features/media/drive-space";
+import { SettingSwitch } from "@/components/shared/setting-row";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
@@ -100,7 +102,9 @@ function Drive() {
                       <Badge variant={a.status === "active" ? "success" : "danger"}>
                         {a.status === "active" ? "Connected" : "Needs attention"}
                       </Badge>
+                      {a.full ? <Badge variant="warning">Full</Badge> : null}
                     </div>
+                    <StorageBar account={a} />
                     {a.status !== "active" && a.last_error ? (
                       <p role="alert" className="text-danger text-sm">
                         {a.last_error}
@@ -154,6 +158,22 @@ function Drive() {
         )}
         {accounts.length > 0 && d.waiting_photos ? (
           <p className="text-ink-soft text-sm">{d.waiting_photos} originals are queued for Drive.</p>
+        ) : null}
+        {accounts.length > 1 ? (
+          <Panel>
+            <SettingSwitch
+              label="When a Drive is full, use my next Drive with room"
+              help="The rest of that booking's originals go to your next connected Google account with space, and you get a note saying where. Face search and selection keep working either way."
+              checked={d.spillover}
+              disabled={!manage}
+              onChange={(v) =>
+                run(
+                  call(api.PUT("/api/v1/media/drive/settings", { body: { spillover: v } })),
+                  v ? "Full Drives hand over to the next one" : "Full Drives wait for space",
+                )
+              }
+            />
+          </Panel>
         ) : null}
       </Section>
 

@@ -1,0 +1,13 @@
+{
+  "id": "P005",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "price",
+  "reason": "WhatsApp, Sheets and Drive cost me nothing today, and ₹6,999 plus GST is still real money in a month when bookings aren't paying out. I'd try the free wedding, but I wouldn't pay until I've seen it work and the season money has come in.",
+  "objection": "I'm paying every year for things I already manage for free, and my income comes in one burst, so a yearly bill feels heavy whenever it doesn't line up with the season.",
+  "would_change_my_mind": "If the free trial wedding runs smoothly, with the family finishing selection on their phones and the picks landing in my Drive, and I can pay the first half during wedding season instead of now.",
+  "price_too_cheap": 1500,
+  "price_cheap": 3500,
+  "price_expensive": 6000,
+  "price_too_expensive": 9000
+}

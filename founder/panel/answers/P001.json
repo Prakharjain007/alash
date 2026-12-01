@@ -1,0 +1,13 @@
+{
+  "id": "P001",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "My families already pick photos from a Drive link on WhatsApp and nobody complains, so I don't see why I'd pay for a new system and retrain 10 people in the middle of the season. I might run the free trial on one wedding, but I wouldn't pay this month.",
+  "objection": "It's one more yearly bill for something my team already does free with WhatsApp, Sheets and Drive, and if my photographers and the families don't actually use it, I've paid for nothing.",
+  "would_change_my_mind": "The free trial wedding going smoothly, so the family finishes selection without calling us and my CA says the GST register saves him real time each quarter.",
+  "price_too_cheap": 1500,
+  "price_cheap": 4000,
+  "price_expensive": 8000,
+  "price_too_expensive": 12000
+}

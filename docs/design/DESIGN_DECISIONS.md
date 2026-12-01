@@ -280,3 +280,73 @@ MARKETING_SITE.md); the thread hero, the scroll-zoom scenes, the read-along text
 Later on 2026-11-17 the owner replaced the navy palette with the app's own palette, as a mix: light workspace pages with oxblood
 bands for the hero, the closing call to action and the footer. Marketing tokens became switchable role variables
 (`canvas`, `fg`, `accent`…) so one component works in both bands; no new colours were added.
+
+## 2026-11-29 — Gallery tab: settings in a side panel, switches for instant settings (owner request)
+
+The owner found the booking's Gallery tab cluttered next to CAMTOM's settings screens. Step 1 ("Access and
+protection") held five cards and about 12 controls beside the daily work.
+- The tab now opens with a status bar: shared or not, photo count, how many have submitted, a one-line
+  summary of the setup, a **Gallery settings** button and one primary button that follows the job
+  (Set a PIN → Share the gallery → Send to the couple).
+- Every setting moved to a right-hand `Sheet` with an `Accordion` of groups (How clients get in, What people
+  see, Downloads, Protection, Guest selfie search, Album selection rules, After delivery). Each group's
+  trigger says how it is set, so the closed list reads at a glance.
+- The steps are now three: Sharing, Album selection, Picks and download. Adding a family member opens a
+  dialog; per-person "Copy link" moved into the row menu.
+- Settings that save at once use a `Switch` (new primitive, oxblood when on); checkboxes stay for choices
+  inside forms with a Save button. No new tokens.
+- We kept our autosave (CAMTOM needs "Save All Settings") and the step guidance; we did not copy its look.
+- Settings, **Gallery defaults** uses the same accordion: what every new gallery starts with.
+
+## 2026-11-29 — Selection buttons and watermark designer (CAMTOM review A2, A3)
+
+- **Choice cards that show the result:** the selection-buttons setting is four radio cards, each with the
+  buttons the family will see (heart, star, bin). Picking one saves at once.
+- **Watermark designer** is a large dialog (the one place a dialog goes beyond `sm:max-w-sm`): controls left,
+  preview right, Cancel + Save watermark. Sliders are native range inputs with `accent-oxblood` and a
+  tabular value; the position grid fills oxblood for the chosen cell. The sample preview uses `ink-soft`
+  so the white watermark reads; a studio can try it on one of its own photos, which stays in the browser.
+- One watermark style per studio, drawn on the fly from the signed image link, so a change reaches every
+  gallery at once without stored copies.
+
+## 2026-11-30 — Settings home of rows; studio details step (owner request)
+
+- `/settings` is now a home page of grouped rows (Studio · Galleries and photos · Money · Your data), after the
+  owner liked CAMTOM's single settings list. Each row has an icon tile, title and a one-line summary of how it
+  is set, and does one of three things: opens its own page (big forms, chevron), opens in place (a few
+  switches, `Accordion`, one open per group), or opens a window (focused tools such as the watermark designer).
+  Sub-pages keep the side list, which now starts with "All settings". The sidebar's Settings goes to the home.
+- Group labels are small Inter text (`font-sans` overrides the h2 display face; Cormorant stays ≥ 20px).
+- "Get your studio ready" replaces "Add your logo" with **Complete your studio details**: chips for logo,
+  contact number, studio address and UPI/bank (from `/auth/me` `payments_ready`), each linking to where it is
+  filled in; done chips turn green with a tick.
+
+## Quotation designer (2026-12-01)
+
+- **The quotation PDF may use its own accent colours** (espresso, oxblood, burgundy, navy, forest, teal, antique gold, charcoal, or the studio's brand colour). The PDF is the studio's document, sent to its families, like a gallery theme, so it isn't bound to the app's palette. The list lives in one place on each side (`features/billing/quote-accents.ts`, `billing/schemas.py` `QUOTE_ACCENTS`); the designer shows them as swatches with their names, so colour is never the only signal.
+- **The designer has its own view in the maker** (Content | Design), with the real server-rendered PDF beside the controls rather than an HTML imitation, so what the studio sees is exactly what the family gets. The API never lets its PDFs be framed, so the preview fetches the file and shows a local `blob:` copy; the web app's CSP allows `blob:` frames for this.
+- **Custom blocks** (heading, text, divider, space, image) sit in the same ordered list as the built-in sections. The price section always prints.
+
+## Wedza gap list (2026-12-01)
+
+- **Embeddable enquiry form.** `/p/<slug>/embed` is the only page that may be framed: the proxy sends
+  `frame-ancestors https:` for it and every other page keeps `frame-ancestors 'none'` plus
+  `X-Frame-Options: DENY`. The form posts only to our API and needs the visitor's consent tick.
+- **Films play from storage.** `media-src` allows the R2 host so signed film links play in the client
+  gallery; nothing else loads from there.
+- **AI drafts are drafts.** Fill with AI never saves; it fills the open form and lists anything unclear as
+  questions. The dialog says the input goes to Claude (Anthropic) and isn't kept. Production defaults to
+  `AI_PROVIDER` off unless set to `anthropic` with a key (the fake provider is turned off there).
+- **Rejected scope stays out.** From the Wedza list we did not build instalments, contract e-sign, a
+  client order portal, crew logins/payslips, a deliverables tracker, profit per wedding, a sales pipeline
+  board, desktop/mobile apps, a marketplace or ad management (owner decision, 2026-12-01).
+
+## Follow card, deliverables, white label (2026-12-01)
+
+- **Follow card, not a step.** Instagram/Facebook links sit in a card beside the photos with "Not now";
+  nothing waits on it (owner: "not force"). Never shown to the couple; we never claim a follow happened.
+- **Deliverables for the family.** Only items the studio marks visible show, with a status label written
+  for families ("Waiting for your review"), the due date and the family note; the team note never leaves.
+- **White label.** Client pages drop our "Powered by" line (the privacy link stays), titles and link
+  previews use the studio's name, and client emails come from the studio's name on our verified address.
+  The studio's own domain needs DNS and certificate set-up and isn't built yet.

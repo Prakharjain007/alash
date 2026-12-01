@@ -1,4 +1,4 @@
-# Studio platform
+# Studio Slate
 
 A web app for Indian wedding photography studios: bookings with multi-function weddings, crew and team scheduling, billing, client album selection and AI face-matched photo delivery to guests.
 
@@ -8,9 +8,14 @@ A web app for Indian wedding photography studios: bookings with multi-function w
 
 ## Status
 
-**Slice S1 (foundation) is complete and tested:** sign-in with email, phone OTP or Google; studio onboarding and branding; team roles and invitations; clients; crew; bookings with functions, contacts, crew and team assignment, double-booking warnings; calendar; audit log.
+The app includes booking and team workflows, client records and enquiries, quotations and invoices, payment and expense tracking, photo delivery, and subscription management.
 
-Billing, uploads, galleries, selection, face AI and subscriptions follow as slices S2–S6.
+- **Run the studio.** Create a Query, send a quotation link to the family, and mark the booking as booked after confirming the details. Track invoices, payments and expenses in Billing and Reports.
+- **Deliver photos.** Start from a booking or use Quick gallery. Upload into function folders, publish from the Gallery tab, and share the client link. Resumable uploads continue from completed parts when the browser can recover the source file.
+- **Serve couples and guests.** Couples can make album selections. Guests can find their photos through an event link or the studio QR, then download their matches. Face search stays within the chosen event.
+- **Set up the studio.** New studios start with solo mode. Settings includes team tools, gallery defaults, Google Drive, billing, services, packages and plans.
+
+See the [feature map](docs/FEATURE_MAP.md) for code and test references and the [deployment guide](docs/DEPLOYMENT.md) for provider setup.
 
 ## Layout
 

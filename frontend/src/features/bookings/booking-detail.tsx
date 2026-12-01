@@ -13,6 +13,7 @@ import {
   Plus,
   UserPlus,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -20,6 +21,7 @@ import { toast } from "sonner";
 import { FilmStrip } from "@/components/film-strip";
 import { PageContainer, PageHeader, Panel, Section } from "@/components/layout/page";
 import { SubNav, type SubNavItem } from "@/components/layout/sub-nav";
+import { PhoneActions } from "@/components/shared/phone-actions";
 import { RowActions } from "@/components/shared/row-actions";
 import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
@@ -38,6 +40,7 @@ import { Badge } from "@/components/ui/badge";
 import { useCan } from "@/features/auth/me-context";
 import { BookingMoney } from "@/features/billing/booking-money";
 import { BookingQuotation } from "@/features/billing/booking-quotation";
+import { displayPhone } from "@/features/clients/people";
 import { BookingLinks } from "@/features/gallery/booking-links";
 import { StudioGalleryPanel } from "@/features/gallery/studio-gallery-panel";
 import { PhotosPanel } from "@/features/media/photos-panel";
@@ -50,7 +53,13 @@ import { BookingDetailsDialog, ContactsDialog } from "./booking-edit-dialogs";
 import { CrewPickerDialog } from "./crew-picker-dialog";
 import { FunctionDialog } from "./function-dialog";
 import { MarkBookedDialog } from "./mark-booked-dialog";
-import { StatusBadge } from "./parts";
+import { ClashList, StatusBadge } from "./parts";
+import { DeliverablesPanel } from "./deliverables";
+import { DeliveryPanel } from "./delivery-panel";
+import { EditorsPanel } from "./editors-panel";
+import { FilmsPanel } from "@/features/gallery/films-panel";
+import { RenewalsPanel } from "@/features/gallery/renewals-panel";
+import { ShareConfirmationDialog, takeJustSaved } from "./share-confirmation-dialog";
 
 type Tab = "functions" | "quotation" | "photos" | "gallery" | "insights" | "money";
 
@@ -69,9 +78,53 @@ function crewMessage(booking: S["OrderOut"], fn: S["FunctionOut"]): string {
   return lines.filter(Boolean).join("\n");
 }
 
+/**
+ * Clashes with other bookings, re-checked on the saved booking, so a double-booking stays visible
+ * after saving (not only while the form is open). Keyed by function id.
+ */
+function useSavedClashes(booking: S["OrderOut"] | undefined): Map<string, S["Clash"][]> {
+  const dated = (
+    booking?.status === "quoted" || booking?.status === "confirmed" ? booking.functions : []
+  ).filter((f) => f.event_date);
+  const check = useQuery({
+    queryKey: [
+      "booking-clashes",
+      booking?.id,
+      dated.map((f) => [f.id, f.event_date, f.date_tentative, f.crew.map((c) => c.id), f.staff.length]),
+    ],
+    enabled: dated.length > 0,
+    staleTime: 60_000,
+    queryFn: () =>
+      call(
+        api.POST("/api/v1/bookings/availability", {
+          body: {
+            exclude_order_id: booking?.id,
+            functions: dated.slice(0, 20).map((f) => ({
+              function_id: f.id,
+              name: f.name,
+              event_date: f.event_date,
+              date_tentative: f.date_tentative,
+              crew_ids: f.crew.slice(0, 30).map((c) => c.id),
+              staff_ids: f.staff.slice(0, 30).map((s) => s.membership_id),
+            })),
+          },
+        }),
+      ),
+  });
+  const byFunction = new Map<string, S["Clash"][]>();
+  for (const f of dated) {
+    const found = (check.data?.clashes ?? []).filter(
+      (c) => c.event_date === f.event_date && (c.function_name ?? "") === f.name,
+    );
+    if (found.length > 0) byFunction.set(f.id, found);
+  }
+  return byFunction;
+}
+
 function FunctionRow({
   booking,
   fn,
+  clashes,
   writable,
   onEdit,
   onRemove,
@@ -79,6 +132,7 @@ function FunctionRow({
 }: {
   booking: S["OrderOut"];
   fn: S["FunctionOut"];
+  clashes?: S["Clash"][];
   writable: boolean;
   onEdit: () => void;
   onRemove: () => void;
@@ -133,6 +187,7 @@ function FunctionRow({
             )}
           </dd>
         </dl>
+        {clashes ? <ClashList clashes={clashes} className="mt-2" /> : null}
         {writable ? (
           <Button
             type="button"
@@ -171,6 +226,10 @@ export function BookingDetail({ id }: { id: string }) {
   const can = useCan();
   const params = useSearchParams();
   const query = useBooking(id);
+  const [sharing, setSharing] = useState(false);
+  // Just saved: a notice offers the ready WhatsApp messages for the family and crew, once.
+  // Read in the initializer: the booking loads in the browser, so the server never renders this part.
+  const [justSaved, setJustSaved] = useState(() => typeof window !== "undefined" && takeJustSaved(id));
   const refresh = useRefreshBookings();
   const [editing, setEditing] = useState<"details" | "contacts" | null>(null);
   const [fnDialog, setFnDialog] = useState<{ open: boolean; fn?: S["FunctionOut"] }>({ open: false });
@@ -179,6 +238,7 @@ export function BookingDetail({ id }: { id: string }) {
     { kind: "cancel" } | { kind: "decline" } | { kind: "delete-fn"; fn: S["FunctionOut"] } | null
   >(null);
   const [markingBooked, setMarkingBooked] = useState(false);
+  const clashes = useSavedClashes(query.data);
 
   if (query.isPending) return <RowsSkeleton rows={6} />;
   if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
@@ -271,7 +331,34 @@ export function BookingDetail({ id }: { id: string }) {
 
   return (
     <PageContainer width="detail">
+      <ShareConfirmationDialog
+        booking={booking}
+        open={sharing}
+        onOpenChange={(open) => {
+          setSharing(open);
+          if (!open) setJustSaved(false);
+        }}
+      />
       <div className="space-y-6">
+        {justSaved && writable ? (
+          <div
+            role="status"
+            className="border-line bg-surface shadow-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3"
+          >
+            <p className="text-ink text-sm">
+              <span className="font-medium">Booking saved.</span> Send the details to the family and the crew
+              on WhatsApp.
+            </p>
+            <div className="flex gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setJustSaved(false)}>
+                Not now
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setSharing(true)}>
+                <MessageCircle className="size-4" aria-hidden /> Share now
+              </Button>
+            </div>
+          </div>
+        ) : null}
         <PageHeader
           back={{ href: "/bookings", label: "Bookings" }}
           title={booking.title}
@@ -280,9 +367,11 @@ export function BookingDetail({ id }: { id: string }) {
               <StatusBadge status={booking.status} />
               <span className="text-ink">{booking.client.full_name}</span>
               {booking.client.phone ? (
-                <a className="underline-offset-4 hover:underline" href={`tel:${booking.client.phone}`}>
-                  {booking.client.phone}
-                </a>
+                <PhoneActions
+                  phone={booking.client.phone}
+                  display={displayPhone(booking.client.phone)}
+                  name={booking.client.full_name}
+                />
               ) : null}
             </>
           }
@@ -305,6 +394,9 @@ export function BookingDetail({ id }: { id: string }) {
                   </Button>
                 ) : booking.status === "confirmed" ? (
                   <>
+                    <Button variant="outline" onClick={() => setSharing(true)}>
+                      <MessageCircle className="size-4" aria-hidden /> Share booking
+                    </Button>
                     <Button variant="outline" onClick={() => setStatus("completed")}>
                       Mark completed
                     </Button>
@@ -389,6 +481,7 @@ export function BookingDetail({ id }: { id: string }) {
                       key={fn.id}
                       booking={booking}
                       fn={fn}
+                      clashes={clashes.get(fn.id)}
                       writable={writable}
                       onEdit={() => setFnDialog({ open: true, fn })}
                       onRemove={() => setConfirm({ kind: "delete-fn", fn })}
@@ -487,6 +580,14 @@ export function BookingDetail({ id }: { id: string }) {
               secondPhone={booking.couple_phone_2}
               focus={galleryStep}
             />
+            <DeliverablesPanel
+              orderId={booking.id}
+              full={can("bookings.read_all") && can("bookings.write")}
+            />
+            {can("media.manage") ? <RenewalsPanel orderId={booking.id} /> : null}
+            {can("media.manage") ? <FilmsPanel orderId={booking.id} /> : null}
+            {can("bookings.read_all") && can("bookings.write") ? <EditorsPanel orderId={booking.id} /> : null}
+            <DeliveryPanel booking={booking} writable={can("bookings.write")} />
           </section>
         ) : null}
 

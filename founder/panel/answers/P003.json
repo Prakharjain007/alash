@@ -1,0 +1,13 @@
+{
+  "id": "P003",
+  "buys": true,
+  "purchases_first_month": 1,
+  "reason_code": "convenience",
+  "reason": "Album selection over WhatsApp photo numbers is my biggest daily mess, and online quotations the family accepts would make us look far more professional. At under ₹7k a year for the whole team, with a free real wedding first and a refund, I'll try it on my next booking and pay if selection works.",
+  "objection": "My CA wants my GST invoices in Tally or Vyapar. An Excel register might not be enough for him, and then I'd be typing every invoice twice.",
+  "would_change_my_mind": "If my CA refuses the Excel GST register and there is no Tally or Vyapar export, I would keep invoicing where I do now and might not pay at all.",
+  "price_too_cheap": 1500,
+  "price_cheap": 5000,
+  "price_expensive": 15000,
+  "price_too_expensive": 30000
+}

@@ -8,11 +8,16 @@ import { useCan, type Capability } from "@/features/auth/me-context";
 import { cn } from "@/lib/utils";
 
 const ITEMS: { href: string; label: string; needs?: Capability }[] = [
+  { href: "/settings", label: "All settings" },
   { href: "/settings/studio", label: "Studio profile", needs: "studio.manage" },
+  { href: "/settings/page", label: "Studio page" },
   { href: "/settings/plan", label: "Plan and AI credits", needs: "studio.manage" },
   { href: "/settings/drive", label: "Google Drive" },
+  { href: "/settings/gallery", label: "Gallery defaults", needs: "studio.manage" },
   { href: "/settings/packages", label: "Packages", needs: "studio.manage" },
+  { href: "/settings/services", label: "Price list", needs: "studio.manage" },
   { href: "/settings/billing", label: "Billing and invoices", needs: "studio.manage" },
+  { href: "/settings/messages", label: "Messages" },
   { href: "/settings/data", label: "Data and privacy" },
 ];
 
@@ -21,13 +26,18 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const can = useCan();
   const items = ITEMS.filter((i) => !i.needs || can(i.needs));
+  // The settings home is itself the list of every setting, so it needs no side list.
+  if (pathname === "/settings") return <div className="max-w-detail space-y-section min-w-0">{children}</div>;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-10">
       <nav aria-label="Settings" className="min-w-0 lg:sticky lg:top-8 lg:self-start">
         <p className="text-ink-muted mb-2 hidden px-3 text-xs font-medium lg:block">Settings</p>
         <ul className="border-line -mx-4 flex [scrollbar-width:none] gap-1 overflow-x-auto border-b px-4 sm:mx-0 sm:px-0 lg:flex-col lg:border-0">
           {items.map((item) => {
-            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const active =
+              item.href === "/settings"
+                ? pathname === item.href
+                : pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
               <li key={item.href}>
                 <Link

@@ -152,3 +152,101 @@ async def test_whatsapp_off_hides_guest_whatsapp(make_client: ClientFactory, mon
     before = len(messaging.OUTBOX)
     await notifications.send("whatsapp", "+919876500002", "guest_photos", ["A", "B", "C"])
     assert len(messaging.OUTBOX) == before  # skipped, never queued
+
+
+async def test_guest_searches_before_signing_in_and_keeps_matches(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    gallery, photos = await _event(owner)
+    code = gallery["guest_code"]
+    guest = await make_client()
+    # nothing works before agreeing, and refusing starts nothing
+    assert (await guest.get(f"/api/v1/guest/{code}/photos")).status_code == 401
+    refused = await guest.post(f"/api/v1/guest/{code}/consent", json={"accept": False})
+    assert refused.status_code == 422
+    # agreeing starts the guest with no sign-in
+    assert (await guest.post(f"/api/v1/guest/{code}/consent", json={"accept": True})).status_code == 204
+    event = (await guest.get(f"/api/v1/guest/{code}")).json()
+    assert event["consented"] is True and event["signed_in"] is False
+    found = await guest.post(
+        f"/api/v1/guest/{code}/match",
+        data={"liveness": "passed"},
+        files={"selfie_front": ("s.jpg", quad(RED), "image/jpeg")},
+    )
+    assert found.status_code == 200 and found.json()["found"] >= 2
+    before = (await guest.get(f"/api/v1/guest/{code}/photos")).json()
+    assert {photos["red_alone"]["id"], photos["red_blue"]["id"]} <= {p["id"] for p in before["yours"]}
+    # sending to WhatsApp needs a number
+    no_phone = await guest.post(f"/api/v1/guest/{code}/whatsapp")
+    assert no_phone.status_code == 422 and no_phone.json()["error"]["code"] == "no_phone"
+
+    # signing in afterwards keeps the same matches
+    await guest.post(f"/api/v1/guest/{code}/otp", json={"phone": "9876500009"})
+    otp = next(m for m in reversed(messaging.OUTBOX) if m.channel == "whatsapp").body.split()[-1]
+    signed = await guest.post(
+        f"/api/v1/guest/{code}/verify", json={"phone": "9876500009", "code": otp, "name": "Meera"}
+    )
+    assert signed.status_code == 204
+    event = (await guest.get(f"/api/v1/guest/{code}")).json()
+    assert event["signed_in"] is True and event["consented"] is True and event["matched"] is True
+    after = (await guest.get(f"/api/v1/guest/{code}/photos")).json()
+    assert {p["id"] for p in after["yours"]} == {p["id"] for p in before["yours"]}
+
+    # the same number signing in on a second phone, after searching there too, joins one record
+    other = await make_client()
+    await other.post(f"/api/v1/guest/{code}/consent", json={"accept": True})
+    await other.post(f"/api/v1/guest/{code}/otp", json={"phone": "9876500009"})
+    otp = next(m for m in reversed(messaging.OUTBOX) if m.channel == "whatsapp").body.split()[-1]
+    await other.post(f"/api/v1/guest/{code}/verify", json={"phone": "9876500009", "code": otp})
+    merged = (await other.get(f"/api/v1/guest/{code}/photos")).json()
+    assert {p["id"] for p in merged["yours"]} == {p["id"] for p in before["yours"]}
+
+
+async def test_find_more_adds_photos_to_maybe_only(make_client: ClientFactory) -> None:
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.database.session import session_factory
+    from app.features.faces import service
+    from app.features.faces.models import Face, Guest, GuestMatch
+
+    owner = await owner_with_studio(make_client)
+    gallery, photos = await _event(owner)
+    code = gallery["guest_code"]
+    guest = await make_client()
+    await guest.post(f"/api/v1/guest/{code}/consent", json={"accept": True})
+    # nothing to expand from before the first search
+    early = await guest.post(f"/api/v1/guest/{code}/find-more")
+    assert early.status_code == 422 and early.json()["error"]["code"] == "nothing_to_expand"
+    await guest.post(
+        f"/api/v1/guest/{code}/match",
+        data={"liveness": "passed"},
+        files={"selfie_front": ("s.jpg", quad(RED), "image/jpeg")},
+    )
+    before = (await guest.get(f"/api/v1/guest/{code}/photos")).json()
+    more = await guest.post(f"/api/v1/guest/{code}/find-more")
+    assert more.status_code == 200 and more.json() == {"added": 0}  # nothing else looks like red here
+    after = (await guest.get(f"/api/v1/guest/{code}/photos")).json()
+    assert {p["id"] for p in after["yours"]} == {p["id"] for p in before["yours"]}
+
+    # an expansion search that matches a photo perfectly still only offers it as "Maybe you"
+    async with session_factory()() as db:
+        g = (await db.scalars(select(Guest).where(Guest.consent_at.is_not(None)))).one()
+        green = (
+            await db.scalars(select(Face).where(Face.photo_id == uuid.UUID(photos["green"]["id"])))
+        ).one()
+        added = await service._store_matches(
+            db, g, green.order_id, [service._unpack(green.embedding)], expansion=True
+        )
+        assert added == 1
+        match = (await db.scalars(select(GuestMatch).where(GuestMatch.photo_id == green.photo_id))).one()
+        assert match.tier == "maybe"
+    results = (await guest.get(f"/api/v1/guest/{code}/photos")).json()
+    assert photos["green"]["id"] in {p["id"] for p in results["maybe"]}
+
+
+async def test_find_more_needs_a_consenting_guest(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    gallery, _ = await _event(owner)
+    stranger = await make_client()  # no consent yet, so no guest on this browser
+    assert (await stranger.post(f"/api/v1/guest/{gallery['guest_code']}/find-more")).status_code == 401

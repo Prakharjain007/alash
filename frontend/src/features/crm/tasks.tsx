@@ -50,7 +50,7 @@ function TaskForm({
   const [notes, setNotes] = useState(task?.notes ?? "");
   const [due, setDue] = useState(utcToIstLocal(task?.due_at));
   const [remind, setRemind] = useState(task?.remind ?? true);
-  const [assignee, setAssignee] = useState(task?.assignee_membership_id ?? "");
+  const [assignee, setAssignee] = useState(task?.assignees[0]?.membership_id ?? "");
   const [error, setError] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
@@ -67,7 +67,8 @@ function TaskForm({
           done: task?.done ?? false,
           client_id: task?.client_id ?? clientId ?? null,
           order_id: task?.order_id ?? orderId ?? null,
-          assignee_membership_id: assignee || null,
+          assignee_membership_ids: assignee ? [assignee] : [],
+          priority: task?.priority ?? "normal",
         },
       });
       toast.success(task ? "Task saved" : "Task added");
@@ -198,7 +199,8 @@ export function TaskList({
           done: !task.done,
           client_id: task.client_id,
           order_id: task.order_id,
-          assignee_membership_id: task.assignee_membership_id,
+          assignee_membership_ids: task.assignees.map((a) => a.membership_id),
+          priority: task.priority,
         },
       });
     } catch (e) {

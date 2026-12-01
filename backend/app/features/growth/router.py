@@ -9,6 +9,7 @@ from app.core import rate_limit
 from app.core.rate_limit import client_ip
 from app.features.auth.dependencies import DbSession
 from app.features.crm import service as crm
+from app.features.exports import business as business_export
 from app.features.exports import service as exports
 from app.features.gallery import public as gallery_public
 from app.features.growth import service as growth
@@ -41,8 +42,11 @@ async def list_tasks(
     client_id: uuid.UUID | None = None,
     order_id: uuid.UUID | None = None,
     include_done: bool = False,
+    lead_id: uuid.UUID | None = None,
 ) -> list[crm.TaskOut]:
-    return await crm.list_tasks(db, studio, client_id=client_id, order_id=order_id, include_done=include_done)
+    return await crm.list_tasks(
+        db, studio, client_id=client_id, order_id=order_id, include_done=include_done, lead_id=lead_id
+    )
 
 
 @router.post("/tasks", response_model=crm.TaskOut, status_code=status.HTTP_201_CREATED)
@@ -86,6 +90,24 @@ async def convert_lead(lead_id: uuid.UUID, studio: CurrentStudio, db: DbSession)
 @router.get("/analytics/orders/{order_id}", response_model=growth.EventInsights)
 async def insights(order_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> growth.EventInsights:
     return await growth.insights(db, studio, order_id)
+
+
+@router.get("/exports/business", response_model=business_export.ExportPreview)
+async def business_preview(studio: CurrentStudio, db: DbSession) -> business_export.ExportPreview:
+    """Row counts for each file in the business export (owner only)."""
+    return await business_export.preview(db, studio)
+
+
+@router.get(
+    "/exports/business.zip", response_class=Response, responses={200: {"content": {"application/zip": {}}}}
+)
+async def business_zip(studio: CurrentStudio, db: DbSession) -> Response:
+    """Clients, bookings, money, enquiries, tasks and galleries as CSV files, in one ZIP."""
+    return Response(
+        content=await business_export.export_zip(db, studio),
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="studio-business-data.zip"'},
+    )
 
 
 @router.get("/exports/clients.xlsx", response_class=Response, responses={200: {"content": {XLSX: {}}}})

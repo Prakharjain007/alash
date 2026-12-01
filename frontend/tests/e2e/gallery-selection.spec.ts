@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { createBooking, openBookingTab, registerOwner, solidPng } from "./helpers";
+import { createBooking, gallerySettings, openBookingTab, registerOwner, solidPng } from "./helpers";
 
 test("owner uploads and shares a gallery; the couple picks photos and submits", async ({ page, browser }) => {
   await registerOwner(page);
@@ -22,18 +22,19 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
   await page.locator('section[aria-labelledby="photos"] input[id^="files-"]').setInputFiles(files);
   await expect(page.getByText("3 of 3 uploaded")).toBeVisible({ timeout: 30_000 });
 
-  // Gallery tab, step 1: a PIN. Step 2: share.
-  await openBookingTab(page, "Access");
-  const access = page.locator('section[aria-labelledby="access"]');
+  // Gallery tab: the status bar asks for a PIN first (Gallery settings opens on it), then shares.
+  await openBookingTab(page, "Gallery");
+  await page.getByRole("button", { name: "Set a PIN", exact: true }).click();
+  const access = gallerySettings(page);
   await access.getByLabel("Set a PIN (6 digits)").fill("246813");
   await access.getByRole("button", { name: "Save PIN" }).click();
   await expect(page.getByText("PIN saved").first()).toBeVisible();
   await openBookingTab(page, "Gallery");
   const gallery = page.locator('section[aria-labelledby="gallery"]');
-  await gallery.getByRole("button", { name: "Share the gallery" }).click();
+  await page.getByRole("button", { name: "Share the gallery" }).click();
   await expect(gallery.getByRole("button", { name: "Stop sharing the gallery" })).toBeVisible();
 
-  // The couple's personal selection link is in their WhatsApp button in Album selection (step 3).
+  // The couple's personal selection link is in their WhatsApp button in Album selection (step 2).
   await openBookingTab(page, "Selection");
   const selectionTab = page.locator('section[aria-labelledby="selection"]');
   await expect(selectionTab.getByText("0 of 1", { exact: true })).toBeVisible();
@@ -81,7 +82,7 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
   await expect(couple.getByText("Thank you. The studio has your selection.")).toBeVisible();
   await expect(couple.getByRole("button", { name: "Submit selection" })).toHaveCount(0);
 
-  // The studio sees the submission and everyone's picks together in Album selection (step 3).
+  // The studio sees the submission and everyone's picks together in Album selection (step 2).
   await page.reload();
   const sel = page.locator('section[aria-labelledby="selection"]');
   await expect(sel.getByText("1 of 1")).toBeVisible();

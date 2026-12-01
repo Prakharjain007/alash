@@ -19,6 +19,19 @@ async def drive_status(studio: CurrentStudio, db: DbSession) -> schemas.DriveSta
     return await service.drive_status(db, studio)
 
 
+@router.put("/drive/settings", status_code=status.HTTP_204_NO_CONTENT)
+async def drive_settings(data: schemas.DriveSettingsIn, studio: CurrentStudio, db: DbSession) -> Response:
+    """Whether a full Drive hands over to the next connected Drive with room."""
+    await service.set_drive_settings(db, studio, data)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/folders/{folder_id}/drive-space", response_model=schemas.DriveSpaceOut)
+async def drive_space(folder_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> schemas.DriveSpaceOut:
+    """Where this folder's new originals go and how much room is left there."""
+    return await service.drive_space(db, studio, folder_id)
+
+
 @router.get("/drive/connect", status_code=status.HTTP_302_FOUND, response_class=RedirectResponse)
 async def drive_connect(studio: CurrentStudio) -> RedirectResponse:
     return RedirectResponse(service.drive_connect_url(studio), status_code=status.HTTP_302_FOUND)
