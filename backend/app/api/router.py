@@ -4,6 +4,7 @@ from app.core.config import Settings
 from app.core.errors import ErrorResponse
 from app.features.admin.router import router as admin_router
 from app.features.ai_entry.router import router as ai_entry_router
+from app.features.assistant.router import router as assistant_router
 from app.features.auth.mfa import router as mfa_router
 from app.features.auth.router import router as auth_router
 from app.features.billing.router import public_router as share_router
@@ -82,6 +83,7 @@ def build_api_router(settings: Settings) -> APIRouter:
         privacy_router,
         search_router,
         ai_entry_router,
+        assistant_router,
     ):
         api.include_router(router)
     if settings.storage_provider == "local" and not settings.is_production:

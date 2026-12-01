@@ -67,6 +67,15 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     ai_model: str = "claude-opus-5-5"
     ai_daily_limit: int = 60  # extractions per studio per day
+    assistant_provider: Literal["inherit", "off", "anthropic", "sarvam"] = "inherit"
+    sarvam_api_key: SecretStr | None = None
+    sarvam_assistant_model: Literal["sarvam-105b", "sarvam-105b-conversations"] = "sarvam-105b-conversations"
+
+    @property
+    def assistant_backend(self) -> Literal["off", "anthropic", "sarvam"]:
+        if self.assistant_provider == "inherit":
+            return "anthropic" if self.ai_provider == "anthropic" else "off"
+        return self.assistant_provider
 
     # Google sign-in
     google_client_id: str | None = None
@@ -200,6 +209,14 @@ class Settings(BaseSettings):
         if self.ai_provider == "fake":
             # Fixed drafts would be wrong data in production: the feature stays hidden instead.
             self.ai_provider = "off"
+        if self.assistant_provider == "sarvam" and not self.sarvam_api_key:
+            problems.append("SARVAM_API_KEY is required when ASSISTANT_PROVIDER=sarvam")
+        if (
+            self.assistant_provider == "anthropic"
+            and not self.anthropic_api_key
+            and self.ai_provider != "anthropic"
+        ):
+            problems.append("ANTHROPIC_API_KEY is required when ASSISTANT_PROVIDER=anthropic")
         if self.ai_provider == "anthropic" and not self.anthropic_api_key:
             problems.append("ANTHROPIC_API_KEY is required when AI_PROVIDER=anthropic")
         if self.storage_provider == "local":

@@ -24,6 +24,7 @@ import { useState, type ReactNode } from "react";
 import { BrandLockup } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { StudioAssistant } from "@/features/assistant/studio-assistant";
 import { useCan, useMe, type Capability } from "@/features/auth/me-context";
 import { useStudio } from "@/features/studio-data";
 import { StudioSwitcher } from "@/features/auth/studio-switcher";
@@ -171,6 +172,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         )}
       </div>
       <StudioSwitcher />
+      {!onNavigate && me.active_studio ? <StudioAssistant key={me.active_studio.id} /> : null}
       <NavLinks onNavigate={onNavigate} />
       <div className="mt-auto rounded-lg bg-white/6 px-3 py-3">
         <p className="text-paper text-sm font-medium">Need help?</p>
@@ -210,6 +212,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const me = useMe();
   const [open, setOpen] = useState(false);
   return (
     <div className="bg-paper min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
@@ -219,6 +222,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="bg-oxblood flex items-center justify-between px-4 py-3 md:hidden">
         <BrandLockup onDark size="sm" href="/dashboard" />
         <div className="flex items-center gap-1">
+          {me.active_studio ? <StudioAssistant key={me.active_studio.id} compact /> : null}
           <NotificationBell className="text-paper hover:text-paper hover:bg-white/10" />
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger

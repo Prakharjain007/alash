@@ -68,3 +68,9 @@ In development, emails and SMS go to a console outbox: read them at `http://loca
 | End-to-end | `npm run test:e2e` |
 | Regenerate API types | `npm run api:generate` |
 | Reset a test DB | `DATABASE_URL=...studio_e2e uv run python scripts/reset_db.py` |
+
+## Studio assistant
+
+Set `ASSISTANT_PROVIDER=sarvam` with `SARVAM_API_KEY` for Sarvam, or set `ASSISTANT_PROVIDER=anthropic` with `ANTHROPIC_API_KEY` for Claude. The default `inherit` reuses the Anthropic configuration of AI data entry when enabled. Set `ASSISTANT_PROVIDER=off` to disable new requests. Sarvam defaults to `sarvam-105b-conversations`. Restart the API after changing provider configuration. It sends the question and a bounded selection of authorized booking, task, lead and client fields to the provider. It reads live Postgres records. Contact details, private notes and billing fields are excluded from retrieval.
+
+The edit allowlist contains client city and company. Each proposal shows the old and new values and expires after five minutes. Applying a proposal rechecks studio membership and client permissions, locks the client row, rejects stale state and records the change in the audit log. The provider can propose a value but has no database mutation tool.
