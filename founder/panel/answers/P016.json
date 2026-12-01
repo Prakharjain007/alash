@@ -1,0 +1,13 @@
+{
+  "id": "P016",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "The price is nothing for me, but I'd only run the free trial on one wedding first, and I won't pay until I've seen the family and guests use it without calling me to complain. One bad link experience with a client costs me more than ₹7,000.",
+  "objection": "Is scanning guests' faces actually legal here, and who answers if an aunty complains her face was taken without asking? A one-page note from a new company doesn't tell me my studio is covered.",
+  "would_change_my_mind": "A trial wedding where the family finishes selection on their phones with no complaints, plus a clear written explanation of the consent screen and DPDP compliance that I can show a family if they ask.",
+  "price_too_cheap": 1500,
+  "price_cheap": 5000,
+  "price_expensive": 15000,
+  "price_too_expensive": 30000
+}

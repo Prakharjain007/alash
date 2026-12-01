@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "src/app/(studio)/settings/layout.tsx"
+        ],
+        "createdAt": "2026-12-01T04:21:18.027Z",
+        "reason": "Claude triage: the underline only shows below lg (no radius); at lg the link gets rounded-md and lg:border-0, so the two never combine. Oxblood tab underline is per DESIGN_SYSTEM.md"
+      }
+    ]
+  }
+}

@@ -8,6 +8,7 @@ import {
   Hourglass,
   IndianRupee,
   ListOrdered,
+  MessageCircle,
 } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
@@ -89,6 +90,23 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
     }
   }
 
+  /** Opens WhatsApp with a polite reminder: the balance, the invoice link and (India) the UPI ID. */
+  async function remind() {
+    // Open the tab now, while the click still counts, so pop-up blockers allow it.
+    const tab = window.open("", "_blank");
+    if (tab) tab.opener = null; // the WhatsApp page can't reach back into the app
+    try {
+      const r = await call(
+        api.POST("/api/v1/billing/invoices/{invoice_id}/reminder", { params: { path: { invoice_id: id } } }),
+      );
+      if (tab) tab.location.href = r.whatsapp_url;
+      else window.location.href = r.whatsapp_url;
+    } catch (e) {
+      tab?.close();
+      toast.error(e instanceof ApiError ? e.message : "Couldn't prepare the reminder.");
+    }
+  }
+
   return (
     <PageContainer width="detail">
       <PageHeader
@@ -122,6 +140,12 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
                 >
                   Revise
                 </Link>
+                {inv.status === "issued" && inv.payment_state !== "paid" ? (
+                  <Button variant="outline" onClick={() => void remind()}>
+                    <MessageCircle data-icon="inline-start" aria-hidden />
+                    Send reminder
+                  </Button>
+                ) : null}
                 <Button onClick={() => setPaying(true)}>Record payment</Button>
                 <RowActions
                   label={`More actions for invoice ${inv.number}`}

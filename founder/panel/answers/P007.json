@@ -1,0 +1,13 @@
+{
+  "id": "P007",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "price",
+  "reason": "I've never paid for studio software and WhatsApp plus my sheet works fine. If I ever do pay, Camtom already gives selection, face search, quotes and GST bills for ₹3,499, so ₹6,999 plus GST is double for the same things.",
+  "objection": "Why pay twice what Camtom charges? Taking selection off WhatsApp is nice, but my families already know how to send me numbers on WhatsApp, and my CA is fine with the invoices I send now.",
+  "would_change_my_mind": "A founding price at or below Camtom's, around ₹3,500 a year, with the free trial wedding first so I can see families actually finish selection on their phones.",
+  "price_too_cheap": 999,
+  "price_cheap": 2500,
+  "price_expensive": 4500,
+  "price_too_expensive": 7000
+}

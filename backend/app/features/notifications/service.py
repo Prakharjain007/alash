@@ -14,7 +14,7 @@ from app.core.permissions import Capability
 from app.database.session import session_factory
 from app.features.notifications.models import MessageLog, Notification
 from app.features.studios.dependencies import StudioContext
-from app.integrations.messaging import get_email_sender
+from app.integrations.messaging import SignedEmailSender, get_email_sender
 from app.integrations.whatsapp import get_whatsapp
 from app.jobs.queue import enqueue
 
@@ -64,15 +64,34 @@ async def deliver(
     status, error = "sent", None
     try:
         if channel == "whatsapp":
-            await get_whatsapp().send_template(to=to, template=template, params=params)
+            own = None
+            if studio_id:
+                from app.features.studios.models import Studio
+                from app.features.studios.whatsapp_sender import sender_for
+
+                async with session_factory()() as db:
+                    own = sender_for(await db.get(Studio, uuid.UUID(studio_id)))
+            await (own or get_whatsapp()).send_template(to=to, template=template, params=params)
         elif channel == "email":
             from app.integrations.whatsapp import TEMPLATES
 
-            await get_email_sender().send(
-                to=to,
-                subject=subject or "A message from your studio",
-                text=TEMPLATES.get(template, template).format(*params),
-            )
+            from_name, unbranded = None, False
+            if studio_id:
+                from app.features.studios.models import Studio
+
+                async with session_factory()() as db:
+                    studio = await db.get(Studio, uuid.UUID(studio_id))
+                if studio is not None:
+                    from_name, unbranded = studio.name, studio.white_label
+            sender = get_email_sender()
+            text = TEMPLATES.get(template, template).format(*params)
+            subject_line = subject or "A message from your studio"
+            if isinstance(sender, SignedEmailSender):
+                await sender.send(
+                    to=to, subject=subject_line, text=text, from_name=from_name, unbranded=unbranded
+                )
+            else:
+                await sender.send(to=to, subject=subject_line, text=text, from_name=from_name)
         else:
             raise ValueError(f"unknown channel {channel}")
     except (AppError, ValueError) as exc:
@@ -121,6 +140,8 @@ KIND_CAPABILITY: dict[str, Capability] = {
     "selection_submitted": Capability.MEDIA_MANAGE,
     "selector_added": Capability.MEDIA_MANAGE,
     "export_done": Capability.MEDIA_MANAGE,
+    "drive_full": Capability.MEDIA_MANAGE,
+    "drive_switched": Capability.MEDIA_MANAGE,
 }
 
 

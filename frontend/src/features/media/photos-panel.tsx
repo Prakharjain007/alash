@@ -8,15 +8,16 @@ import { toast } from "sonner";
 
 import { Panel } from "@/components/layout/page";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/features/auth/me-context";
+import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 
-import { mediaKeys, useDriveStatus, useFolderSummary, useFolders } from "./api";
+import { mediaKeys, useDriveSpace, useDriveStatus, useFolderSummary, useFolders } from "./api";
+import { DriveSpaceLine, NoRoomDialog, wontFit } from "./drive-space";
 import { DriveChooser } from "./drive-chooser";
 import { DriveImportButton } from "./drive-picker";
 import { filesFromDrop, isPhotoFile, PHOTO_ACCEPT } from "./folder-files";
@@ -29,7 +30,20 @@ const ACTIVE_STATES = new Set(["queued", "uploading", "offline"]);
  * Drop zone and pickers for one folder. The files go to the tab-wide upload queue, so they keep
  * uploading if the studio leaves this page, and resume after a lost connection or a reload.
  */
-function Uploader({ folderId, orderId, onDone }: { folderId: string; orderId: string; onDone: () => void }) {
+function Uploader({
+  folderId,
+  orderId,
+  folderName,
+  space,
+  onDone,
+}: {
+  folderId: string;
+  orderId: string;
+  folderName: string;
+  space: S["DriveSpaceOut"] | undefined;
+  onDone: () => void;
+}) {
+  const [noRoom, setNoRoom] = useState<Picked[] | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -59,6 +73,20 @@ function Uploader({ folderId, orderId, onDone }: { folderId: string; orderId: st
       return;
     }
     photos.sort((a, b) => a.file.name.localeCompare(b.file.name, "en", { numeric: true }));
+    // Say so before the upload starts if the folder's Google Drive can't take these originals.
+    if (
+      wontFit(
+        space,
+        photos.reduce((sum, p) => sum + p.file.size, 0),
+      )
+    ) {
+      setNoRoom(photos);
+      return;
+    }
+    queue(photos);
+  }
+
+  function queue(photos: Picked[]) {
     const { alreadyDone } = uploads.add(folderId, orderId, photos);
     if (alreadyDone > 0)
       toast.info(
@@ -75,6 +103,19 @@ function Uploader({ folderId, orderId, onDone }: { folderId: string; orderId: st
 
   return (
     <div className="space-y-3">
+      <NoRoomDialog
+        open={noRoom !== null}
+        space={space}
+        bytes={(noRoom ?? []).reduce((sum, p) => sum + p.file.size, 0)}
+        count={noRoom?.length ?? 0}
+        folder={{ id: folderId, name: folderName }}
+        orderId={orderId}
+        onUpload={() => {
+          if (noRoom) queue(noRoom);
+          setNoRoom(null);
+        }}
+        onCancel={() => setNoRoom(null)}
+      />
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -348,6 +389,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
   const drive = useDriveStatus();
   const [active, setActive] = useState<string | null>(null);
   const [newFolder, setNewFolder] = useState("");
+  const space = useDriveSpace(active ?? folders.data?.[0]?.id ?? null, drive.data?.connected ?? false);
   if (folders.isPending) return <RowsSkeleton rows={2} />;
   if (folders.isError) return <ErrorState error={folders.error} onRetry={() => folders.refetch()} />;
   const current = active ?? folders.data[0]?.id ?? null;
@@ -438,11 +480,17 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
         <Panel className="space-y-5">
           {drive.data?.connected ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Badge variant="success">Google Drive connected</Badge>
+              {space.data ? <DriveSpaceLine space={space.data} /> : <span />}
               <DriveImportButton folderId={current} onQueued={refresh} />
             </div>
           ) : null}
-          <Uploader folderId={current} orderId={orderId} onDone={refresh} />
+          <Uploader
+            folderId={current}
+            orderId={orderId}
+            folderName={folders.data.find((f) => f.id === current)?.name ?? ""}
+            space={space.data}
+            onDone={refresh}
+          />
           <FolderProgress folderId={current} />
         </Panel>
       ) : null}

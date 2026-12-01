@@ -1,0 +1,13 @@
+{
+  "id": "P001",
+  "buys": true,
+  "purchases_first_month": 1,
+  "reason_code": "price",
+  "reason": "At ₹6,999 for the whole studio it costs less than one second shooter for a day, and I can try it free on one wedding first, so the risk is small. With 60+ weddings a year, crew clash warnings and a GST export my accountant can file from are worth that much to me.",
+  "objection": "My families are already used to a WhatsApp group and a Drive link. If the elders struggle to pick photos on their phones, or my team keeps going back to Sheets, I've paid for one more tool nobody uses.",
+  "would_change_my_mind": "If the free trial wedding goes badly, with the family confused or the picks not landing cleanly in Drive, I won't pay.",
+  "price_too_cheap": 1500,
+  "price_cheap": 5000,
+  "price_expensive": 12000,
+  "price_too_expensive": 20000
+}

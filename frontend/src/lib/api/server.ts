@@ -42,3 +42,29 @@ export async function getPlanCatalogue(): Promise<PlanCatalogue | null> {
     return null;
   }
 }
+
+/**
+ * Title and link preview for a studio's public page (gallery, guest page, studio page, document):
+ * the studio's name, never ours, so shared links look like the studio's own. Falls back quietly.
+ */
+export async function studioPageMetadata(
+  path: string,
+  pick: (data: Record<string, unknown>) => { title?: string; studio?: string },
+  fallback: string,
+): Promise<{ title: { absolute: string }; robots: { index: false }; openGraph?: Record<string, string> }> {
+  try {
+    const res = await fetch(`${backend}${path}`, { next: { revalidate: 60 } });
+    if (res.ok) {
+      const { title, studio } = pick((await res.json()) as Record<string, unknown>);
+      const name = [title, studio].filter(Boolean).join(" · ") || fallback;
+      return {
+        title: { absolute: name },
+        robots: { index: false },
+        openGraph: { title: name, siteName: studio ?? name, type: "website" },
+      };
+    }
+  } catch {
+    // The API being away mustn't break the page; it only loses its nicer title.
+  }
+  return { title: { absolute: fallback }, robots: { index: false } };
+}

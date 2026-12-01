@@ -42,6 +42,9 @@ export const CREW_ROLES = [
   "Album designer",
 ] as const;
 
+/** Where a client heard of the studio (the server's SOURCE_PRESETS); the studio may type its own. */
+export const CLIENT_SOURCES = ["Instagram", "Referral", "Walk-in", "Website", "Google", "Other"] as const;
+
 /** How a day-of contact (POC) is related to the couple. */
 export const CONTACT_RELATIONS = [
   "Bride",

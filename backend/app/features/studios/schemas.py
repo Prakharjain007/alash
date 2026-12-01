@@ -37,6 +37,12 @@ class OtherLinkOut(BaseModel):
     url: str
 
 
+TemplateKey = Literal[
+    "booking_family", "booking_crew", "payment_reminder", "gallery_selection", "gallery_view", "guest_link"
+]
+TemplateText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1500)]
+
+
 class StudioUpdate(BaseModel):
     name: StudioName | None = None
     brand_color: HexColor | None = None
@@ -46,11 +52,17 @@ class StudioUpdate(BaseModel):
     city: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
     website: HttpUrl | None = None
     instagram: HttpUrl | None = None
+    google_review_url: HttpUrl | None = Field(
+        default=None, description="Your Google review link (g.page/r/…); galleries show a review card"
+    )
     facebook: HttpUrl | None = None
     youtube: HttpUrl | None = None
     whatsapp: Phone | None = None
     lead_whatsapp_alerts: bool | None = Field(
         default=None, description="Send new enquiries to the studio's WhatsApp number too"
+    )
+    white_label: bool | None = Field(
+        default=None, description="Hide Studio Slate on client pages and send emails in the studio's name"
     )
     solo_mode: bool | None = Field(
         default=None, description="Hide team and crew tools while the studio is one person"
@@ -60,6 +72,9 @@ class StudioUpdate(BaseModel):
         default=None, description="Can change only until the studio has recorded any money"
     )
     timezone: TimeZone | None = None
+    message_templates: dict[TemplateKey, TemplateText] | None = Field(
+        default=None, description="Your wording for drafted WhatsApp messages; {} goes back to ours"
+    )
 
 
 class StudioOut(BaseModel):
@@ -73,17 +88,20 @@ class StudioOut(BaseModel):
     city: str | None
     website: str | None
     instagram: str | None
+    google_review_url: str | None
     facebook: str | None
     youtube: str | None
     whatsapp: str | None
     lead_whatsapp_alerts: bool
     solo_mode: bool
+    white_label: bool = False
     other_links: list[OtherLinkOut]
     country: Country
     currency: Currency
     timezone: str
     onboarding_completed: bool
     created_at: datetime
+    message_templates: dict[str, str] = Field(default_factory=dict)
 
 
 class MyStudioOut(BaseModel):

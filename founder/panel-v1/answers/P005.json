@@ -1,0 +1,13 @@
+{
+  "id": "P005",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "price",
+  "reason": "WhatsApp, Sheets and Drive cost me nothing today, and paying ₹10,000 plus GST up front in one go, when my money comes in only during the season, is hard to justify. I might start the free trial, but I wouldn't pay this month.",
+  "objection": "Almost twelve thousand with GST, paid all at once, for things I already manage for free, and I don't know yet whether my families will actually pick their photos on it or just keep sending me WhatsApp messages.",
+  "would_change_my_mind": "A monthly or season-wise payment option, or seeing in the trial that the family selection and selfie search save me real hours on a live wedding.",
+  "price_too_cheap": 1500,
+  "price_cheap": 4000,
+  "price_expensive": 8000,
+  "price_too_expensive": 14000
+}

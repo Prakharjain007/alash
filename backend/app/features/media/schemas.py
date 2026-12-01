@@ -15,6 +15,15 @@ class DriveAccountOut(BaseModel):
     status: DriveStatus
     is_default: bool
     last_error: str | None
+    quota_limit: int | None = Field(
+        default=None, description="Account storage in bytes; none: unknown or unlimited"
+    )
+    quota_used: int | None = None
+    free_bytes: int | None = Field(
+        default=None, description="From Google's last figures; none: unknown or unlimited"
+    )
+    full: bool = Field(default=False, description="Drive said its storage is full")
+    quota_checked_at: datetime | None = None
 
 
 class DriveStatusOut(BaseModel):
@@ -25,6 +34,30 @@ class DriveStatusOut(BaseModel):
     last_error: str | None
     waiting_photos: int
     accounts: list[DriveAccountOut] = Field(default_factory=list)
+    spillover: bool = Field(default=True, description="Use the next Drive with room when one is full")
+
+
+class DriveSettingsIn(BaseModel):
+    spillover: bool
+
+
+class DriveRoom(BaseModel):
+    id: uuid.UUID
+    google_email: str | None
+    free_bytes: int | None
+    full: bool
+
+
+class DriveSpaceOut(BaseModel):
+    """Where a folder's new originals go and how much room is there, shown before uploading."""
+
+    connection_id: uuid.UUID | None = Field(description="None: no Google Drive connected yet")
+    google_email: str | None
+    free_bytes: int | None = Field(description="None: unknown or unlimited")
+    full: bool
+    checked_at: datetime | None
+    spillover: bool
+    others: list[DriveRoom] = Field(description="The studio's other active Drives")
 
 
 class DriveAccountPatch(BaseModel):

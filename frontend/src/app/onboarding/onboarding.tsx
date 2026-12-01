@@ -38,7 +38,7 @@ import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { COUNTRY_NAMES, guessCountry, RegionProvider, type Country } from "@/lib/region";
+import { COUNTRY_NAMES, guessCountry, PENDING_STUDIO_KEY, RegionProvider, type Country } from "@/lib/region";
 
 const STEPS: { label: string; icon: LucideIcon }[] = [
   { label: "Name your studio", icon: Building2 },
@@ -65,7 +65,16 @@ export function Onboarding({ me }: { me: Me }) {
     defaultValues: { name: "", country: "IN" },
   });
   // The browser's time zone is the best first guess; set after mount so server and browser agree.
-  useEffect(() => form.setValue("country", guessCountry()), [form]);
+  // If sign-up couldn't create the studio, keep the name the owner already typed there.
+  useEffect(() => {
+    form.setValue("country", guessCountry());
+    try {
+      const pending = sessionStorage.getItem(PENDING_STUDIO_KEY);
+      if (pending) form.setValue("name", pending);
+    } catch {
+      // Storage blocked: the owner types the name again.
+    }
+  }, [form]);
   const [createdCountry, setCreatedCountry] = useState<Country | null>(null);
 
   const createStudio = form.handleSubmit(async ({ name, country }) => {

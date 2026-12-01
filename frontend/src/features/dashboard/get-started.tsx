@@ -6,6 +6,7 @@ import {
   Check,
   HardDrive,
   ImagePlus,
+  Plus,
   UserPlus,
   UsersRound,
   X,
@@ -29,6 +30,8 @@ type Step = {
   href: string;
   cta: string;
   done: boolean;
+  /** Parts of the step, each ticked off on its own (shown while the step is open). */
+  parts?: { label: string; href: string; done: boolean }[];
 };
 
 const hiddenKey = (studioId: string) => `slate:get-started-hidden:${studioId}`;
@@ -116,15 +119,40 @@ export function GetStarted() {
           },
         ]
       : []),
-    {
-      key: "logo",
-      icon: ImagePlus,
-      title: "Add your logo",
-      body: "It appears on galleries, quotations and invoices.",
-      href: "/settings/studio",
-      cta: "Add logo",
-      done: Boolean(studio.data.logo_url),
-    },
+    (() => {
+      const parts = [
+        { label: "Logo", href: "/settings/studio", done: Boolean(studio.data.logo_url) },
+        {
+          label: "Contact number",
+          href: "/settings/studio",
+          done: Boolean(studio.data.phone || studio.data.whatsapp),
+        },
+        { label: "Studio address", href: "/settings/studio", done: Boolean(studio.data.address) },
+        ...(can("billing.manage")
+          ? [
+              {
+                label:
+                  me.active_studio?.country === "IN"
+                    ? "UPI or bank for payments"
+                    : "Bank details for payments",
+                href: "/settings/billing",
+                done: Boolean(me.active_studio?.payments_ready),
+              },
+            ]
+          : []),
+      ];
+      const missing = parts.find((p) => !p.done);
+      return {
+        key: "details",
+        icon: ImagePlus,
+        title: "Complete your studio details",
+        body: "Quotations, invoices and galleries show these to your clients.",
+        href: missing?.href ?? "/settings/studio",
+        cta: "Add details",
+        done: !missing,
+        parts,
+      };
+    })(),
     ...(can("team.manage") && !solo
       ? [
           {
@@ -204,6 +232,29 @@ export function GetStarted() {
                   {s.title}
                 </p>
                 {s.done ? null : <p className="text-ink-soft text-caption mt-0.5">{s.body}</p>}
+                {!s.done && s.parts ? (
+                  <ul className="relative z-10 mt-2 flex flex-wrap gap-1.5" aria-label={`${s.title}: parts`}>
+                    {s.parts.map((p) => (
+                      <li key={p.label}>
+                        {p.done ? (
+                          <span className="bg-success-subtle text-success text-caption inline-flex items-center gap-1 rounded-full px-2.5 py-1">
+                            <Check className="size-3" aria-hidden />
+                            <span className="sr-only">Done: </span>
+                            {p.label}
+                          </span>
+                        ) : (
+                          <Link
+                            href={p.href}
+                            className="border-line-strong bg-surface text-ink text-caption hover:border-oxblood focus-visible:ring-burgundy inline-flex items-center gap-1 rounded-full border px-2.5 py-1 outline-none focus-visible:ring-2"
+                          >
+                            <Plus className="text-burgundy size-3" aria-hidden />
+                            {p.label}
+                          </Link>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
               {s.done ? null : (
                 <Link

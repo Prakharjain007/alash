@@ -33,8 +33,16 @@ class DriveQuotaError(Exception):
     """Daily upload quota or rate limit hit; retry later."""
 
 
+class DriveStorageFullError(DriveQuotaError):
+    """The Google account has no storage left: wait for space, or use another account."""
+
+
 class DriveTransientError(Exception):
     """Network or 5xx error; retry with backoff."""
+
+
+# Every error a Drive call can raise, for callers that only want to skip a failed check.
+ANY_ERROR = (DriveAuthError, DriveQuotaError, DriveTransientError)
 
 
 def redirect_uri(settings: Settings) -> str:
@@ -144,6 +152,8 @@ class DriveClient:
                 "dailyLimitExceeded",
             )
         ) or response.status_code == 429:
+            if reason == "storageQuotaExceeded":
+                raise DriveStorageFullError(reason)
             raise DriveQuotaError(reason or "rate limited")
         if response.status_code >= 500:
             raise DriveTransientError(f"drive {response.status_code}")
@@ -193,6 +203,13 @@ class DriveClient:
             raise DriveTransientError(str(exc)) from exc
         self._check(response)
         return str(response.json()["id"])
+
+    async def storage_quota(self) -> tuple[int | None, int]:
+        """(limit, used) in bytes for the whole Google account; limit is None when unlimited."""
+        response = await self._request("GET", f"{API}/about", params={"fields": "storageQuota"})
+        quota = response.json().get("storageQuota", {})
+        limit = quota.get("limit")
+        return (int(limit) if limit else None, int(quota.get("usage") or 0))
 
     async def copy(self, file_id: str, *, parent: str, name: str | None = None) -> str:
         body: dict[str, object] = {"parents": [parent]}

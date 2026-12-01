@@ -6,7 +6,12 @@
  * and nothing else. Everything a page talks to is listed here, so an injected script can't load
  * code or send data anywhere new.
  */
-export function contentSecurityPolicy(nonce: string, dev = process.env.NODE_ENV !== "production"): string {
+export function contentSecurityPolicy(
+  nonce: string,
+  dev = process.env.NODE_ENV !== "production",
+  /** The studio's embeddable enquiry form may be framed by the studio's own website (any https site). */
+  embeddable = false,
+): string {
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
     "script-src": [
@@ -23,7 +28,8 @@ export function contentSecurityPolicy(nonce: string, dev = process.env.NODE_ENV 
     "style-src": ["'self'", "'unsafe-inline'"],
     "img-src": ["'self'", "data:", "blob:", "https:"],
     "font-src": ["'self'", "data:"],
-    "media-src": ["'self'", "blob:"],
+    // Films in galleries play straight from storage with signed links.
+    "media-src": ["'self'", "blob:", "https://*.r2.cloudflarestorage.com"],
     "worker-src": ["'self'", "blob:"],
     "connect-src": [
       "'self'",
@@ -35,6 +41,8 @@ export function contentSecurityPolicy(nonce: string, dev = process.env.NODE_ENV 
       ...(dev ? ["http://localhost:*", "ws://localhost:*"] : []),
     ],
     "frame-src": [
+      // The quotation designer's live preview: a PDF the page itself fetched (never another site).
+      "blob:",
       "https://api.razorpay.com",
       "https://checkout.razorpay.com",
       "https://docs.google.com",
@@ -44,7 +52,7 @@ export function contentSecurityPolicy(nonce: string, dev = process.env.NODE_ENV 
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
     "form-action": ["'self'", "https://api.razorpay.com"],
-    "frame-ancestors": ["'none'"],
+    "frame-ancestors": embeddable ? ["https:", ...(dev ? ["http://localhost:*"] : [])] : ["'none'"],
   };
   const policy = Object.entries(directives).map(([name, values]) => `${name} ${values.join(" ")}`);
   if (!dev) policy.push("upgrade-insecure-requests");

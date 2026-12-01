@@ -1,0 +1,13 @@
+{
+  "id": "P020",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I do 15-20 weddings a year and WhatsApp plus my sheet already works; families send photo numbers and I sort it. I've never paid for studio software and I don't feel enough pain to start now, even if the free trial sounds fair.",
+  "objection": "My freelancers and the families won't learn another app. If the uncle still sends photo numbers on WhatsApp anyway, I've just added one more place to check.",
+  "would_change_my_mind": "Seeing another small studio like mine where the family actually finished selection on their phones without calling me, and the picks landed in Drive by themselves.",
+  "price_too_cheap": 1500,
+  "price_cheap": 3000,
+  "price_expensive": 6000,
+  "price_too_expensive": 10000
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { LockKeyhole, ReceiptText, Stamp } from "lucide-react";
+import { LockKeyhole, Palette, ReceiptText, Stamp } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { PageHeader, Panel, Section } from "@/components/layout/page";
+import { InvoiceDesigner } from "@/features/billing/invoice-design";
 import { Field, FormActions } from "@/components/shared/form-layout";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +26,7 @@ import {
 } from "@/features/billing/api";
 import { BillingGate } from "@/features/billing/billing-gate";
 import { ProfileDialog } from "@/features/billing/dialogs";
+import { TermsLibrary } from "@/features/billing/terms-library";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
@@ -195,7 +197,9 @@ function Letterheads() {
                   <p className="text-ink-muted text-caption">
                     Next invoice {p.invoice_prefix}
                     {String(p.next_invoice_number).padStart(4, "0")}, next receipt {p.receipt_prefix}
-                    {String(p.next_receipt_number).padStart(4, "0")}
+                    {String(p.next_receipt_number).padStart(4, "0")}, next quotation {p.quote_prefix}
+                    {String(p.next_quote_number).padStart(4, "0")}, quotes valid {p.quote_valid_days} days
+                    {p.signature_url ? ", signature added" : ""}
                   </p>
                 </div>
                 <Button
@@ -226,12 +230,23 @@ export default function BillingSettingsPage() {
     <>
       <PageHeader
         title="Billing and invoices"
-        description="Letterheads for quotations, invoices and receipts, and the passcode that guards billing pages."
+        description="Letterheads for quotations, invoices and receipts, your terms library, and the passcode that guards billing pages."
       />
       <BillingGate>
         <div className="space-y-8">
           <Letterheads />
+          <TermsLibrary />
           <AutomaticInvoices />
+          <Section
+            icon={Palette}
+            id="invoice-design"
+            title="Invoice design"
+            description="Colour, column names and what prints after the total. The preview shows your latest invoice."
+          >
+            <Panel>
+              <InvoiceDesigner />
+            </Panel>
+          </Section>
           <Section icon={LockKeyhole} id="passcode" title="Billing passcode">
             <Panel>
               {lock.data ? <PasscodeForm isSet={lock.data.passcode_set} /> : <RowsSkeleton rows={2} />}

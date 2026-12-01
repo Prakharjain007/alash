@@ -7,21 +7,27 @@ import type { S } from "@/features/studio-data";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-/** Toggle chips for picking crew or team members. */
+/**
+ * Toggle chips for picking crew or team members. `busy` (person id → where they are) marks people
+ * already on another booking that day, before anyone picks them; picking them is still allowed.
+ */
 export function PeoplePicker({
   label,
   people,
   selected,
   onChange,
   emptyText,
+  busy,
 }: {
   label: string;
   people: { id: string; name: string; detail?: string | null }[];
   selected: string[];
   onChange: (ids: string[]) => void;
   emptyText: string;
+  busy?: Map<string, string>;
 }) {
   const chosen = new Set(selected);
+  const busyHere = people.filter((p) => busy?.has(p.id));
   return (
     <fieldset>
       <legend className="text-ink mb-1.5 text-sm font-medium">{label}</legend>
@@ -31,30 +37,47 @@ export function PeoplePicker({
         <div className="flex flex-wrap gap-1.5">
           {people.map((person) => {
             const on = chosen.has(person.id);
+            const elsewhere = busy?.get(person.id);
             return (
               <button
                 key={person.id}
                 type="button"
                 aria-pressed={on}
+                title={elsewhere ? `Busy that day: ${elsewhere}` : undefined}
                 onClick={() =>
                   onChange(on ? selected.filter((id) => id !== person.id) : [...selected, person.id])
                 }
                 className={cn(
-                  "rounded-full border px-3 py-1 text-sm transition-colors",
+                  "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-sm transition-colors",
                   on
                     ? "border-oxblood bg-oxblood text-paper"
-                    : "border-line bg-surface text-ink hover:border-ink-soft",
+                    : elsewhere
+                      ? "border-warning/40 bg-warning-subtle text-ink hover:border-warning"
+                      : "border-line bg-surface text-ink hover:border-ink-soft",
                 )}
               >
+                {elsewhere ? (
+                  <AlertTriangle className={cn("size-3.5", on ? "text-paper" : "text-warning")} aria-hidden />
+                ) : null}
                 {person.name}
                 {person.detail ? (
-                  <span className={cn("ml-1", on ? "text-paper/70" : "text-ink-soft")}>{person.detail}</span>
+                  <span className={cn(on ? "text-paper/70" : "text-ink-soft")}>{person.detail}</span>
                 ) : null}
+                {elsewhere ? <span className="sr-only">, busy that day: {elsewhere}</span> : null}
               </button>
             );
           })}
         </div>
       )}
+      {busyHere.length > 0 ? (
+        <ul className="text-ink-soft text-caption mt-2 space-y-0.5">
+          {busyHere.map((p) => (
+            <li key={p.id}>
+              <span className="text-warning font-medium">Busy:</span> {p.name} is on {busy?.get(p.id)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </fieldset>
   );
 }

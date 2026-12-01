@@ -1,0 +1,13 @@
+{
+  "id": "P007",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I've run 25-60 weddings a year on WhatsApp groups, a sheet and Drive links without paying for any software, and my accountant already files GST from my invoices. I might try the free wedding out of curiosity, but paying ₹6,999 plus GST when Camtom says it does selection, face search, quotes and GST bills for ₹3,499 doesn't feel urgent.",
+  "objection": "It's double what Camtom asks for what sounds like the same list, and my whole team and the families would have to change how they work. WhatsApp already works well enough for us.",
+  "would_change_my_mind": "If the free trial wedding showed the family finishing selection on their phones without my team chasing them on WhatsApp, and the picks really landing sorted in my Drive, I'd think about paying. A price nearer Camtom's would also help.",
+  "price_too_cheap": 999,
+  "price_cheap": 2999,
+  "price_expensive": 5000,
+  "price_too_expensive": 8000
+}

@@ -22,6 +22,7 @@ from app.features.billing.models import (
     ShareDocument,
     TaxMode,
 )
+from app.features.billing.upi import VPA_PATTERN
 
 Paise = Annotated[int, Field(gt=0, le=100_000_000_00)]
 Text120 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
@@ -64,6 +65,9 @@ class ProfileIn(BaseModel):
     phone: Phone | None = None
     email: EmailStr | None = None
     bank_details: Annotated[str, StringConstraints(strip_whitespace=True, max_length=400)] | None = None
+    upi_id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=VPA_PATTERN)] | None = Field(
+        default=None, description="India: the UPI ID (name@bank) clients pay into; a QR on invoices"
+    )
     # Printed on quotations, one point per line.
     quote_payment_terms: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = (
         None
@@ -73,6 +77,11 @@ class ProfileIn(BaseModel):
     next_invoice_number: Annotated[int, Field(ge=1, le=9_999_999)] = 1
     receipt_prefix: Prefix = "RCPT-"
     next_receipt_number: Annotated[int, Field(ge=1, le=9_999_999)] = 1
+    quote_prefix: Prefix = "QT-"
+    next_quote_number: Annotated[int, Field(ge=1, le=9_999_999)] = 1
+    quote_valid_days: Annotated[
+        int, Field(ge=1, le=365, description="A new quotation is valid this long")
+    ] = 30
     is_default: bool = False
     default_tax_mode: TaxMode | None = Field(
         default=None,
@@ -104,15 +113,62 @@ class ProfileOut(BaseModel):
     phone: str | None
     email: str | None
     bank_details: str | None
+    upi_id: str | None
     quote_payment_terms: str | None
     quote_terms: str | None
     invoice_prefix: str
     next_invoice_number: int
     receipt_prefix: str
     next_receipt_number: int
+    quote_prefix: str
+    next_quote_number: int
+    quote_valid_days: int
+    # Short-lived link to the signature image printed on documents, when one is set.
+    signature_url: str | None
     is_default: bool
     default_tax_mode: TaxMode
     default_gst_rate: float
+
+
+SIGNATURE_MAX_BYTES = 1_048_576
+
+
+class SignatureUploadIn(BaseModel):
+    content_type: Literal["image/png", "image/jpeg"]
+    size_bytes: Annotated[int, Field(gt=0, le=SIGNATURE_MAX_BYTES)]
+
+
+QUOTE_IMAGE_MAX_BYTES = 2_097_152
+
+
+class QuoteImageUploadIn(BaseModel):
+    content_type: Literal["image/png", "image/jpeg"]
+    size_bytes: Annotated[int, Field(gt=0, le=QUOTE_IMAGE_MAX_BYTES)]
+
+
+class SignatureConfirm(BaseModel):
+    key: Annotated[str, StringConstraints(max_length=300)]
+
+
+# --- terms library --------------------------------------------------------------------------
+
+
+class TermsSnippetIn(BaseModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=3000)]
+
+
+class TermsSnippetOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    body: str
+    position: int
+
+
+class TermsOrderIn(BaseModel):
+    """Every snippet's id, in the new order."""
+
+    ids: Annotated[list[uuid.UUID], Field(max_length=100)]
 
 
 # --- lock -----------------------------------------------------------------------------------
@@ -280,6 +336,11 @@ class ExpenseIn(BaseModel):
     membership_id: uuid.UUID | None = None
     method: PaymentMethod = PaymentMethod.CASH
     notes: Text500 | None = None
+    supplier_id: uuid.UUID | None = None
+    gst_paise: Annotated[int, Field(ge=0, le=100_000_000_00)] = Field(
+        default=0, description="GST on the bill, inside the amount (input tax)"
+    )
+    bill_number: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] | None = None
 
     @model_validator(mode="after")
     def _check(self) -> ExpenseIn:
@@ -301,6 +362,10 @@ class ExpenseOut(BaseModel):
     payee_name: str | None
     method: PaymentMethod
     notes: str | None
+    supplier_id: uuid.UUID | None = None
+    supplier_name: str | None = None
+    gst_paise: int = 0
+    bill_number: str | None = None
     created_at: datetime
 
 
@@ -374,6 +439,10 @@ class QuoteProgram(BaseModel):
     venue: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
     services: Annotated[list[QuoteService], Field(max_length=30)] = Field(default_factory=list)
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+    # Priced per function (QuoteContent.pricing == "per_function"): this function's price, or
+    # `included` to print "Included" (e.g. later days of a single-price package).
+    price_paise: Money | None = None
+    included: bool = False
 
 
 class QuoteDeliverable(BaseModel):
@@ -397,8 +466,164 @@ class QuoteAddOn(BaseModel):
         return self.price_paise * self.quantity
 
 
+QuoteSection = Literal[
+    "programs", "deliverables", "complimentary", "price", "add_ons", "notes", "payment_terms", "terms"
+]
+QUOTE_SECTIONS: tuple[QuoteSection, ...] = (
+    "programs",
+    "deliverables",
+    "complimentary",
+    "price",
+    "add_ons",
+    "notes",
+    "payment_terms",
+    "terms",
+)
+Heading = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+# Accent colours a quotation may print in. The PDF is the studio's document, like a gallery theme, so it
+# isn't bound to the app's palette; "brand" uses the studio's own brand colour (espresso if none).
+QUOTE_ACCENTS: dict[str, str] = {
+    "espresso": "#292421",
+    "oxblood": "#351019",
+    "burgundy": "#713f49",
+    "navy": "#1f3a5f",
+    "forest": "#2f4f3a",
+    "teal": "#1d5c63",
+    "gold": "#7a6238",
+    "charcoal": "#3a3a3a",
+}
+QuoteAccent = Literal[
+    "espresso", "oxblood", "burgundy", "navy", "forest", "teal", "gold", "charcoal", "brand"
+]
+BlockId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]{1,12}$")]
+# A section key, or "block:<id>" for one of the studio's own blocks.
+OrderItem = Annotated[str, StringConstraints(pattern=r"^([a-z_]{1,20}|block:[a-z0-9]{1,12})$")]
+
+
+class QuoteBlock(BaseModel):
+    """Something the studio adds to the quotation anywhere among the sections: a heading, a paragraph,
+    a divider line, empty space, or an image (uploaded with /quotations/images/upload)."""
+
+    id: BlockId
+    kind: Literal["heading", "text", "divider", "spacer", "image"]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1500)] | None = None
+    image_key: Annotated[str, StringConstraints(max_length=300)] | None = None
+    align: Literal["left", "center", "right"] = "left"
+    size: Literal["small", "normal", "large"] = "normal"
+
+
+class QuoteLayout(BaseModel):
+    """How the quotation prints: the studio's design choices, kept with each version so a sent one
+    keeps them."""
+
+    # Print order of the sections and the studio's blocks after the header. Missing sections keep their
+    # default place at the end; unknown entries are dropped.
+    order: Annotated[list[OrderItem], Field(max_length=24)] = Field(
+        default_factory=lambda: [str(s) for s in QUOTE_SECTIONS]
+    )
+    hidden: Annotated[list[QuoteSection], Field(max_length=8)] = Field(default_factory=list)
+    # The studio's own words for section headings, e.g. "What we cover" for "Programs covered".
+    headings: dict[QuoteSection, Heading] = Field(default_factory=dict)
+    blocks: Annotated[list[QuoteBlock], Field(max_length=12)] = Field(default_factory=list)
+    program_columns: Literal[1, 2] = 2
+    show_program_details: bool = Field(default=True, description="Dates, times and venues under each program")
+    show_line_prices: bool = Field(
+        default=True,
+        description="Add-on prices line by line. Off: chosen add-ons fold into the package price and "
+        "optional ones show without prices.",
+    )
+    show_discount: bool = Field(
+        default=True, description="Off: the price shows after discount, as one figure"
+    )
+    style: Literal["classic", "compact"] = "classic"
+    closing_note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+    # Look and page.
+    accent: QuoteAccent = "espresso"
+    font: Literal["sans", "serif"] = "sans"
+    page_size: Literal["a4", "letter"] = "a4"
+    margins: Literal["narrow", "normal", "wide"] = "normal"
+    # Header.
+    logo: Literal["left", "center", "none"] = "left"
+    title_text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=30)] | None = Field(
+        default=None, description='The big word in the header; "QUOTATION" when empty'
+    )
+    show_contact: bool = Field(default=True, description="Address, phone, email and GSTIN in the header")
+    show_links: bool = Field(default=True, description="The studio's social links in the header")
+    # Footer.
+    show_bank: bool = Field(default=True, description="The letterhead's bank details")
+    show_signature: bool = Field(default=True, description="The letterhead's signature image")
+    show_footer: bool = Field(
+        default=True, description='"This is a quotation, not a tax invoice" and validity'
+    )
+
+    @model_validator(mode="after")
+    def _complete_order(self) -> QuoteLayout:
+        blocks = {f"block:{b.id}" for b in self.blocks}
+        if len(blocks) != len(self.blocks):
+            raise ValueError("Each block needs its own id")
+        keep = [x for x in dict.fromkeys(self.order) if x in QUOTE_SECTIONS or x in blocks]
+        keep += [s for s in QUOTE_SECTIONS if s not in keep]
+        keep += [b for b in (f"block:{b.id}" for b in self.blocks) if b not in keep]
+        self.order = keep
+        return self
+
+
+InvoiceSection = Literal["notes", "bank", "upi", "signature"]
+INVOICE_SECTIONS: tuple[InvoiceSection, ...] = ("notes", "bank", "upi", "signature")
+Label40 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+class InvoiceLabels(BaseModel):
+    description: Label40 = "Description"
+    quantity: Label40 = "Qty"
+    rate: Label40 = "Rate"
+    taxable: Label40 = "Taxable"
+    tax: Label40 = "Tax"
+
+
+class InvoiceLayout(BaseModel):
+    """How the studio's invoices print: colour, page, column labels and which parts show, in order."""
+
+    accent: QuoteAccent = "espresso"
+    page_size: Literal["a4", "letter"] = "a4"
+    margins: Literal["narrow", "normal", "wide"] = "normal"
+    title_text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] | None = Field(
+        default=None, description="Replaces INVOICE (a GST tax invoice always says TAX INVOICE)"
+    )
+    labels: InvoiceLabels = Field(default_factory=InvoiceLabels)
+    show_sac: bool = True
+    show_quantity: bool = True
+    show_tax_columns: bool = True
+    show_received: bool = Field(default=True, description="Received and Balance due under the total")
+    order: Annotated[list[InvoiceSection], Field(max_length=4)] = Field(
+        default_factory=lambda: list(INVOICE_SECTIONS)
+    )
+    hidden: Annotated[list[InvoiceSection], Field(max_length=4)] = Field(default_factory=list)
+    footer_text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+
+    @model_validator(mode="after")
+    def _complete(self) -> InvoiceLayout:
+        seen = list(dict.fromkeys(self.order))
+        self.order = seen + [s for s in INVOICE_SECTIONS if s not in seen]
+        self.hidden = list(dict.fromkeys(self.hidden))
+        return self
+
+
+class InvoiceDesign(BaseModel):
+    layout: InvoiceLayout
+
+
+class QuoteLayoutDefault(BaseModel):
+    layout: QuoteLayout | None = Field(
+        default=None, description="New quotations start with this design; null goes back to ours"
+    )
+
+
 class QuoteContent(BaseModel):
     version: Literal[2] = 2
+    layout: QuoteLayout = Field(default_factory=QuoteLayout)
     # The letterhead (business profile) to print it under; none means the studio's default one.
     business_profile_id: uuid.UUID | None = None
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=160)]
@@ -409,6 +634,9 @@ class QuoteContent(BaseModel):
     deliverables: Annotated[list[QuoteDeliverable], Field(max_length=40)] = Field(default_factory=list)
     complimentary: Annotated[list[QuoteDeliverable], Field(max_length=20)] = Field(default_factory=list)
     package_price_paise: Money = 0
+    # "package": one price for the event. "per_function": each function has its own price and the
+    # package price is their sum (worked out here, so totals, invoices and PDFs follow).
+    pricing: Literal["package", "per_function"] = "package"
     discount_mode: Literal["amount", "percent"] = "amount"
     discount_paise: Money = 0
     discount_percent: Annotated[float, Field(ge=0, le=100)] = 0
@@ -420,12 +648,17 @@ class QuoteContent(BaseModel):
     # sent, so a sent quotation keeps its wording. The maker doesn't edit them.
     payment_terms: Annotated[list[Line300], Field(max_length=20)] = Field(default_factory=list)
     terms: Annotated[str, StringConstraints(strip_whitespace=True, max_length=6000)] | None = None
+    # Terms picked from the studio's terms library, in print order. None prints the letterhead's
+    # terms. The text is copied into `terms` when the version is sent.
+    terms_snippet_ids: Annotated[list[uuid.UUID], Field(max_length=30)] | None = None
     valid_until: date | None = None
 
     @model_validator(mode="after")
     def _discount(self) -> QuoteContent:
         """Keeps the discount amount and percentage in step (of the package price), whichever the
         studio typed."""
+        if self.pricing == "per_function":
+            self.package_price_paise = sum(p.price_paise or 0 for p in self.programs if not p.included)
         price = self.package_price_paise
         if self.discount_mode == "percent":
             self.discount_paise = (2 * price * round(self.discount_percent * 100) + 10_000) // 20_000
@@ -449,6 +682,11 @@ class QuotationBuildIn(BaseModel):
     """Starts a quotation in the maker, filled in from the booking."""
 
     order_id: uuid.UUID
+    copy_from: uuid.UUID | None = Field(
+        default=None,
+        description="Another quotation to start from: its items, price, add-ons, notes, terms and layout. "
+        "Dates, venues and names still come from this booking.",
+    )
 
 
 class QuotationDraftIn(BaseModel):
@@ -478,6 +716,8 @@ class QuotationVersionOut(BaseModel):
 
 class QuotationOut(BaseModel):
     id: uuid.UUID
+    # "QT-0007"; quotations made before numbering have none.
+    number: str | None = None
     title: str
     client_id: uuid.UUID
     client_name: str
@@ -515,6 +755,15 @@ class QuoteInvoiceLines(BaseModel):
 # --- share links ---------------------------------------------------------------------------
 
 
+class ReminderOut(BaseModel):
+    """A polite payment reminder, ready to send from the studio's own WhatsApp."""
+
+    message: str
+    whatsapp_url: str = Field(description="wa.me link with the message; to the client's number when known")
+    share_url: str
+    balance_paise: int
+
+
 class ShareIn(BaseModel):
     document_type: ShareDocument
     document_id: uuid.UUID
@@ -536,11 +785,17 @@ class ShareOut(BaseModel):
 class ShareInfo(BaseModel):
     """What a share link opens, for the public page around the document."""
 
+    white_label: bool = Field(default=False, description="The studio hides Studio Slate on client pages")
+
     document_type: ShareDocument
     studio_name: str
     title: str
     pdf_url: str
-    # Quotations only: the version shown and whether the family can still accept it.
+    payment_summary: str | None = None
+    upi_link: str | None = None
+    bank_details: str | None = None
+    # Quotations only: its number, the version shown and whether the family can still accept it.
+    number: str | None = None
     version: int | None = None
     can_accept: bool = False
     accepted_version: int | None = None
@@ -619,3 +874,33 @@ class ExpenseFilter(BaseModel):
     @classmethod
     def _noop(cls, v: ExpenseCategory | None) -> ExpenseCategory | None:
         return v
+
+
+class ProofIn(BaseModel):
+    submission_key: uuid.UUID
+    amount_paise: Paise
+    paid_on: date
+    method: Literal["upi", "bank_transfer", "card", "cheque", "cash", "other"]
+    reference: Text120 | None = None
+    screenshot: Annotated[str, Field(max_length=1_400_000)] | None = None
+
+    @model_validator(mode="after")
+    def has_evidence(self) -> ProofIn:
+        if not self.reference and not self.screenshot:
+            raise ValueError("Provide a transaction reference or a screenshot.")
+        return self
+
+
+class ProofOut(BaseModel):
+    id: uuid.UUID
+    amount_paise: int
+    paid_on: date
+    method: str
+    reference: str | None
+    status: str
+    has_image: bool
+    payment_id: uuid.UUID | None
+
+
+class ReviewProof(BaseModel):
+    decision: Literal["approve", "decline"]

@@ -1,0 +1,174 @@
+{
+ "business": "Studio Slate: a web app that runs an Indian wedding photography studio (bookings, GST quotes and invoices, family album selection, Drive originals, guest face search)",
+ "seed": 715768,
+ "dealt": 20,
+ "answered": 10,
+ "skipped": [
+  [
+   "P011",
+   "missing"
+  ],
+  [
+   "P012",
+   "missing"
+  ],
+  [
+   "P013",
+   "missing"
+  ],
+  [
+   "P014",
+   "missing"
+  ],
+  [
+   "P015",
+   "missing"
+  ],
+  [
+   "P016",
+   "missing"
+  ],
+  [
+   "P017",
+   "missing"
+  ],
+  [
+   "P018",
+   "missing"
+  ],
+  [
+   "P019",
+   "missing"
+  ],
+  [
+   "P020",
+   "missing"
+  ]
+ ],
+ "buys": 2,
+ "passes": 8,
+ "buy_rate": 0.2,
+ "by_segment": [
+  [
+   "Solo or two-person studio (10-25 weddings a year)",
+   2,
+   0.5
+  ],
+  [
+   "Small studio, 3-6 people plus freelancers (25-60 weddings a year)",
+   5,
+   0.2
+  ],
+  [
+   "Established studio, 7-15 people (60+ weddings a year)",
+   3,
+   0.0
+  ]
+ ],
+ "by_behaviour": [
+  [
+   "Early adopter",
+   2,
+   1.0
+  ],
+  [
+   "Price-first",
+   2,
+   0.0
+  ],
+  [
+   "Already on Camtom or PixaConnect",
+   2,
+   0.0
+  ],
+  [
+   "WhatsApp and Sheets only",
+   3,
+   0.0
+  ],
+  [
+   "Client-experience first",
+   1,
+   0.0
+  ]
+ ],
+ "by_income": [
+  [
+   "under $2,187,000",
+   3,
+   0.3333333333333333
+  ],
+  [
+   "$2,187,000 to $3,491,000",
+   3,
+   0.3333333333333333
+  ],
+  [
+   "$3,491,000 and up",
+   4,
+   0.0
+  ]
+ ],
+ "why_not": [
+  [
+   "habit",
+   5,
+   [
+    "My team of a dozen already runs 60-plus weddings a year on WhatsApp groups, Sheets and Drive links, and my clients don't complain. I'd maybe start the free trial in the off-season, but I'm not paying ₹10,000 plus GST just to move everyone onto a new tool.",
+    "I already pay a few thousand a year for selection and face search and it works fine for my 15-20 weddings. Ten thousand plus GST to move everything over for booking and quotation features I manage fine on WhatsApp and Sheets is not worth the switch."
+   ],
+   [
+    "P001",
+    "P002"
+   ]
+  ],
+  [
+   "price",
+   2,
+   [
+    "WhatsApp, Sheets and Drive cost me nothing today, and paying ₹10,000 plus GST up front in one go, when my money comes in only during the season, is hard to justify. I might start the free trial, but I wouldn't pay this month.",
+    "I've run 25-60 weddings a year on WhatsApp groups, one sheet and Drive links without paying anyone, and my accountant already does GST from my invoices. If I ever pay for software, Camtom gives me selection, face search, quotes and GST bills for ₹3,499, so ₹9,999 plus GST is almost three times that for the same list."
+   ],
+   [
+    "P005",
+    "P007"
+   ]
+  ],
+  [
+   "timing",
+   1,
+   [
+    "The money is nothing for a studio my size, but I have 60-plus weddings running on WhatsApp groups and one sheet that my whole team knows. I'm not moving fifteen people and live families to a new tool in the middle of the season."
+   ],
+   [
+    "P006"
+   ]
+  ]
+ ],
+ "why_yes": [
+  [
+   "convenience",
+   2,
+   [
+    "Families picking photo numbers on WhatsApp is chaos every wedding season, and a phone album selection that drops picks into Drive plus quotes families accept online makes us look far more professional. At under 10k a year for the whole team I'd start the trial this week and pay if the selection flow works on one real wedding.",
+    "Quotes families can accept online, GST invoices and a selfie photo search for guests would make my small studio look a lot bigger than it is, and ten thousand a year is nothing next to one wedding. I'd start the trial this week and pay if the first wedding goes smoothly."
+   ],
+   [
+    "P003",
+    "P009"
+   ]
+  ]
+ ],
+ "flip": [
+  "A trial where my accountant takes the GST invoices straight from it for one quarter, and a family actually finishes their album selection on their phone without my team chasing them.",
+  "If two or three photographers in my groups said they switched and it saved them real time, and the price was close to what I pay now, I would try the free trial.",
+  "Another studio owner I know showing me it saved them real hours on album selection and the guest selfie photos, plus a trial I can set up in the off-season without moving all my old weddings over.",
+  "A monthly or season-wise payment option, or seeing in the trial that the family selection and selfie search save me real hours on a live wedding.",
+  "A studio of my size that I know, using it through a full season, plus someone from your side moving my existing weddings and Drive links in for me during the off-season (March to May) so I just try it on new bookings.",
+  "A price close to Camtom's, or a trial on one real wedding that shows the family picks landing straight in Drive saves my designer and me days of back-and-forth on WhatsApp.",
+  "A trial that runs through the off-season, with my old galleries moved over for me, so I can run two or three small weddings on it before peak season without touching my live clients.",
+  "Running one real wedding on the free trial and having the family and guests use it without a single complaint, ideally with them telling me it was easier than the Drive link."
+ ],
+ "purchases_first_month_per_buyer": 1.0,
+ "price_answers": 10
+}

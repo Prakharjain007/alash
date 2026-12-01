@@ -68,6 +68,11 @@ class Guest(UUIDPrimaryKey, Base):
     phone: Mapped[str | None] = mapped_column(String(20))
     email: Mapped[str | None] = mapped_column(String(254))
     google_sub: Mapped[str | None] = mapped_column(String(255))
+    # A mobile the guest typed on the details form without a WhatsApp code (never used to send).
+    contact_phone: Mapped[str | None] = mapped_column(String(20))
+    # "The studio may contact me": the guest's own tick on the details form
+    may_contact: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    details_at: Mapped[datetime | None]  # when the guest answered the details form
     consent_at: Mapped[datetime | None]
     consent_version: Mapped[str | None] = mapped_column(String(20))
     last_match_at: Mapped[datetime | None]

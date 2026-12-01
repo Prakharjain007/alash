@@ -351,3 +351,84 @@ async def test_couple_invites_family_and_studio_sees_stalled(make_client: Client
     # a submitted selection is not stalled
     await couple.post(f"/api/v1/g/{code}/submit")
     assert [s["selector_name"] for s in (await owner.get("/api/v1/galleries/stalled")).json()] == ["Mummy"]
+
+
+async def test_google_review_link_reaches_the_gallery(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    bad = await owner.patch("/api/v1/studios/current", json={"google_review_url": "not a link"})
+    assert bad.status_code == 422
+    link = "https://g.page/r/lens-and-light/review"
+    saved = await owner.patch("/api/v1/studios/current", json={"google_review_url": link})
+    assert saved.json()["google_review_url"] == link
+    gallery, _photos = await _gallery_with_photos(owner, 1)
+    visitor = await make_client()
+    meta = (await visitor.get(f"/api/v1/g/{gallery['code']}")).json()
+    assert meta["review_url"] == link  # shown before any PIN: it's a card, never a gate
+    guest = (await visitor.get(f"/api/v1/guest/{gallery['guest_code']}")).json()
+    assert guest["review_url"] == link
+
+
+async def test_new_galleries_start_from_the_studio_defaults(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    assert (await owner.get("/api/v1/galleries/defaults")).json()["watermark"] is True
+    first = (
+        await owner.post("/api/v1/bookings", json=booking_payload(await create_client_record(owner)))
+    ).json()
+    before = (await owner.get(f"/api/v1/galleries/orders/{first['id']}")).json()
+
+    saved = await owner.put(
+        "/api/v1/galleries/defaults",
+        json={
+            "watermark": False,
+            "guest_downloads": True,
+            "access_mode": "album_date",
+            "selection_days": 10,
+            "validity_days": 90,
+            "pick_limit": 300,
+            "theme": "night",
+        },
+    )
+    assert saved.status_code == 200 and saved.json()["validity_days"] == 90
+    assert (await owner.put("/api/v1/galleries/defaults", json={"validity_days": 2})).status_code == 422
+
+    second = (
+        await owner.post(
+            "/api/v1/bookings",
+            json=booking_payload(
+                await create_client_record(owner, name="Asha Rao"), acknowledge_clashes=True
+            ),
+        )
+    ).json()
+    g = (await owner.get(f"/api/v1/galleries/orders/{second['id']}")).json()
+    assert g["watermark"] is False and g["guest_downloads"] is True
+    assert g["access_mode"] == "album_date" and g["theme"] == "night" and g["pick_limit"] == 300
+    assert g["selection_deadline"] is not None
+    # galleries made earlier keep their own settings
+    again = (await owner.get(f"/api/v1/galleries/orders/{first['id']}")).json()
+    assert again["watermark"] is before["watermark"] is True and again["access_mode"] == "pin"
+
+    # staff without studio settings rights can read the defaults but not change them
+    staff, _ = await add_member(owner, make_client, "m@example.com", "photographer", "P")
+    assert (await staff.put("/api/v1/galleries/defaults", json={})).status_code == 403
+
+
+async def test_gallery_offers_only_the_chosen_buttons(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    gallery, photos = await _gallery_with_photos(owner)
+    order_id = gallery["order_id"]
+    changed = await owner.patch(f"/api/v1/galleries/orders/{order_id}", json={"selection_marks": "selected"})
+    assert changed.json()["selection_marks"] == "selected"
+    token = parse_qs(urlparse(gallery["selectors"][0]["link"]).query)["s"][0]
+    client = await make_client()
+    code = gallery["code"]
+    await client.post(f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": token})
+    assert (await client.get(f"/api/v1/g/{code}")).json()["marks"] == ["selected"]
+    refused = await client.put(f"/api/v1/g/{code}/picks/{photos[0]['id']}", json={"mark": "important"})
+    assert refused.status_code == 422 and refused.json()["error"]["code"] == "mark_not_offered"
+    assert (await client.put(f"/api/v1/g/{code}/picks/{photos[0]['id']}", json={"mark": "selected"})).json()[
+        "picked"
+    ] == 1
+    # clearing a mark always works
+    assert (
+        await client.put(f"/api/v1/g/{code}/picks/{photos[0]['id']}", json={"mark": None})
+    ).status_code == 200

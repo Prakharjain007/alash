@@ -28,6 +28,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan, useMe } from "@/features/auth/me-context";
 import { displayPhone } from "@/features/clients/people";
+import { AccessDialog } from "@/features/team/access-dialog";
 import { keys, useInvitations, useMembers, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
@@ -37,6 +38,17 @@ const ROLES = [
   { value: "manager", label: "Manager", help: "Everything, including bookings, money and the team." },
   { value: "photographer", label: "Photographer", help: "Sees only the functions they're assigned to." },
   { value: "editor", label: "Editor", help: "Sees only the functions they're assigned to." },
+  {
+    value: "sales",
+    label: "Sales and front desk",
+    help: "Enquiries, clients, bookings and quotations. No settings or team.",
+  },
+  {
+    value: "accountant",
+    label: "Accountant",
+    help: "Invoices, payments, expenses and reports. Sees bookings and clients, can't change them.",
+  },
+  { value: "viewer", label: "View only", help: "Sees bookings, clients and money. Can't change anything." },
 ] as const;
 type AssignableRole = (typeof ROLES)[number]["value"];
 
@@ -45,6 +57,9 @@ const ROLE_LABEL: Record<string, string> = {
   manager: "Manager",
   photographer: "Photographer",
   editor: "Editor",
+  sales: "Sales and front desk",
+  accountant: "Accountant",
+  viewer: "View only",
 };
 
 function RoleBadge({ role }: { role: string }) {
@@ -53,7 +68,7 @@ function RoleBadge({ role }: { role: string }) {
 
 const inviteSchema = z.object({
   email: z.email("Enter a valid email address"),
-  role: z.enum(["manager", "photographer", "editor"]),
+  role: z.enum(["manager", "photographer", "editor", "sales", "accountant", "viewer"]),
 });
 
 function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
@@ -130,6 +145,7 @@ export default function TeamPage() {
   const members = useMembers();
   const invitations = useInvitations(manage);
   const [inviting, setInviting] = useState(false);
+  const [access, setAccess] = useState<S["MemberOut"] | null>(null);
 
   async function changeRole(member: S["MemberOut"], role: AssignableRole) {
     try {
@@ -223,7 +239,7 @@ export default function TeamPage() {
                         {editable ? (
                           <NativeSelect
                             aria-label={`Role for ${m.full_name ?? m.email}`}
-                            className="w-40"
+                            className="w-48"
                             value={m.role}
                             onChange={(e) => changeRole(m, e.target.value as AssignableRole)}
                           >
@@ -236,6 +252,11 @@ export default function TeamPage() {
                         ) : (
                           <RoleBadge role={m.role} />
                         )}
+                        {m.custom_access ? (
+                          <Badge variant="info" className="mt-1">
+                            Custom access
+                          </Badge>
+                        ) : null}
                       </TableCell>
                       {manage ? (
                         <TableCell className="text-right">
@@ -243,6 +264,7 @@ export default function TeamPage() {
                             <RowActions
                               label={`Actions for ${who}`}
                               actions={[
+                                { label: "Change access", onSelect: () => setAccess(m) },
                                 {
                                   label: "Remove from team",
                                   destructive: true,
@@ -296,6 +318,7 @@ export default function TeamPage() {
         </Section>
       ) : null}
       <InviteDialog open={inviting} onOpenChange={setInviting} />
+      <AccessDialog member={access} onOpenChange={(open) => !open && setAccess(null)} />
     </PageContainer>
   );
 }

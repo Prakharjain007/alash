@@ -36,3 +36,21 @@ class StudioPackage(UUIDPrimaryKey, Timestamps, Base):
     archived: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
 
     __table_args__ = (UniqueConstraint("studio_id", "name", name="uq_studio_packages_name"),)
+
+
+class StudioService(UUIDPrimaryKey, Timestamps, Base):
+    """One line of the studio's price list: a service (Candid photographer), a deliverable (Album) or
+    an add-on (Drone), with what it costs the studio and what the studio usually charges. The cost
+    shows only to people who see money, as the margin in the quotation maker; it never prints."""
+
+    __tablename__ = "studio_services"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(12), default="service")  # service | deliverable | add_on
+    cost_paise: Mapped[int | None] = mapped_column(BigInteger)
+    price_paise: Mapped[int | None] = mapped_column(BigInteger)
+    unit: Mapped[str | None] = mapped_column(String(30))  # e.g. "per day", "per sheet"
+    archived: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+
+    __table_args__ = (UniqueConstraint("studio_id", "name", name="uq_studio_services_name"),)

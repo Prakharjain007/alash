@@ -73,6 +73,7 @@ export function QuotationList({
                       </Link>
                     )}
                     <p className="text-ink-soft text-sm">
+                      {q.number ? `${q.number}, ` : ""}
                       {q.title}, version {q.current_version}, updated {formatDate(q.updated_at)}
                     </p>
                     <p className="flex flex-wrap gap-1.5">

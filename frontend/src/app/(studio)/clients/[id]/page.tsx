@@ -5,6 +5,7 @@ import Link from "next/link";
 import { use, useState, type ReactNode } from "react";
 
 import { PageContainer, PageHeader, Panel } from "@/components/layout/page";
+import { PhoneActions } from "@/components/shared/phone-actions";
 import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
@@ -174,9 +175,7 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
           c.phone || c.email || c.city ? (
             <>
               {c.phone ? (
-                <a href={`tel:${c.phone}`} className="tabular-nums hover:underline">
-                  {displayPhone(c.phone)}
-                </a>
+                <PhoneActions phone={c.phone} display={displayPhone(c.phone)} name={c.full_name} />
               ) : null}
               {c.email ? (
                 <a href={`mailto:${c.email}`} className="hover:underline">
@@ -184,6 +183,8 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
                 </a>
               ) : null}
               {c.city ? <span>{c.city}</span> : null}
+              {c.source ? <span>Found you via {c.source}</span> : null}
+              {c.company ? <span>{c.company}</span> : null}
             </>
           ) : undefined
         }
@@ -196,13 +197,52 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
         }
       />
 
-      {c.notes ? (
-        <ClientSection id="c-notes" title="Notes">
-          <Panel>
-            <p className="text-ink max-w-prose text-sm whitespace-pre-line">{c.notes}</p>
+      {(c.contacts ?? []).length > 0 ? (
+        <ClientSection id="c-contacts" title="Family contacts">
+          <Panel flush>
+            <ul className="divide-line divide-y">
+              {(c.contacts ?? []).map((p, i) => (
+                <li
+                  key={`${p.name}-${i}`}
+                  className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm"
+                >
+                  <span>
+                    <span className="text-ink font-medium">{p.name}</span>
+                    {p.relation ? <span className="text-ink-soft"> · {p.relation}</span> : null}
+                  </span>
+                  {p.phone ? (
+                    <PhoneActions phone={p.phone} display={displayPhone(p.phone)} name={p.name} />
+                  ) : (
+                    <span className="text-ink-muted">No mobile</span>
+                  )}
+                </li>
+              ))}
+            </ul>
           </Panel>
         </ClientSection>
       ) : null}
+
+      <ClientSection
+        id="c-notes"
+        title="Notes"
+        actions={
+          can("clients.write") ? (
+            <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+              {c.notes ? "Edit notes" : "Add notes"}
+            </Button>
+          ) : null
+        }
+      >
+        <Panel>
+          {c.notes ? (
+            <p className="text-ink max-w-prose text-sm whitespace-pre-line">{c.notes}</p>
+          ) : (
+            <p className="text-ink-muted text-sm">
+              Nothing yet. Keep what the family likes, who decides, and anything to remember.
+            </p>
+          )}
+        </Panel>
+      </ClientSection>
 
       <ClientSection id="c-bookings" title="Bookings">
         <ClientBookings clientId={id} phone={c.phone} />
@@ -210,7 +250,7 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
 
       <section aria-labelledby="c-tasks" className="space-y-4">
         <h2 id="c-tasks" className="text-ink text-section font-semibold">
-          Tasks
+          Tasks and reminders
         </h2>
         <TaskList filter={{ client_id: id, include_done: true }} clientId={id} compact />
       </section>

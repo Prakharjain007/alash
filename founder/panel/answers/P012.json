@@ -1,0 +1,13 @@
+{
+  "id": "P012",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I already pay a few thousand a year for selection and face search and it mostly works, so moving my team and families to something new in the middle of the season is not worth the trouble. The booking and quotation part is nice, but we have managed that on Sheets and WhatsApp for years.",
+  "objection": "My CA wants the invoices in Tally or Vyapar, and an Excel GST register is one more file for him to re-enter. On top of that, ₹6,999 plus GST is more than double what I pay now, and I have never heard of these people in any of my WhatsApp groups.",
+  "would_change_my_mind": "Direct export into Tally or Vyapar that my CA signs off on, plus a couple of studios in my WhatsApp groups saying it worked on a real wedding.",
+  "price_too_cheap": 1000,
+  "price_cheap": 2500,
+  "price_expensive": 5000,
+  "price_too_expensive": 9000
+}

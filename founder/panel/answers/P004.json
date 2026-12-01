@@ -1,0 +1,13 @@
+{
+  "id": "P004",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "My families already pick photos on a WhatsApp group and a Drive link, and nobody has complained enough for me to change. It's peak season, so I'm not trying out new software on a live wedding right now.",
+  "objection": "Getting the family and my team to switch is the real cost, not the ₹6,999. If one aunty can't work the selection page in the middle of season, I'm the one taking the calls.",
+  "would_change_my_mind": "Seeing a studio like mine run a full wedding selection on it without chaos, and trying it free in March when the season is over.",
+  "price_too_cheap": 1500,
+  "price_cheap": 4000,
+  "price_expensive": 9000,
+  "price_too_expensive": 15000
+}

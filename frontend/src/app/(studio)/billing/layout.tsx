@@ -17,7 +17,9 @@ const TABS: SubNavItem[] = [
   { href: "/billing/invoices", label: "Invoices", match: "exact" },
   { href: "/billing/payments", label: "Payments", match: "exact" },
   { href: "/billing/expenses", label: "Expenses", match: "exact" },
+  { href: "/billing/suppliers", label: "Suppliers", match: "exact" },
   { href: "/billing/quotations", label: "Quotations", match: "exact" },
+  { href: "/billing/reports", label: "Reports", match: "exact" },
 ];
 
 /** One line under the "Billing" title saying what the current tab shows. */
@@ -29,6 +31,8 @@ function describe(pathname: string): string {
       return "Every payment gets a receipt number. Mistakes are voided, not deleted.";
     case "/billing/expenses":
       return "Booking costs, studio running costs and what you pay crew and team.";
+    case "/billing/reports":
+      return "Month by month, money owed, crew earnings and bookings, with Excel export.";
     case "/billing/quotations":
       return "Quotation PDFs you send clients. A revision replaces what the share link shows.";
     default:

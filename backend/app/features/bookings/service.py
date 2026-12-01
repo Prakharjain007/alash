@@ -11,7 +11,7 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Protocol
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -22,6 +22,7 @@ from app.features.audit import service as audit
 from app.features.auth.models import User
 from app.features.billing import auto as billing_auto
 from app.features.billing import service as billing
+from app.features.billing.models import Payment
 from app.features.billing.schemas import PaymentIn
 from app.features.bookings import schemas
 from app.features.bookings.models import (
@@ -31,12 +32,13 @@ from app.features.bookings.models import (
     FunctionStaff,
     Order,
     OrderContact,
+    OrderEditor,
     OrderStatus,
 )
 from app.features.clients.models import Client
 from app.features.crew.models import CrewMember
 from app.features.studios.dependencies import StudioContext
-from app.features.studios.models import Membership, MembershipStatus
+from app.features.studios.models import Membership, MembershipStatus, Studio
 
 MAX_CALENDAR_DAYS = 92
 
@@ -76,6 +78,11 @@ def _require_read(ctx: StudioContext) -> None:
 
 def _assigned_function_ids(ctx: StudioContext):  # type: ignore[no-untyped-def]
     return select(FunctionStaff.function_id).where(FunctionStaff.membership_id == ctx.membership.id)
+
+
+def editor_order_ids(ctx: StudioContext):  # type: ignore[no-untyped-def]
+    """Bookings this member edits (given access without being on a function)."""
+    return select(OrderEditor.order_id).where(OrderEditor.membership_id == ctx.membership.id)
 
 
 # --- clash detection ----------------------------------------------------------------------
@@ -208,18 +215,19 @@ async def _validate_client(db: AsyncSession, ctx: StudioContext, client_id: uuid
 
 async def _validate_people(
     db: AsyncSession, ctx: StudioContext, crew_ids: set[uuid.UUID], staff_ids: set[uuid.UUID]
-) -> None:
+) -> dict[uuid.UUID, int | None]:
+    """Checks the crew and team belong to this studio; returns each crew member's daily rate."""
+    rates: dict[uuid.UUID, int | None] = {}
     if crew_ids:
-        found = set(
-            await db.scalars(
-                select(CrewMember.id).where(
-                    CrewMember.id.in_(crew_ids),
-                    CrewMember.studio_id == ctx.studio_id,
-                    CrewMember.is_active.is_(True),
-                )
+        rows = await db.execute(
+            select(CrewMember.id, CrewMember.daily_rate_paise).where(
+                CrewMember.id.in_(crew_ids),
+                CrewMember.studio_id == ctx.studio_id,
+                CrewMember.is_active.is_(True),
             )
         )
-        if found != crew_ids:
+        rates = {crew_id: rate for crew_id, rate in rows}
+        if set(rates) != crew_ids:
             raise UnprocessableError("Some crew members weren't found or are inactive.", code="invalid_crew")
     if staff_ids:
         found = set(
@@ -233,6 +241,7 @@ async def _validate_people(
         )
         if found != staff_ids:
             raise UnprocessableError("Some team members weren't found.", code="invalid_staff")
+    return rates
 
 
 async def _own_package(
@@ -246,7 +255,38 @@ async def _own_package(
     return (await get_package(db, ctx, package_id)).id
 
 
-def _new_function(ctx: StudioContext, data: schemas.FunctionIn, position: int) -> EventFunction:
+def _new_crew_link(
+    ctx: StudioContext,
+    crew_id: uuid.UUID,
+    detail: schemas.CrewAssignmentIn | None,
+    rates: dict[uuid.UUID, int | None],
+) -> FunctionCrew:
+    """A new assignment: its fee is the crew member's daily rate unless one was given."""
+    fee = rates.get(crew_id)
+    if detail is not None and "fee_paise" in detail.model_fields_set and ctx.can(Capability.FINANCE_READ):
+        fee = detail.fee_paise
+    return FunctionCrew(
+        crew_member_id=crew_id,
+        studio_id=ctx.studio_id,
+        fee_paise=fee,
+        brief=detail.brief if detail is not None else None,
+    )
+
+
+def _apply_crew_detail(ctx: StudioContext, link: FunctionCrew, detail: schemas.CrewAssignmentIn) -> None:
+    """Fields given for an existing assignment replace what it had; others stay."""
+    if "fee_paise" in detail.model_fields_set and ctx.can(Capability.FINANCE_READ):
+        link.fee_paise = detail.fee_paise
+    if "brief" in detail.model_fields_set:
+        link.brief = detail.brief or None
+
+
+def _new_function(
+    ctx: StudioContext,
+    data: schemas.FunctionIn,
+    position: int,
+    rates: dict[uuid.UUID, int | None],
+) -> EventFunction:
     fn = EventFunction(
         studio_id=ctx.studio_id,
         name=data.name,
@@ -255,10 +295,12 @@ def _new_function(ctx: StudioContext, data: schemas.FunctionIn, position: int) -
         start_time=data.start_time,
         end_time=data.end_time,
         venue=data.venue,
+        map_url=data.map_url,
         notes=data.notes,
         position=position,
     )
-    fn.crew_links = [FunctionCrew(crew_member_id=c, studio_id=ctx.studio_id) for c in data.crew_ids]
+    details = {d.crew_member_id: d for d in data.crew_details}
+    fn.crew_links = [_new_crew_link(ctx, c, details.get(c), rates) for c in data.crew_ids]
     fn.staff_links = [FunctionStaff(membership_id=s, studio_id=ctx.studio_id) for s in data.staff_ids]
     return fn
 
@@ -284,6 +326,7 @@ def _to_out(
             start_time=f.start_time,
             end_time=f.end_time,
             venue=f.venue,
+            map_url=f.map_url,
             notes=f.notes,
             crew=[
                 schemas.CrewRef(
@@ -291,6 +334,8 @@ def _to_out(
                     name=link.crew_member.name,
                     role=link.crew_member.role,
                     phone=link.crew_member.phone,
+                    fee_paise=link.fee_paise if finance else None,
+                    brief=link.brief,
                 )
                 for link in sorted(f.crew_links, key=lambda x: x.crew_member.name)
             ],
@@ -308,7 +353,10 @@ def _to_out(
     ]
     return schemas.OrderOut(
         id=order.id,
+        number=order.number,
         title=order.title,
+        bride_name=order.bride_name,
+        groom_name=order.groom_name,
         client=schemas.ClientRef(
             id=order.client.id,
             full_name=order.client.full_name,
@@ -324,6 +372,9 @@ def _to_out(
         balance_paise=order.total_amount_paise - paid_paise if finance else None,
         status=OrderStatus(order.status),
         notes=order.notes,
+        dispatch_on=order.dispatch_on,
+        deliver_by=order.deliver_by,
+        dispatch_note=order.dispatch_note,
         contacts=[
             schemas.ContactOut(id=c.id, name=c.name, phone=c.phone, relation=c.relation)
             for c in order.contacts
@@ -331,7 +382,55 @@ def _to_out(
         functions=functions,
         created_at=order.created_at,
         warnings=warnings or [],
+        # Staff who see only their own functions get no hints about the rest of the booking.
+        missing=missing_details(ctx, order) if visible_function_ids is None else [],
     )
+
+
+def _names(functions: list[EventFunction]) -> str:
+    names = [f.name for f in functions]
+    return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+
+
+def missing_details(ctx: StudioContext, order: Order) -> list[schemas.MissingDetail]:
+    """Gaps in an open booking worth a gentle reminder after a save. They never block a save:
+    a query is often saved before its dates, venue or crew are known."""
+    if order.status not in (OrderStatus.QUOTED, OrderStatus.CONFIRMED):
+        return []
+    hints: list[schemas.MissingDetail] = []
+    undated = [f for f in order.functions if f.event_date is None]
+    if undated:
+        n = len(undated)
+        hints.append(
+            schemas.MissingDetail(
+                key="no_date",
+                message=f"{n} function{' has' if n == 1 else 's have'} no date",
+                function_ids=[f.id for f in undated],
+            )
+        )
+    no_venue = [f for f in order.functions if not f.venue]
+    if no_venue:
+        hints.append(
+            schemas.MissingDetail(
+                key="no_venue",
+                message=f"No venue for {_names(no_venue)}",
+                function_ids=[f.id for f in no_venue],
+            )
+        )
+    # A one-person studio shoots everything itself, so an empty crew is expected there.
+    if not ctx.studio.solo_mode:
+        no_crew = [f for f in order.functions if not f.crew_links and not f.staff_links]
+        if no_crew:
+            hints.append(
+                schemas.MissingDetail(
+                    key="no_crew",
+                    message=f"No crew on {_names(no_crew)}",
+                    function_ids=[f.id for f in no_crew],
+                )
+            )
+    if not order.contacts:
+        hints.append(schemas.MissingDetail(key="no_contact", message="No point of contact for the day"))
+    return hints
 
 
 async def _load(
@@ -349,6 +448,12 @@ async def _load(
         raise NotFoundError("Booking not found.")
     if _sees_all(ctx):
         return order, None
+    if await db.scalar(
+        select(OrderEditor.order_id).where(
+            OrderEditor.order_id == order.id, OrderEditor.membership_id == ctx.membership.id
+        )
+    ):
+        return order, {f.id for f in order.functions}
     visible = set(
         await db.scalars(
             _assigned_function_ids(ctx).where(FunctionStaff.function_id.in_([f.id for f in order.functions]))
@@ -370,6 +475,110 @@ async def get_order(
     return _to_out(ctx, order, warnings, visible, paid)
 
 
+def _escape_like(term: str) -> str:
+    return term.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _filtered(  # type: ignore[no-untyped-def]
+    ctx: StudioContext,
+    query,
+    *,
+    status: OrderStatus | None,
+    q: str | None,
+    date_from: date | None,
+    date_to: date | None,
+    client_id: uuid.UUID | None,
+    crew_id: uuid.UUID | None,
+):
+    """The bookings list's filters, applied to a query over Order joined to Client."""
+    query = query.where(Order.studio_id == ctx.studio_id)
+    if not _sees_all(ctx):
+        query = query.where(
+            Order.id.in_(
+                select(EventFunction.order_id).where(EventFunction.id.in_(_assigned_function_ids(ctx)))
+            )
+            | Order.id.in_(editor_order_ids(ctx))
+        )
+    if status is not None:
+        query = query.where(Order.status == status)
+    if client_id is not None:
+        query = query.where(Order.client_id == client_id)
+    if q:
+        pattern = f"%{_escape_like(q)}%"
+        query = query.where(
+            or_(
+                Order.title.ilike(pattern, escape="\\"),
+                Order.number.ilike(pattern, escape="\\"),
+                Order.bride_name.ilike(pattern, escape="\\"),
+                Order.groom_name.ilike(pattern, escape="\\"),
+                Client.full_name.ilike(pattern, escape="\\"),
+            )
+        )
+    in_range = select(EventFunction.order_id).where(EventFunction.studio_id == ctx.studio_id)
+    if date_from:
+        in_range = in_range.where(EventFunction.event_date >= date_from)
+    if date_to:
+        in_range = in_range.where(EventFunction.event_date <= date_to)
+    if crew_id is not None:
+        # "What is Rahul shooting this month?": his functions, within the dates when given.
+        in_range = in_range.join(FunctionCrew, FunctionCrew.function_id == EventFunction.id).where(
+            FunctionCrew.crew_member_id == crew_id
+        )
+    if date_from or date_to or crew_id is not None:
+        query = query.where(Order.id.in_(in_range))
+    return query
+
+
+async def booking_totals(
+    db: AsyncSession,
+    ctx: StudioContext,
+    *,
+    status: OrderStatus | None,
+    q: str | None,
+    date_from: date | None,
+    date_to: date | None,
+    client_id: uuid.UUID | None = None,
+    crew_id: uuid.UUID | None = None,
+) -> schemas.BookingTotals:
+    """Count and money for the bookings the list shows. Unless the list is filtered to one stage,
+    cancelled and declined bookings are counted but left out of the money."""
+    _require_read(ctx)
+    ids = _filtered(
+        ctx,
+        select(Order.id, Order.status, Order.total_amount_paise).join(Client, Client.id == Order.client_id),
+        status=status,
+        q=q,
+        date_from=date_from,
+        date_to=date_to,
+        client_id=client_id,
+        crew_id=crew_id,
+    ).subquery()
+    count = await db.scalar(select(func.count()).select_from(ids)) or 0
+    if not ctx.can(Capability.FINANCE_READ):
+        return schemas.BookingTotals(
+            count=count, total_amount_paise=None, received_paise=None, balance_paise=None
+        )
+    money = select(ids.c.id, ids.c.total_amount_paise)
+    if status is None:
+        money = money.where(ids.c.status.not_in(CLOSED_STATUSES))
+    counted = money.subquery()
+    total = await db.scalar(select(func.coalesce(func.sum(counted.c.total_amount_paise), 0))) or 0
+    received = (
+        await db.scalar(
+            select(func.coalesce(func.sum(Payment.amount_paise), 0)).where(
+                Payment.order_id.in_(select(counted.c.id)), Payment.voided_at.is_(None)
+            )
+        )
+        or 0
+    )
+    return schemas.BookingTotals(
+        count=count,
+        total_amount_paise=int(total),
+        received_paise=int(received),
+        balance_paise=int(total) - int(received),
+    )
+
+
 async def list_orders(
     db: AsyncSession,
     ctx: StudioContext,
@@ -380,6 +589,7 @@ async def list_orders(
     date_from: date | None,
     date_to: date | None,
     client_id: uuid.UUID | None = None,
+    crew_id: uuid.UUID | None = None,
 ) -> Page[schemas.OrderSummary]:
     _require_read(ctx)
     agg = (
@@ -396,6 +606,7 @@ async def list_orders(
     query = (
         select(
             Order.id,
+            Order.number,
             Order.title,
             Order.client_id,
             Order.status,
@@ -407,33 +618,17 @@ async def list_orders(
         )
         .join(Client, Client.id == Order.client_id)
         .outerjoin(agg, agg.c.order_id == Order.id)
-        .where(Order.studio_id == ctx.studio_id)
     )
-    if not _sees_all(ctx):
-        query = query.where(
-            Order.id.in_(
-                select(EventFunction.order_id).where(EventFunction.id.in_(_assigned_function_ids(ctx)))
-            )
-        )
-    if status is not None:
-        query = query.where(Order.status == status)
-    if client_id is not None:
-        query = query.where(Order.client_id == client_id)
-    if q:
-        pattern = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        query = query.where(
-            or_(
-                Order.title.ilike(pattern, escape="\\"),
-                Client.full_name.ilike(pattern, escape="\\"),
-            )
-        )
-    if date_from or date_to:
-        in_range = select(EventFunction.order_id).where(EventFunction.studio_id == ctx.studio_id)
-        if date_from:
-            in_range = in_range.where(EventFunction.event_date >= date_from)
-        if date_to:
-            in_range = in_range.where(EventFunction.event_date <= date_to)
-        query = query.where(Order.id.in_(in_range))
+    query = _filtered(
+        ctx,
+        query,
+        status=status,
+        q=q,
+        date_from=date_from,
+        date_to=date_to,
+        client_id=client_id,
+        crew_id=crew_id,
+    )
     total = await db.scalar(select(func.count()).select_from(query.subquery()))
     rows = await db.execute(
         query.order_by(agg.c.first_date.desc().nulls_last(), Order.created_at.desc())
@@ -444,6 +639,7 @@ async def list_orders(
     items = [
         schemas.OrderSummary(
             id=r.id,
+            number=r.number,
             title=r.title,
             client_id=r.client_id,
             client_name=r.client_name,
@@ -512,10 +708,68 @@ async def _other_function_slots(
     ]
 
 
+def format_number(prefix: str, n: int) -> str:
+    return f"{prefix}{n:04d}"
+
+
+async def _next_number(db: AsyncSession, studio_id: uuid.UUID) -> str:
+    """Takes the studio's next booking number. The counter row is locked by the update, so two
+    bookings saved at once never share a number; numbers already used (after the studio changed
+    its prefix or counter) are skipped."""
+    while True:
+        prefix, n = (
+            await db.execute(
+                update(Studio)
+                .where(Studio.id == studio_id)
+                .values(booking_next_number=Studio.booking_next_number + 1)
+                .returning(Studio.booking_prefix, Studio.booking_next_number - 1)
+                .execution_options(synchronize_session=False)
+            )
+        ).one()
+        number = format_number(prefix, n)
+        taken = await db.scalar(select(Order.id).where(Order.studio_id == studio_id, Order.number == number))
+        if taken is None:
+            return number
+
+
+async def get_numbering(db: AsyncSession, ctx: StudioContext) -> schemas.NumberingOut:
+    _require_read(ctx)
+    studio = await db.get_one(Studio, ctx.studio_id, populate_existing=True)
+    return schemas.NumberingOut(
+        prefix=studio.booking_prefix,
+        next_number=studio.booking_next_number,
+        preview=format_number(studio.booking_prefix, studio.booking_next_number),
+    )
+
+
+async def update_numbering(
+    db: AsyncSession, ctx: StudioContext, data: schemas.NumberingIn
+) -> schemas.NumberingOut:
+    """The studio's booking prefix and next number. Bookings already numbered keep their numbers."""
+    ctx.require(Capability.STUDIO_MANAGE)
+    studio = await db.get_one(Studio, ctx.studio_id, with_for_update=True, populate_existing=True)
+    changes = data.model_dump(exclude_unset=True)
+    if changes.get("prefix") is not None:
+        studio.booking_prefix = changes["prefix"]
+    if changes.get("next_number") is not None:
+        studio.booking_next_number = changes["next_number"]
+    audit.record(
+        db,
+        "studio.booking_numbering_updated",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="studio",
+        entity_id=ctx.studio_id,
+        data={"prefix": studio.booking_prefix, "next_number": studio.booking_next_number},
+    )
+    await db.commit()
+    return await get_numbering(db, ctx)
+
+
 async def create_order(db: AsyncSession, ctx: StudioContext, data: schemas.OrderCreate) -> schemas.OrderOut:
     ctx.require(Capability.BOOKINGS_WRITE)
     await _validate_client(db, ctx, data.client_id)
-    await _validate_people(
+    rates = await _validate_people(
         db,
         ctx,
         {c for f in data.functions for c in f.crew_ids},
@@ -529,7 +783,10 @@ async def create_order(db: AsyncSession, ctx: StudioContext, data: schemas.Order
     order = Order(
         studio_id=ctx.studio_id,
         client_id=data.client_id,
-        title=data.title,
+        number=await _next_number(db, ctx.studio_id),
+        title=data.title or "",  # the schema fills an empty title from the couple's names
+        bride_name=data.bride_name,
+        groom_name=data.groom_name,
         package_name=data.package_name,
         couple_phone=data.couple_phone,
         couple_phone_2=data.couple_phone_2,
@@ -539,12 +796,17 @@ async def create_order(db: AsyncSession, ctx: StudioContext, data: schemas.Order
         status=data.status,
         created_by=ctx.user.id,
     )
-    order.functions = [_new_function(ctx, f, i) for i, f in enumerate(data.functions)]
+    order.functions = [_new_function(ctx, f, i, rates) for i, f in enumerate(data.functions)]
     order.contacts = [
         OrderContact(studio_id=ctx.studio_id, name=c.name, phone=c.phone, relation=c.relation, position=i)
         for i, c in enumerate(data.contacts)
     ]
     db.add(order)
+    # A client marked lost who books after all is no longer lost.
+    client = await db.get_one(Client, data.client_id)
+    if client.lost_at is not None:
+        client.lost_at = None
+        client.lost_reason = None
     await db.flush()
     if data.advance_paise > 0:
         # The advance is the booking's first payment, so it gets a receipt and shows in the ledger.
@@ -647,7 +909,7 @@ async def add_function(
     db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, data: schemas.FunctionCreate
 ) -> schemas.OrderOut:
     order = await _order_for_write(db, ctx, order_id)
-    await _validate_people(db, ctx, set(data.crew_ids), set(data.staff_ids))
+    rates = await _validate_people(db, ctx, set(data.crew_ids), set(data.staff_ids))
     await _no_crew_in_two_places(
         db,
         [
@@ -662,7 +924,7 @@ async def add_function(
             EventFunction.order_id == order.id
         )
     )
-    fn = _new_function(ctx, data, int(position or 0))
+    fn = _new_function(ctx, data, int(position or 0), rates)
     fn.order_id = order.id
     db.add(fn)
     audit.record(
@@ -692,18 +954,22 @@ async def update_function(
     )
     if fn is None:
         raise NotFoundError("Function not found.")
-    changes = data.model_dump(exclude_unset=True, exclude={"crew_ids", "staff_ids", "acknowledge_clashes"})
-    crew_ids = (
-        list(dict.fromkeys(data.crew_ids))
-        if data.crew_ids is not None
-        else [link.crew_member_id for link in fn.crew_links]
+    changes = data.model_dump(
+        exclude_unset=True, exclude={"crew_ids", "crew_details", "staff_ids", "acknowledge_clashes"}
     )
+    details = {d.crew_member_id: d for d in data.crew_details or []}
+    current_crew = [link.crew_member_id for link in fn.crew_links]
+    crew_ids = list(
+        dict.fromkeys([*(data.crew_ids if data.crew_ids is not None else current_crew), *details])
+    )
+    crew_changed = data.crew_ids is not None or bool(details)
     staff_ids = (
         list(dict.fromkeys(data.staff_ids))
         if data.staff_ids is not None
         else [link.membership_id for link in fn.staff_links]
     )
-    await _validate_people(db, ctx, set(data.crew_ids or []), set(data.staff_ids or []))
+    added_crew = set(crew_ids) - set(current_crew)
+    rates = await _validate_people(db, ctx, added_crew | set(data.crew_ids or []), set(data.staff_ids or []))
     new_date = changes.get("event_date", fn.event_date)
     pencilled = changes.get("date_tentative")
     if pencilled is None:
@@ -732,12 +998,14 @@ async def update_function(
         setattr(fn, field, value)
     if fn.event_date is None:
         fn.date_tentative = False  # nothing to pencil in
-    if data.crew_ids is not None:
+    if crew_changed:
         keep = set(crew_ids)
-        fn.crew_links = [link for link in fn.crew_links if link.crew_member_id in keep] + [
-            FunctionCrew(crew_member_id=c, studio_id=ctx.studio_id)
-            for c in crew_ids
-            if c not in {link.crew_member_id for link in fn.crew_links}
+        kept = [link for link in fn.crew_links if link.crew_member_id in keep]
+        for link in kept:
+            if link.crew_member_id in details:
+                _apply_crew_detail(ctx, link, details[link.crew_member_id])
+        fn.crew_links = kept + [
+            _new_crew_link(ctx, c, details.get(c), rates) for c in crew_ids if c not in set(current_crew)
         ]
     if data.staff_ids is not None:
         keep = set(staff_ids)
@@ -756,6 +1024,46 @@ async def update_function(
     )
     await db.commit()
     return await get_order(db, ctx, order.id, clashes)
+
+
+async def update_crew_assignment(
+    db: AsyncSession,
+    ctx: StudioContext,
+    order_id: uuid.UUID,
+    function_id: uuid.UUID,
+    crew_id: uuid.UUID,
+    data: schemas.CrewAssignmentUpdate,
+) -> schemas.OrderOut:
+    """One crew member's fee or brief on one function. Changing the fee needs finance access."""
+    order = await _order_for_write(db, ctx, order_id)
+    link = await db.scalar(
+        select(FunctionCrew)
+        .join(EventFunction, EventFunction.id == FunctionCrew.function_id)
+        .where(
+            FunctionCrew.function_id == function_id,
+            FunctionCrew.crew_member_id == crew_id,
+            EventFunction.order_id == order.id,
+            FunctionCrew.studio_id == ctx.studio_id,
+        )
+    )
+    if link is None:
+        raise NotFoundError("This crew member isn't on that function.")
+    if "fee_paise" in data.model_fields_set:
+        ctx.require(Capability.FINANCE_READ)
+        link.fee_paise = data.fee_paise
+    if "brief" in data.model_fields_set:
+        link.brief = data.brief or None
+    audit.record(
+        db,
+        "booking.crew_assignment_updated",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="event_function",
+        entity_id=function_id,
+        data={"crew_member_id": str(crew_id), "fields": sorted(data.model_fields_set)},
+    )
+    await db.commit()
+    return await get_order(db, ctx, order.id)
 
 
 async def delete_function(
@@ -833,15 +1141,17 @@ async def calendar(
     rows = (await db.execute(query)).all()
     ids = [fn.id for fn, *_ in rows]
     crew: dict[uuid.UUID, list[str]] = defaultdict(list)
+    crew_ids: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
     staff: dict[uuid.UUID, list[str]] = defaultdict(list)
     if ids:
-        for fn_id, name in await db.execute(
-            select(FunctionCrew.function_id, CrewMember.name)
+        for fn_id, crew_id, name in await db.execute(
+            select(FunctionCrew.function_id, CrewMember.id, CrewMember.name)
             .join(CrewMember, CrewMember.id == FunctionCrew.crew_member_id)
             .where(FunctionCrew.function_id.in_(ids))
             .order_by(CrewMember.name)
         ):
             crew[fn_id].append(name)
+            crew_ids[fn_id].append(crew_id)
         for fn_id, full_name in await db.execute(
             select(FunctionStaff.function_id, User.full_name)
             .join(Membership, Membership.id == FunctionStaff.membership_id)
@@ -861,6 +1171,7 @@ async def calendar(
             end_time=fn.end_time,
             venue=fn.venue,
             crew=crew[fn.id],
+            crew_ids=crew_ids[fn.id],
             staff=staff[fn.id],
             tentative=status == OrderStatus.QUOTED or fn.date_tentative,
         )
@@ -932,3 +1243,56 @@ async def confirm_order(
     )
     await db.commit()
     return await get_order(db, ctx, order.id, clashes)
+
+
+# --- editors: post-production access to one booking ------------------------------------------------
+
+
+async def get_editors(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) -> list[uuid.UUID]:
+    if not _sees_all(ctx):
+        raise ForbiddenError()
+    await _order_for_write_check(db, ctx, order_id)
+    return list(await db.scalars(select(OrderEditor.membership_id).where(OrderEditor.order_id == order_id)))
+
+
+async def _order_for_write_check(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) -> Order:
+    order = await db.scalar(select(Order).where(Order.id == order_id, Order.studio_id == ctx.studio_id))
+    if order is None:
+        raise NotFoundError("Booking not found.")
+    return order
+
+
+async def set_editors(
+    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, membership_ids: list[uuid.UUID]
+) -> list[uuid.UUID]:
+    """Who may open this booking's photos and gallery to edit, without seeing other bookings."""
+    ctx.require(Capability.BOOKINGS_WRITE)
+    if not _sees_all(ctx):
+        raise ForbiddenError()
+    order = await _order_for_write_check(db, ctx, order_id)
+    wanted = list(dict.fromkeys(membership_ids))
+    found = set(
+        await db.scalars(
+            select(Membership.id).where(
+                Membership.id.in_(wanted),
+                Membership.studio_id == ctx.studio_id,
+                Membership.status == MembershipStatus.ACTIVE,
+            )
+        )
+    )
+    if len(found) != len(wanted):
+        raise UnprocessableError("Team member not found.", code="invalid_staff")
+    await db.execute(delete(OrderEditor).where(OrderEditor.order_id == order.id))
+    for mid in wanted:
+        db.add(OrderEditor(order_id=order.id, membership_id=mid, studio_id=ctx.studio_id))
+    audit.record(
+        db,
+        "booking.editors_set",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="order",
+        entity_id=order.id,
+        data={"editors": len(wanted)},
+    )
+    await db.commit()
+    return wanted

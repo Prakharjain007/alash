@@ -1,11 +1,12 @@
 """CRM: tasks with reminders, and leads from Enquire buttons (galleries, guest app)."""
 
 import uuid
+from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, EmailStr, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rate_limit
@@ -14,13 +15,14 @@ from app.core.errors import NotFoundError, UnprocessableError
 from app.core.permissions import Capability
 from app.database.session import session_factory
 from app.features.audit import service as audit
+from app.features.auth.models import User
 from app.features.auth.schemas import Phone
 from app.features.bookings.models import Order
 from app.features.clients.models import Client
-from app.features.crm.models import Lead, Task
+from app.features.crm.models import Lead, Task, TaskAssignee, TaskPriority
 from app.features.notifications.service import notify, send
 from app.features.studios.dependencies import StudioContext
-from app.features.studios.models import Membership, Studio
+from app.features.studios.models import Membership, MembershipStatus, Studio
 
 
 def _now() -> datetime:
@@ -34,8 +36,17 @@ class TaskIn(BaseModel):
     remind: bool = True
     client_id: uuid.UUID | None = None
     order_id: uuid.UUID | None = None
-    assignee_membership_id: uuid.UUID | None = None
+    lead_id: uuid.UUID | None = Field(default=None, description="A follow-up on this enquiry")
+    priority: TaskPriority = TaskPriority.NORMAL
+    assignee_membership_ids: list[uuid.UUID] = Field(
+        default_factory=list, max_length=20, description="Team members the task is for (several allowed)"
+    )
     done: bool = False
+
+
+class TaskAssigneeOut(BaseModel):
+    membership_id: uuid.UUID
+    name: str
 
 
 class TaskOut(BaseModel):
@@ -45,11 +56,14 @@ class TaskOut(BaseModel):
     due_at: datetime | None
     remind: bool
     done: bool
+    priority: TaskPriority
     client_id: uuid.UUID | None
     client_name: str | None
     order_id: uuid.UUID | None
     order_title: str | None
-    assignee_membership_id: uuid.UUID | None
+    lead_id: uuid.UUID | None = None
+    lead_name: str | None = None
+    assignees: list[TaskAssigneeOut]
     overdue: bool
 
 
@@ -69,6 +83,10 @@ class LeadOut(BaseModel):
     event_date: str | None
     message: str | None
     source: str
+    source_ref: str | None = Field(default=None, description="Channel for public-page enquiries")
+    next_follow_up: datetime | None = Field(default=None, description="The earliest open follow-up")
+    service: str | None = None
+    slot: str | None = None
     status: str
     client_id: uuid.UUID | None
     created_at: datetime
@@ -81,28 +99,73 @@ class LeadUpdate(BaseModel):
 # --- tasks ---------------------------------------------------------------------------------
 
 
-async def _task_out(db: AsyncSession, t: Task) -> TaskOut:
-    client = (
-        await db.scalar(select(Client.full_name).where(Client.id == t.client_id)) if t.client_id else None
+async def _assignees(db: AsyncSession, task_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[TaskAssigneeOut]]:
+    out: dict[uuid.UUID, list[TaskAssigneeOut]] = defaultdict(list)
+    if not task_ids:
+        return out
+    rows = await db.execute(
+        select(TaskAssignee.task_id, TaskAssignee.membership_id, User.full_name, User.email, User.phone)
+        .join(Membership, Membership.id == TaskAssignee.membership_id)
+        .join(User, User.id == Membership.user_id)
+        .where(TaskAssignee.task_id.in_(task_ids))
+        .order_by(User.full_name)
     )
-    order = await db.scalar(select(Order.title).where(Order.id == t.order_id)) if t.order_id else None
-    return TaskOut(
-        id=t.id,
-        title=t.title,
-        notes=t.notes,
-        due_at=t.due_at,
-        remind=t.remind,
-        done=t.done_at is not None,
-        client_id=t.client_id,
-        client_name=client,
-        order_id=t.order_id,
-        order_title=order,
-        assignee_membership_id=t.assignee_membership_id,
-        overdue=bool(t.due_at and t.done_at is None and t.due_at < _now()),
-    )
+    for task_id, membership_id, name, email, phone in rows:
+        out[task_id].append(
+            TaskAssigneeOut(membership_id=membership_id, name=name or email or phone or "Team member")
+        )
+    return out
 
 
-async def _validate(db: AsyncSession, ctx: StudioContext, data: TaskIn) -> None:
+async def _task_outs(db: AsyncSession, tasks: list[Task]) -> list[TaskOut]:
+    client_ids = {t.client_id for t in tasks if t.client_id}
+    order_ids = {t.order_id for t in tasks if t.order_id}
+    lead_ids = {t.lead_id for t in tasks if t.lead_id}
+    leads: dict[uuid.UUID, str] = (
+        {i: n for i, n in await db.execute(select(Lead.id, Lead.name).where(Lead.id.in_(lead_ids)))}
+        if lead_ids
+        else {}
+    )
+    clients: dict[uuid.UUID, str] = {}
+    orders: dict[uuid.UUID, str] = {}
+    if client_ids:
+        clients = {
+            cid: name
+            for cid, name in await db.execute(
+                select(Client.id, Client.full_name).where(Client.id.in_(client_ids))
+            )
+        }
+    if order_ids:
+        orders = {
+            oid: title
+            for oid, title in await db.execute(select(Order.id, Order.title).where(Order.id.in_(order_ids)))
+        }
+    assignees = await _assignees(db, [t.id for t in tasks])
+    now = _now()
+    return [
+        TaskOut(
+            id=t.id,
+            title=t.title,
+            notes=t.notes,
+            due_at=t.due_at,
+            remind=t.remind,
+            done=t.done_at is not None,
+            priority=TaskPriority(t.priority),
+            client_id=t.client_id,
+            client_name=clients.get(t.client_id) if t.client_id else None,
+            order_id=t.order_id,
+            order_title=orders.get(t.order_id) if t.order_id else None,
+            lead_id=t.lead_id,
+            lead_name=leads.get(t.lead_id) if t.lead_id else None,
+            assignees=assignees.get(t.id, []),
+            overdue=bool(t.due_at and t.done_at is None and t.due_at < now),
+        )
+        for t in tasks
+    ]
+
+
+async def _validate(db: AsyncSession, ctx: StudioContext, data: TaskIn) -> list[uuid.UUID]:
+    """Checks the links belong to this studio; returns the assignees without repeats."""
     if data.client_id and not await db.scalar(
         select(Client.id).where(Client.id == data.client_id, Client.studio_id == ctx.studio_id)
     ):
@@ -111,12 +174,20 @@ async def _validate(db: AsyncSession, ctx: StudioContext, data: TaskIn) -> None:
         select(Order.id).where(Order.id == data.order_id, Order.studio_id == ctx.studio_id)
     ):
         raise UnprocessableError("Booking not found.", code="invalid_order")
-    if data.assignee_membership_id and not await db.scalar(
-        select(Membership.id).where(
-            Membership.id == data.assignee_membership_id, Membership.studio_id == ctx.studio_id
-        )
+    if data.lead_id and not await db.scalar(
+        select(Lead.id).where(Lead.id == data.lead_id, Lead.studio_id == ctx.studio_id)
     ):
-        raise UnprocessableError("Team member not found.", code="invalid_staff")
+        raise UnprocessableError("Enquiry not found.", code="invalid_lead")
+    wanted = list(dict.fromkeys(data.assignee_membership_ids))
+    if wanted:
+        found = set(
+            await db.scalars(
+                select(Membership.id).where(Membership.id.in_(wanted), Membership.studio_id == ctx.studio_id)
+            )
+        )
+        if len(found) != len(wanted):
+            raise UnprocessableError("Team member not found.", code="invalid_staff")
+    return wanted
 
 
 async def list_tasks(
@@ -126,6 +197,7 @@ async def list_tasks(
     client_id: uuid.UUID | None,
     order_id: uuid.UUID | None,
     include_done: bool,
+    lead_id: uuid.UUID | None = None,
 ) -> list[TaskOut]:
     ctx.require(Capability.CLIENTS_READ)
     query = select(Task).where(Task.studio_id == ctx.studio_id)
@@ -133,19 +205,21 @@ async def list_tasks(
         query = query.where(Task.client_id == client_id)
     if order_id:
         query = query.where(Task.order_id == order_id)
+    if lead_id:
+        query = query.where(Task.lead_id == lead_id)
     if not include_done:
         query = query.where(Task.done_at.is_(None))
     rows = await db.scalars(
         query.order_by(Task.done_at.is_not(None), Task.due_at.asc().nulls_last()).limit(500)
     )
-    return [await _task_out(db, t) for t in rows]
+    return await _task_outs(db, list(rows))
 
 
 async def save_task(
     db: AsyncSession, ctx: StudioContext, data: TaskIn, task_id: uuid.UUID | None = None
 ) -> TaskOut:
     ctx.require(Capability.CLIENTS_WRITE)
-    await _validate(db, ctx, data)
+    assignee_ids = await _validate(db, ctx, data)
     task: Task | None
     if task_id is None:
         task = Task(studio_id=ctx.studio_id, created_by=ctx.user.id)
@@ -154,23 +228,23 @@ async def save_task(
         task = await db.scalar(select(Task).where(Task.id == task_id, Task.studio_id == ctx.studio_id))
         if task is None:
             raise NotFoundError("Task not found.")
-    for field in (
-        "title",
-        "notes",
-        "due_at",
-        "remind",
-        "client_id",
-        "order_id",
-        "assignee_membership_id",
-    ):
+    for field in ("title", "notes", "due_at", "remind", "client_id", "order_id", "lead_id"):
         new = getattr(data, field)
         if field == "due_at" and new != task.due_at:
             task.reminded_at = None
         setattr(task, field, new)
+    task.priority = data.priority.value
     task.done_at = (task.done_at or _now()) if data.done else None
+    await db.flush()
+    current = set(await db.scalars(select(TaskAssignee.membership_id).where(TaskAssignee.task_id == task.id)))
+    if current != set(assignee_ids):
+        await db.execute(delete(TaskAssignee).where(TaskAssignee.task_id == task.id))
+        db.add_all(
+            TaskAssignee(task_id=task.id, membership_id=m, studio_id=ctx.studio_id) for m in assignee_ids
+        )
     await db.commit()
     await db.refresh(task)
-    return await _task_out(db, task)
+    return (await _task_outs(db, [task]))[0]
 
 
 async def delete_task(db: AsyncSession, ctx: StudioContext, task_id: uuid.UUID) -> None:
@@ -183,9 +257,12 @@ async def delete_task(db: AsyncSession, ctx: StudioContext, task_id: uuid.UUID) 
 
 
 async def task_reminders(now: datetime | None = None) -> int:
-    """In-app reminder when a task falls due within the next hour."""
+    """Reminder when a task falls due within the next hour: one in-app alert that names who the
+    task is for, plus an email to each active assignee who has an email address."""
     now = now or _now()
     count = 0
+    frontend = get_settings().frontend_url.rstrip("/")
+    emails: list[tuple[uuid.UUID, str, list[str]]] = []
     async with session_factory()() as db:
         due = list(
             await db.scalars(
@@ -198,18 +275,40 @@ async def task_reminders(now: datetime | None = None) -> int:
                 )
             )
         )
+        people: dict[uuid.UUID, list[tuple[str, str | None]]] = defaultdict(list)
+        if due:
+            for task_id, name, email in await db.execute(
+                select(TaskAssignee.task_id, User.full_name, User.email)
+                .join(Membership, Membership.id == TaskAssignee.membership_id)
+                .join(User, User.id == Membership.user_id)
+                .where(
+                    TaskAssignee.task_id.in_([t.id for t in due]),
+                    Membership.status == MembershipStatus.ACTIVE,
+                )
+                .order_by(User.full_name)
+            ):
+                people[task_id].append((name or email or "Team member", email))
         for task in due:
+            link = f"/clients/{task.client_id}" if task.client_id else "/tasks"
+            names = [name for name, _ in people[task.id]]
             notify(
                 db,
                 task.studio_id,
                 "task_due",
                 f"Task due: {task.title}",
-                None,
-                f"/clients/{task.client_id}" if task.client_id else "/tasks",
+                f"For {', '.join(names)}" if names else None,
+                link,
             )
+            for name, email in people[task.id]:
+                if email:
+                    emails.append((task.studio_id, email, [name, task.title, f"{frontend}{link}"]))
             task.reminded_at = now
             count += 1
         await db.commit()
+    for studio_id, email, params in emails:
+        await send(
+            "email", email, "task_due", params, studio_id=studio_id, subject=f"Task due: {params[1]}"[:150]
+        )
     return count
 
 
@@ -225,6 +324,9 @@ def _lead_out(lead: Lead) -> LeadOut:
         event_date=lead.event_date,
         message=lead.message,
         source=lead.source,
+        source_ref=lead.source_ref if lead.source == "profile" else None,
+        service=lead.service,
+        slot=lead.slot,
         status=lead.status,
         client_id=lead.client_id,
         created_at=lead.created_at,
@@ -232,7 +334,14 @@ def _lead_out(lead: Lead) -> LeadOut:
 
 
 async def record_enquiry(
-    db: AsyncSession, studio: Studio, data: EnquiryIn, source: str, ref: str | None, ip: str
+    db: AsyncSession,
+    studio: Studio,
+    data: EnquiryIn,
+    source: str,
+    ref: str | None,
+    ip: str,
+    service: str | None = None,
+    slot: str | None = None,
 ) -> None:
     if not (data.phone or data.email):
         raise UnprocessableError(
@@ -249,6 +358,8 @@ async def record_enquiry(
             message=data.message,
             source=source,
             source_ref=ref,
+            service=service,
+            slot=slot,
         )
     )
     notify(
@@ -298,10 +409,29 @@ async def _whatsapp_lead_alert(studio: Studio, data: EnquiryIn) -> None:
 
 async def list_leads(db: AsyncSession, ctx: StudioContext) -> list[LeadOut]:
     ctx.require(Capability.CLIENTS_READ)
-    rows = await db.scalars(
-        select(Lead).where(Lead.studio_id == ctx.studio_id).order_by(Lead.created_at.desc()).limit(500)
+    rows = list(
+        await db.scalars(
+            select(Lead).where(Lead.studio_id == ctx.studio_id).order_by(Lead.created_at.desc()).limit(500)
+        )
     )
-    return [_lead_out(lead) for lead in rows]
+    nexts = {
+        lid: due
+        for lid, due in await db.execute(
+            select(Task.lead_id, func.min(Task.due_at))
+            .where(
+                Task.studio_id == ctx.studio_id,
+                Task.lead_id.in_([lead.id for lead in rows]),
+                Task.done_at.is_(None),
+            )
+            .group_by(Task.lead_id)
+        )
+    }
+    out = []
+    for lead in rows:
+        item = _lead_out(lead)
+        item.next_follow_up = nexts.get(lead.id)
+        out.append(item)
+    return out
 
 
 async def update_lead(db: AsyncSession, ctx: StudioContext, lead_id: uuid.UUID, data: LeadUpdate) -> LeadOut:
@@ -331,6 +461,9 @@ async def convert_lead(db: AsyncSession, ctx: StudioContext, lead_id: uuid.UUID)
         db.add(client)
         await db.flush()
         lead.client_id = client.id
+    # Follow-ups on the enquiry now show on the client too.
+    for task in await db.scalars(select(Task).where(Task.lead_id == lead.id, Task.client_id.is_(None))):
+        task.client_id = lead.client_id
     lead.status = "converted"
     audit.record(
         db,

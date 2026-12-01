@@ -121,24 +121,55 @@ def embed(model: nn.Module, crops: list[np.ndarray], device: str, batch: int = 6
 
 
 # --------------------------------------------------------------------------- heads
-class AdaFace(nn.Module):
-    """AdaFace: Quality Adaptive Margin for Face Recognition (Kim et al., CVPR 2022)."""
+class _SubCenter(nn.Module):
+    """Class weights with K sub-centres per person (Sub-center ArcFace, Deng et al., ECCV 2020).
 
-    def __init__(self, emb: int, n_cls: int, m: float = 0.4, h: float = 0.333, s: float = 64.0, t_alpha: float = 0.01):
+    Each person gets K prototypes and a face only has to be close to the nearest one. Wrongly labelled
+    faces (the automatic dataset builder is never perfect) gather in a minor sub-centre instead of pulling
+    the person's main prototype away, and genuinely different looks (bridal make-up vs. a casual haldi
+    photo) can each get their own. K = 1 is the ordinary single-prototype head.
+    """
+
+    def __init__(self, emb: int, n_cls: int, k: int = 1):
         super().__init__()
-        self.W = nn.Parameter(torch.randn(emb, n_cls) * 0.01)
+        self.n_cls, self.k = n_cls, max(1, int(k))
+        self.W = nn.Parameter(torch.randn(emb, n_cls * self.k) * 0.01)
+
+    def init_from_centroids(self, centroids: torch.Tensor):
+        """Every sub-centre starts at the person's average face (plus a little noise so they can separate)."""
+        with torch.no_grad():
+            c = F.normalize(centroids, dim=1)
+            if self.k > 1:
+                c = c.repeat_interleave(self.k, dim=0)
+                c = F.normalize(c + 0.02 * torch.randn_like(c), dim=1)
+            self.W.copy_(c.t())
+
+    def cosine(self, emb_normed: torch.Tensor, eps: float) -> torch.Tensor:
+        cos = emb_normed @ F.normalize(self.W, dim=0)
+        if self.k > 1:
+            cos = cos.view(-1, self.n_cls, self.k).max(dim=2).values
+        return cos.clamp(-1 + eps, 1 - eps)
+
+    @torch.no_grad()
+    def dominant_weights(self) -> torch.Tensor:
+        """(n_cls, emb) normalised main prototype of each person (for reports and checks)."""
+        W = F.normalize(self.W, dim=0).t().view(self.n_cls, self.k, -1)
+        return W[:, 0]
+
+
+class AdaFace(_SubCenter):
+    """AdaFace: Quality Adaptive Margin for Face Recognition (Kim et al., CVPR 2022), optionally sub-centre."""
+
+    def __init__(self, emb: int, n_cls: int, m: float = 0.4, h: float = 0.333, s: float = 64.0, t_alpha: float = 0.01,
+                 k: int = 1):
+        super().__init__(emb, n_cls, k)
         self.m, self.h, self.s, self.t_alpha = m, h, s, t_alpha
         self.eps = 1e-3
         self.register_buffer("batch_mean", torch.ones(1) * 20)
         self.register_buffer("batch_std", torch.ones(1) * 100)
 
-    def init_from_centroids(self, centroids: torch.Tensor):
-        with torch.no_grad():
-            self.W.copy_(F.normalize(centroids, dim=1).t())
-
     def forward(self, emb_normed, norms, label):
-        W = F.normalize(self.W, dim=0)
-        cosine = (emb_normed @ W).clamp(-1 + self.eps, 1 - self.eps)
+        cosine = self.cosine(emb_normed, self.eps)
         safe_norms = norms.clamp(0.001, 100).detach()
         with torch.no_grad():
             mean, std = safe_norms.mean(), safe_norms.std()
@@ -155,28 +186,79 @@ class AdaFace(nn.Module):
         return cosine * self.s
 
 
-class ArcFace(nn.Module):
-    def __init__(self, emb: int, n_cls: int, m: float = 0.5, s: float = 64.0):
-        super().__init__()
-        self.W = nn.Parameter(torch.randn(emb, n_cls) * 0.01)
+class ArcFace(_SubCenter):
+    def __init__(self, emb: int, n_cls: int, m: float = 0.5, s: float = 64.0, k: int = 1):
+        super().__init__(emb, n_cls, k)
         self.m, self.s = m, s
 
-    def init_from_centroids(self, centroids: torch.Tensor):
-        with torch.no_grad():
-            self.W.copy_(F.normalize(centroids, dim=1).t())
-
     def forward(self, emb_normed, norms, label):
-        W = F.normalize(self.W, dim=0)
-        cosine = (emb_normed @ W).clamp(-1 + 1e-7, 1 - 1e-7)
+        cosine = self.cosine(emb_normed, 1e-7)
         theta = cosine.acos()
         one_hot = torch.zeros_like(cosine).scatter_(1, label.view(-1, 1), 1.0)
         target = (theta + self.m).clamp(max=math.pi).cos()
         return (one_hot * target + (1 - one_hot) * cosine) * self.s
 
 
-def build_head(kind: str, emb: int, n_cls: int, m: float | None = None) -> nn.Module:
+def build_head(kind: str, emb: int, n_cls: int, m: float | None = None, subcenters: int = 1) -> nn.Module:
     cls = {"adaface": AdaFace, "arcface": ArcFace}[kind]
-    return cls(emb, n_cls) if m is None else cls(emb, n_cls, m=m)
+    kw = {"k": subcenters} if m is None else {"m": m, "k": subcenters}
+    return cls(emb, n_cls, **kw)
+
+
+# --------------------------------------------------------------------------- extra losses (hybrid training)
+def multi_similarity_loss(emb: torch.Tensor, labels: torch.Tensor, alpha: float = 2.0, beta: float = 50.0,
+                          base: float = 0.5, margin: float = 0.1) -> torch.Tensor:
+    """Multi-Similarity loss (Wang et al., CVPR 2019) on normalised embeddings inside the batch.
+
+    The classification head learns "which of the training people is this"; this pair loss works directly on
+    face-to-face similarity, which is what guest search uses. Only informative pairs count: positives that
+    are less similar than the hardest negative + margin, and negatives more similar than the easiest
+    positive - margin. Needs several faces per person in the batch (the PK sampler gives that).
+    """
+    S = emb @ emb.t()
+    same = labels[:, None] == labels[None, :]
+    eye = torch.eye(len(labels), dtype=torch.bool, device=emb.device)
+    pos_mask, neg_mask = same & ~eye, ~same
+    losses = []
+    for i in range(len(labels)):
+        pos, neg = S[i][pos_mask[i]], S[i][neg_mask[i]]
+        if len(pos) == 0 or len(neg) == 0:
+            continue
+        neg_keep = neg[neg + margin > pos.min()]
+        pos_keep = pos[pos - margin < neg.max()]
+        lp = torch.log1p(torch.exp(-alpha * (pos_keep - base)).sum()) / alpha if len(pos_keep) else S.new_zeros(())
+        ln = torch.log1p(torch.exp(beta * (neg_keep - base)).sum()) / beta if len(neg_keep) else S.new_zeros(())
+        losses.append(lp + ln)
+    return torch.stack(losses).mean() if losses else S.new_zeros(())
+
+
+def relational_kd_loss(student_emb: torch.Tensor, teacher_emb: torch.Tensor) -> torch.Tensor:
+    """Similarity-structure distillation: the student's face-to-face similarity matrix should look like the
+    original model's. Keeps how the base model arranges *unseen* people (guests are never training people)
+    while point-wise distillation alone only keeps each face near its old position."""
+    Ss, St = student_emb @ student_emb.t(), teacher_emb @ teacher_emb.t()
+    off = ~torch.eye(len(Ss), dtype=torch.bool, device=Ss.device)
+    return F.smooth_l1_loss(Ss[off], St[off], beta=0.1)
+
+
+# --------------------------------------------------------------------------- weight-space ensembling
+def average_state_dicts(states: list[dict], weights: list[float] | None = None) -> dict:
+    """Weighted average of model weights (checkpoint "soup", Wortsman et al., ICML 2022). Integer buffers are
+    taken from the first state."""
+    weights = weights or [1.0 / len(states)] * len(states)
+    out = {}
+    for k, v in states[0].items():
+        if torch.is_floating_point(v):
+            out[k] = sum(w * s[k].float() for w, s in zip(weights, states)).to(v.dtype)
+        else:
+            out[k] = v.clone()
+    return out
+
+
+def interpolate_state_dicts(base: dict, tuned: dict, alpha: float) -> dict:
+    """WiSE-FT (Wortsman et al., CVPR 2022): alpha * fine-tuned + (1 - alpha) * original weights. Usually more
+    accurate and more robust than either end, at zero extra cost when searching."""
+    return average_state_dicts([tuned, base], [alpha, 1.0 - alpha])
 
 
 def save_checkpoint(path, model, kind, base_path, extra=None):
@@ -196,3 +278,18 @@ def export_onnx(model: nn.Module, path: str | Path):
     torch.onnx.export(model, (dummy,), str(path), input_names=["input"], output_names=["embedding"],
                       dynamic_shapes=({0: torch.export.Dim("n", min=1, max=4096)},),
                       opset_version=18, verbose=False)
+
+
+def cross_pose_loss(emb: torch.Tensor, labels: torch.Tensor, pose: torch.Tensor) -> torch.Tensor:
+    """Side faces are pulled toward the same person's frontal faces in the batch (their mean, held fixed), so a
+    profile shot lands next to the selfie. Frontal faces are not moved by this term."""
+    side, front = pose == 1, pose == 0
+    if not side.any() or not front.any():
+        return emb.new_zeros(())
+    same = labels.unsqueeze(1) == labels.unsqueeze(0)
+    Mf = (same & front.unsqueeze(0)).float()          # row i: person i's frontal faces in this batch
+    has = side & (Mf.sum(1) > 0)
+    if not has.any():
+        return emb.new_zeros(())
+    c = torch.nn.functional.normalize(Mf[has] @ emb.detach(), dim=1)
+    return (1 - (emb[has] * c).sum(1)).mean()

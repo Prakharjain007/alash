@@ -81,3 +81,17 @@ export function putWithProgress(
     xhr.send(body);
   });
 }
+
+/** Where a folder's new originals go and how much room is left there (checked before uploading). */
+export function useDriveSpace(folderId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["media", "drive-space", folderId ?? "none"],
+    enabled: enabled && Boolean(folderId),
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/media/folders/{folder_id}/drive-space", {
+          params: { path: { folder_id: folderId! } },
+        }),
+      ),
+  });
+}

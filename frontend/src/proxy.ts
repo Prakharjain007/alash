@@ -9,6 +9,7 @@ const SIGNED_IN = [
   "/bookings",
   "/billing",
   "/tasks",
+  "/deliverables",
   "/leads",
   "/admin",
   "/calendar",
@@ -36,7 +37,8 @@ export function proxy(request: NextRequest) {
     url.search = `?next=${encodeURIComponent(pathname + search)}`;
     return NextResponse.redirect(url);
   }
-  const csp = contentSecurityPolicy(newNonce());
+  const embeddable = /^\/p\/[^/]+\/embed\/?$/.test(pathname);
+  const csp = contentSecurityPolicy(newNonce(), undefined, embeddable);
   const headers = new Headers(request.headers);
   headers.set("Content-Security-Policy", csp);
   const response = NextResponse.next({ request: { headers } });

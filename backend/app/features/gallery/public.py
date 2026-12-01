@@ -26,10 +26,21 @@ from app.core.errors import (
     UnprocessableError,
 )
 from app.features.bookings.models import EventFunction
-from app.features.gallery import schemas
+from app.features.gallery import growth, schemas
 from app.features.gallery.images import SCREEN_EDGE, SOCIAL_EDGE, image_url
-from app.features.gallery.models import Gallery, GalleryView, Mark, Pick, Selector, Visibility
+from app.features.gallery.models import (
+    DownloadSize,
+    Favourite,
+    Gallery,
+    GalleryView,
+    Mark,
+    Pick,
+    Selector,
+    Visibility,
+    allowed_marks,
+)
 from app.features.gallery.scoring import best_first, sharp_first
+from app.features.gallery.watermark import spec_for
 from app.features.media.models import Folder, Photo, PhotoStatus
 from app.features.notifications.service import notify
 from app.features.studios.links import social_links
@@ -189,7 +200,9 @@ async def request_access(
 
 def _watermark(access: Access) -> str | None:
     # Selectors (the couple and family) see clean images; everyone else sees the watermark if on.
-    return access.studio.name if access.gallery.watermark and access.kind != "selector" else None
+    if not access.gallery.watermark or access.kind == "selector":
+        return None
+    return spec_for(access.studio)
 
 
 def selection_open(gallery: Gallery, selector: Selector | None) -> bool:
@@ -274,17 +287,12 @@ async def gallery_meta(
     if g.cover_photo_id and not expired:
         cover_key = await db.scalar(select(Photo.display_key).where(Photo.id == g.cover_photo_id))
     logo = get_storage().presign_download(studio.logo_key, 3600) if studio.logo_key else None
-    can_download = bool(
-        has_access
-        and (
-            (access.kind == "selector" and g.client_downloads)
-            or (access.kind != "selector" and g.guest_downloads)
-        )
-    )
+    can_download = bool(has_access and _can_download(access))
     return schemas.PublicGallery(
         code=g.code,
         title=g.title,
         studio_name=studio.name,
+        white_label=studio.white_label,
         studio_country=studio.country,
         studio_logo_url=logo,
         brand_color=studio.brand_color,
@@ -295,10 +303,15 @@ async def gallery_meta(
         expired=expired,
         face_only=g.visibility == Visibility.FACE_ONLY,
         selection_open=selection_open(g, access.selector),
+        marks=allowed_marks(g.selection_marks),
         selection_deadline=g.selection_deadline,
         screenshot_protection=g.screenshot_protection,
         can_download=can_download,
+        download_sizes=[s.value for s in _sizes(access)] if can_download else [],
+        # Never for the couple or family: only for view-only visitors who have opened the gallery.
+        instagram_step=growth.instagram_step(g, studio) if access.kind == "viewer" else None,
         instagram_url=g.instagram_url,
+        review_url=studio.google_review_url,
         studio_phone=studio.phone,
         studio_links=social_links(studio),
         me=me,
@@ -355,6 +368,7 @@ async def photos(
     limit: int,
     mark: Mark | None,
     person: uuid.UUID | None = None,
+    favourites: bool = False,
 ) -> schemas.PublicPhotoPage:
     access = await load(db, code, request)
     _require_access(access)
@@ -381,6 +395,8 @@ async def photos(
         query = query.join(Pick, (Pick.photo_id == Photo.id) & (Pick.selector_id == sel.id)).where(
             Pick.mark == mark
         )
+    if favourites and sel:
+        query = query.where(Photo.id.in_(select(Favourite.photo_id).where(Favourite.selector_id == sel.id)))
     total = await db.scalar(select(func.count()).select_from(query.subquery()))
     ordered = sharp_first(query) if g.best_first else query.order_by(Photo.position, Photo.created_at)
     rows = list(await db.scalars(ordered.limit(limit).offset(offset)))
@@ -444,6 +460,8 @@ async def set_pick(
     g = access.gallery
     if not selection_open(g, sel):
         raise ConflictError("Selection is closed for this gallery.", code="selection_closed")
+    if data.mark is not None and data.mark not in allowed_marks(g.selection_marks):
+        raise UnprocessableError("This gallery doesn't offer that choice.", code="mark_not_offered")
     await _photo_in_gallery(db, g, photo_id)
     # One pick at a time per selector, so two taps at once can't both pass the limit check.
     await db.execute(select(Selector.id).where(Selector.id == sel.id).with_for_update())
@@ -585,6 +603,13 @@ def _can_download(access: Access) -> bool:
     )
 
 
+def _sizes(access: Access) -> list[DownloadSize]:
+    """The sizes this visitor may download, largest first (the studio's download quality)."""
+    if access.kind == "selector":
+        return growth.family_sizes(access.gallery)
+    return growth.guest_sizes(access.gallery)
+
+
 async def download(
     db: AsyncSession,
     code: str,
@@ -596,6 +621,11 @@ async def download(
     _require_access(access)
     if not _can_download(access):
         raise ForbiddenError("Downloads are turned off for this gallery.", code="downloads_off")
+    if DownloadSize(size) not in _sizes(access):
+        raise ForbiddenError(
+            "That size isn't offered for this gallery. Choose a smaller one.",
+            code="download_size_not_allowed",
+        )
     g = access.gallery
     photo = await _photo_in_gallery(db, g, photo_id)
     visible = await visible_photo_ids(db, access)
@@ -673,14 +703,64 @@ async def zip_folder(
     from app.features.gallery.zips import LINK_SECONDS, ready_or_queue, zip_key
 
     wm = _watermark(access)
+    # Guests limited to the social size get 1080 px copies in the ZIP too.
+    width = SOCIAL_EDGE if DownloadSize.WEB not in _sizes(access) else None
     photo_ids = [p.id for p in rows]
-    key = zip_key(g.id, photo_ids, wm, datetime.now(UTC))
-    if not await ready_or_queue(key, photo_ids, wm):
+    key = zip_key(g.id, photo_ids, wm, datetime.now(UTC), width)
+    if not await ready_or_queue(key, photo_ids, wm, width):
         return schemas.ZipOut(ready=False, photo_count=len(rows))
     db.add(GalleryView(gallery_id=g.id, kind="download", actor=access.kind or "viewer", count=len(rows)))
     await db.commit()
     url = get_storage().presign_download(key, LINK_SECONDS, filename=f"{g.code}.zip")
     return schemas.ZipOut(ready=True, url=url, photo_count=len(rows))
+
+
+def _selector_of(access: Access) -> Selector:
+    _require_access(access)
+    if access.selector is None:
+        raise ForbiddenError("Favourites are for the family's selection links.", code="view_only")
+    return access.selector
+
+
+async def favourites(db: AsyncSession, code: str, request: Request) -> list[uuid.UUID]:
+    """This family member's private hearts (nobody else sees them, the studio included)."""
+    sel = _selector_of(await load(db, code, request))
+    return list(
+        await db.scalars(
+            select(Favourite.photo_id).where(Favourite.selector_id == sel.id).order_by(Favourite.created_at)
+        )
+    )
+
+
+async def set_favourite(db: AsyncSession, code: str, request: Request, photo_id: uuid.UUID, on: bool) -> None:
+    access = await load(db, code, request)
+    sel = _selector_of(access)
+    await _photo_in_gallery(db, access.gallery, photo_id)
+    existing = await db.get(Favourite, (sel.id, photo_id))
+    if on and existing is None:
+        if (await db.scalar(select(func.count()).where(Favourite.selector_id == sel.id)) or 0) >= 2000:
+            raise ConflictError("That's a lot of favourites. Remove some first.", code="too_many_favourites")
+        db.add(Favourite(selector_id=sel.id, photo_id=photo_id))
+    elif not on and existing is not None:
+        await db.delete(existing)
+    await db.commit()
+
+
+async def favourites_to_picks(db: AsyncSession, code: str, request: Request) -> schemas.FavouritesPicked:
+    """Marks every favourite Selected (up to the pick limit), for building the album from them."""
+    _selector_of(await load(db, code, request))
+    ids = await favourites(db, code, request)
+    picked = skipped = 0
+    for photo_id in ids:
+        try:
+            await set_pick(db, code, request, photo_id, schemas.PickIn(mark=Mark.SELECTED))
+            picked += 1
+        except ConflictError as e:
+            if e.code == "pick_limit":
+                skipped = len(ids) - picked
+                break
+            raise
+    return schemas.FavouritesPicked(picked=picked, skipped=skipped)
 
 
 async def people(db: AsyncSession, code: str, request: Request) -> list[object]:
@@ -691,4 +771,24 @@ async def people(db: AsyncSession, code: str, request: Request) -> list[object]:
         raise ForbiddenError("Only the family's selection links can browse by person.", code="view_only")
     from app.features.faces.guests import people_for_order
 
-    return list(await people_for_order(db, access.gallery.order_id))
+    # People in at least 3 photos: fewer are usually passers-by, not worth a filter.
+    return [p for p in await people_for_order(db, access.gallery.order_id) if p.photo_count >= 3]
+
+
+async def name_person(
+    db: AsyncSession, code: str, request: Request, person_id: uuid.UUID, name: str | None
+) -> None:
+    """The couple names someone in the people row ("Dadi", "Rohan"); the studio sees the name too."""
+    from app.features.faces.models import Person
+
+    access = await load(db, code, request)
+    _require_access(access)
+    if access.selector is None or not access.selector.is_primary:
+        raise ForbiddenError("Only the couple's link can name people.", code="view_only")
+    person = await db.scalar(
+        select(Person).where(Person.id == person_id, Person.order_id == access.gallery.order_id)
+    )
+    if person is None:
+        raise NotFoundError("Person not found.")
+    person.name = name
+    await db.commit()

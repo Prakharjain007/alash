@@ -78,16 +78,19 @@ export function BrandLockup({
  * (gallery themes set their own), so it never competes with the studio's branding. It links to
  * sign-up, so a studio that sees it on a gallery can start its own.
  */
-export function PoweredBy({ className }: { className?: string }) {
+export function PoweredBy({ className, whiteLabel = false }: { className?: string; whiteLabel?: boolean }) {
+  // White label: the studio's pages carry only the studio's brand; the privacy link stays.
   return (
     <p className={cn("flex flex-wrap items-center justify-center gap-x-4 gap-y-1 py-6 text-xs", className)}>
-      <Link
-        href="/register"
-        className="inline-flex items-center gap-1.5 opacity-70 transition-opacity hover:opacity-100"
-      >
-        <SlateGlyph className="size-4" />
-        <span>Powered by {PRODUCT_NAME}</span>
-      </Link>
+      {whiteLabel ? null : (
+        <Link
+          href="/register"
+          className="inline-flex items-center gap-1.5 opacity-70 transition-opacity hover:opacity-100"
+        >
+          <SlateGlyph className="size-4" />
+          <span>Powered by {PRODUCT_NAME}</span>
+        </Link>
+      )}
       <Link href="/privacy" className="opacity-70 transition-opacity hover:opacity-100">
         Privacy
       </Link>

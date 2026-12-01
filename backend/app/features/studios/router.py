@@ -1,7 +1,7 @@
 from fastapi import APIRouter, status
 
 from app.features.auth.dependencies import CurrentSession, DbSession
-from app.features.studios import schemas, service
+from app.features.studios import schemas, service, whatsapp_sender
 from app.features.studios.dependencies import CurrentStudio
 
 router = APIRouter(prefix="/studios", tags=["studios"])
@@ -42,3 +42,21 @@ async def confirm_logo(body: schemas.LogoConfirm, studio: CurrentStudio, db: DbS
 @router.post("/current/onboarding/complete", response_model=schemas.StudioOut)
 async def complete_onboarding(studio: CurrentStudio, db: DbSession) -> schemas.StudioOut:
     return service.to_out(await service.complete_onboarding(db, studio))
+
+
+@router.get("/current/whatsapp", response_model=whatsapp_sender.WhatsAppSenderOut)
+async def whatsapp_status(studio: CurrentStudio) -> whatsapp_sender.WhatsAppSenderOut:
+    """Whether messages go from the studio's own WhatsApp Business number."""
+    return await whatsapp_sender.get_sender(studio)
+
+
+@router.put("/current/whatsapp", response_model=whatsapp_sender.WhatsAppSenderOut)
+async def whatsapp_connect(
+    body: whatsapp_sender.WhatsAppSenderIn, studio: CurrentStudio, db: DbSession
+) -> whatsapp_sender.WhatsAppSenderOut:
+    return await whatsapp_sender.connect(db, studio, body)
+
+
+@router.delete("/current/whatsapp", response_model=whatsapp_sender.WhatsAppSenderOut)
+async def whatsapp_disconnect(studio: CurrentStudio, db: DbSession) -> whatsapp_sender.WhatsAppSenderOut:
+    return await whatsapp_sender.disconnect(db, studio)

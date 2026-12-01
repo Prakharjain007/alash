@@ -12,8 +12,10 @@ the fly from the display copy (and then cached at the edge) for phones and small
 
 import asyncio
 import io
+import json
 import time
 from functools import lru_cache
+from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Response
@@ -51,7 +53,7 @@ def image_url(
     if width:
         payload["s"] = width
     if watermark:
-        payload["w"] = watermark[:60]
+        payload["w"] = watermark[:400]
     if download:
         payload["d"] = download[:120]
     secret = get_settings().secret_key.get_secret_value()
@@ -90,8 +92,29 @@ def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     return ImageFont.load_default(size=size)
 
 
-def render(data: bytes, *, text: str | None = None, width: int | None = None) -> bytes:
-    """Scales the copy down to `width` and/or draws the watermark, in one decode and encode."""
+# The studio's watermark style travels inside the signed token as a compact JSON "spec":
+#   t: text, l: storage key of a logo (used instead of text), p: position (e.g. "bottom_right"),
+#   z: width as % of the photo's width, o: opacity %, m: margin as % of the photo's shorter side.
+# Links signed before styles existed carry plain text; they render with the default style.
+DEFAULT_SPEC: dict[str, Any] = {"p": "bottom_right", "z": 22, "o": 60, "m": 3}
+
+
+def parse_spec(watermark: str) -> dict[str, Any]:
+    if watermark.startswith("{"):
+        try:
+            spec = json.loads(watermark)
+        except ValueError:
+            spec = None
+        if isinstance(spec, dict):
+            return {**DEFAULT_SPEC, **spec}
+    return {**DEFAULT_SPEC, "t": watermark}
+
+
+def render(
+    data: bytes, *, text: str | None = None, width: int | None = None, logo: bytes | None = None
+) -> bytes:
+    """Scales the copy down to `width` and/or draws the watermark (`text` is its spec), in one decode
+    and encode."""
     with Image.open(io.BytesIO(data)) as source:
         resize = bool(width and max(source.size) > width)
         if not text and not resize:
@@ -103,32 +126,90 @@ def render(data: bytes, *, text: str | None = None, width: int | None = None) ->
             source.convert("RGB").save(out, "WEBP", quality=80, method=4)
             return out.getvalue()
         image = source.convert("RGBA")
-    return _draw_watermark(image, text)
+    return _draw_watermark(image, parse_spec(text), logo)
 
 
-def watermark(data: bytes, text: str) -> bytes:
-    return render(data, text=text)
+def watermark(data: bytes, text: str, logo: bytes | None = None) -> bytes:
+    return render(data, text=text, logo=logo)
 
 
-def _draw_watermark(image: Image.Image, text: str) -> bytes:
-    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
-    size = max(14, image.width // 28)
-    font = _font(size)
-    box = draw.textbbox((0, 0), text, font=font)
-    w, h = box[2] - box[0], box[3] - box[1]
-    margin = size
-    draw.text(
-        (image.width - w - margin, image.height - h - margin * 1.4),
+def _mark_image(image: Image.Image, spec: dict[str, Any], logo: bytes | None) -> Image.Image | None:
+    """The watermark itself (logo or text) at its final size, before opacity."""
+    target_w = max(8, round(image.width * min(max(float(spec["z"]), 3), 80) / 100))
+    if logo:
+        try:
+            with Image.open(io.BytesIO(logo)) as raw:
+                mark: Image.Image | None = raw.convert("RGBA")
+        except OSError, ValueError:
+            mark = None
+        if mark is not None and mark.width and mark.height:
+            scale = min(target_w / mark.width, image.height * 0.5 / mark.height)
+            size = (max(1, round(mark.width * scale)), max(1, round(mark.height * scale)))
+            return mark.resize(size, Image.Resampling.LANCZOS)
+    text = str(spec.get("t") or "").strip()
+    if not text:
+        return None
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    box = probe.textbbox((0, 0), text, font=_font(100))
+    font_size = max(10, min(400, round(100 * target_w / max(1, box[2] - box[0]))))
+    font = _font(font_size)
+    stroke = max(1, font_size // 18)
+    box = probe.textbbox((0, 0), text, font=font, stroke_width=stroke)
+    out = Image.new("RGBA", (int(box[2] - box[0]) + 2, int(box[3] - box[1]) + 2), (0, 0, 0, 0))
+    ImageDraw.Draw(out).text(
+        (-box[0] + 1, -box[1] + 1),
         text,
         font=font,
-        fill=(255, 255, 255, 150),
-        stroke_width=max(1, size // 18),
-        stroke_fill=(0, 0, 0, 90),
+        fill=(255, 255, 255, 255),
+        stroke_width=stroke,
+        stroke_fill=(0, 0, 0, 150),
     )
+    return out
+
+
+def _draw_watermark(image: Image.Image, spec: dict[str, Any], logo: bytes | None = None) -> bytes:
+    mark = _mark_image(image, spec, logo)
+    if mark is not None:
+        opacity = min(max(float(spec["o"]), 5), 100) / 100
+        mark.putalpha(mark.getchannel("A").point(lambda a: round(a * opacity)))
+        margin = round(min(image.size) * min(max(float(spec["m"]), 0), 20) / 100)
+        row, _, col = str(spec["p"]).partition("_")
+        if not col:  # "center"
+            row, col = "center", "center"
+        x = {"left": margin, "center": (image.width - mark.width) // 2}.get(
+            col, image.width - mark.width - margin
+        )
+        y = {"top": margin, "center": (image.height - mark.height) // 2}.get(
+            row, image.height - mark.height - margin
+        )
+        overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+        overlay.alpha_composite(mark, (max(0, x), max(0, y)))
+        image = Image.alpha_composite(image, overlay)
     out = io.BytesIO()
-    Image.alpha_composite(image, overlay).convert("RGB").save(out, "WEBP", quality=82)
+    image.convert("RGB").save(out, "WEBP", quality=82)
     return out.getvalue()
+
+
+_logos: dict[str, bytes] = {}
+
+
+async def logo_bytes(spec_text: str | None) -> bytes | None:
+    """The studio logo a spec asks for, kept in memory (a new upload gets a new key)."""
+    if not spec_text:
+        return None
+    key = parse_spec(spec_text).get("l")
+    if not key:
+        return None
+    key = str(key)
+    if key not in _logos:
+        try:
+            data = await get_storage().get(key)
+        except FileNotFoundError:
+            return None
+        if len(_logos) > 64:
+            _logos.clear()
+        _logos[key] = data
+    return _logos[key]
 
 
 @router.get("/img/{token}")
@@ -146,7 +227,8 @@ async def deliver(token: str) -> Response:
     if text or width:
         # Pillow work takes ~50-150 ms per 2048 px image: keep it off the event loop. Cloudflare
         # caches the result, so this runs about once per image per day.
-        data = await asyncio.to_thread(render, data, text=text, width=width)
+        logo = await logo_bytes(text)
+        data = await asyncio.to_thread(render, data, text=text, width=width, logo=logo)
     headers = {
         "Cache-Control": "public, max-age=86400, immutable",
         "Content-Security-Policy": "default-src 'none'",

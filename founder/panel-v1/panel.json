@@ -1,0 +1,92 @@
+{
+ "n": 20,
+ "seed": 715768,
+ "customer": {
+  "business": "Studio Slate: a web app that runs an Indian wedding photography studio (bookings, GST quotes and invoices, family album selection, Drive originals, guest face search)",
+  "target": "Owners of Indian wedding photography studios who shoot multi-function weddings and run them today on WhatsApp, Google Sheets, Drive links and PDF or Canva quotes",
+  "where": "India (metros and tier-2 cities), online",
+  "age": [
+   24,
+   50
+  ],
+  "income_note": "income = the studio's yearly revenue in rupees (a guess, not measured)",
+  "segments": [
+   {
+    "name": "Solo or two-person studio (10-25 weddings a year)",
+    "share": 0.4,
+    "income": [
+     500000,
+     1500000
+    ]
+   },
+   {
+    "name": "Small studio, 3-6 people plus freelancers (25-60 weddings a year)",
+    "share": 0.4,
+    "income": [
+     1500000,
+     6000000
+    ]
+   },
+   {
+    "name": "Established studio, 7-15 people (60+ weddings a year)",
+    "share": 0.2,
+    "income": [
+     6000000,
+     25000000
+    ]
+   }
+  ],
+  "behaviours": [
+   {
+    "name": "Already on Camtom or PixaConnect",
+    "share": 0.2,
+    "how": "Pays a few thousand rupees a year for selection and face search and is mostly happy with it."
+   },
+   {
+    "name": "WhatsApp and Sheets only",
+    "share": 0.25,
+    "how": "Runs everything on WhatsApp groups, a spreadsheet of dates and Drive links; has never paid for studio software."
+   },
+   {
+    "name": "Price-first",
+    "share": 0.15,
+    "how": "Compares every tool on yearly price first; seasonal income makes ₹10,000 feel big."
+   },
+   {
+    "name": "Early adopter",
+    "share": 0.1,
+    "how": "Tries new tools quickly, likes software that makes the studio look professional to clients."
+   },
+   {
+    "name": "Asks other photographers",
+    "share": 0.15,
+    "how": "Buys only what friends in photographer WhatsApp groups and associations already use."
+   },
+   {
+    "name": "Client-experience first",
+    "share": 0.15,
+    "how": "Worries most about how families and guests feel; has had clients complain about apps and links."
+   }
+  ],
+  "objections": [
+   "Camtom gives selection, face search, quotations and GST bills for ₹3,499 a year",
+   "Switching tools in the middle of wedding season is too risky",
+   "My team and freelancers won't learn another app",
+   "Will the Drive upload and WhatsApp reminders actually work on a wedding day?",
+   "My CA wants my GST invoices in Tally or Vyapar",
+   "My clients are fine with a WhatsApp group and a Drive link",
+   "Is it legal and safe to scan guests' faces?",
+   "₹10,000 a year is a lot when my income comes in one season"
+  ],
+  "habits": [
+   "you shoot 3-5 functions for most weddings: haldi, mehendi, sangeet, wedding, reception",
+   "your peak season is October to February and you barely sleep in December",
+   "you hire freelance candid photographers and videographers per wedding",
+   "families send you photo numbers on WhatsApp to pick the album",
+   "you are in two or three photographer WhatsApp groups where people share tools",
+   "your accountant files GST every quarter from your invoices"
+  ],
+  "sources": "Segments, revenue ranges and shares are guesses. Behaviours and objections draw on founder/competitors.md (Camtom's ₹3,499 bundle, guest complaints about forced selfies and installs) and on the founder's product research. No real customer interviews yet."
+ },
+ "pitch": "Studio Slate is a web app for Indian wedding photography studios. It works in the browser on a laptop or phone, with nothing to install.\n\n- One place for each wedding: every function with its date, venue, the family's contact people and your crew, with a warning before you double-book a date or a photographer.\n- Quotations built from your packages, which the family can accept online, and GST invoices with your own numbering.\n- Upload once: the originals are saved to your own Google Drive. The family picks the album on their phones (Selected, Important or Remove, within your pick limit, with a few WhatsApp reminders), and their picks land in Drive folders for the album designer.\n- Guests can find their own photos with a selfie. There's no app to install, they see a consent screen first, and the selfie is deleted right after the search.\n- ₹9,999 a year plus GST for the whole studio, your team included. Free trial to start."
+}

@@ -1,15 +1,16 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { LockKeyhole } from "lucide-react";
+import { LockKeyhole, Star } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
 import { DatePicker } from "@/components/shared/date-picker";
+import { SocialIcon } from "@/components/shared/social-icon";
 import { FieldError } from "@/components/shared/states";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -447,4 +448,144 @@ export function useInstagramPrompt(url: string | null | undefined) {
       duration: 8000,
     });
   };
+}
+
+/**
+ * An optional, polite review card linking to the studio's Google review page (owner decision
+ * 2026-11-26). Never a gate: photos and downloads work the same whether or not anyone reviews.
+ * "Not now" hides it on this phone.
+ */
+export function ReviewCard({ url, studioName }: { url: string | null | undefined; studioName: string }) {
+  const key = `review-card:${url ?? ""}`;
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return typeof window !== "undefined" && window.localStorage.getItem(key) === "hidden";
+    } catch {
+      return false;
+    }
+  });
+  if (!url || hidden) return null;
+  function dismiss() {
+    setHidden(true);
+    try {
+      window.localStorage.setItem(key, "hidden");
+    } catch {
+      // private mode: hidden for this visit only
+    }
+  }
+  return (
+    <section
+      aria-labelledby="review-card"
+      className="flex flex-col gap-4 rounded-2xl border border-[var(--g-line)] bg-[var(--g-surface)] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6"
+    >
+      <div className="space-y-1">
+        <h2 id="review-card" className="text-section font-semibold text-balance">
+          Enjoyed your photos?
+        </h2>
+        <p className="max-w-md text-sm text-[var(--g-soft)]">
+          A short Google review helps {studioName} more than you&apos;d think.
+        </p>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <Button variant="ghost" className={TAP} onClick={dismiss}>
+          Not now
+        </Button>
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={dismiss}
+          className={cn(buttonVariants({ variant: "outline" }), TAP)}
+        >
+          <Star className="size-4" aria-hidden />
+          Review on Google
+        </a>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Whether this phone has already seen a studio's Instagram step. Shown once per guest device
+ * (owner decision 2026-11-29); without storage (private mode) it shows once per visit.
+ */
+export function useFollowStep(handle: string | null | undefined) {
+  const key = `follow-step:${handle ?? ""}`;
+  const [doneNow, setDoneNow] = useState(false);
+  let stored = false;
+  try {
+    stored = Boolean(handle) && typeof window !== "undefined" && window.localStorage.getItem(key) === "seen";
+  } catch {
+    // storage blocked: shown once per visit
+  }
+  function done() {
+    setDoneNow(true);
+    try {
+      window.localStorage.setItem(key, "seen");
+    } catch {
+      // private mode: shown again next visit
+    }
+  }
+  return { show: Boolean(handle) && !stored && !doneNow, done };
+}
+
+/**
+ * "Follow us" card: Instagram and/or Facebook buttons beside the photos. Optional: it never blocks
+ * anything, "Not now" hides it on this phone, and a follow can't be checked so we never say one happened.
+ */
+export function FollowCard({
+  studioName,
+  handle,
+  url,
+  facebookUrl,
+}: {
+  studioName: string;
+  handle?: string | null;
+  url?: string | null;
+  facebookUrl?: string | null;
+}) {
+  const follow = useFollowStep(handle ?? facebookUrl);
+  if (!follow.show || (!url && !facebookUrl)) return null;
+  const outline = cn(
+    buttonVariants({ variant: "outline" }),
+    "h-11 border-[var(--g-line)] bg-transparent text-current hover:bg-[var(--g-tint)]",
+  );
+  return (
+    <section
+      aria-labelledby="follow-title"
+      className={cn(CLIENT_CARD, "flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between")}
+    >
+      <div className="space-y-1">
+        <h2 id="follow-title" className="font-display text-xl font-semibold">
+          Follow {studioName}
+        </h2>
+        <p className="text-sm text-[var(--g-soft)]">
+          New weddings and events, if you&apos;d like to see more.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {url ? (
+          <a href={url} target="_blank" rel="noopener noreferrer" className={outline} onClick={follow.done}>
+            <SocialIcon kind="instagram" className="size-4" />
+            {handle ?? "Instagram"}
+          </a>
+        ) : null}
+        {facebookUrl ? (
+          <a
+            href={facebookUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={outline}
+            onClick={follow.done}
+          >
+            <SocialIcon kind="facebook" className="size-4" />
+            Facebook
+          </a>
+        ) : null}
+        <Button variant="ghost" className="h-11 text-current" onClick={follow.done}>
+          Not now
+        </Button>
+      </div>
+    </section>
+  );
 }

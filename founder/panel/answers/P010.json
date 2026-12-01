@@ -1,0 +1,13 @@
+{
+  "id": "P010",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "quality",
+  "reason": "The price is nothing for a studio my size, but my families are fine with a WhatsApp group and a Drive link, and I've already had clients grumble about apps and links. I'd maybe run the free trial on one wedding, but I'm not paying until I've watched a real family, including the elders, get through selection without calling me.",
+  "objection": "If an aunty or the bride's father can't open the link or gets confused on their phone, that complaint comes to me and hurts my name, not yours. A new tool from an unknown company sitting between me and my clients is a risk I don't need when the current way already works.",
+  "would_change_my_mind": "Seeing one of my own families finish selection on their phones without complaints on the free trial, and hearing from another big studio whose clients actually liked it.",
+  "price_too_cheap": 2000,
+  "price_cheap": 5000,
+  "price_expensive": 20000,
+  "price_too_expensive": 50000
+}

@@ -1,0 +1,31 @@
+# Studio Slate
+
+- **What it is:** a web app that runs an Indian wedding photography studio in one place.
+  - Bookings with every function of a wedding (dates, venues, contact people, crew, date and crew clash warnings).
+  - Quotations and GST invoices.
+  - Uploads, with the originals saved to the studio's own Google Drive.
+  - A gallery where the family picks the album.
+  - AI face search, so wedding guests find their own photos with a selfie.
+- **Who it is for:** Indian wedding and event photography studios.
+  - Typically owner-led teams with a few photographers and editors plus freelance crew.
+  - They run many weddings a season, each with several functions (haldi, mehendi, sangeet, wedding, reception).
+  - They do this today across WhatsApp groups, spreadsheets, PDF quotes and Drive links.
+  - A small US pilot (South Asian wedding studios) is a later option, not the launch market.
+- **What it sells, at what price:**
+  - A yearly subscription per studio. The owner's working price is about ₹10,000 a year (2026-11-14).
+  - Tiers and limits are not final. A proposal is Starter ₹4,999, Studio ₹9,999 and Pro ₹24,999 a year, plus paid packs of AI face-search events.
+  - GST is extra.
+  - Prices are kept in the database, not hard-coded.
+- **Where and how:**
+  - Online, India first. A web app on laptop and phone. Families and guests open links on their phones; no app install.
+  - Marketing site with a free trial.
+  - Payment is a Razorpay subscription.
+  - Originals stay in the studio's Google Drive, so storage costs stay low.
+- **Budget and constraints:**
+  - The product is built and tested locally but not launched. Beta hosting is planned on a free Oracle Cloud server.
+  - Variable cost per wedding is roughly ₹50–70 for selection only, or ₹150–200 with face AI and WhatsApp (internal estimate).
+  - Rules already set:
+    - No always-on paid infrastructure without asking first.
+    - Guest face data follows India's DPDP Act (consent first, selfie deleted after matching).
+    - The face model must be licensed for commercial use.
+  - Open questions: cash budget, team size and runway have not been stated.

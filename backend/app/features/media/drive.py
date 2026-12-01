@@ -8,12 +8,13 @@ import uuid
 from datetime import UTC, datetime
 
 import structlog
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import crypto
 from app.core.config import get_settings
 from app.database.session import session_factory
+from app.features.auth.models import User
 from app.features.bookings.models import Order
 from app.features.media.models import (
     DriveConnection,
@@ -24,11 +25,119 @@ from app.features.media.models import (
     Photo,
     PhotoStatus,
 )
+from app.features.notifications.service import notify, send
+from app.features.studios.models import Studio
 from app.integrations import google_drive
 from app.integrations.storage import get_storage
 from app.jobs.queue import enqueue
 
 log = structlog.get_logger(__name__)
+
+# An account counts as having room while at least this much is free (a few RAW files' worth).
+ROOM_MARGIN = 200 * 1024 * 1024
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def free_bytes(conn: DriveConnection) -> int | None:
+    """Free space from Google's last figures; None when unknown or unlimited."""
+    if conn.quota_checked_at is None or conn.quota_limit is None:
+        return None
+    return max(0, conn.quota_limit - (conn.quota_used or 0))
+
+
+def has_room(conn: DriveConnection) -> bool:
+    free = free_bytes(conn)
+    return conn.full_since is None and (free is None or free > ROOM_MARGIN)
+
+
+async def refresh_quota(conn: DriveConnection, client: google_drive.DriveClient) -> None:
+    """Reads the account's storage figures from Google; clears "full" once there is room again."""
+    limit, used = await client.storage_quota()
+    conn.quota_limit, conn.quota_used, conn.quota_checked_at = limit, used, _now()
+    if conn.full_since and (limit is None or limit - used > ROOM_MARGIN):
+        conn.full_since = None
+
+
+async def next_with_room(
+    db: AsyncSession, studio_id: uuid.UUID, exclude: uuid.UUID
+) -> DriveConnection | None:
+    """The studio's next active Drive that isn't full: the default first, then the oldest."""
+    rows = await db.scalars(
+        select(DriveConnection)
+        .where(
+            DriveConnection.studio_id == studio_id,
+            DriveConnection.status == DriveStatus.ACTIVE,
+            DriveConnection.id != exclude,
+        )
+        .order_by(DriveConnection.is_default.desc(), DriveConnection.created_at)
+    )
+    return next((c for c in rows if has_room(c) and _token(c)), None)
+
+
+async def _drive_full(
+    db: AsyncSession, conn: DriveConnection, photo: Photo, order: Order, folder: Folder
+) -> uuid.UUID | None:
+    """Drive said "storage full". Moves the rest of the booking to the next Drive with room when the
+    studio allows it (and says so), else alerts the studio once. Returns the new Drive's id, if any."""
+    newly_full = conn.full_since is None
+    conn.full_since = conn.full_since or _now()
+    photo.drive_status = DriveSync.WAITING
+    studio = await db.get_one(Studio, photo.studio_id)
+    nxt = await next_with_room(db, studio.id, conn.id) if studio.drive_spillover else None
+    link = f"/bookings/{order.id}?tab=photos"
+    if nxt is not None:
+        # Remember it where the full Drive was chosen, so later uploads go straight to the new one.
+        if folder.drive_connection_id == conn.id:
+            folder.drive_connection_id = nxt.id
+        elif order.drive_connection_id in (None, conn.id):
+            order.drive_connection_id = nxt.id
+        else:
+            folder.drive_connection_id = nxt.id
+        notify(
+            db,
+            studio.id,
+            "drive_switched",
+            f"{order.title} continues on {nxt.google_email or 'your other Drive'}",
+            f"{conn.google_email or 'A Google Drive'} is full, so new originals for this booking now go to "
+            f"{nxt.google_email or 'your other Drive'}. Gallery, face search and selection are not affected.",
+            link=link,
+        )
+        log.info("drive_spillover", from_conn=str(conn.id), to_conn=str(nxt.id), order_id=str(order.id))
+        return nxt.id
+    if newly_full:
+        waiting = await db.scalar(
+            select(func.count())
+            .select_from(Photo)
+            .where(Photo.studio_id == studio.id, Photo.drive_status == DriveSync.WAITING)
+        )
+        notify(
+            db,
+            studio.id,
+            "drive_full",
+            f"Google Drive {conn.google_email or ''} is full".replace("  ", " "),
+            "New originals are kept safely and saved to Drive as soon as there is room. Free up space, buy "
+            "more Google storage, or connect another Google account.",
+            link="/settings/drive",
+        )
+        owner_email = await db.scalar(select(User.email).where(User.id == studio.created_by))
+        if owner_email:
+            await send(
+                "email",
+                owner_email,
+                "drive_full",
+                [
+                    studio.name,
+                    conn.google_email or "",
+                    str(int(waiting or 0) + 1),
+                    f"{get_settings().frontend_url.rstrip('/')}/settings/drive",
+                ],
+                studio_id=studio.id,
+                subject="Your Google Drive is full",
+            )
+    return None
 
 
 def _token(conn: DriveConnection) -> str | None:
@@ -181,8 +290,15 @@ async def forward_to_drive(photo_id: str) -> None:
             photo.drive_status = DriveSync.WAITING
             await db.commit()
             return
+        except google_drive.DriveStorageFullError:
+            moved_to = await _drive_full(db, conn, photo, order, folder)
+            await db.commit()
+            if moved_to is not None:
+                await requeue_order(order.id)
+            return
         except google_drive.DriveQuotaError as exc:
-            photo.drive_status = DriveSync.WAITING  # retried by the periodic requeue
+            # The daily 750 GB limit or a rate limit: not "full". Retried by the periodic requeue.
+            photo.drive_status = DriveSync.WAITING
             log.info("drive_quota_wait", photo_id=photo_id, reason=str(exc))
             await db.commit()
             return
@@ -192,11 +308,59 @@ async def forward_to_drive(photo_id: str) -> None:
             raise  # let the worker retry with backoff
         photo.drive_status = DriveSync.DONE
         photo.drive_connection_id = conn.id
+        conn.full_since = None  # it took a file, so it has room again
+        if conn.quota_used is not None:
+            conn.quota_used += photo.size_bytes or 0
         await maybe_cleanup_staging(db, photo)
         await db.commit()
 
 
+async def requeue_order(order_id: uuid.UUID) -> int:
+    """Retries a booking's waiting originals now (after it moved to another Drive)."""
+    async with session_factory()() as db:
+        ids = list(
+            await db.scalars(
+                select(Photo.id).where(
+                    Photo.order_id == order_id,
+                    Photo.drive_status == DriveSync.WAITING,
+                    Photo.status == PhotoStatus.READY,
+                )
+            )
+        )
+    for pid in ids:
+        await enqueue("media.forward_to_drive", lock=f"drive:{pid}", photo_id=str(pid))
+    return len(ids)
+
+
+async def recheck_full(studio_id: uuid.UUID | None = None) -> None:
+    """Asks Google whether full Drives have room again (the studio may have freed space)."""
+    settings = get_settings()
+    if not (settings.google_client_id and settings.google_client_secret):
+        return
+    async with session_factory()() as db:
+        query = select(DriveConnection).where(
+            DriveConnection.full_since.is_not(None), DriveConnection.status == DriveStatus.ACTIVE
+        )
+        if studio_id:
+            query = query.where(DriveConnection.studio_id == studio_id)
+        for conn in (await db.scalars(query)).all():
+            token = _token(conn)
+            if not token:
+                continue
+            try:
+                async with google_drive.DriveClient(settings, token) as client:
+                    await refresh_quota(conn, client)
+            except (
+                google_drive.DriveAuthError,
+                google_drive.DriveQuotaError,
+                google_drive.DriveTransientError,
+            ):
+                continue
+        await db.commit()
+
+
 async def requeue_waiting(studio_id: uuid.UUID | None = None) -> int:
+    await recheck_full(studio_id)
     async with session_factory()() as db:
         active = (
             select(DriveConnection.id)

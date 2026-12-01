@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -31,3 +31,23 @@ class PackageOut(BaseModel):
     deliverables: list[QuoteDeliverable]
     complimentary: list[QuoteDeliverable]
     add_ons: list[QuoteAddOn]
+
+
+ServiceKind = Literal["service", "deliverable", "add_on"]
+
+
+class ServiceIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    kind: ServiceKind = "service"
+    cost_paise: Money | None = Field(default=None, description="What it costs the studio (never printed)")
+    price_paise: Money | None = Field(default=None, description="What the studio usually charges")
+    unit: Annotated[str, StringConstraints(strip_whitespace=True, max_length=30)] | None = None
+
+
+class ServiceOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    kind: ServiceKind
+    cost_paise: int | None = Field(description="Null when unset or the caller can't see finances")
+    price_paise: int | None = Field(description="Null when unset or the caller can't see finances")
+    unit: str | None

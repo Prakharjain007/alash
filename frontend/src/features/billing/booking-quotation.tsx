@@ -7,10 +7,12 @@ import { toast } from "sonner";
 
 import { Panel, Section } from "@/components/layout/page";
 import { FileDrop } from "@/components/shared/file-drop";
+import { Field } from "@/components/shared/form-layout";
 import { RowActions } from "@/components/shared/row-actions";
 import { ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useCan } from "@/features/auth/me-context";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
@@ -72,6 +74,9 @@ function useUploadToBooking(booking: S["OrderOut"]) {
 function Start({ booking, onOpenMaker }: { booking: S["OrderOut"]; onOpenMaker: () => void }) {
   const build = useBuildQuotation();
   const { upload, busy } = useUploadToBooking(booking);
+  // Other bookings' quotations made in the app, to start this one from (like duplicating it).
+  const others = (useQuotations({}).data ?? []).filter((q) => q.content && q.order_id !== booking.id);
+  const [copyFrom, setCopyFrom] = useState("");
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <Panel className="flex flex-col gap-3">
@@ -86,15 +91,35 @@ function Start({ booking, onOpenMaker }: { booking: S["OrderOut"]; onOpenMaker: 
             price. Add what&apos;s included and the prices, then send it as a PDF.
           </p>
         </div>
+        {others.length > 0 ? (
+          <Field
+            label="Start from"
+            htmlFor="quote-copy-from"
+            hint="Copies what's included, the discount, add-ons, notes, terms and layout. Dates, venues and the price stay this booking's."
+          >
+            <NativeSelect id="quote-copy-from" value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
+              <option value="">A new quotation</option>
+              {others.slice(0, 50).map((q) => (
+                <option key={q.id} value={q.id}>
+                  {q.title}
+                  {q.number ? ` (${q.number})` : ""}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        ) : null}
         <Button
           className="mt-auto w-fit"
           disabled={build.isPending}
           onClick={() =>
-            build.mutate(booking.id, {
-              onSuccess: onOpenMaker,
-              onError: (e) =>
-                toast.error(e instanceof ApiError ? e.message : "Couldn't start the quotation."),
-            })
+            build.mutate(
+              { orderId: booking.id, copyFrom },
+              {
+                onSuccess: onOpenMaker,
+                onError: (e) =>
+                  toast.error(e instanceof ApiError ? e.message : "Couldn't start the quotation."),
+              },
+            )
           }
         >
           {build.isPending ? "Starting…" : "Make quotation"}
@@ -267,7 +292,8 @@ function Current({
             <p className="flex flex-wrap items-center gap-2 text-sm">
               <Badge variant={status.variant}>{status.label}</Badge>
               <span className="text-ink-soft">
-                Version {q.current_version}, {kindLabel(latest.kind).toLowerCase()}
+                {q.number ? `${q.number}, version` : "Version"} {q.current_version},{" "}
+                {kindLabel(latest.kind).toLowerCase()}
               </span>
             </p>
           </div>

@@ -523,6 +523,22 @@ async def _letterhead_ready(db: AsyncSession, studio_id: uuid.UUID, country: str
     )
 
 
+async def _payments_ready(db: AsyncSession, studio_id: uuid.UUID) -> bool:
+    """A letterhead tells clients how to pay: a UPI ID or bank details."""
+    from app.features.billing.models import BusinessProfile
+
+    return bool(
+        await db.scalar(
+            select(BusinessProfile.id)
+            .where(
+                BusinessProfile.studio_id == studio_id,
+                (BusinessProfile.upi_id.is_not(None)) | (BusinessProfile.bank_details.is_not(None)),
+            )
+            .limit(1)
+        )
+    )
+
+
 async def build_me(db: AsyncSession, user: User, active_studio_id: object) -> schemas.MeOut:
     active = None
     if active_studio_id is not None:
@@ -545,12 +561,13 @@ async def build_me(db: AsyncSession, user: User, active_studio_id: object) -> sc
                 id=studio.id,
                 name=studio.name,
                 role=role,
-                capabilities=capabilities_for(role),
+                capabilities=capabilities_for(role, membership.capabilities),
                 onboarding_completed=studio.onboarding_completed_at is not None,
                 country=region.country,
                 currency=region.currency,
                 timezone=studio.timezone,
                 letterhead_ready=await _letterhead_ready(db, studio.id, studio.country),
+                payments_ready=await _payments_ready(db, studio.id),
             )
     return schemas.MeOut(
         user=_user_out(user),

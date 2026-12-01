@@ -50,11 +50,11 @@ test("a photographer joins by invitation and sees only their assigned work", asy
   await staff.goto("/bookings");
   const nav = staff.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link", { name: "Clients" })).toHaveCount(0);
-  // Settings opens on personal data rights only; studio-wide settings are hidden.
+  // Settings shows personal data rights only; studio-wide settings are hidden.
   await staff.getByRole("link", { name: "Settings", exact: true }).click();
-  const settingsNav = staff.getByRole("navigation", { name: "Settings" });
-  await expect(settingsNav.getByRole("link", { name: "Data and privacy" })).toBeVisible();
-  await expect(settingsNav.getByRole("link", { name: "Studio profile" })).toHaveCount(0);
+  await expect(staff.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  await expect(staff.getByRole("link", { name: /^Data and privacy/ })).toBeVisible();
+  await expect(staff.getByRole("link", { name: /^Studio profile/ })).toHaveCount(0);
   await staff.goto("/bookings");
   await expect(staff.getByRole("link", { name: "Sana Khan wedding" })).toBeVisible();
   await expect(staff.getByRole("link", { name: "Kavya Nair wedding" })).toHaveCount(0);

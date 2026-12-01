@@ -1,0 +1,13 @@
+{
+  "id": "P017",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "price",
+  "reason": "With GST it's over ₹8,000 a year for something WhatsApp, Sheets and Drive already do for free, and I only do 10-25 weddings. I'd maybe run the free wedding, but I'm not paying this month, especially off-season.",
+  "objection": "My money comes in one season, so another yearly bill hurts, and I'm not sure saving some selection hassle on 15 weddings is worth ₹8k when the free tools mostly work.",
+  "would_change_my_mind": "If the free trial wedding actually saves me a couple of days of WhatsApp back-and-forth on selection, and I could pay the first half right after the season's advances come in.",
+  "price_too_cheap": 1000,
+  "price_cheap": 3000,
+  "price_expensive": 6000,
+  "price_too_expensive": 10000
+}

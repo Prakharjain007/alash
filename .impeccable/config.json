@@ -20,6 +20,15 @@
         ],
         "createdAt": "2026-11-16T16:59:36.191Z",
         "reason": "lead triage: these are the four corner brackets of a face-scan viewfinder in the guest selfie illustration, not card accent borders"
+      },
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "frontend/src/app/(studio)/settings/layout.tsx"
+        ],
+        "createdAt": "2026-11-29T14:39:33.900Z",
+        "reason": "Claude triage: the 2px bottom border is the phone tab underline and only shows below lg; the radius applies only at lg, where the border is 0, so they never combine. Pre-existing code."
       }
     ]
   }

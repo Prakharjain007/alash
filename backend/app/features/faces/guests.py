@@ -26,9 +26,11 @@ from app.features.audit import service as audit
 from app.features.auth.models import OtpCode
 from app.features.faces import schemas, service
 from app.features.faces.models import Face, Guest, GuestMatch, Person
-from app.features.gallery.images import SCREEN_EDGE, image_url
+from app.features.gallery import growth
+from app.features.gallery.images import SCREEN_EDGE, SOCIAL_EDGE, image_url
 from app.features.gallery.models import Gallery
 from app.features.gallery.service import get_or_create
+from app.features.gallery.watermark import spec_for
 from app.features.media.models import Photo
 from app.features.notifications.service import send
 from app.features.studios.dependencies import StudioContext
@@ -68,27 +70,69 @@ async def guest_from_cookie(db: AsyncSession, gallery: Gallery, cookie: str) -> 
     return guest if guest and guest.gallery_id == gallery.id else None
 
 
-def require_signed_in(guest: Guest | None) -> Guest:
+def require_guest(guest: Guest | None) -> Guest:
+    """Any guest who has started, signed in or not (search needs no sign-in, decision 2026-11-26)."""
     if guest is None:
-        raise UnauthorizedError("Sign in to find your photos.", code="guest_signin")
+        raise UnauthorizedError("Agree to the photo search first.", code="guest_signin")
     return guest
 
 
+def is_identified(guest: Guest | None) -> bool:
+    """Signed in with WhatsApp or Google: needed only to send photos to WhatsApp or save them all."""
+    return bool(guest and (guest.phone or guest.google_sub))
+
+
+async def start_guest(db: AsyncSession, gallery: Gallery) -> Guest:
+    """A guest who agreed to the search without signing in. Holds no name, number or face data."""
+    guest = Guest(gallery_id=gallery.id)
+    db.add(guest)
+    await db.flush()
+    return guest
+
+
+async def _merge_into(db: AsyncSession, current: Guest | None, found: Guest) -> Guest:
+    """Signing in after searching keeps the matches the guest already has. If this number or Google
+    account already has a guest for the event, the anonymous guest's matches move to it."""
+    if current is None or current.id == found.id or is_identified(current):
+        return found
+    await db.execute(update(GuestMatch).where(GuestMatch.guest_id == current.id).values(guest_id=found.id))
+    if found.consent_at is None and current.consent_at is not None:
+        found.consent_at, found.consent_version = current.consent_at, current.consent_version
+    if current.last_match_at and (found.last_match_at is None or current.last_match_at > found.last_match_at):
+        found.last_match_at = current.last_match_at
+    if found.details_at is None and current.details_at is not None:
+        # the details form answered on this device moves across too
+        found.details_at, found.may_contact = current.details_at, current.may_contact
+        found.name = found.name or current.name
+        found.email = found.email or current.email
+        found.contact_phone = found.contact_phone or current.contact_phone
+    await db.execute(delete(Guest).where(Guest.id == current.id))
+    return found
+
+
 def event_info(gallery: Gallery, studio: Studio, guest: Guest | None) -> schemas.GuestEvent:
+    ask = growth.guest_details(gallery)
     return schemas.GuestEvent(
+        instagram_step=growth.instagram_step(gallery, studio),
+        details=ask if ask.asks_anything() else None,
+        details_done=bool(guest and guest.details_at),
+        phone_verified=bool(guest and guest.phone),
+        download_size="web" if "web" in growth.guest_sizes(gallery) else "social",
         title=gallery.title,
         studio_name=studio.name,
+        white_label=studio.white_label,
         studio_country=studio.country,
         studio_logo_url=get_storage().presign_download(studio.logo_key, 3600) if studio.logo_key else None,
         brand_color=studio.brand_color,
         google_enabled=google.is_configured(get_settings()),
         whatsapp_enabled=get_settings().whatsapp_enabled,
-        signed_in=guest is not None,
+        signed_in=is_identified(guest),
         name=guest.name if guest else None,
         consented=bool(guest and guest.consent_at),
         matched=bool(guest and guest.last_match_at),
         downloads=gallery.guest_downloads,
         instagram_url=gallery.instagram_url,
+        review_url=studio.google_review_url,
         studio_phone=studio.phone,
         studio_links=social_links(studio),
         theme=gallery.theme,
@@ -122,7 +166,9 @@ async def send_code(db: AsyncSession, studio: Studio, phone: str) -> None:
     await get_whatsapp().send_template(to=phone, template="guest_code", params=[studio.name, code])
 
 
-async def verify_code(db: AsyncSession, gallery: Gallery, body: schemas.VerifyIn) -> Guest:
+async def verify_code(
+    db: AsyncSession, gallery: Gallery, body: schemas.VerifyIn, current: Guest | None = None
+) -> Guest:
     """Checks the code and returns the (possibly new) guest. The caller grants the cookie, then commits."""
     key = f"guest:{body.phone}"
     otp = await db.scalar(
@@ -144,11 +190,17 @@ async def verify_code(db: AsyncSession, gallery: Gallery, body: schemas.VerifyIn
         raise UnauthorizedError("That code is incorrect or has expired.", code="invalid_otp")
     otp.consumed_at = _now()
     guest = await db.scalar(select(Guest).where(Guest.gallery_id == gallery.id, Guest.phone == body.phone))
-    if guest is None:
+    if guest is None and current is not None and not is_identified(current):
+        guest = current  # the guest searched first: sign in on the same record
+        guest.phone = body.phone
+        guest.name = body.name or guest.name
+    elif guest is None:
         guest = Guest(gallery_id=gallery.id, phone=body.phone, name=body.name)
         db.add(guest)
-    elif body.name:
-        guest.name = body.name
+    else:
+        guest = await _merge_into(db, current, guest)
+        if body.name:
+            guest.name = body.name
     await db.commit()
     return guest
 
@@ -173,7 +225,9 @@ async def google_start_url(db: AsyncSession, guest_code: str) -> str:
     )
 
 
-async def google_sign_in(db: AsyncSession, code: str, state: str) -> tuple[str, Gallery, Guest] | None:
+async def google_sign_in(
+    db: AsyncSession, code: str, state: str, cookies: dict[str, str] | None = None
+) -> tuple[str, Gallery, Guest] | None:
     """Finishes Google sign-in. Returns None when the state is missing or forged."""
     settings = get_settings()
     saved = security.verify_signed_payload(settings.secret_key.get_secret_value(), state)
@@ -188,14 +242,23 @@ async def google_sign_in(db: AsyncSession, code: str, state: str) -> tuple[str, 
         nonce=str(saved["nonce"]),
         redirect=google_redirect_uri(),
     )
+    from app.features.gallery.public import guest_cookie_name
+
+    current = await guest_from_cookie(db, gallery, (cookies or {}).get(guest_cookie_name(gallery.code), ""))
     guest = await db.scalar(
         select(Guest).where(Guest.gallery_id == gallery.id, Guest.google_sub == identity.sub)
     )
-    if guest is None:
+    if guest is None and current is not None and not is_identified(current):
+        guest = current  # the guest searched first: sign in on the same record
+        guest.google_sub, guest.email = identity.sub, identity.email
+        guest.name = guest.name or identity.name
+    elif guest is None:
         guest = Guest(
             gallery_id=gallery.id, google_sub=identity.sub, email=identity.email, name=identity.name
         )
         db.add(guest)
+    else:
+        guest = await _merge_into(db, current, guest)
     await db.commit()
     return guest_code, gallery, guest
 
@@ -212,6 +275,51 @@ async def give_consent(db: AsyncSession, guest: Guest, accept: bool) -> None:
     await db.commit()
 
 
+def _fill(ask: str, value: str | None, label: str, missing: list[str]) -> str | None:
+    """The value to keep for one field: nothing when it isn't asked, and a note when it's required."""
+    if ask == "off":
+        return None
+    if ask == "required" and not value:
+        missing.append(label)
+    return value or None
+
+
+async def save_details(
+    db: AsyncSession, gallery: Gallery, guest: Guest, body: schemas.GuestDetailsIn
+) -> None:
+    """The details form, after consent and before the search. Only the fields the studio asks for
+    are kept; they are deleted with the event like every other guest record."""
+    if guest.consent_at is None:
+        raise ForbiddenError("Agree to the photo search first.", code="consent_required")
+    ask = growth.guest_details(gallery)
+    if not ask.asks_anything():
+        raise UnprocessableError("This event doesn't ask for any details.", code="details_not_asked")
+    missing: list[str] = []
+    name = _fill(ask.name, body.name or guest.name, "your name", missing)
+    email = _fill(ask.email, body.email or guest.email, "your email", missing)
+    verify_mobile = ask.mobile == "required" and get_settings().whatsapp_enabled
+    if verify_mobile:
+        # A required mobile is checked with the WhatsApp code sign-in; a typed number isn't enough.
+        if not guest.phone:
+            raise UnprocessableError(
+                "Confirm your WhatsApp number with the code we send first.", code="mobile_not_verified"
+            )
+        mobile = None
+    else:
+        mobile = _fill(ask.mobile, guest.phone or body.mobile, "your mobile number", missing)
+    if missing:
+        raise UnprocessableError(
+            f"Please add {' and '.join(missing)}.", code="details_required", details={"missing": missing}
+        )
+    guest.name = name if ask.name != "off" else guest.name
+    guest.email = email if ask.email != "off" else guest.email
+    if mobile and mobile != guest.phone:
+        guest.contact_phone = mobile
+    guest.may_contact = body.may_contact
+    guest.details_at = _now()
+    await db.commit()
+
+
 async def match(
     db: AsyncSession, gallery: Gallery, guest: Guest, selfies: list[bytes], liveness: str
 ) -> schemas.MatchOut:
@@ -220,11 +328,23 @@ async def match(
         raise ForbiddenError("Photo search by selfie isn't turned on for this event.", code="ai_off")
     if guest.consent_at is None:
         raise ForbiddenError("Agree to the photo search first.", code="consent_required")
+    if guest.details_at is None and growth.guest_details(gallery).asks_anything():
+        raise ForbiddenError("Fill in your details first.", code="details_required")
     if liveness != "passed":
         raise UnprocessableError("Blink when asked, so we know it's really you.", code="liveness_failed")
     await rate_limit.hit(f"guest-match:{guest.id}", limit=10, window_seconds=3600)
     found = await service.match_selfies(db, guest, gallery.order_id, selfies)
     return schemas.MatchOut(found=found)
+
+
+async def find_more(db: AsyncSession, gallery: Gallery, guest: Guest) -> schemas.FindMoreOut:
+    """'Find more of my photos': searches this event again with the guest's own matched photos."""
+    if not gallery.ai_enabled:
+        raise ForbiddenError("Photo search by selfie isn't turned on for this event.", code="ai_off")
+    if guest.consent_at is None:
+        raise ForbiddenError("Agree to the photo search first.", code="consent_required")
+    await rate_limit.hit(f"guest-find-more:{guest.id}", limit=10, window_seconds=3600)
+    return schemas.FindMoreOut(added=await service.find_more(db, guest, gallery.order_id))
 
 
 async def guest_photos(
@@ -242,7 +362,9 @@ async def guest_photos(
             .order_by(GuestMatch.score.desc())
         )
     ).all()
-    wm = studio.name if gallery.watermark else None
+    wm = spec_for(studio) if gallery.watermark else None
+    # Download quality: guests get at most the size the studio chose (social 1080 px or high 2048 px).
+    download_width = None if "web" in growth.guest_sizes(gallery) else SOCIAL_EDGE
 
     def item(m: GuestMatch, p: Photo) -> schemas.GuestPhoto:
         name = p.original_filename.rsplit(".", 1)[0] + ".webp"
@@ -251,7 +373,7 @@ async def guest_photos(
             thumb_url=image_url(p.thumb_key, watermark=wm),
             display_url=image_url(p.display_key, watermark=wm),
             screen_url=image_url(p.display_key, watermark=wm, width=SCREEN_EDGE),
-            download_url=image_url(p.display_key, watermark=wm, download=name)
+            download_url=image_url(p.display_key, watermark=wm, download=name, width=download_width)
             if gallery.guest_downloads
             else None,
             confirmed=m.confirmed,
@@ -290,6 +412,39 @@ async def forget(db: AsyncSession, guest: Guest) -> None:
 
 
 # --- studio: people view and QR poster -----------------------------------------------------------
+
+
+async def guest_contacts(
+    db: AsyncSession, studio: StudioContext, order_id: uuid.UUID
+) -> list[schemas.GuestContact]:
+    """Guests of this event who left a name, number or email, newest first (contact details need
+    the clients permission, like every other contact list)."""
+    gallery = await get_or_create(db, studio, order_id)
+    studio.require(Capability.CLIENTS_READ)
+    rows = await db.scalars(
+        select(Guest)
+        .where(
+            Guest.gallery_id == gallery.id,
+            (Guest.name.is_not(None))
+            | (Guest.phone.is_not(None))
+            | (Guest.contact_phone.is_not(None))
+            | (Guest.email.is_not(None)),
+        )
+        .order_by(Guest.created_at.desc())
+        .limit(2000)
+    )
+    return [
+        schemas.GuestContact(
+            id=g.id,
+            name=g.name,
+            mobile=g.phone or g.contact_phone,
+            mobile_verified=g.phone is not None,
+            email=g.email,
+            may_contact=g.may_contact,
+            joined_at=g.created_at,
+        )
+        for g in rows
+    ]
 
 
 async def people_for_order(db: AsyncSession, order_id: uuid.UUID) -> list[schemas.PersonOut]:

@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import structlog
 from sqlalchemy import func, select
@@ -69,6 +69,14 @@ async def order_for_media(db: AsyncSession, ctx: StudioContext, order_id: uuid.U
         .where(EventFunction.order_id == order.id, FunctionStaff.membership_id == ctx.membership.id)
         .limit(1)
     )
+    if assigned is None:
+        from app.features.bookings.models import OrderEditor
+
+        assigned = await db.scalar(
+            select(OrderEditor.order_id).where(
+                OrderEditor.order_id == order.id, OrderEditor.membership_id == ctx.membership.id
+            )
+        )
     if assigned is None:
         raise NotFoundError("Booking not found.")
     if write and await _delivered_lock(db, order.id):
@@ -585,6 +593,31 @@ async def _own_connection(db: AsyncSession, ctx: StudioContext, connection_id: u
     return conn
 
 
+async def _refresh_stale_quotas(db: AsyncSession, accounts: Iterable[DriveConnection]) -> None:
+    """Best effort: Google's storage figures for accounts not checked in the last few minutes."""
+    from app.features.media import drive
+
+    settings = get_settings()
+    if not (settings.google_client_id and settings.google_client_secret):
+        return
+    cutoff = datetime.now(UTC) - QUOTA_FRESH
+    changed = False
+    for conn in accounts:
+        if conn.status != DriveStatus.ACTIVE or (conn.quota_checked_at and conn.quota_checked_at > cutoff):
+            continue
+        token = drive._token(conn)
+        if not token:
+            continue
+        try:
+            async with google_drive.DriveClient(settings, token) as client:
+                await drive.refresh_quota(conn, client)
+            changed = True
+        except google_drive.ANY_ERROR:
+            continue
+    if changed:
+        await db.commit()
+
+
 async def drive_status(db: AsyncSession, ctx: StudioContext) -> schemas.DriveStatusOut:
     accounts = (
         await db.scalars(
@@ -593,6 +626,7 @@ async def drive_status(db: AsyncSession, ctx: StudioContext) -> schemas.DriveSta
             .order_by(DriveConnection.is_default.desc(), DriveConnection.created_at)
         )
     ).all()
+    await _refresh_stale_quotas(db, accounts)
     conn = accounts[0] if accounts else None
     waiting = await db.scalar(
         select(func.count())
@@ -610,15 +644,94 @@ async def drive_status(db: AsyncSession, ctx: StudioContext) -> schemas.DriveSta
         google_email=conn.google_email if conn else None,
         last_error=conn.last_error if conn else None,
         waiting_photos=int(waiting or 0),
-        accounts=[
-            schemas.DriveAccountOut(
-                id=a.id,
-                google_email=a.google_email,
-                status=DriveStatus(a.status),
-                is_default=a.is_default,
-                last_error=a.last_error,
+        accounts=[_account_out(a) for a in accounts],
+        spillover=ctx.studio.drive_spillover,
+    )
+
+
+def _account_out(a: DriveConnection) -> schemas.DriveAccountOut:
+    from app.features.media.drive import free_bytes
+
+    return schemas.DriveAccountOut(
+        id=a.id,
+        google_email=a.google_email,
+        status=DriveStatus(a.status),
+        is_default=a.is_default,
+        last_error=a.last_error,
+        quota_limit=a.quota_limit,
+        quota_used=a.quota_used,
+        free_bytes=free_bytes(a),
+        full=a.full_since is not None,
+        quota_checked_at=a.quota_checked_at,
+    )
+
+
+async def set_drive_settings(db: AsyncSession, ctx: StudioContext, data: schemas.DriveSettingsIn) -> None:
+    ctx.require(Capability.MEDIA_MANAGE)
+    ctx.studio.drive_spillover = data.spillover
+    audit.record(
+        db,
+        "drive.settings_updated",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        data={"spillover": data.spillover},
+    )
+    await db.commit()
+
+
+QUOTA_FRESH = timedelta(minutes=10)
+
+
+async def drive_space(db: AsyncSession, ctx: StudioContext, folder_id: uuid.UUID) -> schemas.DriveSpaceOut:
+    """Where this folder's new originals go and the room left there (asks Google if the figures are old)."""
+    from app.features.media import drive
+
+    folder = await _folder(db, ctx, folder_id, write=False)
+    order = await db.get_one(Order, folder.order_id)
+    found = await drive.resolve_connection(db, ctx.studio_id, order, folder)
+    conn = found[0] if found else None
+    stale = conn is not None and (
+        conn.quota_checked_at is None or conn.quota_checked_at < datetime.now(UTC) - QUOTA_FRESH
+    )
+    if found and stale:
+        settings = get_settings()
+        if settings.google_client_id and settings.google_client_secret:
+            try:
+                async with google_drive.DriveClient(settings, found[1]) as client:
+                    await drive.refresh_quota(found[0], client)
+                await db.commit()
+            except (
+                google_drive.DriveAuthError,
+                google_drive.DriveQuotaError,
+                google_drive.DriveTransientError,
+            ):
+                await db.rollback()
+    others = (
+        await db.scalars(
+            select(DriveConnection)
+            .where(
+                DriveConnection.studio_id == ctx.studio_id,
+                DriveConnection.status == DriveStatus.ACTIVE,
+                DriveConnection.id != (conn.id if conn else None),
             )
-            for a in accounts
+            .order_by(DriveConnection.is_default.desc(), DriveConnection.created_at)
+        )
+    ).all()
+    return schemas.DriveSpaceOut(
+        connection_id=conn.id if conn else None,
+        google_email=conn.google_email if conn else None,
+        free_bytes=drive.free_bytes(conn) if conn else None,
+        full=bool(conn and conn.full_since),
+        checked_at=conn.quota_checked_at if conn else None,
+        spillover=ctx.studio.drive_spillover,
+        others=[
+            schemas.DriveRoom(
+                id=o.id,
+                google_email=o.google_email,
+                free_bytes=drive.free_bytes(o),
+                full=o.full_since is not None,
+            )
+            for o in others
         ],
     )
 

@@ -1,0 +1,13 @@
+{
+  "id": "P008",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I already pay a few thousand a year for selection and face search and it mostly works, so families know the flow. Bookings and invoices are nice, but my team runs them fine on Sheets, and I won't move anything in the middle of the season.",
+  "objection": "Switching tools mid-season is too risky. If a family gets stuck picking photos in a new app, it's my reputation on the line, not yours. And you're a new company, so will you still be around in two years?",
+  "would_change_my_mind": "If it imported my existing setup and I could try it on one small off-season wedding next to my current tool, with the selection working at least as smoothly, I would look again after the season.",
+  "price_too_cheap": 1500,
+  "price_cheap": 4000,
+  "price_expensive": 9000,
+  "price_too_expensive": 15000
+}

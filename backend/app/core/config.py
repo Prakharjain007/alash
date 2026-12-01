@@ -61,6 +61,13 @@ class Settings(BaseSettings):
     whatsapp_phone_number_id: str | None = None
     whatsapp_language: str = "en"
 
+    # AI data entry (screenshots and pasted text into draft records). "fake" returns fixed drafts
+    # for development and tests; "off" hides the feature; "anthropic" calls the Claude API.
+    ai_provider: Literal["off", "fake", "anthropic"] = "fake"
+    anthropic_api_key: SecretStr | None = None
+    ai_model: str = "claude-opus-5-5"
+    ai_daily_limit: int = 60  # extractions per studio per day
+
     # Google sign-in
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
@@ -112,6 +119,12 @@ class Settings(BaseSettings):
     face_group_link: float = 0.62  # people groups never link faces below this (relatives look alike)
     face_group_boost: bool = True  # a person's group can promote their darker / side-angle photos
     face_calibrate: bool = True
+    # Per-event cut-offs = percentiles of same-photo (different-person) similarity. 99.9 / 99.5 measured on
+    # a checked 3,865-photo wedding: every photo above the 99.5% level was the right person (2026-11-29).
+    # People groups keep the stricter 99.99% + 0.02 level so relatives are not merged.
+    face_sure_quantile: float = 99.9
+    face_sure_margin: float = 0.0
+    face_maybe_quantile: float = 99.5
 
     # Payments (ADR 0011) and the platform's own GST details for subscription invoices
     razorpay_key_id: str | None = None
@@ -184,6 +197,11 @@ class Settings(BaseSettings):
             problems.append("WHATSAPP_PROVIDER must not be console")
         if self.whatsapp_provider == "meta" and not (self.whatsapp_token and self.whatsapp_phone_number_id):
             problems.append("WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID are required")
+        if self.ai_provider == "fake":
+            # Fixed drafts would be wrong data in production: the feature stays hidden instead.
+            self.ai_provider = "off"
+        if self.ai_provider == "anthropic" and not self.anthropic_api_key:
+            problems.append("ANTHROPIC_API_KEY is required when AI_PROVIDER=anthropic")
         if self.storage_provider == "local":
             problems.append("STORAGE_PROVIDER must be r2")
         if not self.encryption_key:

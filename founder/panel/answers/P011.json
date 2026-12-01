@@ -1,0 +1,13 @@
+{
+  "id": "P011",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "Nobody in my WhatsApp groups uses Studio Slate yet, and I don't put a client's family on a tool none of my photographer friends have tried. The price is fine, but I'd wait until a couple of people I know have run a full season on it.",
+  "objection": "Scanning guests' faces at a wedding. A one-page note and 'the selfie is deleted' is the app saying it's fine. I want to know it's actually legal under the DPDP rules, and that if a guest's family complains it's not my studio that gets blamed.",
+  "would_change_my_mind": "Two or three photographers from my groups or association saying they've used it on real weddings with no problems from families, plus a clear legal write-up on the guest face search that I can show a client.",
+  "price_too_cheap": 1500,
+  "price_cheap": 4000,
+  "price_expensive": 12000,
+  "price_too_expensive": 20000
+}

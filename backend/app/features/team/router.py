@@ -22,6 +22,14 @@ async def change_role(
     return await service.change_role(db, studio, membership_id, body.role)
 
 
+@router.put("/team/members/{membership_id}/access", response_model=schemas.MemberOut)
+async def set_access(
+    membership_id: uuid.UUID, body: schemas.AccessUpdate, studio: CurrentStudio, db: DbSession
+) -> schemas.MemberOut:
+    """Which sections this member may see and change. Send null to use their role's defaults."""
+    return await service.set_access(db, studio, membership_id, body)
+
+
 @router.delete("/team/members/{membership_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_member(membership_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> Response:
     await service.remove_member(db, studio, membership_id)

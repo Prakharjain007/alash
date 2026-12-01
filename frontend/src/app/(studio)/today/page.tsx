@@ -10,7 +10,7 @@ import { useTasks } from "@/features/crm/api";
 import { daysBetween, hasNobody, openTasksByUrgency } from "@/features/dashboard/derive";
 import { NeedsAttention, TodaySection } from "@/features/dashboard/sections";
 import { DateAgenda, TodayMasthead } from "@/features/dashboard/today-agenda";
-import { useStalledSelections } from "@/features/gallery/api";
+import { useNextSteps, useStalledSelections } from "@/features/gallery/api";
 import { useCalendar } from "@/features/studio-data";
 import { toIsoDate } from "@/lib/format";
 
@@ -33,6 +33,8 @@ export default function TodayPage() {
   const tasks = useTasks({}, canClients);
   const canGalleries = can("media.manage");
   const stalled = useStalledSelections(canGalleries);
+  const canAllBookings = can("bookings.read_all");
+  const nextSteps = useNextSteps(canAllBookings);
 
   const entries = calendar.data ?? [];
   const todays = entries.filter((e) => e.event_date === today);
@@ -82,6 +84,7 @@ export default function TodayPage() {
                   showTasks={canClients}
                   uncovered={uncovered}
                   stalled={canGalleries ? (stalled.data ?? null) : null}
+                  nextSteps={canAllBookings ? (nextSteps.data ?? null) : null}
                 />
               </div>
             ) : null}

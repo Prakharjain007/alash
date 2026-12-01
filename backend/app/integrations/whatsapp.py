@@ -18,6 +18,12 @@ log = structlog.get_logger(__name__)
 
 # template name -> human-readable body used by the console provider and docs
 TEMPLATES: dict[str, str] = {
+    # Email only (studio alerts); not sent on WhatsApp.
+    "drive_full": (
+        "{0}: the Google Drive {1} is full. {2} new photos are kept safely in Studio Slate and will be "
+        "saved to Drive as soon as there is room. Free up space, buy more Google storage, or connect "
+        "another Google account: {3}"
+    ),
     "selection_reminder": "Hi {0}, a reminder to finish choosing your album photos from {1}: {2}",
     "guest_photos": "Hi {0}, here are your photos from {1}: {2}",
     "guest_code": "Your {0} sign-in code is {1}",
@@ -43,6 +49,16 @@ class CloudWhatsApp:
         self._url = f"https://graph.facebook.com/v21.0/{settings.whatsapp_phone_number_id}/messages"
         self._lang = settings.whatsapp_language
         self._timeout = settings.http_timeout_seconds
+
+    @classmethod
+    def for_number(cls, phone_number_id: str, token: str, language: str) -> CloudWhatsApp:
+        """A studio's own WhatsApp Business number (their token, their Meta bill)."""
+        sender = cls.__new__(cls)
+        sender._token = token
+        sender._url = f"https://graph.facebook.com/v21.0/{phone_number_id}/messages"
+        sender._lang = language
+        sender._timeout = get_settings().http_timeout_seconds
+        return sender
 
     async def send_template(self, *, to: str, template: str, params: list[str]) -> None:
         payload = {

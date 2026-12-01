@@ -37,8 +37,8 @@ export function StudioQrCard() {
           <span className="text-ink font-medium">
             {listed} {listed === 1 ? "event is" : "events are"}
           </span>{" "}
-          listed. Add an event from its booking: Gallery, Access and protection, &ldquo;List on your studio
-          QR&rdquo;.
+          listed. Add an event from its booking: Gallery, Gallery settings, Guest selfie search, &ldquo;List
+          on your studio QR&rdquo;.
         </p>
         <p className="text-ink bg-surface-sunken rounded-lg px-3 py-2 text-sm break-all">{url}</p>
         <div className="flex flex-wrap gap-2">

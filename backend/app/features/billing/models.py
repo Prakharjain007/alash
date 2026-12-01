@@ -36,6 +36,8 @@ class BusinessProfile(UUIDPrimaryKey, Timestamps, Base):
     phone: Mapped[str | None] = mapped_column(String(20))
     email: Mapped[str | None] = mapped_column(String(254))
     bank_details: Mapped[str | None] = mapped_column(String(400))
+    # India: the UPI ID clients pay into (name@bank). Invoices print a QR for the exact balance.
+    upi_id: Mapped[str | None] = mapped_column(String(255))
     # Printed at the end of every quotation made in the app (one point per line); a sent quotation
     # keeps the wording it was sent with.
     quote_payment_terms: Mapped[str | None] = mapped_column(Text)
@@ -44,6 +46,13 @@ class BusinessProfile(UUIDPrimaryKey, Timestamps, Base):
     next_invoice_number: Mapped[int] = mapped_column(Integer, default=1)
     receipt_prefix: Mapped[str] = mapped_column(String(20), default="RCPT-")
     next_receipt_number: Mapped[int] = mapped_column(Integer, default=1)
+    # Each quotation gets its number when it is first made: "QT-0001".
+    quote_prefix: Mapped[str] = mapped_column(String(20), default="QT-", server_default="QT-")
+    next_quote_number: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    # A new quotation is valid for this many days (the maker's "valid until" starts from it).
+    quote_valid_days: Mapped[int] = mapped_column(SmallInteger, default=30, server_default=text("30"))
+    # A scanned signature printed above "Authorised signatory" on the PDFs (not an e-signature).
+    signature_key: Mapped[str | None] = mapped_column(String(300))
     is_default: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     # Tax used on automatic invoices when the booking has no itemised (made-in-app) quotation.
     # India: a GST slab (0/5/12/18/28). Other countries: any rate up to 30% with 2 decimals; the
@@ -53,7 +62,21 @@ class BusinessProfile(UUIDPrimaryKey, Timestamps, Base):
         Numeric(5, 2, asdecimal=False), default=18, server_default="18"
     )
 
-    __table_args__ = (CheckConstraint("default_gst_rate BETWEEN 0 AND 30", name="default_gst_rate_range"),)
+    __table_args__ = (
+        CheckConstraint("default_gst_rate BETWEEN 0 AND 30", name="default_gst_rate_range"),
+        CheckConstraint("quote_valid_days BETWEEN 1 AND 365", name="quote_valid_days_range"),
+    )
+
+
+class TermsSnippet(UUIDPrimaryKey, Timestamps, Base):
+    """A named piece of terms and conditions the studio reuses; a quotation picks and orders them."""
+
+    __tablename__ = "terms_snippets"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    body: Mapped[str] = mapped_column(Text)
+    position: Mapped[int] = mapped_column(SmallInteger, default=0)
 
 
 class TaxMode(StrEnum):
@@ -157,6 +180,9 @@ class Quotation(UUIDPrimaryKey, Timestamps, Base):
     client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clients.id", ondelete="RESTRICT"), index=True)
     order_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"))
     title: Mapped[str] = mapped_column(String(160))
+    # "QT-0007", from the letterhead's quotation numbering when the quotation was first made.
+    # Quotations made before numbering have none.
+    number: Mapped[str | None] = mapped_column(String(40))
     amount_paise: Mapped[int | None] = mapped_column(BigInteger)
     # The version the family agreed to, fixed when the booking is marked booked.
     accepted_version: Mapped[int | None] = mapped_column(Integer)
@@ -270,6 +296,23 @@ class ExpenseCategory(StrEnum):
     OTHER = "other"
 
 
+class Supplier(UUIDPrimaryKey, Timestamps, Base):
+    """Someone the studio buys from (album printer, rentals, freelance editor): their GSTIN makes
+    their bills count as input tax credit in the GST report."""
+
+    __tablename__ = "suppliers"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    category: Mapped[str | None] = mapped_column(String(60))
+    phone: Mapped[str | None] = mapped_column(String(20))
+    gstin: Mapped[str | None] = mapped_column(String(15))
+    notes: Mapped[str | None] = mapped_column(String(500))
+    archived: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+
+    __table_args__ = (UniqueConstraint("studio_id", "name", name="uq_suppliers_name"),)
+
+
 class Expense(UUIDPrimaryKey, Timestamps, Base):
     """Studio spending: per booking (order expenses), general, or paying crew and team."""
 
@@ -291,6 +334,12 @@ class Expense(UUIDPrimaryKey, Timestamps, Base):
     )
     method: Mapped[PaymentMethod] = mapped_column(String(20), default=PaymentMethod.CASH)
     notes: Mapped[str | None] = mapped_column(String(500))
+    supplier_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("suppliers.id", ondelete="SET NULL"), index=True
+    )
+    # GST on the supplier's bill, inside `amount_paise`; counts as input tax when the supplier has a GSTIN.
+    gst_paise: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    bill_number: Mapped[str | None] = mapped_column(String(40))
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
     __table_args__ = (
@@ -327,3 +376,23 @@ class ShareLink(UUIDPrimaryKey, Base):
     last_opened_at: Mapped[datetime | None]
 
     __table_args__ = (Index("ix_share_links_document", "studio_id", "document_type", "document_id"),)
+
+
+class InvoiceProof(UUIDPrimaryKey, Timestamps, Base):
+    __tablename__ = "invoice_proofs"
+
+    invoice_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"), index=True)
+    submission_key: Mapped[uuid.UUID] = mapped_column()
+    amount_paise: Mapped[int] = mapped_column(BigInteger)
+    paid_on: Mapped[date]
+    method: Mapped[str] = mapped_column(String(20))
+    reference: Mapped[str | None] = mapped_column(String(120))
+    image: Mapped[bytes | None] = mapped_column(deferred=True)
+    status: Mapped[str] = mapped_column(String(12), default="pending")
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    payment_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("payments.id", ondelete="SET NULL"))
+
+    __table_args__ = (
+        UniqueConstraint("invoice_id", "submission_key"),
+        CheckConstraint("amount_paise > 0", name="positive_amount"),
+    )

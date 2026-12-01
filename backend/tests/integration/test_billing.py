@@ -302,3 +302,133 @@ async def test_invoice_counts_advance_and_links_later_payments(make_client: Clie
     # Unlinking puts it back on the client's account.
     back = await owner.post(f"/api/v1/billing/payments/{loose['id']}/link", json={"invoice_id": None})
     assert back.status_code == 200 and back.json()["invoice_id"] is None
+
+
+async def test_gst_register_export(make_client: ClientFactory) -> None:
+    import io
+
+    from openpyxl import load_workbook
+
+    owner = await owner_with_studio(make_client)
+    _, client_id = await _setup(owner)
+    lines = [
+        {
+            "description": "Wedding photography",
+            "unit_price_paise": 20000000,
+            "gst_rate": 18,
+            "sac_code": "998383",
+        },
+        {"description": "Album", "unit_price_paise": 1000000, "gst_rate": 12},
+    ]
+    intra = await owner.post(
+        "/api/v1/billing/invoices", json={"client_id": client_id, "issue_date": "2026-11-10", "lines": lines}
+    )
+    assert intra.status_code == 201, intra.text
+    inter = await owner.post(
+        "/api/v1/billing/invoices",
+        json={
+            "client_id": client_id,
+            "issue_date": "2026-12-01",
+            "place_of_supply": "27",
+            "lines": [{"description": "Prints", "unit_price_paise": 500000, "gst_rate": 18}],
+        },
+    )
+    cancelled = await owner.post(
+        "/api/v1/billing/invoices",
+        json={
+            "client_id": client_id,
+            "issue_date": "2026-11-20",
+            "lines": [{"description": "=HYPERLINK(1)", "unit_price_paise": 100, "gst_rate": 18}],
+        },
+    )
+    await owner.post(f"/api/v1/billing/invoices/{cancelled.json()['id']}/cancel")
+
+    res = await owner.get("/api/v1/billing/exports/gst-register.xlsx?start=2026-11-01&end=2026-11-30")
+    assert res.status_code == 200 and res.headers["cache-control"] == "private, no-store"
+    book = load_workbook(io.BytesIO(res.content))
+    register = [r for r in book["GST register"].iter_rows(min_row=2, values_only=True)]
+    # The December invoice is outside the range; the November one has a row per rate.
+    assert [(r[1], r[2], r[9]) for r in register] == [
+        ("INV-0001", "Issued", 12),
+        ("INV-0001", "Issued", 18),
+        ("INV-0003", "Cancelled", 18),
+    ]
+    twelve, eighteen, void = register
+    assert eighteen[7] == "23AAAAA0000A1Z5" and eighteen[8] == "998383" and eighteen[5].startswith("23-")
+    assert eighteen[10:] == (200000, 18000, 18000, 0, 236000)
+    assert twelve[10:] == (10000, 600, 600, 0, 11200)
+    assert void[10:] == (0, 0, 0, 0, 0)
+    summary = list(book["By GST rate"].iter_rows(min_row=2, values_only=True))
+    assert summary[-1] == ("Total", 210000, 18600, 18600, 0, 247200)
+
+    everything = load_workbook(
+        io.BytesIO((await owner.get("/api/v1/billing/exports/gst-register.xlsx")).content)
+    )
+    igst = [
+        r
+        for r in everything["GST register"].iter_rows(min_row=2, values_only=True)
+        if r[1] == inter.json()["number"]
+    ]
+    assert igst[0][11:14] == (0, 0, 900)
+
+    photographer, _ = await add_member(owner, make_client, "p@example.com", "photographer", "P")
+    assert (await photographer.get("/api/v1/billing/exports/gst-register.xlsx")).status_code == 403
+    await owner.put("/api/v1/billing/lock/passcode", json={"passcode": "4321"})
+    await owner.post("/api/v1/billing/lock/lock")
+    locked = await owner.get("/api/v1/billing/exports/gst-register.xlsx")
+    assert locked.status_code == 403 and locked.json()["error"]["code"] == "billing_locked"
+
+
+async def test_upi_qr_and_whatsapp_payment_reminder(make_client: ClientFactory) -> None:
+    from urllib.parse import unquote
+
+    from app.features.billing import upi
+
+    owner = await owner_with_studio(make_client)
+    profile_id, client_id = await _setup(owner)
+    profile = next(p for p in (await owner.get("/api/v1/billing/profiles")).json() if p["id"] == profile_id)
+    body = {k: profile[k] for k in ("name", "invoice_prefix", "receipt_prefix", "state_code", "gstin")}
+    bad = await owner.put(f"/api/v1/billing/profiles/{profile_id}", json={**body, "upi_id": "not a upi id"})
+    assert bad.status_code == 422
+    saved = await owner.put(
+        f"/api/v1/billing/profiles/{profile_id}", json={**body, "upi_id": "lensandlight@okhdfcbank"}
+    )
+    assert saved.status_code == 200 and saved.json()["upi_id"] == "lensandlight@okhdfcbank"
+
+    inv = (
+        await owner.post(
+            "/api/v1/billing/invoices",
+            json={
+                "client_id": client_id,
+                "issue_date": "2026-11-10",
+                "lines": [{"description": "Album", "unit_price_paise": 1000000, "gst_rate": 0}],
+            },
+        )
+    ).json()
+    reminder = await owner.post(f"/api/v1/billing/invoices/{inv['id']}/reminder")
+    assert reminder.status_code == 200, reminder.text
+    r = reminder.json()
+    assert r["balance_paise"] == 1000000
+    token = r["share_url"].rsplit("/", 1)[-1]
+    summary = (await owner.get(f"/api/v1/share/{token}/info")).json()
+    assert summary["number"] == inv["number"]
+    assert summary["upi_link"] and "am=10000.00" in summary["upi_link"]
+
+    assert "INV-0001" in r["message"] and "lensandlight@okhdfcbank" in r["message"]
+    assert r["share_url"] in unquote(r["whatsapp_url"]) and r["whatsapp_url"].startswith("https://wa.me/")
+    pdf = await owner.get(f"/api/v1/billing/invoices/{inv['id']}/pdf")
+    assert pdf.status_code == 200 and b"/Subtype /Image" in pdf.content  # the scan-to-pay QR
+
+    # the UPI link asks for exactly the balance
+    uri = upi.pay_uri("lensandlight@okhdfcbank", "Lens & Light", 1000050, "Invoice INV-0001")
+    assert "am=10000.50" in uri and "cu=INR" in uri and "pa=lensandlight@okhdfcbank" in uri
+
+    # once paid in full, there is nothing to remind about
+    await owner.post(
+        "/api/v1/billing/payments",
+        json={"invoice_id": inv["id"], "amount_paise": 1000000, "method": "upi", "paid_on": "2026-11-11"},
+    )
+    settled = (await owner.get(f"/api/v1/share/{token}/info")).json()
+    assert settled["upi_link"] is None and settled["bank_details"] is None
+    done = await owner.post(f"/api/v1/billing/invoices/{inv['id']}/reminder")
+    assert done.status_code == 409 and done.json()["error"]["code"] == "nothing_due"

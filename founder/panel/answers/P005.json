@@ -1,0 +1,13 @@
+{
+  "id": "P005",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "price",
+  "reason": "I'd happily run the free wedding, but I'm not paying ₹6,999 plus GST up front when WhatsApp, Sheets and Drive cost me nothing and my money only comes in during the season. I'd decide after I see it work and the season's advances are in.",
+  "objection": "It's another yearly bill I pay in the off-season for things I already manage for free. Even the founding price comes to about ₹8,250 with GST, and I'd have to compare it with whatever else is out there first.",
+  "would_change_my_mind": "If the free trial wedding saves me the selection back-and-forth, and I can pay the first half after my season's first advances come in, not up front.",
+  "price_too_cheap": 1500,
+  "price_cheap": 3500,
+  "price_expensive": 7000,
+  "price_too_expensive": 12000
+}

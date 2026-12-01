@@ -45,6 +45,45 @@ class Visibility(StrEnum):
     FACE_ONLY = "face_only"  # guests see only photos they appear in (selectors still see all)
 
 
+class SelectionMarks(StrEnum):
+    """Which choice buttons the family gets. Simple albums don't need all three."""
+
+    ALL = "all"  # Selected, Important, Remove
+    SELECTED_REMOVED = "selected_removed"
+    SELECTED_IMPORTANT = "selected_important"
+    SELECTED = "selected"
+
+
+class DownloadSize(StrEnum):
+    """Download copies, smallest first. Guests get at most High; the couple may get the original."""
+
+    SOCIAL = "social"  # 1080 px, Instagram's and WhatsApp's own size
+    WEB = "web"  # High: the 2048 px display copy
+    ORIGINAL = "original"  # from the studio's Drive
+
+
+DOWNLOAD_ORDER = [DownloadSize.SOCIAL, DownloadSize.WEB, DownloadSize.ORIGINAL]
+
+
+def sizes_up_to(largest: str) -> list[DownloadSize]:
+    """Every size a visitor may download, largest first (unknown values allow High and smaller)."""
+    try:
+        top = DOWNLOAD_ORDER.index(DownloadSize(largest))
+    except ValueError:
+        top = 1
+    return list(reversed(DOWNLOAD_ORDER[: top + 1]))
+
+
+def allowed_marks(mode: str) -> list[Mark]:
+    """The marks a gallery's selectors may use; unknown modes offer all three."""
+    marks: dict[str, list[Mark]] = {
+        SelectionMarks.SELECTED_REMOVED.value: [Mark.SELECTED, Mark.REMOVED],
+        SelectionMarks.SELECTED_IMPORTANT.value: [Mark.SELECTED, Mark.IMPORTANT],
+        SelectionMarks.SELECTED.value: [Mark.SELECTED],
+    }
+    return marks.get(str(mode), [Mark.SELECTED, Mark.IMPORTANT, Mark.REMOVED])
+
+
 class Gallery(UUIDPrimaryKey, Timestamps, Base):
     """The client-facing gallery of one booking, with its access and selection settings."""
 
@@ -71,11 +110,16 @@ class Gallery(UUIDPrimaryKey, Timestamps, Base):
     guest_downloads: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     client_downloads: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
     selection_enabled: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    selection_marks: Mapped[SelectionMarks] = mapped_column(
+        String(20), default=SelectionMarks.ALL, server_default=SelectionMarks.ALL.value
+    )
     pick_limit: Mapped[int | None] = mapped_column(Integer)
     selection_deadline: Mapped[datetime | None]
     screenshot_protection: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     daily_reminders: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
     expires_at: Mapped[datetime]  # 1-year validity by default
+    # Days-before-closing warning already sent to the studio (7, then 1); reset when the date moves.
+    expiry_warned: Mapped[int | None] = mapped_column(Integer)
     instagram_url: Mapped[str | None] = mapped_column(String(300))
     # Order photos by a "best first" score (sharpness plus the family's picks and downloads) and
     # show the top ones as highlights.
@@ -87,6 +131,21 @@ class Gallery(UUIDPrimaryKey, Timestamps, Base):
     ai_enabled: Mapped[bool] = mapped_column(
         default=False, server_default=text("false")
     )  # uses an AI event credit
+    # Guests and growth (owner decision 2026-11-29). All off by default, shown after the consent screen
+    # and never to the couple or family. The Instagram step only links to the studio's Instagram;
+    # nobody can verify a follow.
+    instagram_step: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    # What guests are asked before searching: {"name"|"mobile"|"email": "off"|"optional"|"required"}
+    guest_details: Mapped[dict[str, str]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    # The largest copy each side may download (DownloadSize): guests social|web, family web|original
+    guest_download_size: Mapped[str] = mapped_column(
+        String(8), default=DownloadSize.WEB, server_default=DownloadSize.WEB.value
+    )
+    client_download_size: Mapped[str] = mapped_column(
+        String(8), default=DownloadSize.ORIGINAL, server_default=DownloadSize.ORIGINAL.value
+    )
     # Drive folder ids created for selection exports, and copies already made (photo id -> file id)
     export_state: Mapped[dict[str, Any]] = mapped_column(
         JSONB, default=dict, server_default=text("'{}'::jsonb")
@@ -129,6 +188,19 @@ class Pick(UUIDPrimaryKey, Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
     __table_args__ = (UniqueConstraint("selector_id", "photo_id"),)
+
+
+class Favourite(Base):
+    """A family member's private heart on a photo: only they see it, the studio never does.
+    Separate from the album picks; "Use my favourites" turns them into Selected picks."""
+
+    __tablename__ = "gallery_favourites"
+
+    selector_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("gallery_selectors.id", ondelete="CASCADE"), primary_key=True
+    )
+    photo_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("photos.id", ondelete="CASCADE"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class GalleryView(UUIDPrimaryKey, Base):

@@ -1,0 +1,13 @@
+{
+  "id": "P017",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "price",
+  "reason": "I'd happily run the free trial on one wedding, but paying about ₹8,200 with GST up front for 10-25 weddings a year is hard to justify when WhatsApp, Sheets and Drive cost me nothing. I'd only pay if the trial clearly saved me time during peak season.",
+  "objection": "My money comes in one season, and I'm a one- or two-person setup, so another yearly bill feels big for a tool I mostly need a few months a year. I'm not sure the calendar and invoices beat my free Sheets enough to pay for it.",
+  "would_change_my_mind": "A smaller solo plan around ₹3,000-4,000 a year, or being able to pay per wedding only in the months I shoot.",
+  "price_too_cheap": 1000,
+  "price_cheap": 3000,
+  "price_expensive": 6000,
+  "price_too_expensive": 10000
+}

@@ -13,6 +13,7 @@ ml/data/
 ml/cache/
 ml/runs/
 ml/models/
+ml/third_party/
 ml/.venv/
 face-benchmark/data/
 face-benchmark/models/
@@ -63,3 +64,8 @@ Thumbs.db
 # Copies of installed skills for other AI tools (Claude Code uses .claude/skills)
 .agents/
 .adal/
+
+# Tool binaries installed with editor skills (large; reinstall with the skill)
+.claude/skills/impeccable/scripts/bin/
+.github/skills/impeccable/scripts/bin/
+.codex/skills/impeccable/scripts/bin/

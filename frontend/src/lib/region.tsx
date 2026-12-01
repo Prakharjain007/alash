@@ -114,6 +114,9 @@ export function useRegion(): Region {
   return useContext(RegionContext);
 }
 
+/** Session key holding the studio name typed at sign-up, when creating the studio there failed. */
+export const PENDING_STUDIO_KEY = "studio-slate:pending-studio-name";
+
 /** A first guess for a new studio: US if the browser's time zone is in the Americas, else India. */
 export function guessCountry(): Country {
   try {

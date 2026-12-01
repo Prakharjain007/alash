@@ -147,9 +147,15 @@ def _remember_index(key: str, index: EventIndex) -> None:
         _INDEX.popitem(last=False)
 
 
-def same_photo_similarities(matrix: np.ndarray, photo_ids: list[uuid.UUID]) -> np.ndarray:
+def same_photo_similarities(
+    matrix: np.ndarray, photo_ids: list[uuid.UUID], boxes: np.ndarray | None = None
+) -> np.ndarray:
     """Faces in the same photo are always different people: their similarities show this event's
-    'different person' level for its camera, light and model."""
+    'different person' level for its camera, light and model.
+
+    `boxes` (x, y, w, h as fractions of the image) drops pairs whose boxes overlap or sit within one face
+    of each other: that is one face detected twice, not two people. Left in, a handful of such pairs push
+    the 99.99% "sure" level near 0.95 and hide every real match (measured on a 3,865-photo wedding)."""
     by_photo: dict[uuid.UUID, list[int]] = {}
     for i, pid in enumerate(photo_ids):
         by_photo.setdefault(pid, []).append(i)
@@ -157,25 +163,54 @@ def same_photo_similarities(matrix: np.ndarray, photo_ids: list[uuid.UUID]) -> n
     for rows in by_photo.values():
         if len(rows) > 1:
             block = matrix[rows] @ matrix[rows].T
-            values = block[np.triu_indices(len(rows), 1)]
-            sims.append(values[values < 0.98])  # > 0.98 = the same face found twice, not two people
+            a, b = np.triu_indices(len(rows), 1)
+            values = block[a, b]
+            keep = values < 0.98  # > 0.98 = the same face found twice, not two people
+            if boxes is not None:
+                bx = boxes[rows]
+                cx, cy = bx[:, 0] + bx[:, 2] / 2, bx[:, 1] + bx[:, 3] / 2
+                ix = np.minimum(bx[a, 0] + bx[a, 2], bx[b, 0] + bx[b, 2]) - np.maximum(bx[a, 0], bx[b, 0])
+                iy = np.minimum(bx[a, 1] + bx[a, 3], bx[b, 1] + bx[b, 3]) - np.maximum(bx[a, 1], bx[b, 1])
+                near = (np.abs(cx[a] - cx[b]) < np.minimum(bx[a, 2], bx[b, 2])) & (
+                    np.abs(cy[a] - cy[b]) < np.minimum(bx[a, 3], bx[b, 3])
+                )
+                keep &= ~(((ix > 0) & (iy > 0)) | near)
+            sims.append(values[keep])
     return np.concatenate(sims) if sims else np.zeros(0, np.float32)
 
 
-def calibrate(matrix: np.ndarray, photo_ids: list[uuid.UUID], matchable: np.ndarray) -> tuple[float, float]:
-    """Per-event thresholds from same-photo pairs; the configured thresholds are floors."""
+def calibrate(
+    matrix: np.ndarray,
+    photo_ids: list[uuid.UUID],
+    matchable: np.ndarray,
+    boxes: np.ndarray | None = None,
+    strict: bool = False,
+) -> tuple[float, float]:
+    """Per-event thresholds from same-photo pairs; the configured thresholds are floors.
+
+    `strict` returns the older, tighter levels (99.99% + 0.02 / 99.9%), used to link people groups."""
     settings = get_settings()
     sure, maybe = settings.face_threshold_sure, settings.face_threshold_maybe
     if not settings.face_calibrate or len(photo_ids) == 0:
         return sure, maybe
     keep = np.flatnonzero(matchable)
-    sims = same_photo_similarities(matrix[keep], [photo_ids[i] for i in keep])
+    sims = same_photo_similarities(
+        matrix[keep], [photo_ids[i] for i in keep], None if boxes is None else boxes[keep]
+    )
+    sure_q, margin, maybe_q = (
+        (99.99, 0.02, 99.9)
+        if strict
+        else (settings.face_sure_quantile, settings.face_sure_margin, settings.face_maybe_quantile)
+    )
     if len(sims) >= 20000:
-        sure = max(sure, float(np.percentile(sims, 99.99)) + 0.02)
-        maybe = max(maybe, float(np.percentile(sims, 99.9)))
-    elif len(sims) >= 2000:  # too few pairs for 99.99%: 99.9% plus a safety margin
+        sure = max(sure, float(np.percentile(sims, sure_q)) + margin)
+        maybe = max(maybe, float(np.percentile(sims, maybe_q)))
+    elif len(sims) >= 2000:  # too few pairs for a fine percentile: 99.9% plus a safety margin
         p999 = float(np.percentile(sims, 99.9))
-        sure, maybe = max(sure, p999 + 0.06), max(maybe, p999)
+        sure, maybe = (
+            max(sure, p999 + (0.06 if strict else 0.04)),
+            max(maybe, float(np.percentile(sims, maybe_q))),
+        )
     return sure, maybe
 
 
@@ -195,7 +230,7 @@ async def event_index(db: AsyncSession, order_id: uuid.UUID) -> EventIndex:
         return cached
     rows = (
         await db.execute(
-            select(Face.id, Face.photo_id, Face.embedding, Face.matchable, Face.person_id).where(
+            select(Face.id, Face.photo_id, Face.box, Face.embedding, Face.matchable, Face.person_id).where(
                 Face.order_id == order_id, Face.model == model
             )
         )
@@ -205,10 +240,11 @@ async def event_index(db: AsyncSession, order_id: uuid.UUID) -> EventIndex:
     people = {pid: i for i, pid in enumerate(sorted({r.person_id for r in rows if r.person_id}, key=str))}
     person = np.array([people.get(r.person_id, -1) if r.person_id else -1 for r in rows], np.int64)
     blobs = [r.embedding for r in rows]
+    boxes = np.array([r.box for r in rows], np.float32).reshape(-1, 4)
 
     def build() -> tuple[np.ndarray, float, float]:
         matrix = np.stack([_unpack(b) for b in blobs]) if blobs else np.zeros((0, 1), np.float32)
-        return matrix, *calibrate(matrix, photo_ids, matchable)
+        return matrix, *calibrate(matrix, photo_ids, matchable, boxes)
 
     matrix, sure, maybe = await asyncio.to_thread(build)
     index = EventIndex(
@@ -350,10 +386,11 @@ async def recluster(db: AsyncSession, order_id: uuid.UUID) -> None:
     if usable:
         blobs = [f.embedding for f in usable]
         photo_ids = [f.photo_id for f in usable]
+        boxes = np.array([f.box for f in usable], np.float32).reshape(-1, 4)
 
         def groups() -> list[list[int]]:
             matrix = np.stack([_unpack(b) for b in blobs])
-            sure, _ = calibrate(matrix, photo_ids, np.ones(len(blobs), bool))
+            sure, _ = calibrate(matrix, photo_ids, np.ones(len(blobs), bool), boxes, strict=True)
             return group_people(matrix, photo_ids, max(get_settings().face_group_link, sure + 0.06))
 
         for members in await asyncio.to_thread(groups):
@@ -454,7 +491,13 @@ async def _store_matches(
     guest: Guest,
     order_id: uuid.UUID,
     queries: list[np.ndarray],
+    expansion: bool = False,
 ) -> int:
+    """Stores this search's photo matches; returns how many photos it found.
+
+    `expansion`: the queries are the guest's own matched faces, not a selfie. Photos found this way
+    only ever go to "Maybe you" (the guest confirms them), and an existing match never changes tier,
+    so one wrong photo can't pull a stranger into "Your photos". Returns only the NEW photos then."""
     index = await event_index(db, order_id)
     results = search(index, queries)
     existing = {
@@ -464,19 +507,73 @@ async def _store_matches(
     for photo_id, hit in sorted(results.items(), key=lambda kv: -kv[1].score):
         match = existing.get(photo_id)
         if match is None:
+            tier = "maybe" if expansion else hit.tier
             db.add(
                 GuestMatch(
-                    guest_id=guest.id, photo_id=photo_id, face_id=hit.face_id, tier=hit.tier, score=hit.score
+                    guest_id=guest.id, photo_id=photo_id, face_id=hit.face_id, tier=tier, score=hit.score
                 )
             )
-        elif hit.score > match.score:
-            match.score, match.face_id = hit.score, hit.face_id
-            if hit.tier == "sure":
-                match.tier = "sure"
-        count += 1
+            count += 1
+        elif not expansion:
+            if hit.score > match.score:
+                match.score, match.face_id = hit.score, hit.face_id
+                if hit.tier == "sure":
+                    match.tier = "sure"
+            count += 1
     guest.last_match_at = _now()
     await db.commit()
     return count
+
+
+FIND_MORE_PER_FOLDER = 3  # spread over the event's folders (functions): varied looks find varied photos
+FIND_MORE_MAX = 30
+
+
+def spread_queries(rows: list[tuple[uuid.UUID, float]], per_group: int, limit: int) -> list[int]:
+    """Indexes of up to `per_group` rows per group, spread from the highest to the lowest score
+    (not just the clearest faces: a veiled or side-on match finds other veiled or side-on photos)."""
+    groups: dict[uuid.UUID, list[int]] = {}
+    for i, (group, _) in enumerate(rows):
+        groups.setdefault(group, []).append(i)
+    picked: list[int] = []
+    for members in groups.values():
+        members.sort(key=lambda i: -rows[i][1])
+        if len(members) <= per_group:
+            picked += members
+        else:
+            step = (len(members) - 1) / (per_group - 1) if per_group > 1 else 0
+            picked += [members[round(k * step)] for k in range(per_group)]
+    picked.sort(key=lambda i: -rows[i][1])
+    return picked[:limit]
+
+
+async def find_more(db: AsyncSession, guest: Guest, order_id: uuid.UUID) -> int:
+    """'Find more of my photos': the guest's own sure and confirmed photos become extra searches
+    (their faceprints already exist for this event; no selfie is involved). New finds go to
+    'Maybe you' only. Returns how many new photos were found."""
+    rows = (
+        await db.execute(
+            select(Face.embedding, Photo.folder_id, GuestMatch.score)
+            .join(Face, Face.id == GuestMatch.face_id)
+            .join(Photo, Photo.id == GuestMatch.photo_id)
+            .where(
+                GuestMatch.guest_id == guest.id,
+                GuestMatch.rejected.is_(False),
+                (GuestMatch.tier == "sure") | GuestMatch.confirmed.is_(True),
+                Face.order_id == order_id,
+            )
+        )
+    ).all()
+    if not rows:
+        raise UnprocessableError(
+            "Find a few of your photos first, then we can look for more.", code="nothing_to_expand"
+        )
+    chosen = spread_queries(
+        [(r.folder_id, float(r.score)) for r in rows], FIND_MORE_PER_FOLDER, FIND_MORE_MAX
+    )
+    queries = [_unpack(rows[i].embedding) for i in chosen]
+    await ensure_groups(db, order_id)
+    return await _store_matches(db, guest, order_id, queries, expansion=True)
 
 
 async def confirm(
@@ -503,7 +600,7 @@ async def confirm(
             select(Face.embedding).where(Face.id.in_(face_ids), Face.order_id == order_id)
         )
         queries = [_unpack(b) for b in blobs]
-        await _store_matches(db, guest, order_id, queries)
+        await _store_matches(db, guest, order_id, queries, expansion=True)
     await db.commit()
 
 

@@ -1,0 +1,13 @@
+{
+  "id": "P014",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "Nobody in my photographer WhatsApp groups is using this yet, and I'm in the middle of peak season with no time to try new software on a real wedding. My WhatsApp, Sheets and Drive setup works well enough for 15-20 weddings a year.",
+  "objection": "Scanning guests' faces worries me. If a guest or family complains or there's some legal problem, my name is on it, not the software company's. A one-page note doesn't tell me who is responsible if something goes wrong.",
+  "would_change_my_mind": "Two or three photographers I know from my group or association using it through a full season and telling me selection and the face search worked without any complaints from families.",
+  "price_too_cheap": 1500,
+  "price_cheap": 4000,
+  "price_expensive": 8000,
+  "price_too_expensive": 12000
+}

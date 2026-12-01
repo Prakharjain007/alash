@@ -37,7 +37,7 @@ def _remember(message: OutboxMessage) -> None:
 
 
 class EmailSender(Protocol):
-    async def send(self, *, to: str, subject: str, text: str) -> None: ...
+    async def send(self, *, to: str, subject: str, text: str, from_name: str | None = None) -> None: ...
 
 
 class SmsSender(Protocol):
@@ -45,7 +45,7 @@ class SmsSender(Protocol):
 
 
 class ConsoleEmailSender:
-    async def send(self, *, to: str, subject: str, text: str) -> None:
+    async def send(self, *, to: str, subject: str, text: str, from_name: str | None = None) -> None:
         _remember(OutboxMessage("email", to, subject, text))
         log.info("email_console", to_domain=to.rsplit("@", 1)[-1], subject=subject)
 
@@ -59,12 +59,18 @@ class ResendEmailSender:
         self._from = settings.email_from
         self._timeout = settings.http_timeout_seconds
 
-    async def send(self, *, to: str, subject: str, text: str) -> None:
+    async def send(self, *, to: str, subject: str, text: str, from_name: str | None = None) -> None:
+        sender = self._from
+        if from_name:
+            # Keep our address (it's the verified domain); show the studio's name.
+            address = self._from.rsplit("<", 1)[-1].rstrip(">").strip()
+            clean = " ".join(from_name.replace('"', "").replace("<", "").replace(">", "").split())[:80]
+            sender = f'"{clean}" <{address}>'
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(
                 "https://api.resend.com/emails",
                 headers={"Authorization": f"Bearer {self._key}"},
-                json={"from": self._from, "to": [to], "subject": subject, "text": text},
+                json={"from": sender, "to": [to], "subject": subject, "text": text},
             )
         if response.status_code >= 400:
             log.error("email_send_failed", status=response.status_code)
@@ -115,8 +121,12 @@ class SignedEmailSender:
         tagline = f"{product_name}: bookings, billing and photo delivery for wedding studios."
         self._signature = "\n\n-- \n" + tagline + "\n"
 
-    async def send(self, *, to: str, subject: str, text: str) -> None:
-        await self._inner.send(to=to, subject=subject, text=text.rstrip() + self._signature)
+    async def send(
+        self, *, to: str, subject: str, text: str, from_name: str | None = None, unbranded: bool = False
+    ) -> None:
+        """`unbranded`: a white-label studio's email goes out without our sign-off."""
+        body = text if unbranded else text.rstrip() + self._signature
+        await self._inner.send(to=to, subject=subject, text=body, from_name=from_name)
 
 
 def get_email_sender() -> EmailSender:

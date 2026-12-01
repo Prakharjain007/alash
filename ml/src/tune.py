@@ -5,12 +5,17 @@ Method: random search + successive halving
   round 2: the best third get a longer run
   round 3: the best two get an even longer run
   final  : full training with the winning settings (+ before/after report)
-Each trial is scored on the VALIDATION events only (score = 0.6 x TAR@FAR=1e-3 + 0.4 x accuracy);
+Each trial is scored on the VALIDATION events only (0.45 x TAR@1e-3 + 0.35 x TAR@1e-4 + 0.2 x accuracy);
 the TEST events are never looked at until the final report, so the result stays honest.
 
 Usage (same data arguments as train.py):
   python tune.py --data "<out>/dataset" --aligned --identity-depth 2 --split-mode group \
                  --lmdb ..\\data\\vec2face\\HSFaces\\hsface10k.lmdb --lmdb-classes 1000 --trials 12 --final-epochs 15
+
+--space hybrid (round 3) keeps the settings rounds 1 and 2 proved (AdaFace m=0.5, lr 3e-5, head-lr 3e-3,
+freeze 0.7, llrd 0.6) and searches the new hybrid options instead: sub-centres, PK pair loss, photo-mate
+negatives, clean-teacher and relational distillation. Extra arguments (e.g. --hard-weight 1.0 --soup 3
+--wise 0.5,0.6,0.7,0.8,0.9) are passed to every trial and to the final run.
 """
 from __future__ import annotations
 
@@ -36,6 +41,27 @@ SPACE = {
     "llrd": [0.4, 0.6, 0.8, 1.0],
     "balance": [True, False],
 }
+
+
+HYBRID_FIXED = {"lr": 3e-5, "head-lr": 3e-3, "freeze": 0.7, "head": "adaface", "margin-m": 0.5, "llrd": 0.6,
+                "balance": False}
+HYBRID_SPACE = {
+    "kd": [0.5, 1.0],
+    "aug": [1.0, 1.3],
+    "subcenters": [1, 3],
+    "pk": [0, 4],
+    "pair-loss": [0.25, 0.5, 1.0],
+    "cooccur-frac": [0.0, 0.5],
+    "clean-kd": [True, False],
+    "rkd": [0.0, 1.0, 3.0],
+}
+
+
+def hybrid_cfg(rng):
+    c = {**HYBRID_FIXED, **{k: rng.choice(v) for k, v in HYBRID_SPACE.items()}}
+    if c["pk"] == 0:            # the pair loss and photo-mates only work with PK batches
+        c["pair-loss"], c["cooccur-frac"] = 0.0, 0.0
+    return c
 
 
 def log(m):
@@ -74,6 +100,7 @@ def main():
     p.add_argument("--final-epochs", type=int, default=15)
     p.add_argument("--no-final", action="store_true")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--space", choices=["classic", "hybrid"], default="classic")
     p.add_argument("--out", default=str(ML / "runs" / ("tune-" + time.strftime("%Y%m%d-%H%M%S"))))
     a, data_args = p.parse_known_args()
     root = Path(a.out)
@@ -83,7 +110,15 @@ def main():
     # round 1: the current defaults + random configurations
     default = {"lr": 3e-5, "head-lr": 1e-3, "kd": 1.0, "freeze": 0.6, "head": "adaface", "margin-m": 0.4,
                "aug": 1.0, "llrd": 0.6, "balance": False}
-    cfgs = [default] + [{k: rng.choice(v) for k, v in SPACE.items()} for _ in range(a.trials - 1)]
+    if a.space == "hybrid":
+        # anchors: the round 2 winner as it was, and the full hybrid recipe; the rest random
+        r2 = {**HYBRID_FIXED, "kd": 1.0, "aug": 1.0, "subcenters": 1, "pk": 0, "pair-loss": 0.0,
+              "cooccur-frac": 0.0, "clean-kd": False, "rkd": 0.0}
+        full = {**HYBRID_FIXED, "kd": 1.0, "aug": 1.0, "subcenters": 3, "pk": 4, "pair-loss": 0.5,
+                "cooccur-frac": 0.5, "clean-kd": True, "rkd": 1.0}
+        cfgs = [r2, full] + [hybrid_cfg(rng) for _ in range(max(0, a.trials - 2))]
+    else:
+        cfgs = [default] + [{k: rng.choice(v) for k, v in SPACE.items()} for _ in range(a.trials - 1)]
     rounds = [(cfgs, 2, a.steps), (None, 3, a.steps * 2), (None, 4, a.steps * 3)]
     results, survivors = [], cfgs
     for r, (_, epochs, steps) in enumerate(rounds, 1):
