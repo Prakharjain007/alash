@@ -189,6 +189,36 @@ async def test_otp_locks_after_too_many_wrong_codes(client: Api) -> None:
     assert locked.status_code == 401
 
 
+async def test_mpin_links_verified_phone_and_signs_into_same_account(make_client: ClientFactory) -> None:
+    owner = await make_client()
+    await register(owner, "mobile-pin@example.com")
+    phone = "+919822233355"
+    pin = "583724"
+    assert (await owner.post("/api/v1/auth/mpin/request", json={"phone": phone})).status_code == 202
+    code = otp_from(last_message(phone))
+
+    visitor = await make_client()
+    assert (
+        await visitor.post("/api/v1/auth/otp/verify", json={"phone": phone, "code": code})
+    ).status_code == 401
+    assert (
+        await visitor.put("/api/v1/auth/mpin", json={"phone": phone, "code": code, "pin": pin})
+    ).status_code == 401
+    setup = await owner.put("/api/v1/auth/mpin", json={"phone": phone, "code": code, "pin": pin})
+    assert setup.status_code == 200
+    user = setup.json()["user"]
+    assert user["has_mpin"] and user["phone"] == phone
+    assert (
+        await owner.put("/api/v1/auth/mpin", json={"phone": phone, "code": code, "pin": "726419"})
+    ).status_code == 401
+    assert (
+        await visitor.post("/api/v1/auth/mpin/login", json={"phone": phone, "pin": "726419"})
+    ).status_code == 401
+    signed_in = await visitor.post("/api/v1/auth/mpin/login", json={"phone": phone, "pin": pin})
+    assert signed_in.status_code == 200
+    assert signed_in.json()["user"]["id"] == user["id"]
+
+
 async def test_otp_request_rate_limited(client: Api) -> None:
     for _ in range(3):
         assert (

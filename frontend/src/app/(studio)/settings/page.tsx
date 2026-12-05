@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BellRing,
   ChevronRight,
@@ -14,18 +14,21 @@ import {
   Package,
   ReceiptText,
   ShieldCheck,
+  Smartphone,
   Store,
   UsersRound,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page";
 import { SettingSwitch } from "@/components/shared/setting-row";
 import { Accordion, AccordionItem, AccordionPanel, AccordionTrigger } from "@/components/ui/accordion";
-import { useCan, type Capability } from "@/features/auth/me-context";
+import { useCan, useMe, type Capability } from "@/features/auth/me-context";
+import { MobilePinSetup } from "@/features/auth/mobile-pin-setup";
 import { useWatermark } from "@/features/gallery/api";
 import { WatermarkDesigner, watermarkSummary } from "@/features/gallery/watermark-designer";
 import { useDriveStatus } from "@/features/media/api";
@@ -68,6 +71,8 @@ export default function SettingsHome() {
   return (
     <>
       <PageHeader title="Settings" description="Your studio, galleries, money and data, in one place." />
+
+      <MobileSignInSettings />
 
       {has("studio.manage") ? (
         <Group title="Studio">
@@ -222,6 +227,34 @@ export default function SettingsHome() {
 }
 
 /** One group of rows in a card; rows that open in place do so one at a time. */
+function MobileSignInSettings() {
+  const { user } = useMe();
+  const router = useRouter();
+  const { data: methods } = useQuery({
+    queryKey: ["auth", "methods"],
+    queryFn: () => call(api.GET("/api/v1/auth/methods")),
+    staleTime: Infinity,
+  });
+  if (!methods?.phone) return null;
+  return (
+    <Group title="Account">
+      <AccordionItem value="mpin">
+        <AccordionTrigger
+          icon={Smartphone}
+          title="Mobile sign-in"
+          summary={user.has_mpin ? `Change your MPIN for ${user.phone}` : "Link your mobile and set a 6-digit MPIN"}
+        />
+        <AccordionPanel>
+          <MobilePinSetup linkedPhone={user.phone} onComplete={() => {
+            toast.success("MPIN saved");
+            router.refresh();
+          }} />
+        </AccordionPanel>
+      </AccordionItem>
+    </Group>
+  );
+}
+
 function Group({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState<string[]>([]);
   return (

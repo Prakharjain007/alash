@@ -1,11 +1,14 @@
 """Sign-up, sign-in (password, phone OTP, Google), sessions, email verification, password reset."""
 
+import asyncio
+import hmac
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import structlog
 from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rate_limit, security
@@ -334,7 +337,18 @@ async def resend_verification(db: AsyncSession, user: User) -> None:
 # --- phone OTP --------------------------------------------------------------------------
 
 
-async def request_otp(db: AsyncSession, *, phone: str) -> datetime:
+def _secret_input(value: str) -> str:
+    key = get_settings().secret_key.get_secret_value().encode()
+    return hmac.digest(key, value.encode(), "sha256").hex()
+
+
+def _otp_hash(phone: str, code: str, scope: str) -> str:
+    if scope == "login":
+        return security.hash_token(f"{phone}:{code}")
+    return _secret_input(f"otp:{scope}:{phone}:{code}")
+
+
+async def request_otp(db: AsyncSession, *, phone: str, scope: str = "login") -> datetime:
     if not phone.startswith("+91"):
         # Codes go out by SMS through MSG91 (India). US pilot studios sign in with email or Google.
         raise UnprocessableError(
@@ -351,22 +365,24 @@ async def request_otp(db: AsyncSession, *, phone: str) -> datetime:
     expires_at = _now() + OTP_TTL
     await db.execute(
         update(OtpCode)
-        .where(OtpCode.phone == phone, OtpCode.consumed_at.is_(None))
+        .where(OtpCode.phone == phone, OtpCode.scope == scope, OtpCode.consumed_at.is_(None))
         .values(consumed_at=_now())
     )
-    db.add(OtpCode(phone=phone, code_hash=security.hash_token(f"{phone}:{code}"), expires_at=expires_at))
+    db.add(OtpCode(phone=phone, scope=scope, code_hash=_otp_hash(phone, code, scope), expires_at=expires_at))
     await db.commit()
     await get_sms_sender().send_otp(phone=phone, code=code)
     return expires_at
 
 
-async def verify_otp(
-    db: AsyncSession, *, phone: str, code: str, client: ClientInfo
-) -> tuple[User, str, bool]:
-    """Returns (user, session token, is_new_user)."""
+async def _consume_otp(db: AsyncSession, *, phone: str, code: str, scope: str = "login") -> None:
     otp = await db.scalar(
         select(OtpCode)
-        .where(OtpCode.phone == phone, OtpCode.consumed_at.is_(None), OtpCode.expires_at > _now())
+        .where(
+            OtpCode.phone == phone,
+            OtpCode.scope == scope,
+            OtpCode.consumed_at.is_(None),
+            OtpCode.expires_at > _now(),
+        )
         .order_by(OtpCode.created_at.desc())
         .limit(1)
         .with_for_update()
@@ -379,10 +395,18 @@ async def verify_otp(
         otp.consumed_at = _now()
         await db.commit()
         raise invalid
-    if not security.constant_time_equals(otp.code_hash, security.hash_token(f"{phone}:{code}")):
+    if not security.constant_time_equals(otp.code_hash, _otp_hash(phone, code, scope)):
         await db.commit()
         raise invalid
     otp.consumed_at = _now()
+
+
+async def verify_otp(
+    db: AsyncSession, *, phone: str, code: str, client: ClientInfo
+) -> tuple[User, str, bool]:
+    """Returns (user, session token, is_new_user)."""
+    await _consume_otp(db, phone=phone, code=code)
+    invalid = UnauthorizedError("That code is incorrect or has expired.", code="invalid_otp")
     user = await db.scalar(select(User).where(User.phone == phone))
     is_new = user is None
     if user is None:
@@ -398,6 +422,60 @@ async def verify_otp(
     token = await create_session(db, user, client)
     await db.commit()
     return user, token, is_new
+
+
+def _mpin_scope(ctx: SessionContext, phone: str) -> str:
+    if ctx.user.phone and ctx.user.phone != phone:
+        raise UnprocessableError(
+            "Use the mobile number already linked to this account.", code="phone_mismatch"
+        )
+    return f"mpin:{ctx.session.id}"
+
+
+async def request_mpin_otp(db: AsyncSession, ctx: SessionContext, phone: str) -> datetime:
+    return await request_otp(db, phone=phone, scope=_mpin_scope(ctx, phone))
+
+
+async def set_mpin(db: AsyncSession, ctx: SessionContext, *, phone: str, code: str, pin: str) -> None:
+    if len(set(pin)) == 1 or pin in "012345678901234" or pin in "987654321098765":
+        raise UnprocessableError("Choose an MPIN without repeated or consecutive digits.", code="weak_mpin")
+    scope = _mpin_scope(ctx, phone)
+    await _consume_otp(db, phone=phone, code=code, scope=scope)
+    user = await db.scalar(
+        select(User).where(User.id == ctx.user.id).with_for_update().execution_options(populate_existing=True)
+    )
+    assert user is not None
+    _mpin_scope(ctx, phone)
+    if await db.scalar(select(User.id).where(User.phone == phone, User.id != user.id)):
+        await db.commit()
+        raise ConflictError("This mobile number is already linked to another account.", code="phone_in_use")
+    user.mpin_hash = await asyncio.to_thread(security.hash_password, _secret_input(f"mpin:{user.id}:{pin}"))
+    user.phone = phone
+    user.phone_verified_at = _now()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise ConflictError(
+            "This mobile number is already linked to another account.", code="phone_in_use"
+        ) from exc
+
+
+async def login_with_mpin(db: AsyncSession, *, phone: str, pin: str, client: ClientInfo) -> tuple[User, str]:
+    await rate_limit.hit(f"mpin:phone:{phone}", limit=5, window_seconds=900)
+    await rate_limit.hit(f"mpin:phone-day:{phone}", limit=20, window_seconds=86_400)
+    user = await db.scalar(select(User).where(User.phone == phone, User.phone_verified_at.is_not(None)))
+    pin_hash = user.mpin_hash if user and user.is_active else None
+    valid = await asyncio.to_thread(
+        security.verify_password, pin_hash, _secret_input(f"mpin:{user.id if user else ''}:{pin}")
+    )
+    if not user or not valid:
+        raise UnauthorizedError(
+            "The mobile number or MPIN is incorrect. You can also use an SMS code.", code="invalid_mpin"
+        )
+    token = await create_session(db, user, client)
+    await db.commit()
+    return user, token
 
 
 # --- Google -----------------------------------------------------------------------------
@@ -503,6 +581,7 @@ def _user_out(user: User) -> schemas.UserOut:
         full_name=user.full_name,
         has_password=user.password_hash is not None,
         has_google=user.google_sub is not None,
+        has_mpin=user.mpin_hash is not None,
         is_superadmin=user.is_superadmin,
     )
 
