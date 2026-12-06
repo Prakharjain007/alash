@@ -23,8 +23,13 @@ def test_presets_are_unique_and_valid() -> None:
 def test_every_palette_has_readable_text(brand: str, scheme: str) -> None:
     c = designs.palette(brand, scheme)
     pairs = [
-        ("ink", "paper"), ("ink", "tint"), ("ink_soft", "paper"), ("ink_soft", "tint"),
-        ("accent", "paper"), ("accent_ink", "accent"), ("head_ink", "head"),
+        ("ink", "paper"),
+        ("ink", "tint"),
+        ("ink_soft", "paper"),
+        ("ink_soft", "tint"),
+        ("accent", "paper"),
+        ("accent_ink", "accent"),
+        ("head_ink", "head"),
     ]
     for fg, bg in pairs:
         assert designs.contrast(c[fg], c[bg]) >= 4.5, (brand, scheme, fg, bg)
@@ -100,3 +105,105 @@ async def test_a_quotation_saves_and_prints_its_template(make_client: ClientFact
     content["layout"]["design"]["cover_image_key"] = "studios/someone-else/quote-images/x.png"
     bad = await owner.put(f"/api/v1/billing/quotations/{q['id']}/draft", json={"content": content})
     assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_upload"
+
+
+# --- invoices on the template renderer ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("layout", list(schemas.DocLayout.__args__))  # type: ignore[attr-defined]
+def test_templated_invoice_prints_every_figure(layout: str) -> None:
+    from app.features.billing.render import invoice as templated
+    from tests.integration.test_invoice_pdf import ADVANCE, _invoice
+
+    d = _invoice(payments=[ADVANCE])
+    d.layout.design = schemas.DocumentDesign(layout=layout, brand="#2b3f8c")  # type: ignore[arg-type]
+    html = templated.invoice_html(d, d.layout.design)
+    for text in (
+        "Tax invoice",
+        "INV-0042",
+        "Lumen Frames",
+        "Rohan Mehta",
+        "Wedding photography",
+        "SAC 998386",
+        "CGST",
+        "SGST",
+        "Paid so far",
+        "Balance due",
+        "RCPT-0003",
+        "Pay by UPI",
+        "Pay by bank transfer",
+        "Place of supply",
+        "Thank you.",
+    ):
+        assert text in html, (layout, text)
+    assert html.count(pdf.rupees(d.total_paise)) >= 2
+
+
+def test_templated_invoice_is_a_pdf_and_classic_stays_default() -> None:
+    import pypdfium2
+
+    from tests.integration.test_invoice_pdf import _invoice
+
+    classic = pdf.invoice_pdf(_invoice())
+    assert classic.startswith(b"%PDF-") and b"ReportLab" in classic
+    d = _invoice(cancelled=True, layout=pdf.InvoiceLayoutData(design=designs.TEMPLATES[0].design))
+    out = pdf.invoice_pdf(d)
+    assert out.startswith(b"%PDF-") and b"ReportLab" not in out
+    text = pypdfium2.PdfDocument(out)[0].get_textpage().get_text_range()
+    assert "Cancelled invoice" in text and "Pay by UPI" not in text
+
+
+async def test_invoice_design_saves_a_template(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    current = (await owner.get("/api/v1/billing/invoices/design")).json()
+    current["layout"]["design"] = designs.TEMPLATES[3].design.model_dump(mode="json")
+    saved = await owner.put("/api/v1/billing/invoices/design", json=current)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["layout"]["design"]["preset"] == designs.TEMPLATES[3].id
+
+
+# --- the portfolio-style web quote (paid plans) --------------------------------------------------
+
+
+async def test_web_quote_shows_only_on_plans_that_include_it(
+    make_client: ClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.config import get_settings
+    from tests.integration.test_quotations import _query
+
+    owner = await owner_with_studio(make_client)
+    query = await _query(owner)
+    q = (await owner.post("/api/v1/billing/quotations/build", json={"order_id": query["id"]})).json()
+    content = q["content"]
+    for prog in content["programs"]:
+        prog["services"] = [{"count": 1, "name": "Candid Photographer"}]
+    content["deliverables"] = [{"count": 1, "name": "Highlights film"}]
+    content["add_ons"] = [{"name": "Photobook", "price_paise": 40_000, "unit": "per sheet"}]
+    content["layout"]["design"] = designs.TEMPLATES_BY_ID["sindoor"].design.model_dump(mode="json")
+    saved = await owner.put(f"/api/v1/billing/quotations/{q['id']}/draft", json={"content": content})
+    assert saved.status_code == 200, saved.text
+    share = await owner.post(
+        "/api/v1/billing/shares", json={"document_type": "quotation", "document_id": q["id"]}
+    )
+    assert share.status_code in (200, 201), share.text
+    token = share.json()["url"].rsplit("/", 1)[1]
+    anon = await make_client()
+
+    monkeypatch.setattr(get_settings(), "web_quote_plans", [])
+    assert (await anon.get(f"/api/v1/share/{token}/info")).json()["web_quote"] is None
+    assert (await anon.get(f"/api/v1/share/{token}/cover")).status_code == 404
+
+    monkeypatch.setattr(get_settings(), "web_quote_plans", ["*"])
+    web = (await anon.get(f"/api/v1/share/{token}/info")).json()["web_quote"]
+    assert web["layout"] == "crest" and web["couple"] == "Priya & Arjun"
+    assert [p["name"] for p in web["programs"]] == [f["name"] for f in query["functions"]]
+    items = [i for s in web["flow"] for i in s["items"]]
+    assert any("Highlights film" in i for i in items)
+    assert any(i.startswith("Photobook") and "₹400 " in i for i in items)
+    assert web["total"].startswith("₹") and not web["total"].endswith(".00")
+    assert web["money"][-1]["total"] and web["fonts"]
+    assert web["cover_url"] is None
+    font = web["fonts"][0]["url"].split("/api/v1", 1)[1]
+    got = await anon.get(f"/api/v1{font}")
+    assert got.status_code == 200 and got.headers["content-type"] == "font/woff2"
+    assert (await anon.get("/api/v1/document-fonts/..%2f..%2fconfig.py")).status_code == 404

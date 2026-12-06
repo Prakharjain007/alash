@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     # Web
     frontend_url: str = "http://localhost:3000"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    # Plan codes whose studios get the portfolio-style web quote ("*" = every plan). A paid feature:
+    # which plans include it is decided by the owner, so it is configuration, never code.
+    web_quote_plans: list[str] = Field(default_factory=list)
     max_request_body_bytes: int = 1_048_576  # uploads go directly to storage, never through the API
 
     # Sessions and cookies (ADR 0004)

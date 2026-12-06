@@ -89,6 +89,14 @@ component only when two or more features need it, and list it here.
 | `WhatsAppNumber` (`features/studio/whatsapp-number.tsx`) | Connect the studio's WhatsApp Business number; lists the templates to create |
 | `EnquiryForm`, `StudioPublicPage`, `EmbeddedEnquiry` (`features/profile/public-page.tsx`) | The public studio page and its framable form; consent checkbox required |
 
+## Added 2026-12-06 (payment plans, tracking, web quote)
+
+| Component | Where | Use |
+|---|---|---|
+| `PaymentPlanSection` | `features/billing/payment-plan.tsx` | A booking's instalments (edit, status badges) and the family's "I've paid" reports to approve or decline. On the Money tab |
+| `WeddingTracker` | `features/billing/wedding-tracker.tsx` | The family's tracking page on a confirmed booking's link, with the "I've paid" form |
+| `WebQuote` | `features/billing/web-quote.tsx` | A sent quotation as a themed page on its link (plans in `WEB_QUOTE_PLANS` only) |
+
 ## Navigation and records
 
 | Component | Use |

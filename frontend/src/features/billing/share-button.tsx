@@ -87,6 +87,12 @@ function ShareBody({
           the booking as booked yourself.
         </p>
       ) : null}
+      {type === "order" ? (
+        <p className="text-ink-soft text-sm">
+          This is the family&apos;s booking page: schedule, payments and plan, your PDFs, deliverables and the
+          gallery. They can tap &ldquo;I&apos;ve paid&rdquo; and you confirm it under Payment plan.
+        </p>
+      ) : null}
       <Button type="button" variant="outline" size="sm" disabled={revoking} onClick={revoke}>
         Withdraw link
       </Button>
@@ -107,7 +113,11 @@ export function ShareDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Share {props.title}</DialogTitle>
-          <DialogDescription>The client can open this PDF without signing in.</DialogDescription>
+          <DialogDescription>
+            {props.type === "order"
+              ? "The family can follow their booking here without signing in."
+              : "The client can open this PDF without signing in."}
+          </DialogDescription>
         </DialogHeader>
         {open ? <ShareBody {...props} /> : null}
       </DialogContent>

@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { CATEGORY_LABELS, METHOD_LABELS, useExpenses, useInvoices, useLockStatus, usePayments } from "./api";
 import { ExpenseDialog, PaymentDialog } from "./dialogs";
 import { PaymentStateBadge } from "./parts";
+import { PaymentPlanSection } from "./payment-plan";
 import { ShareButton } from "./share-button";
 
 const ROW = "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3 text-sm sm:px-6";
@@ -109,6 +110,8 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
           </Panel>
         )}
       </Section>
+
+      <PaymentPlanSection booking={booking} manage={manage} />
 
       <Section
         icon={FileText}

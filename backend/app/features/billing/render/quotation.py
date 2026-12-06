@@ -46,9 +46,7 @@ def money_rows(d: pdf.QuoteData) -> tuple[list[MoneyRow], list[str]]:
         rows.append(MoneyRow(label, pdf.rupees(package)))
         if d.discount_paise:
             rows.append(
-                MoneyRow(
-                    f"Discount ({d.discount_percent:g}%)", pdf.rupees(-d.discount_paise), negative=True
-                )
+                MoneyRow(f"Discount ({d.discount_percent:g}%)", pdf.rupees(-d.discount_paise), negative=True)
             )
     else:
         rows.append(MoneyRow(label, pdf.rupees(package - d.discount_paise)))
@@ -147,6 +145,29 @@ def _stack(fid: str, generic: str) -> str:
     return f"dd-{fid}, dd-{fid}-x, dd-inter, dd-inter-x, {generic}"
 
 
+def look(dsg: schemas.DocumentDesign, accent: str, page_size: str, margins: str) -> dict[str, Any]:
+    """The design's colours, fonts and measures, as the shared page styles read them."""
+    head_f, body_f = designs.FONTS[dsg.heading_font], designs.FONTS[dsg.body_font]
+    script = designs.FONTS.get(dsg.script_font) if dsg.script_font != "none" else None
+    fonts: list[str] = [dsg.heading_font, dsg.body_font, "inter"] + ([dsg.script_font] if script else [])
+    return {
+        "design": dsg,
+        "c": designs.resolve_colours(dsg, accent),
+        "faces": _font_faces(fonts),
+        "heading_stack": _stack(dsg.heading_font, "serif" if head_f.kind == "serif" else "sans-serif"),
+        "body_stack": _stack(dsg.body_font, "serif" if body_f.kind == "serif" else "sans-serif"),
+        "script_stack": _stack(dsg.script_font, "cursive") if script else None,
+        "heading_weight": head_f.heading_weight,
+        "body_weight": body_f.regular,
+        "bold_weight": body_f.bold,
+        "base_pt": _BASE_PT[dsg.scale],
+        "gap_mm": _GAP_MM[dsg.spacing],
+        "radius_mm": _RADIUS_MM[dsg.corners],
+        "page": "letter" if page_size == "letter" else "A4",
+        "margin_mm": _MARGINS.get(margins, 15),
+    }
+
+
 def design_of(d: pdf.QuoteData) -> schemas.DocumentDesign:
     lay = d.layout
     if lay.design is not None:
@@ -162,10 +183,6 @@ def context(d: pdf.QuoteData) -> dict[str, Any]:
     pdf._COUNTRY.set(d.letterhead.country)
     lay, lh = d.layout, d.letterhead
     dsg = design_of(d)
-    colours = designs.resolve_colours(dsg, lay.accent)
-    head_f, body_f = designs.FONTS[dsg.heading_font], designs.FONTS[dsg.body_font]
-    script = designs.FONTS.get(dsg.script_font) if dsg.script_font != "none" else None
-    fonts: list[str] = [dsg.heading_font, dsg.body_font, "inter"] + ([dsg.script_font] if script else [])
 
     meta = [("Quotation no.", d.number)] if d.number else []
     meta.append(("Date", pdf.fmt_date(d.issued_on)))
@@ -207,25 +224,10 @@ def context(d: pdf.QuoteData) -> dict[str, Any]:
         footer = "This is a quotation, not a tax invoice."
         if d.valid_until:
             footer += f" Valid until {pdf.fmt_date(d.valid_until)}."
-    page = "letter" if lay.page_size == "letter" else "A4"
-    margin = _MARGINS.get(lay.margins, 15)
     return {
+        **look(dsg, lay.accent, lay.page_size, lay.margins),
         "d": d,
         "lay": lay,
-        "design": dsg,
-        "c": colours,
-        "faces": _font_faces(fonts),
-        "heading_stack": _stack(dsg.heading_font, "serif" if head_f.kind == "serif" else "sans-serif"),
-        "body_stack": _stack(dsg.body_font, "serif" if body_f.kind == "serif" else "sans-serif"),
-        "script_stack": _stack(dsg.script_font, "cursive") if script else None,
-        "heading_weight": head_f.heading_weight,
-        "body_weight": body_f.regular,
-        "bold_weight": body_f.bold,
-        "base_pt": _BASE_PT[dsg.scale],
-        "gap_mm": _GAP_MM[dsg.spacing],
-        "radius_mm": _RADIUS_MM[dsg.corners],
-        "page": page,
-        "margin_mm": margin,
         "title_word": lay.title_text or "Quotation",
         "meta": meta,
         "contact": contact,

@@ -4,34 +4,11 @@
 <head>
 <meta charset="utf-8">
 <title>{{ d.title }}</title>
-<style>
-{% for f in faces %}
-@font-face { font-family: "{{ f.family }}"; font-weight: {{ f.weight }}; font-style: {{ f.style }}; src: url("{{ f.url }}"); }
-{% endfor %}
-:root {
-  --paper: {{ c.paper }}; --ink: {{ c.ink }}; --ink-soft: {{ c.ink_soft }};
-  --accent: {{ c.accent }}; --accent-ink: {{ c.accent_ink }};
-  --head: {{ c.head }}; --head-ink: {{ c.head_ink }};
-  --tint: {{ c.tint }}; --line: {{ c.line }};
-  --gap: {{ gap_mm }}mm; --radius: {{ radius_mm }}mm; --margin: {{ margin_mm }}mm;
-}
-@page {
-  size: {{ page }};
-  margin: {{ margin_mm }}mm {{ margin_mm }}mm {{ margin_mm + 4 }}mm;
-  background: {{ c.paper }};
-  @bottom-right { content: counter(page) " / " counter(pages); font-family: {{ body_stack }}; font-size: 7.5pt; color: {{ c.ink_soft }}; }
-}
-@page cover { margin: 0; background: {{ c.head if design.scheme == "deep" else c.paper }}; @bottom-right { content: none; } }
-{% include "document.css" %}
-</style>
+{% include "styles.html.j2" %}
 </head>
 <body class="layout-{{ design.layout }} scheme-{{ design.scheme }} table-{{ design.table }} total-{{ design.total }} rules-{{ design.rules }} ornament-{{ design.ornament }}{% if design.heading_case == 'capitals' %} caps{% endif %}"
       style="font-family: {{ body_stack }}; font-weight: {{ body_weight }}; font-size: {{ base_pt }}pt;">
-<style>
-  h1, h2, h3, .display { font-family: {{ heading_stack }}; font-weight: {{ heading_weight }}; }
-  strong, b, th { font-weight: {{ bold_weight }}; }
-  .script { font-family: {{ script_stack or heading_stack }}; font-weight: 400; }
-</style>
+{% include "type.html.j2" %}
 
 {% if design.layout == "cover" %}{{ p.cover() }}{% endif %}
 

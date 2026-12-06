@@ -490,3 +490,19 @@ product's look, and kept Oxblood Editorial Luxury.
   panel, three when it is wider. The maker header's actions wrap on phones.
 - **Portfolio-style web quote** (a themed page instead of a PDF) is a later, paid feature behind an
   entitlement flag; PDF quotes with these templates are for every studio.
+
+## 2026-12-06 — Payment plans, the family tracking page and the web quote (owner request)
+
+- **The booking link becomes the family's tracking page** once the booking is confirmed: a header with the
+  couple, a status badge and a countdown, then Next up, Payments, Schedule, Documents, deliverables and the
+  gallery, as stacked cards on the phone-first `max-w-lg` column the public quote page already used.
+- **"I've paid" is a report, not a payment.** The family's form records what they say they paid (amount,
+  date, method, UTR or a screenshot shrunk in the browser); nothing counts until the studio approves it on
+  the booking's Money tab, which creates the payment and receipt. The badges say "Waiting for the studio",
+  "Confirmed" or "Not matched", so status never rests on colour alone.
+- **Payment plan statuses reuse the badge set:** Paid (success), Part paid (warning), Due (neutral),
+  Overdue (danger).
+- **The web quote uses the quotation's own look.** Like client-gallery themes, its colours and fonts are
+  studio-chosen content: they arrive from the API as CSS variables and bundled fonts, never as app tokens.
+  The Accept and Ask for changes cards below it stay in the app's design. It widens the column to
+  `max-w-2xl` and keeps a "Read the PDF" link.

@@ -7481,6 +7481,17 @@
             "title": "Accent",
             "type": "string"
           },
+          "design": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentDesign"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A document template's look; none keeps the classic invoice"
+          },
           "footer_text": {
             "anyOf": [
               {
@@ -11307,6 +11318,253 @@
         "title": "PaymentOut",
         "type": "object"
       },
+      "PaymentPlanIn": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlanItemIn"
+            },
+            "maxItems": 12,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PaymentPlanIn",
+        "type": "object"
+      },
+      "PaymentPlanOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlanItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "planned_paise": {
+            "title": "Planned Paise",
+            "type": "integer"
+          },
+          "received_paise": {
+            "title": "Received Paise",
+            "type": "integer"
+          },
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentReportOut"
+            },
+            "title": "Reports",
+            "type": "array"
+          },
+          "total_paise": {
+            "description": "The booking total; the plan should add up to it",
+            "title": "Total Paise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "planned_paise",
+          "total_paise",
+          "received_paise",
+          "reports"
+        ],
+        "title": "PaymentPlanOut",
+        "type": "object"
+      },
+      "PaymentReportIn": {
+        "description": "The family's \"I've paid\". A reference or a screenshot is needed unless it was cash.",
+        "properties": {
+          "amount_paise": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000000000.0,
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "method": {
+            "enum": [
+              "upi",
+              "bank_transfer",
+              "card",
+              "cheque",
+              "cash",
+              "other"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          },
+          "paid_on": {
+            "format": "date",
+            "title": "Paid On",
+            "type": "string"
+          },
+          "plan_item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Item Id"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "screenshot": {
+            "anyOf": [
+              {
+                "maxLength": 1400000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot"
+          },
+          "submission_key": {
+            "format": "uuid",
+            "title": "Submission Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "submission_key",
+          "name",
+          "amount_paise",
+          "paid_on",
+          "method"
+        ],
+        "title": "PaymentReportIn",
+        "type": "object"
+      },
+      "PaymentReportOut": {
+        "properties": {
+          "amount_paise": {
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "has_image": {
+            "title": "Has Image",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "paid_on": {
+            "format": "date",
+            "title": "Paid On",
+            "type": "string"
+          },
+          "payment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Id"
+          },
+          "plan_item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Item Id"
+          },
+          "plan_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Label"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "declined"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "plan_item_id",
+          "plan_label",
+          "name",
+          "amount_paise",
+          "paid_on",
+          "method",
+          "reference",
+          "status",
+          "has_image",
+          "payment_id",
+          "created_at"
+        ],
+        "title": "PaymentReportOut",
+        "type": "object"
+      },
       "PaymentRow": {
         "properties": {
           "amount_paise": {
@@ -11681,6 +11939,387 @@
         "title": "PhotoPicks",
         "type": "object"
       },
+      "PhotoShareDetail": {
+        "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "drive_folder_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The share's folder of originals in Google Drive",
+            "title": "Drive Folder Url"
+          },
+          "expired": {
+            "title": "Expired",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "folder_id": {
+            "description": "Upload the share's photos to this folder",
+            "format": "uuid",
+            "title": "Folder Id",
+            "type": "string"
+          },
+          "has_pin": {
+            "title": "Has Pin",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "order_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Title"
+          },
+          "photo_count": {
+            "description": "Uploaded photos, ready or still being prepared",
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/SharePhotoOut"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "ready_count": {
+            "title": "Ready Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "message",
+          "order_id",
+          "order_title",
+          "folder_id",
+          "link",
+          "has_pin",
+          "expires_at",
+          "expired",
+          "photo_count",
+          "ready_count",
+          "drive_folder_url",
+          "cover_url",
+          "created_at",
+          "photos"
+        ],
+        "title": "PhotoShareDetail",
+        "type": "object"
+      },
+      "PhotoShareIn": {
+        "properties": {
+          "expires_on": {
+            "description": "Last day the link works, in the studio's time zone",
+            "format": "date",
+            "title": "Expires On",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The booking it's made from; none: standalone",
+            "title": "Order Id"
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4,8}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "4 to 8 digits; none: anyone with the link",
+            "title": "Pin"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "expires_on"
+        ],
+        "title": "PhotoShareIn",
+        "type": "object"
+      },
+      "PhotoShareOut": {
+        "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "drive_folder_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The share's folder of originals in Google Drive",
+            "title": "Drive Folder Url"
+          },
+          "expired": {
+            "title": "Expired",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "folder_id": {
+            "description": "Upload the share's photos to this folder",
+            "format": "uuid",
+            "title": "Folder Id",
+            "type": "string"
+          },
+          "has_pin": {
+            "title": "Has Pin",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "order_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Title"
+          },
+          "photo_count": {
+            "description": "Uploaded photos, ready or still being prepared",
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "ready_count": {
+            "title": "Ready Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "message",
+          "order_id",
+          "order_title",
+          "folder_id",
+          "link",
+          "has_pin",
+          "expires_at",
+          "expired",
+          "photo_count",
+          "ready_count",
+          "drive_folder_url",
+          "cover_url",
+          "created_at"
+        ],
+        "title": "PhotoShareOut",
+        "type": "object"
+      },
+      "PhotoShareUpdate": {
+        "properties": {
+          "expires_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires On"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4,8}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set a new PIN",
+            "title": "Pin"
+          },
+          "remove_pin": {
+            "default": false,
+            "title": "Remove Pin",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "PhotoShareUpdate",
+        "type": "object"
+      },
       "PhotoStatus": {
         "enum": [
           "uploading",
@@ -11970,6 +12609,95 @@
           "name"
         ],
         "title": "PlanIn",
+        "type": "object"
+      },
+      "PlanItemIn": {
+        "properties": {
+          "amount_paise": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000000000.0,
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Empty: no fixed date",
+            "title": "Due On"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "amount_paise"
+        ],
+        "title": "PlanItemIn",
+        "type": "object"
+      },
+      "PlanItemOut": {
+        "properties": {
+          "amount_paise": {
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "paid_paise": {
+            "description": "Received money filled into the items in due order",
+            "title": "Paid Paise",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "paid",
+              "part_paid",
+              "due",
+              "overdue"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "due_on",
+          "amount_paise",
+          "paid_paise",
+          "status"
+        ],
+        "title": "PlanItemOut",
         "type": "object"
       },
       "PlanOut": {
@@ -15843,127 +16571,6 @@
         "title": "ShareAcceptIn",
         "type": "object"
       },
-      "ShareDetail": {
-        "properties": {
-          "cover_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "expired": {
-            "title": "Expired",
-            "type": "boolean"
-          },
-          "expires_at": {
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "folder_id": {
-            "description": "Upload the share's photos to this folder",
-            "format": "uuid",
-            "title": "Folder Id",
-            "type": "string"
-          },
-          "has_pin": {
-            "title": "Has Pin",
-            "type": "boolean"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "link": {
-            "title": "Link",
-            "type": "string"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "order_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Order Id"
-          },
-          "order_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Order Title"
-          },
-          "photo_count": {
-            "description": "Uploaded photos, ready or still being prepared",
-            "title": "Photo Count",
-            "type": "integer"
-          },
-          "photos": {
-            "items": {
-              "$ref": "#/components/schemas/SharePhotoOut"
-            },
-            "title": "Photos",
-            "type": "array"
-          },
-          "ready_count": {
-            "title": "Ready Count",
-            "type": "integer"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "message",
-          "order_id",
-          "order_title",
-          "folder_id",
-          "link",
-          "has_pin",
-          "expires_at",
-          "expired",
-          "photo_count",
-          "ready_count",
-          "cover_url",
-          "created_at",
-          "photos"
-        ],
-        "title": "ShareDetail",
-        "type": "object"
-      },
       "ShareDocument": {
         "enum": [
           "quotation",
@@ -15973,6 +16580,58 @@
         ],
         "title": "ShareDocument",
         "type": "string"
+      },
+      "ShareFileIn": {
+        "properties": {
+          "content_type": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "image/heic",
+              "image/heif"
+            ],
+            "title": "Content Type",
+            "type": "string"
+          },
+          "filename": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          },
+          "size_bytes": {
+            "description": "The original's size; Drive must report the same",
+            "exclusiveMinimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "filename",
+          "size_bytes",
+          "content_type"
+        ],
+        "title": "ShareFileIn",
+        "type": "object"
+      },
+      "ShareIn": {
+        "properties": {
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "document_type": {
+            "$ref": "#/components/schemas/ShareDocument"
+          }
+        },
+        "required": [
+          "document_type",
+          "document_id"
+        ],
+        "title": "ShareIn",
+        "type": "object"
       },
       "ShareInfo": {
         "description": "What a share link opens, for the public page around the document.",
@@ -16072,6 +16731,16 @@
             "title": "Title",
             "type": "string"
           },
+          "tracking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeddingTracking"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "upi_link": {
             "anyOf": [
               {
@@ -16094,6 +16763,16 @@
             ],
             "title": "Version"
           },
+          "web_quote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebQuote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "white_label": {
             "default": false,
             "description": "The studio hides Studio Slate on client pages",
@@ -16108,6 +16787,70 @@
           "pdf_url"
         ],
         "title": "ShareInfo",
+        "type": "object"
+      },
+      "ShareOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "document_type": {
+            "$ref": "#/components/schemas/ShareDocument"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_opened_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Opened At"
+          },
+          "open_count": {
+            "title": "Open Count",
+            "type": "integer"
+          },
+          "pdf_url": {
+            "title": "Pdf Url",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "document_type",
+          "document_id",
+          "url",
+          "pdf_url",
+          "created_at",
+          "expires_at",
+          "open_count",
+          "last_opened_at"
+        ],
+        "title": "ShareOut",
         "type": "object"
       },
       "SharePhotoOut": {
@@ -16150,65 +16893,119 @@
         "title": "SharePhotoOut",
         "type": "object"
       },
-      "ShareUpdate": {
+      "ShareUploadDone": {
         "properties": {
-          "expires_on": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expires On"
+          "drive_file_id": {
+            "pattern": "^[A-Za-z0-9_\\-]{10,128}$",
+            "title": "Drive File Id",
+            "type": "string"
           },
-          "message": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
+          "height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2048.0,
+            "title": "Height",
+            "type": "integer"
           },
-          "pin": {
-            "anyOf": [
-              {
-                "pattern": "^\\d{4,8}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Set a new PIN",
-            "title": "Pin"
-          },
-          "remove_pin": {
-            "default": false,
-            "title": "Remove Pin",
-            "type": "boolean"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
+          "width": {
+            "description": "The display copy's size",
+            "exclusiveMinimum": 0.0,
+            "maximum": 2048.0,
+            "title": "Width",
+            "type": "integer"
           }
         },
-        "title": "ShareUpdate",
+        "required": [
+          "drive_file_id",
+          "width",
+          "height"
+        ],
+        "title": "ShareUploadDone",
+        "type": "object"
+      },
+      "ShareUploadTicket": {
+        "properties": {
+          "display": {
+            "$ref": "#/components/schemas/SignedPut",
+            "description": "PUT the 2048 px WebP display copy here"
+          },
+          "drive_upload_url": {
+            "description": "PUT the original here (Google Drive resumable session); it never reaches our storage",
+            "title": "Drive Upload Url",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "photo_id": {
+            "format": "uuid",
+            "title": "Photo Id",
+            "type": "string"
+          },
+          "thumb": {
+            "$ref": "#/components/schemas/SignedPut",
+            "description": "PUT the 400 px WebP thumbnail here"
+          }
+        },
+        "required": [
+          "photo_id",
+          "filename",
+          "drive_upload_url",
+          "thumb",
+          "display"
+        ],
+        "title": "ShareUploadTicket",
+        "type": "object"
+      },
+      "ShareUploadsIn": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ShareFileIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "ShareUploadsIn",
+        "type": "object"
+      },
+      "ShareUploadsOut": {
+        "properties": {
+          "already_there": {
+            "description": "Files this share already has (same name and size)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Already There",
+            "type": "array"
+          },
+          "rejected": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rejected",
+            "type": "array"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/ShareUploadTicket"
+            },
+            "title": "Tickets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tickets",
+          "already_there",
+          "rejected"
+        ],
+        "title": "ShareUploadsOut",
         "type": "object"
       },
       "SignInMethods": {
@@ -16266,6 +17063,27 @@
           "size_bytes"
         ],
         "title": "SignatureUploadIn",
+        "type": "object"
+      },
+      "SignedPut": {
+        "properties": {
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "headers"
+        ],
+        "title": "SignedPut",
         "type": "object"
       },
       "SignupConfirmOut": {
@@ -18309,6 +19127,225 @@
         "title": "TimeSlot",
         "type": "object"
       },
+      "TrackDeliverable": {
+        "properties": {
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "status_label",
+          "due_on",
+          "note",
+          "link"
+        ],
+        "title": "TrackDeliverable",
+        "type": "object"
+      },
+      "TrackDocument": {
+        "properties": {
+          "amount_paise": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Paise"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "kind": {
+            "enum": [
+              "quotation",
+              "invoice",
+              "receipt",
+              "booking"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "url"
+        ],
+        "title": "TrackDocument",
+        "type": "object"
+      },
+      "TrackFunction": {
+        "properties": {
+          "event_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Date"
+          },
+          "map_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map Url"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tentative": {
+            "title": "Tentative",
+            "type": "boolean"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue"
+          }
+        },
+        "required": [
+          "name",
+          "event_date",
+          "tentative",
+          "time",
+          "venue",
+          "map_url"
+        ],
+        "title": "TrackFunction",
+        "type": "object"
+      },
+      "TrackReport": {
+        "properties": {
+          "amount_paise": {
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "paid_on": {
+            "format": "date",
+            "title": "Paid On",
+            "type": "string"
+          },
+          "plan_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Label"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "declined"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_label",
+          "amount_paise",
+          "paid_on",
+          "status"
+        ],
+        "title": "TrackReport",
+        "type": "object"
+      },
       "Transcript": {
         "properties": {
           "text": {
@@ -18734,6 +19771,543 @@
         "title": "WatermarkStyle",
         "type": "object"
       },
+      "WebFont": {
+        "properties": {
+          "family": {
+            "title": "Family",
+            "type": "string"
+          },
+          "style": {
+            "title": "Style",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "weight",
+          "style",
+          "url"
+        ],
+        "title": "WebFont",
+        "type": "object"
+      },
+      "WebMoney": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "negative": {
+            "default": false,
+            "title": "Negative",
+            "type": "boolean"
+          },
+          "total": {
+            "default": false,
+            "title": "Total",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "amount"
+        ],
+        "title": "WebMoney",
+        "type": "object"
+      },
+      "WebProgram": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "services": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Services",
+            "type": "array"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "When"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "WebProgram",
+        "type": "object"
+      },
+      "WebQuote": {
+        "description": "The sent quotation as a themed web page: the same design and words as its PDF.",
+        "properties": {
+          "body_family": {
+            "title": "Body Family",
+            "type": "string"
+          },
+          "capitals": {
+            "default": false,
+            "title": "Capitals",
+            "type": "boolean"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "colours": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Colours",
+            "type": "object"
+          },
+          "couple": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Couple"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "dates": {
+            "default": "",
+            "title": "Dates",
+            "type": "string"
+          },
+          "flow": {
+            "items": {
+              "$ref": "#/components/schemas/WebSection"
+            },
+            "title": "Flow",
+            "type": "array"
+          },
+          "fonts": {
+            "items": {
+              "$ref": "#/components/schemas/WebFont"
+            },
+            "title": "Fonts",
+            "type": "array"
+          },
+          "greeting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Greeting"
+          },
+          "heading_family": {
+            "title": "Heading Family",
+            "type": "string"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro"
+          },
+          "layout": {
+            "enum": [
+              "desk",
+              "crest",
+              "cover",
+              "band",
+              "margin",
+              "letter",
+              "summary",
+              "compact"
+            ],
+            "title": "Layout",
+            "type": "string"
+          },
+          "money": {
+            "items": {
+              "$ref": "#/components/schemas/WebMoney"
+            },
+            "title": "Money",
+            "type": "array"
+          },
+          "money_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Money Notes",
+            "type": "array"
+          },
+          "programs": {
+            "items": {
+              "$ref": "#/components/schemas/WebProgram"
+            },
+            "title": "Programs",
+            "type": "array"
+          },
+          "scheme": {
+            "enum": [
+              "light",
+              "tinted",
+              "deep",
+              "ivory",
+              "contrast"
+            ],
+            "title": "Scheme",
+            "type": "string"
+          },
+          "script_family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Family"
+          },
+          "studio_name": {
+            "title": "Studio Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "layout",
+          "scheme",
+          "colours",
+          "fonts",
+          "heading_family",
+          "body_family",
+          "studio_name",
+          "title",
+          "client_name",
+          "total"
+        ],
+        "title": "WebQuote",
+        "type": "object"
+      },
+      "WebSection": {
+        "properties": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "suffix": {
+            "default": "",
+            "title": "Suffix",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "WebSection",
+        "type": "object"
+      },
+      "WeddingTracking": {
+        "description": "What the family sees on its booking link: schedule, money, documents and delivery.",
+        "properties": {
+          "balance_paise": {
+            "title": "Balance Paise",
+            "type": "integer"
+          },
+          "bank_details": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Details"
+          },
+          "country": {
+            "title": "Country",
+            "type": "string"
+          },
+          "couple": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Couple"
+          },
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/TrackDeliverable"
+            },
+            "title": "Deliverables",
+            "type": "array"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/TrackDocument"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "first_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Date"
+          },
+          "functions": {
+            "items": {
+              "$ref": "#/components/schemas/TrackFunction"
+            },
+            "title": "Functions",
+            "type": "array"
+          },
+          "gallery_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gallery Url"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "plan": {
+            "items": {
+              "$ref": "#/components/schemas/PlanItemOut"
+            },
+            "title": "Plan",
+            "type": "array"
+          },
+          "received_paise": {
+            "title": "Received Paise",
+            "type": "integer"
+          },
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/TrackReport"
+            },
+            "title": "Reports",
+            "type": "array"
+          },
+          "review_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Url"
+          },
+          "status": {
+            "enum": [
+              "quoted",
+              "confirmed",
+              "completed",
+              "cancelled",
+              "declined"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "studio_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio Email"
+          },
+          "studio_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio Phone"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total_paise": {
+            "title": "Total Paise",
+            "type": "integer"
+          },
+          "upi_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upi Id"
+          },
+          "upi_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UPI link for the next amount due (India)",
+            "title": "Upi Link"
+          }
+        },
+        "required": [
+          "title",
+          "couple",
+          "number",
+          "status",
+          "country",
+          "first_date",
+          "functions",
+          "studio_phone",
+          "studio_email",
+          "total_paise",
+          "received_paise",
+          "balance_paise",
+          "plan",
+          "reports",
+          "upi_id",
+          "bank_details",
+          "documents",
+          "deliverables",
+          "gallery_url",
+          "review_url"
+        ],
+        "title": "WeddingTracking",
+        "type": "object"
+      },
       "WhatsAppSenderIn": {
         "properties": {
           "access_token": {
@@ -18855,88 +20429,6 @@
           "photo_count"
         ],
         "title": "ZipOut",
-        "type": "object"
-      },
-      "app__features__billing__schemas__ShareIn": {
-        "properties": {
-          "document_id": {
-            "format": "uuid",
-            "title": "Document Id",
-            "type": "string"
-          },
-          "document_type": {
-            "$ref": "#/components/schemas/ShareDocument"
-          }
-        },
-        "required": [
-          "document_type",
-          "document_id"
-        ],
-        "title": "ShareIn",
-        "type": "object"
-      },
-      "app__features__billing__schemas__ShareOut": {
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "document_id": {
-            "format": "uuid",
-            "title": "Document Id",
-            "type": "string"
-          },
-          "document_type": {
-            "$ref": "#/components/schemas/ShareDocument"
-          },
-          "expires_at": {
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "last_opened_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Opened At"
-          },
-          "open_count": {
-            "title": "Open Count",
-            "type": "integer"
-          },
-          "pdf_url": {
-            "title": "Pdf Url",
-            "type": "string"
-          },
-          "url": {
-            "title": "Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "document_type",
-          "document_id",
-          "url",
-          "pdf_url",
-          "created_at",
-          "expires_at",
-          "open_count",
-          "last_opened_at"
-        ],
-        "title": "ShareOut",
         "type": "object"
       },
       "app__features__billing__schemas__UploadTicket": {
@@ -19095,179 +20587,6 @@
           "parts"
         ],
         "title": "UploadTicket",
-        "type": "object"
-      },
-      "app__features__shares__schemas__ShareIn": {
-        "properties": {
-          "expires_on": {
-            "description": "Last day the link works, in the studio's time zone",
-            "format": "date",
-            "title": "Expires On",
-            "type": "string"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "order_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The booking it's made from; none: standalone",
-            "title": "Order Id"
-          },
-          "pin": {
-            "anyOf": [
-              {
-                "pattern": "^\\d{4,8}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "4 to 8 digits; none: anyone with the link",
-            "title": "Pin"
-          },
-          "title": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "expires_on"
-        ],
-        "title": "ShareIn",
-        "type": "object"
-      },
-      "app__features__shares__schemas__ShareOut": {
-        "properties": {
-          "cover_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "expired": {
-            "title": "Expired",
-            "type": "boolean"
-          },
-          "expires_at": {
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "folder_id": {
-            "description": "Upload the share's photos to this folder",
-            "format": "uuid",
-            "title": "Folder Id",
-            "type": "string"
-          },
-          "has_pin": {
-            "title": "Has Pin",
-            "type": "boolean"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "link": {
-            "title": "Link",
-            "type": "string"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "order_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Order Id"
-          },
-          "order_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Order Title"
-          },
-          "photo_count": {
-            "description": "Uploaded photos, ready or still being prepared",
-            "title": "Photo Count",
-            "type": "integer"
-          },
-          "ready_count": {
-            "title": "Ready Count",
-            "type": "integer"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "message",
-          "order_id",
-          "order_title",
-          "folder_id",
-          "link",
-          "has_pin",
-          "expires_at",
-          "expired",
-          "photo_count",
-          "ready_count",
-          "cover_url",
-          "created_at"
-        ],
-        "title": "ShareOut",
         "type": "object"
       },
       "app__features__subscriptions__schemas__VerifyIn": {
@@ -23873,6 +25192,102 @@
         ]
       }
     },
+    "/api/v1/billing/booking-payment-reports/{report_id}/screenshot": {
+      "get": {
+        "operationId": "billing_booking_report_screenshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Booking Report Screenshot",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/v1/billing/clients/{client_id}/ledger": {
       "get": {
         "operationId": "billing_client_ledger",
@@ -26730,6 +28145,345 @@
           }
         },
         "summary": "Unlock",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/orders/{order_id}/payment-plan": {
+      "get": {
+        "operationId": "billing_payment_plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentPlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Payment Plan",
+        "tags": [
+          "billing"
+        ]
+      },
+      "put": {
+        "description": "Replaces the booking's instalments (up to 12).",
+        "operationId": "billing_save_payment_plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentPlanIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentPlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Save Payment Plan",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/orders/{order_id}/payment-reports/{report_id}": {
+      "post": {
+        "description": "Approve (records the payment and its receipt) or decline the family's report.",
+        "operationId": "billing_review_booking_payment_report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentPlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Review Booking Payment Report",
         "tags": [
           "billing"
         ]
@@ -30225,7 +31979,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/app__features__billing__schemas__ShareOut"
+                    "$ref": "#/components/schemas/ShareOut"
                   },
                   "title": "Response Billing List Shares",
                   "type": "array"
@@ -30316,7 +32070,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__features__billing__schemas__ShareIn"
+                "$ref": "#/components/schemas/ShareIn"
               }
             }
           },
@@ -30327,7 +32081,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__features__billing__schemas__ShareOut"
+                  "$ref": "#/components/schemas/ShareOut"
                 }
               }
             },
@@ -36329,6 +38083,102 @@
         "summary": "Update Deliverable",
         "tags": [
           "bookings"
+        ]
+      }
+    },
+    "/api/v1/document-fonts/{name}": {
+      "get": {
+        "description": "A bundled OFL font the web quote uses (the same files the PDFs embed).",
+        "operationId": "share_document_font",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Document Font",
+        "tags": [
+          "share"
         ]
       }
     },
@@ -50438,6 +52288,340 @@
         ]
       }
     },
+    "/api/v1/share/{token}/cover": {
+      "get": {
+        "description": "The cover photo of the web quote on a quotation link (paid plans).",
+        "operationId": "share_share_cover",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {},
+              "image/png": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Share Cover",
+        "tags": [
+          "share"
+        ]
+      }
+    },
+    "/api/v1/share/{token}/files/{kind}": {
+      "get": {
+        "description": "The quotation or booking summary of the booking a family's link follows.",
+        "operationId": "share_tracked_booking_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "quotation",
+                "booking"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Tracked Booking File",
+        "tags": [
+          "share"
+        ]
+      }
+    },
+    "/api/v1/share/{token}/files/{kind}/{doc_id}": {
+      "get": {
+        "description": "An issued invoice or a receipt of the booking a family's link follows.",
+        "operationId": "share_tracked_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "invoice",
+                "receipt"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "doc_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Doc Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Tracked File",
+        "tags": [
+          "share"
+        ]
+      }
+    },
     "/api/v1/share/{token}/info": {
       "get": {
         "description": "What a share link shows (the page around a quotation, with its Accept button).",
@@ -50536,6 +52720,119 @@
           }
         },
         "summary": "Share Info",
+        "tags": [
+          "share"
+        ]
+      }
+    },
+    "/api/v1/share/{token}/paid": {
+      "post": {
+        "description": "The family's \"I've paid\" on its booking link. The studio approves it before it counts.",
+        "operationId": "share_report_booking_payment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Report Booking Payment",
         "tags": [
           "share"
         ]
@@ -50675,7 +52972,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/app__features__shares__schemas__ShareOut"
+                    "$ref": "#/components/schemas/PhotoShareOut"
                   },
                   "title": "Response Shares List Shares",
                   "type": "array"
@@ -50767,7 +53064,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__features__shares__schemas__ShareIn"
+                "$ref": "#/components/schemas/PhotoShareIn"
               }
             }
           },
@@ -50778,7 +53075,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__features__shares__schemas__ShareOut"
+                  "$ref": "#/components/schemas/PhotoShareOut"
                 }
               }
             },
@@ -50976,7 +53273,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ShareDetail"
+                  "$ref": "#/components/schemas/PhotoShareDetail"
                 }
               }
             },
@@ -51076,7 +53373,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ShareUpdate"
+                "$ref": "#/components/schemas/PhotoShareUpdate"
               }
             }
           },
@@ -51087,7 +53384,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__features__shares__schemas__ShareOut"
+                  "$ref": "#/components/schemas/PhotoShareOut"
                 }
               }
             },
@@ -51271,6 +53568,244 @@
           }
         },
         "summary": "Remove Photo",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/v1/shares/{share_id}/photos/{photo_id}/complete": {
+      "post": {
+        "description": "Confirms with Google that the original arrived, checks the web copies, then shows the photo.",
+        "operationId": "shares_complete_upload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Share Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareUploadDone"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharePhotoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Complete Upload",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/v1/shares/{share_id}/uploads": {
+      "post": {
+        "description": "Upload slots: each original goes from the browser straight to the studio's Google Drive\n(`Shares/<title>`); the browser also PUTs the two WebP web copies it made to the signed URLs.",
+        "operationId": "shares_start_uploads",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Share Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareUploadsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareUploadsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Start Uploads",
         "tags": [
           "shares"
         ]

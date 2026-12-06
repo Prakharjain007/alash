@@ -1,8 +1,9 @@
 # ADR 0016 — Billing documents rendered from HTML templates (WeasyPrint), replacing ReportLab
 
 **Status:** Accepted (2026-12-06). The owner chose WeasyPrint over headless Chromium. CLAUDE.md's stack
-table has a "Documents" row for it. Quotations use it now; invoices, receipts and the order sheet still use
-ReportLab until they move to the same templates.
+table has a "Documents" row for it. Quotations use it now. Since 2026-12-06 an invoice can use any template
+too (`render/invoice.py`); the classic ReportLab invoice stays the default until the studio picks one.
+Receipts and the order sheet still use ReportLab.
 
 ## Context
 Quotations, invoices, receipts and the order sheet are drawn with ReportLab in

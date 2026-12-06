@@ -962,6 +962,7 @@ def _invoice_look(studio: Studio, layout: schemas.InvoiceLayout | None = None) -
         order=list(lay.order),
         hidden=list(lay.hidden),
         footer_text=lay.footer_text,
+        design=lay.design,
     )
 
 
@@ -1318,7 +1319,20 @@ async def _quotation_document(
         return Document(
             filename=f"quotation.{ext}", redirect_url=get_storage().presign_download(v.file_key, 300)
         )
-    q = await db.get_one(Quotation, quotation_id)
+    data = await _quote_data(db, studio_id, v, draft)
+    return Document(
+        filename=f"quotation-v{v.version}.pdf", content=await asyncio.to_thread(pdf.quotation_pdf, data)
+    )
+
+
+async def _quote_data(
+    db: AsyncSession,
+    studio_id: uuid.UUID,
+    v: QuotationVersion,
+    draft: schemas.QuoteContent | None = None,
+) -> pdf.QuoteData:
+    """Everything a made-in-app quotation version prints (the PDF and the web quote read the same)."""
+    q = await db.get_one(Quotation, v.quotation_id)
     content = draft if draft is not None else _content_of(v)
     assert content is not None
     booking = await _booking(db, studio_id, q.order_id)
@@ -1397,9 +1411,7 @@ async def _quotation_document(
             {d for p in content.programs for d in (p.event_date, p.end_date) if d is not None}
         ),
     )
-    return Document(
-        filename=f"quotation-v{v.version}.pdf", content=await asyncio.to_thread(pdf.quotation_pdf, data)
-    )
+    return data
 
 
 def _with_frozen_colours(content: schemas.QuoteContent) -> schemas.QuoteContent:
@@ -1518,8 +1530,9 @@ async def render(
 
 
 def _share_url(token: str, kind: str | None = None) -> str:
-    """Quotations open a page with an Accept button around the PDF; other documents open the PDF."""
-    if kind in (ShareDocument.QUOTATION, ShareDocument.INVOICE):
+    """Quotations, invoices and bookings open a page around the PDF (a booking's page is the family's
+    wedding tracker); receipts open the PDF."""
+    if kind in (ShareDocument.QUOTATION, ShareDocument.INVOICE, ShareDocument.ORDER):
         return f"{get_settings().frontend_url}/q/{token}"
     return _pdf_url(token)
 
@@ -1778,7 +1791,92 @@ async def share_info(db: AsyncSession, token: str) -> schemas.ShareInfo:
             info.version = sent.version
             info.pdf_url = f"{_pdf_url(token)}?version={sent.version}"
             info.can_accept = q.client_accepted_version != sent.version
+            from app.features.billing import web_quote
+
+            if await web_quote.allowed(db, studio.id):
+                info.web_quote = await web_quote.build(db, studio.id, sent, token)
+    if kind in (ShareDocument.ORDER, ShareDocument.QUOTATION):
+        from app.features.billing import plan
+
+        order = await plan.linked_order(db, link)
+        if order is not None:
+            info.tracking = await plan.tracking(db, link, order)
+            if kind == ShareDocument.ORDER:
+                info.title = order.title
+                info.number = order.number
     return info
+
+
+async def share_cover(db: AsyncSession, token: str) -> bytes:
+    """Public: the cover photo of the web quote a quotation link shows."""
+    from app.features.billing import web_quote
+
+    link = await _live_link(db, token)
+    if ShareDocument(link.document_type) != ShareDocument.QUOTATION:
+        raise NotFoundError("Not found.")
+    sent = _latest_sent(await _shared_quotation(db, link))
+    image = (
+        await web_quote.cover(db, link.studio_id, sent)
+        if sent is not None and await web_quote.allowed(db, link.studio_id)
+        else None
+    )
+    if image is None:
+        raise NotFoundError("Not found.")
+    return image
+
+
+async def tracked_file(
+    db: AsyncSession, token: str, kind: str, doc_id: uuid.UUID | None, viewer_id: uuid.UUID | None
+) -> Document:
+    """Public: a document of the booking a tracking link follows (its quotation, booking summary,
+    issued invoices and receipts). Anything that isn't that booking's is not found."""
+    from app.features.billing import plan
+    from app.features.studios.models import Studio
+
+    link = await _live_link(db, token)
+    order = await plan.linked_order(db, link)
+    if order is None:
+        raise NotFoundError("Document not found.")
+    if not await _is_member(db, viewer_id, link.studio_id):
+        link.last_opened_at = _now()
+        await db.commit()
+    studio_id = link.studio_id
+    if kind == "booking":
+        studio = await db.get_one(Studio, studio_id)
+        return await _order_document(db, _PublicCtx(studio), order.id)  # type: ignore[arg-type]
+    if kind == "quotation":
+        q = await db.scalar(
+            select(Quotation)
+            .where(Quotation.order_id == order.id, Quotation.studio_id == studio_id)
+            .options(selectinload(Quotation.versions))
+        )
+        version = plan._quote_version(q) if q is not None else None
+        if q is None or version is None:
+            raise NotFoundError("Document not found.")
+        return await _quotation_document(db, studio_id, q.id, version)
+    if kind == "invoice" and doc_id is not None:
+        found = await db.scalar(
+            select(Invoice.id).where(
+                Invoice.id == doc_id,
+                Invoice.studio_id == studio_id,
+                Invoice.order_id == order.id,
+                Invoice.status == InvoiceStatus.ISSUED,
+            )
+        )
+        if found is not None:
+            return await _invoice_document(db, studio_id, doc_id)
+    if kind == "receipt" and doc_id is not None:
+        found = await db.scalar(
+            select(Payment.id).where(
+                Payment.id == doc_id,
+                Payment.studio_id == studio_id,
+                Payment.order_id == order.id,
+                Payment.voided_at.is_(None),
+            )
+        )
+        if found is not None:
+            return await _receipt_document(db, studio_id, doc_id)
+    raise NotFoundError("Document not found.")
 
 
 async def accept_share(db: AsyncSession, token: str, name: str) -> schemas.ShareInfo:

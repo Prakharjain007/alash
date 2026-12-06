@@ -257,7 +257,8 @@ export function DesignControls({
   design: Design;
   onChange: (d: Design) => void;
   studioBrand: string | null;
-  uploadImage: (file: File) => Promise<string>;
+  /** Quotations only: without it the cover photo and greeting controls are left out (invoices). */
+  uploadImage?: (file: File) => Promise<string>;
 }) {
   const templates = useDocumentTemplates();
   const [busy, setBusy] = useState(false);
@@ -454,82 +455,84 @@ export function DesignControls({
         </div>
       </Section>
 
-      <Section
-        title="Cover photo and greeting"
-        hint={
-          usesCover
-            ? "The cover photo prints on this layout's first page."
-            : "The cover photo prints on the Cover page and Crest layouts."
-        }
-      >
-        <div className="space-y-2">
-          {cover ? (
-            // eslint-disable-next-line @next/next/no-img-element -- a local preview of the chosen file
-            <img src={cover} alt="" className="border-line max-h-32 rounded-md border object-contain" />
-          ) : design.cover_image_key ? (
-            <p className="text-ink-soft text-caption">Cover photo added. It shows in the preview.</p>
-          ) : null}
-          <div className="flex flex-wrap items-start gap-2">
-            <div className="min-w-0 flex-1">
-              <FileDrop
-                accept="image/png,image/jpeg"
-                label={
-                  design.cover_image_key
-                    ? "Replace the cover photo"
-                    : "Drop a cover photo here, or choose one"
-                }
-                hint="PNG or JPG, up to 2 MB. A wide photo works best."
-                busy={busy}
-                onFile={async (file) => {
-                  if (file.type !== "image/png" && file.type !== "image/jpeg") {
-                    toast.error("Use a PNG or JPG image.");
-                    return;
-                  }
-                  if (file.size > 2 * 1024 * 1024) {
-                    toast.error("The photo is over 2 MB. Use a smaller one.");
-                    return;
-                  }
-                  setBusy(true);
-                  try {
-                    const key = await uploadImage(file);
-                    setCover(URL.createObjectURL(file));
-                    set("cover_image_key", key);
-                  } catch (e) {
-                    toast.error(e instanceof ApiError ? e.message : "The photo didn't upload. Try again.");
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              />
-            </div>
-            {design.cover_image_key ? (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setCover(null);
-                  set("cover_image_key", null);
-                }}
-              >
-                Remove photo
-              </Button>
-            ) : null}
-          </div>
-        </div>
-        <Field
-          label="Greeting"
-          htmlFor="dd-greeting"
-          hint={'Opens the Letter layout. Empty prints "Dear" and the client\'s name.'}
+      {uploadImage ? (
+        <Section
+          title="Cover photo and greeting"
+          hint={
+            usesCover
+              ? "The cover photo prints on this layout's first page."
+              : "The cover photo prints on the Cover page and Crest layouts."
+          }
         >
-          <Input
-            id="dd-greeting"
-            maxLength={80}
-            placeholder="e.g. Dear Priya and Arjun,"
-            value={design.greeting ?? ""}
-            onChange={(e) => set("greeting", e.target.value || null)}
-          />
-        </Field>
-      </Section>
+          <div className="space-y-2">
+            {cover ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a local preview of the chosen file
+              <img src={cover} alt="" className="border-line max-h-32 rounded-md border object-contain" />
+            ) : design.cover_image_key ? (
+              <p className="text-ink-soft text-caption">Cover photo added. It shows in the preview.</p>
+            ) : null}
+            <div className="flex flex-wrap items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <FileDrop
+                  accept="image/png,image/jpeg"
+                  label={
+                    design.cover_image_key
+                      ? "Replace the cover photo"
+                      : "Drop a cover photo here, or choose one"
+                  }
+                  hint="PNG or JPG, up to 2 MB. A wide photo works best."
+                  busy={busy}
+                  onFile={async (file) => {
+                    if (file.type !== "image/png" && file.type !== "image/jpeg") {
+                      toast.error("Use a PNG or JPG image.");
+                      return;
+                    }
+                    if (file.size > 2 * 1024 * 1024) {
+                      toast.error("The photo is over 2 MB. Use a smaller one.");
+                      return;
+                    }
+                    setBusy(true);
+                    try {
+                      const key = await uploadImage(file);
+                      setCover(URL.createObjectURL(file));
+                      set("cover_image_key", key);
+                    } catch (e) {
+                      toast.error(e instanceof ApiError ? e.message : "The photo didn't upload. Try again.");
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                />
+              </div>
+              {design.cover_image_key ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setCover(null);
+                    set("cover_image_key", null);
+                  }}
+                >
+                  Remove photo
+                </Button>
+              ) : null}
+            </div>
+          </div>
+          <Field
+            label="Greeting"
+            htmlFor="dd-greeting"
+            hint={'Opens the Letter layout. Empty prints "Dear" and the client\'s name.'}
+          >
+            <Input
+              id="dd-greeting"
+              maxLength={80}
+              placeholder="e.g. Dear Priya and Arjun,"
+              value={design.greeting ?? ""}
+              onChange={(e) => set("greeting", e.target.value || null)}
+            />
+          </Field>
+        </Section>
+      ) : null}
 
       {preset ? (
         <div className="flex flex-wrap items-center justify-between gap-3">

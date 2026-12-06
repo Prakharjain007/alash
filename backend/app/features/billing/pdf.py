@@ -10,7 +10,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date
 from io import BytesIO
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_RIGHT
@@ -234,6 +234,7 @@ class InvoiceLayoutData:
     order: list[str] = field(default_factory=lambda: ["notes", "bank", "upi", "signature"])
     hidden: list[str] = field(default_factory=list)
     footer_text: str | None = None
+    design: Any = None  # a schemas.DocumentDesign: drawn by render/invoice.py instead
 
 
 @dataclass
@@ -735,8 +736,8 @@ def _section_title(text: str) -> Paragraph:
 
 
 def _invoice_payments(d: InvoiceData, ink: _Ink, width: float) -> list[object]:
-    """Payments received: date, receipt, method and reference, amount. Never a schedule of future
-    instalments (rejected scope)."""
+    """Payments received: date, receipt, method and reference, amount (the payment plan lives on
+    the booking's tracking link)."""
     if not d.payments or not d.layout.show_received:
         return []
     rows: list[list[object]] = [["Date", "Receipt", "Method", "Reference", "Amount"]]
@@ -822,6 +823,10 @@ def invoice_pdf(d: InvoiceData) -> bytes:
     dates, status), Billed by / Billed to, the items, the GST breakdown with a strong total, paid so
     far and balance due, the payments received, how to pay (UPI QR, bank) and the studio's notes.
     Colour follows the studio's accent; every status is also written out, so greyscale prints read."""
+    if d.layout.design is not None:
+        from app.features.billing.render import invoice as templated
+
+        return templated.invoice_pdf(d, d.layout.design)
     _COUNTRY.set(d.letterhead.country)
     story, _ = invoice_story(d)
     lay = d.layout
