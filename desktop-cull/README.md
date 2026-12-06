@@ -3,8 +3,8 @@
 Offline culling for wedding and event photographers. Open the day's folder (JPEG, RAW or both) and
 it suggests the best frame of every burst, flags soft focus, closed eyes, mid-speech frames,
 duplicates and exposure problems, lines up every camera's clock, groups people, and exports the
-keepers with XMP sidecars for Lightroom, Capture One or Photo Mechanic. Nothing is uploaded; source
-photos are only ever read.
+keepers with XMP sidecars for Lightroom, Capture One or Photo Mechanic. Culling and editing run
+locally. The desktop app reads source photos and uploads gallery JPEG copies when you choose to send them.
 
 ## Run
 
@@ -71,12 +71,19 @@ unreadable photos**. Use **Project overview → Back up catalog** to save a veri
 to another folder. Keep the event's original photos and its preview cache in your separate
 backup. The desktop workflow does not currently include an automatic catalog restore screen.
 
-For a client delivery, choose **Client gallery JPEGs by function** in Review and export.
-Slate groups the JPEGs by recognized function and puts unclassified frames in **Other photos**.
-In Slate web, open the booking’s **Photos** tab and use **Copy booking link for Slate Cull**.
-Paste it into the export handoff once to save it for that local event. Open the saved Photos link
-and upload the matching folder using each function’s copy-path button. Review access in
-**Gallery** before sharing.
+For client delivery, open **Review and export**. Slate groups delivery JPEGs by recognized function
+and puts unclassified frames in **Other photos**.
+In Slate web, open a booking’s **Photos** tab and use **Copy Slate Cull connection code**. Paste
+the code under **Send to the client gallery** in Slate Cull. Select the booking and click
+**Export and upload privately**. If the connection drops, upload the existing JPEGs to continue from
+saved progress. Open the booking’s **Photos** tab to check processing and show the folders when
+ready. Use **Gallery → Album selection** for the couple’s selector link and **Sharing** for the guest link.
+After the couple submits, **Submitted album picks** in the same Slate Cull dialog copies the matched
+RAW and JPEG sources and reports missing originals. It can also generate 12 × 8 in proofs with one or
+two photos per page. Keep the returned originals for final album edits and lab-specific layout.
+
+Local photo edits include centred crop presets, tonal controls, manual spot healing, and background blur.
+The original-file XMP export includes saved exposure, contrast, highlights, shadows, and saturation for Lightroom.
 
 ## Tests and speed
 

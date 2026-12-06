@@ -457,10 +457,43 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
   const drive = useDriveStatus();
   const [active, setActive] = useState<string | null>(null);
   const [newFolder, setNewFolder] = useState("");
+  const [cullBusy, setCullBusy] = useState(false);
+  const [visibilityBusy, setVisibilityBusy] = useState(false);
   const space = useDriveSpace(active ?? folders.data?.[0]?.id ?? null, drive.data?.connected ?? false);
   if (folders.isPending) return <RowsSkeleton rows={2} />;
   if (folders.isError) return <ErrorState error={folders.error} onRetry={() => folders.refetch()} />;
   const current = active ?? folders.data[0]?.id ?? null;
+  const currentFolder = folders.data.find((f) => f.id === current);
+
+  async function copyCullCode() {
+    setCullBusy(true);
+    try {
+      const connection = await call(api.POST("/api/v1/cull/connection"));
+      await navigator.clipboard.writeText(connection.token);
+      toast.success("Connection code copied. Paste it in Slate Cull.");
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn’t copy the Slate Cull connection code.");
+    } finally {
+      setCullBusy(false);
+    }
+  }
+
+  async function changeVisibility() {
+    if (!currentFolder) return;
+    setVisibilityBusy(true);
+    try {
+      await call(api.PATCH("/api/v1/media/folders/{folder_id}", {
+        params: { path: { folder_id: currentFolder.id } },
+        body: { hidden: !currentFolder.hidden },
+      }));
+      await qc.invalidateQueries({ queryKey: mediaKeys.folders(orderId) });
+      toast.success(currentFolder.hidden ? "Folder visible in the gallery." : "Folder hidden from the gallery.");
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn’t change gallery visibility.");
+    } finally {
+      setVisibilityBusy(false);
+    }
+  }
 
   async function addFolder() {
     if (!newFolder.trim()) return;
@@ -485,14 +518,21 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
   return (
     <div className="space-y-4">
       {can("media.manage") && (
-        <Button variant="outline" size="sm" onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(new URL(`/bookings/${orderId}?tab=photos`, window.location.origin).href);
-            toast.success("Booking Photos link copied for Slate Cull.");
-          } catch {
-            toast.error("Couldn’t copy. Use the booking URL in your browser’s address bar.");
-          }
-        }}>Copy booking link for Slate Cull</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {can("bookings.read_all") ? (
+            <Button variant="outline" size="sm" disabled={cullBusy} onClick={copyCullCode}>
+              Copy Slate Cull connection code
+            </Button>
+          ) : null}
+          <Button variant="outline" size="sm" onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(new URL(`/bookings/${orderId}?tab=photos`, window.location.origin).href);
+              toast.success("Booking Photos link copied for Slate Cull.");
+            } catch {
+              toast.error("Couldn’t copy. Use the booking URL in your browser’s address bar.");
+            }
+          }}>Copy booking link for Slate Cull</Button>
+        </div>
       )}
       {drive.data && !drive.data.connected ? (
         <div
@@ -509,7 +549,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
       ) : null}
       <DriveChooser
         orderId={orderId}
-        folder={folders.data.find((f) => f.id === current) ?? null}
+        folder={currentFolder ?? null}
         canManage={can("media.manage")}
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -528,7 +568,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
                   : "border-line bg-surface text-ink hover:border-line-strong",
               )}
             >
-              {f.name}
+              {f.name}{f.hidden ? " (private)" : ""}
               <span className={cn("tabular-nums", f.id === current ? "text-paper/70" : "text-ink-muted")}>
                 {f.photo_count}
               </span>
@@ -556,6 +596,16 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
       ) : null}
       {current ? (
         <Panel className="space-y-5">
+          {can("media.manage") && currentFolder ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-ink-muted text-sm">
+                {currentFolder.hidden ? "Private to your studio" : "Visible when this gallery is shared"}
+              </span>
+              <Button size="sm" variant="outline" disabled={visibilityBusy} onClick={changeVisibility}>
+                {currentFolder.hidden ? "Show folder in gallery" : "Hide folder from gallery"}
+              </Button>
+            </div>
+          ) : null}
           {drive.data?.connected ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               {space.data ? <DriveSpaceLine space={space.data} /> : <span />}
@@ -565,7 +615,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
           <Uploader
             folderId={current}
             orderId={orderId}
-            folderName={folders.data.find((f) => f.id === current)?.name ?? ""}
+            folderName={currentFolder?.name ?? ""}
             space={space.data}
             onDone={refresh}
           />

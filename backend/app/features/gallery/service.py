@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 
-from sqlalchemy import func, select
+from sqlalchemy import distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import security
@@ -17,6 +17,7 @@ from app.core.permissions import Capability
 from app.features.audit import service as audit
 from app.features.bookings.models import Order
 from app.features.clients.models import Client
+from app.features.faces.models import Guest, GuestMatch
 from app.features.gallery import growth, schemas
 from app.features.gallery.images import image_url
 from app.features.gallery.models import Gallery, GalleryView, Pick, Selector
@@ -155,6 +156,37 @@ async def _counts(db: AsyncSession, selector_ids: list[uuid.UUID]) -> dict[tuple
     return {(sid, str(mark)): int(n) for sid, mark, n in rows}
 
 
+async def guest_search_stats(db: AsyncSession, gallery: Gallery) -> schemas.GuestSearchStats:
+    from app.features.faces.service import GUEST_PHOTO_FILTER
+
+    indexed = await db.scalar(
+        select(func.count(Photo.id))
+        .join(Folder, Folder.id == Photo.folder_id)
+        .where(Photo.order_id == gallery.order_id, Photo.faces_status == "done", *GUEST_PHOTO_FILTER)
+    )
+    searched = await db.scalar(
+        select(func.count(Guest.id)).where(Guest.gallery_id == gallery.id, Guest.last_match_at.is_not(None))
+    )
+    matched = await db.scalar(
+        select(func.count(distinct(GuestMatch.guest_id)))
+        .join(Guest, Guest.id == GuestMatch.guest_id)
+        .join(Photo, Photo.id == GuestMatch.photo_id)
+        .join(Folder, Folder.id == Photo.folder_id)
+        .where(
+            Guest.gallery_id == gallery.id,
+            Photo.order_id == gallery.order_id,
+            GuestMatch.rejected.is_(False),
+            (GuestMatch.tier == "sure") | GuestMatch.confirmed.is_(True),
+            *GUEST_PHOTO_FILTER,
+        )
+    )
+    return schemas.GuestSearchStats(
+        photos_indexed=int(indexed or 0),
+        guests_searched=int(searched or 0),
+        guests_matched=int(matched or 0),
+    )
+
+
 async def gallery_out(db: AsyncSession, gallery: Gallery) -> schemas.GalleryOut:
     selectors = list(
         await db.scalars(
@@ -207,6 +239,7 @@ async def gallery_out(db: AsyncSession, gallery: Gallery) -> schemas.GalleryOut:
         expires_at=gallery.expires_at,
         instagram_url=gallery.instagram_url,
         ai_enabled=gallery.ai_enabled,
+        guest_search=await guest_search_stats(db, gallery) if gallery.ai_enabled else None,
         best_first=gallery.best_first,
         uploads_locked=gallery.uploads_locked,
         on_studio_qr=gallery.on_studio_qr,

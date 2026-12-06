@@ -11,7 +11,7 @@ def test_backup_captures_catalog_and_preflight_finds_offline_original(tmp_path, 
     event.mkdir()
     catalog = Catalog(event)
     pid = catalog.x("INSERT INTO photos(rel, analysed, label) VALUES('missing.jpg', 5, 'pick')")
-    catalog.x("INSERT INTO photo_edits VALUES(?, 0.3, 2, 5)", (pid,))
+    catalog.x("INSERT INTO photo_edits(photo_id, exposure, warmth, skin) VALUES(?, 0.3, 2, 5)", (pid,))
     monkeypatch.setattr(server, "state", server.State())
     server.state.cat = catalog
     client = TestClient(server.app, headers={"X-Cull-Token": server.TOKEN})

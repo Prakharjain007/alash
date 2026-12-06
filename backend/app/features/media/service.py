@@ -215,14 +215,16 @@ async def list_folders(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID
 
 
 async def create_folder(
-    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, data: schemas.FolderIn
+    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, data: schemas.FolderIn, *, hidden: bool = False
 ) -> schemas.FolderOut:
     ctx.require(Capability.MEDIA_MANAGE)
     order = await order_for_media(db, ctx, order_id, write=True)
     position = await db.scalar(
         select(func.coalesce(func.max(Folder.position), -1) + 1).where(Folder.order_id == order.id)
     )
-    folder = Folder(studio_id=ctx.studio_id, order_id=order.id, name=data.name, position=int(position or 0))
+    folder = Folder(
+        studio_id=ctx.studio_id, order_id=order.id, name=data.name, position=int(position or 0), hidden=hidden
+    )
     db.add(folder)
     await db.commit()
     return schemas.FolderOut(
@@ -230,7 +232,7 @@ async def create_folder(
         name=folder.name,
         function_id=None,
         position=folder.position,
-        hidden=False,
+        hidden=folder.hidden,
         photo_count=0,
         cover_url=None,
     )

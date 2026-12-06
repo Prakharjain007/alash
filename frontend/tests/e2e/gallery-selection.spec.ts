@@ -20,6 +20,14 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
   }));
   await openBookingTab(page, "Photos");
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy Slate Cull connection code" }).click();
+  await expect(page.getByText("Connection code copied. Paste it in Slate Cull.")).toBeVisible();
+  const connection = await page.evaluate(() => navigator.clipboard.readText());
+  const cullBookings = await page.request.get("/api/v1/cull/bookings?q=Meera+Joshi", {
+    headers: { Authorization: `Bearer ${connection}` },
+  });
+  expect(cullBookings.ok()).toBeTruthy();
+  expect((await cullBookings.json()).items).toEqual([expect.objectContaining({ client_name: "Meera Joshi" })]);
   await page.getByRole("button", { name: "Copy booking link for Slate Cull" }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
     new URL(`${bookingUrl}?tab=photos`, page.url()).href,

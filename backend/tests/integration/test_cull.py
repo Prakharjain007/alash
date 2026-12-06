@@ -1,0 +1,104 @@
+from urllib.parse import parse_qs, urlparse
+
+from tests.conftest import ClientFactory
+from tests.helpers import booking_payload, create_client_record, owner_with_studio
+from tests.integration.test_faces import RED, quad
+from tests.integration.test_media import put_parts
+
+
+async def test_desktop_booking_upload_and_guest_visibility(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    booking = (
+        await owner.post("/api/v1/bookings", json=booking_payload(await create_client_record(owner)))
+    ).json()
+    order = booking["id"]
+    base = "/api/v1/cull"
+    desktop = await make_client()
+    assert (await desktop.get(f"{base}/bookings")).status_code == 401
+    assert (await owner.post(f"{base}/connection", headers={"X-CSRF-Token": "bad"})).status_code == 403
+    grant = await owner.post(f"{base}/connection")
+    assert grant.headers["cache-control"] == "no-store"
+    desktop.headers["Authorization"] = f"Bearer {grant.json()['token']}"
+    listings = (await desktop.get(f"{base}/bookings", params={"q": booking["title"]})).json()["items"]
+    assert len(listings) == 1 and listings[0]["id"] == order
+    assert set(listings[0]) == {"id", "title", "number", "client_name", "first_date"}
+    assert (await desktop.get("/api/v1/bookings")).status_code == 401
+    other = await owner_with_studio(make_client, email="another-cull@example.com")
+    other_order = (
+        await other.post("/api/v1/bookings", json=booking_payload(await create_client_record(other)))
+    ).json()["id"]
+    assert (
+        await desktop.post(f"{base}/bookings/{other_order}/folder", json={"name": "Haldi"})
+    ).status_code == 404
+
+    gallery = (
+        await owner.patch(
+            f"/api/v1/galleries/orders/{order}", json={"published": True, "pin": "135724", "ai_enabled": True}
+        )
+    ).json()
+    destination = f"{base}/bookings/{order}/folder"
+    folder = (await desktop.post(destination, json={"name": "Haldi"})).json()["id"]
+    assert (await desktop.post(destination, json={"name": "Haldi"})).json()["id"] == folder
+    folders = (await owner.get(f"/api/v1/media/orders/{order}/folders")).json()
+    public = next(f for f in folders if not f["hidden"])
+    private = next(f for f in folders if f["id"] == folder)
+    assert private["hidden"] and private["name"] == "Slate Cull · Haldi"
+    data = quad(RED)
+    payload = {"files": [{"filename": "portrait.jpg", "content_type": "image/jpeg", "size_bytes": len(data)}]}
+    assert (await desktop.post(f"{base}/folders/{public['id']}/uploads", json=payload)).status_code == 409
+    response = await desktop.post(f"{base}/folders/{folder}/uploads", json=payload)
+    assert response.status_code == 200, response.text
+    ticket = response.json()["tickets"][0]
+    photo_id = ticket["photo_id"]
+    upload = {"upload_token": ticket["upload_token"]}
+    await put_parts(desktop, data, ticket["part_size"], ticket["parts"])
+    assert (await desktop.post(f"{base}/photos/{photo_id}/resume", json=upload)).json()["parts"] == []
+    complete = await desktop.post(f"{base}/photos/{photo_id}/complete", json=upload)
+    assert complete.status_code == 200, complete.text
+    assert complete.json()["status"] == "ready"
+
+    guest = await make_client()
+    guest_path = f"/api/v1/guest/{gallery['guest_code']}"
+    assert (await guest.post(f"{guest_path}/consent", json={"accept": True})).status_code == 204
+
+    async def found() -> int:
+        match = await guest.post(
+            f"{guest_path}/match",
+            data={"liveness": "passed"},
+            files={"selfie_front": ("selfie.jpg", data, "image/jpeg")},
+        )
+        assert match.status_code == 200, match.text
+        return int(match.json()["found"])
+
+    assert await found() == 0
+    couple = await make_client()
+    gallery_path = f"/api/v1/g/{gallery['code']}"
+    selector = parse_qs(urlparse(gallery["selectors"][0]["link"]).query)["s"][0]
+    assert (
+        await couple.post(f"{gallery_path}/access", json={"pin": "135724", "selector_token": selector})
+    ).status_code == 204
+    assert (await couple.get(f"{gallery_path}/folders/{folder}/photos")).status_code == 404
+    visibility = f"/api/v1/media/folders/{folder}"
+    assert (await owner.patch(visibility, json={"hidden": False})).status_code == 204
+    assert await found() == 1
+    assert (await guest.get(f"{guest_path}/photos")).json()["yours"][0]["id"] == photo_id
+    page = (await couple.get(f"{gallery_path}/folders/{folder}/photos")).json()
+    assert [item["id"] for item in page["items"]] == [photo_id]
+    selected = await couple.put(f"{gallery_path}/picks/{photo_id}", json={"mark": "selected"})
+    assert selected.status_code == 200 and selected.json()["picked"] == 1
+    album = f"{base}/bookings/{order}/album"
+    assert (await desktop.get(album)).json() == {"submitted_at": None, "photos": []}
+    assert (await couple.post(f"{gallery_path}/submit")).json()["submitted"]
+    submitted = (await desktop.get(album)).json()
+    assert submitted["submitted_at"]
+    assert submitted["photos"] == [{"id": photo_id, "filename": "portrait.jpg", "folder": "Slate Cull · Haldi"}]
+    assert (await desktop.get(f"{base}/bookings/{other_order}/album")).status_code == 404
+    stats = (await owner.get(f"/api/v1/galleries/orders/{order}")).json()["guest_search"]
+    assert stats == {"photos_indexed": 1, "guests_searched": 1, "guests_matched": 1}
+    assert (await owner.patch(visibility, json={"hidden": True})).status_code == 204
+    assert (await guest.get(f"{guest_path}/photos")).json()["yours"] == []
+    stats = (await owner.get(f"/api/v1/galleries/orders/{order}")).json()["guest_search"]
+    assert stats == {"photos_indexed": 0, "guests_searched": 1, "guests_matched": 0}
+    assert (await owner.post("/api/v1/auth/logout")).status_code == 204
+    assert (await desktop.get(f"{base}/bookings")).status_code == 401
+

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 from cull.media import RAW
 from cull.release_check import MODELS, SKIN_MODEL
@@ -39,7 +39,7 @@ class SkinRetoucher(AbstractContextManager):
     def __init__(self):
         self.engine = None
 
-    def skin_confidence(self, sample: np.ndarray) -> np.ndarray:
+    def confidence(self, sample: np.ndarray, background=False) -> np.ndarray:
         import mediapipe as mp
 
         if self.engine is None:
@@ -50,7 +50,12 @@ class SkinRetoucher(AbstractContextManager):
             )
             self.engine = mp.tasks.vision.ImageSegmenter.create_from_options(options)
         result = self.engine.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=sample))
+        if background:
+            return result.confidence_masks[0].numpy_view().copy()
         return np.maximum(result.confidence_masks[2].numpy_view(), result.confidence_masks[3].numpy_view())
+
+    def skin_confidence(self, sample: np.ndarray) -> np.ndarray:
+        return self.confidence(sample)
 
     def __exit__(self, exc_type, exc_value, traceback):
         if self.engine is not None:
@@ -83,15 +88,47 @@ def retouch(image: Image.Image, strength: int, *, retoucher: SkinRetoucher | Non
     return output
 
 
-def develop(image: Image.Image, exposure: float, warmth: int, skin: int,
-            *, retoucher: SkinRetoucher | None = None) -> Image.Image:
+def develop(image: Image.Image, exposure: float, warmth: int, skin: int, *,
+            retoucher: SkinRetoucher | None = None, contrast=0, highlights=0, shadows=0,
+            saturation=0, crop="original", spots=(), background=0) -> Image.Image:
+    if spots:
+        image = image.copy()
+        radius = max(2, round(min(image.size) * 0.012))
+        for x, y in spots:
+            cx, cy = round(x * (image.width - 1)), round(y * (image.height - 1))
+            left, top = max(0, cx - 2 * radius), max(0, cy - 2 * radius)
+            patch = np.asarray(image.crop((left, top, min(image.width, cx + 2 * radius + 1),
+                                           min(image.height, cy + 2 * radius + 1))))
+            mask = np.zeros(patch.shape[:2], dtype=np.uint8)
+            cv2.circle(mask, (cx - left, cy - top), radius, 255, -1)
+            image.paste(Image.fromarray(cv2.inpaint(patch, mask, 3, cv2.INPAINT_TELEA)), (left, top))
     if skin:
         image = retouch(image, skin, retoucher=retoucher)
-    if exposure or warmth:
+    if background:
+        sample = ImageOps.contain(image, (768, 768))
+        with (nullcontext(retoucher) if retoucher is not None else SkinRetoucher()) as session:
+            confidence = session.confidence(np.asarray(sample), background=True)
+        if np.mean(confidence < 0.2) >= 0.005:
+            mask = Image.fromarray((np.clip((confidence - 0.8) * 5, 0, 1) * 255).astype(np.uint8))
+            mask = mask.resize(image.size, Image.Resampling.BILINEAR)
+            blurred = image.filter(ImageFilter.GaussianBlur(max(1, min(image.size) * background / 4000)))
+            image = Image.composite(blurred, image, mask)
+    if exposure or warmth or contrast or highlights or shadows:
         gain = 2 ** exposure
+        levels = np.arange(256) / 255
+        curve = (levels - 0.5) * (1 + contrast / 100) + 0.5
+        curve += (shadows * (1 - levels) ** 2 + highlights * levels ** 2) * levels * (1 - levels) / 60
         channels = [
-            channel.point([round(min(255, value * gain * balance)) for value in range(256)])
+            channel.point(np.clip(np.rint(curve * 255 * gain * balance), 0, 255).astype(int).tolist())
             for channel, balance in zip(image.split(), (1 + warmth / 100, 1, 1 - warmth / 100))
         ]
         image = Image.merge("RGB", channels)
+    if saturation:
+        image = ImageEnhance.Color(image).enhance(1 + saturation / 100)
+    if crop != "original":
+        a, b = map(int, crop.split(":"))
+        width = min(image.width, max(1, round(image.height * a / b)))
+        height = min(image.height, max(1, round(image.width * b / a)))
+        left, top = (image.width - width) // 2, (image.height - height) // 2
+        image = image.crop((left, top, left + width, top + height))
     return image

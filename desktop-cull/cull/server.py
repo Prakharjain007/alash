@@ -12,7 +12,8 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from urllib.parse import urlsplit
+from typing import Annotated, Literal
+from urllib.parse import urlencode, urlsplit
 from uuid import UUID
 
 import cv2
@@ -22,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel, Field
 
-from cull import develop, exporter, final_selection, ingest, people, pipeline, scoring, story, timeline
+from cull import albums, develop, exporter, final_selection, ingest, people, pipeline, scoring, slate_web, story, timeline
 from cull.catalog import Catalog
 from cull.media import discover
 
@@ -39,6 +40,8 @@ class State:
         self.cancel = threading.Event()
         self.worker: threading.Thread | None = None
         self.export_job: dict = {"running": False}
+        self.gallery_job: dict = {"running": False}
+        self.slate_token: str | None = None
         self.ingest_progress: dict = {"done": 0, "total": 0, "running": False, "report": None}
 
 
@@ -124,6 +127,8 @@ def open_event(body: OpenIn) -> dict:
     if not folder.is_dir():
         raise HTTPException(404, "That folder doesn't exist.")
     with state.lock:
+        if state.gallery_job["running"]:
+            raise HTTPException(409, "Wait for the gallery upload to finish before switching events.")
         if state.worker and state.worker.is_alive():
             raise HTTPException(409, "Wait for the current analysis to finish or stop it.")
         state.cat = Catalog(folder)
@@ -513,6 +518,15 @@ class DevelopIn(BaseModel):
     exposure: float = Field(0, ge=-2, le=2)
     warmth: int = Field(0, ge=-30, le=30)
     skin: int = Field(0, ge=0, le=100)
+    contrast: int = Field(0, ge=-100, le=100)
+    highlights: int = Field(0, ge=-100, le=100)
+    shadows: int = Field(0, ge=-100, le=100)
+    saturation: int = Field(0, ge=-100, le=100)
+    crop: Literal["original", "3:2", "4:5", "1:1", "16:9"] = "original"
+    spots: list[tuple[Annotated[float, Field(ge=0, le=1)], Annotated[float, Field(ge=0, le=1)]]] = Field(
+        default_factory=list, max_length=20
+    )
+    background: int = Field(0, ge=0, le=100)
 
 
 def _develop_source(c: Catalog, pid: int) -> Path:
@@ -535,20 +549,22 @@ def develop_options(pid: int) -> dict:
             exposure, warmth = develop.suggest(preview.convert("RGB"))
     except OSError as exc:
         raise HTTPException(409, "Analyse this photo before editing.") from exc
-    edits = c.q("SELECT exposure, warmth, skin FROM photo_edits WHERE photo_id=?", (pid,))
+    edits = exporter.photo_recipes(c, pid)
     return {"name": source.name, "exposure": exposure, "warmth": warmth,
-            "retouch": develop.MASK.is_file(), "saved": dict(edits[0]) if edits else None}
+            "retouch": develop.MASK.is_file(), "saved": edits.get(pid)}
 
 
 @app.put("/api/develop/{pid}/recipe")
 def save_edit(pid: int, body: DevelopIn) -> dict:
     c = cat()
     _develop_source(c, pid)
-    if body.skin and not develop.MASK.is_file():
-        raise HTTPException(503, "The skin segmentation model is missing.")
-    c.x("""INSERT INTO photo_edits VALUES (?, ?, ?, ?) ON CONFLICT(photo_id)
-           DO UPDATE SET exposure=excluded.exposure, warmth=excluded.warmth, skin=excluded.skin""",
-        (pid, body.exposure, body.warmth, body.skin))
+    if (body.skin or body.background) and not develop.MASK.is_file():
+        raise HTTPException(503, "The segmentation model is missing.")
+    c.x("""INSERT INTO photo_edits(photo_id, exposure, warmth, skin, extra) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(photo_id) DO UPDATE SET exposure=excluded.exposure, warmth=excluded.warmth,
+           skin=excluded.skin, extra=excluded.extra""",
+        (pid, body.exposure, body.warmth, body.skin,
+         body.model_dump_json(exclude={"exposure", "warmth", "skin"}, exclude_defaults=True)))
     return {"saved": True}
 
 
@@ -564,8 +580,8 @@ def clear_edit(pid: int) -> dict:
 def develop_photo(pid: int, body: DevelopIn, full_size: bool = False) -> Response:
     c = cat()
     source = _develop_source(c, pid)
-    if body.skin and not develop.MASK.is_file():
-        raise HTTPException(503, "The skin segmentation model is missing.")
+    if (body.skin or body.background) and not develop.MASK.is_file():
+        raise HTTPException(503, "The segmentation model is missing.")
     try:
         if full_size:
             photo = develop.load_original(source)
@@ -574,7 +590,7 @@ def develop_photo(pid: int, body: DevelopIn, full_size: bool = False) -> Respons
                 photo = preview.convert("RGB")
                 photo.thumbnail((1400, 1400))
         profile = photo.info.get("icc_profile")
-        result = develop.develop(photo, body.exposure, body.warmth, body.skin)
+        result = develop.develop(photo, **body.model_dump())
         out = io.BytesIO()
         result.save(out, format="JPEG", quality=95 if full_size else 88, icc_profile=profile)
     except (OSError, RuntimeError, ValueError) as exc:
@@ -816,9 +832,15 @@ class ExportIn(BaseModel):
 def _run_export(c: Catalog, body: ExportIn, progress=None) -> dict:
     destination = Path(body.folder) if body.folder else None
     if body.files in {"edited", "gallery"}:
-        return exporter.export_edited(c, destination, auto_tone=body.auto_tone, skin=body.skin,
-                                      sidecars=body.sidecars and body.files != "gallery", progress=progress,
-                                      group_functions=body.files == "gallery")
+        result = exporter.export_edited(c, destination, auto_tone=body.auto_tone, skin=body.skin,
+                                        sidecars=body.sidecars and body.files != "gallery", progress=progress,
+                                        group_functions=body.files == "gallery")
+        if body.files == "gallery":
+            c.put("gallery_export", {"manifest": result.pop("manifest"), "result": result})
+            with state.lock:
+                if not state.gallery_job["running"] and state.gallery_job.get("event") == str(c.folder.resolve()):
+                    state.gallery_job = {"running": False}
+        return result
     return exporter.export(c, destination, body.files, body.use_ai, body.sidecars, progress)
 
 
@@ -837,13 +859,16 @@ def export_job() -> dict:
     with state.lock:
         job = state.export_job
         if job.get("event") != str(cat().folder.resolve()):
-            return {"running": job["running"]}
+            saved = cat().get("gallery_export", {})
+            return {"running": job["running"], **({"result": saved["result"]} if saved else {})}
         return dict(job)
 
 
 @app.post("/api/export-job")
 def start_export_job(body: ExportIn) -> dict:
     with state.lock:
+        if state.gallery_job["running"]:
+            raise HTTPException(409, "Wait for the gallery upload to finish before exporting again.")
         if state.export_job["running"]:
             raise HTTPException(409, "An export is already running.")
         c = cat()
@@ -861,6 +886,126 @@ def start_export_job(body: ExportIn) -> dict:
                 with state.lock:
                     job["result"] = result
             except (OSError, ValueError, RuntimeError) as exc:
+                with state.lock:
+                    job["error"] = str(exc)
+            finally:
+                with state.lock:
+                    job["running"] = False
+
+        threading.Thread(target=work, daemon=True).start()
+        return dict(job)
+
+
+class SlateConnectionIn(BaseModel):
+    token: str = Field(min_length=1, max_length=2048)
+
+
+def _slate_bookings(token: str, q: str, offset: int) -> dict:
+    try:
+        return slate_web.api(token, "/bookings?" + urlencode({"q": q, "offset": offset, "limit": 50}))
+    except slate_web.SlateError as exc:
+        raise HTTPException(exc.status if 400 <= exc.status <= 599 else 502, str(exc)) from exc
+
+
+@app.post("/api/slate/connection")
+def connect_slate(body: SlateConnectionIn) -> dict:
+    token = body.token.strip()
+    bookings = _slate_bookings(token, "", 0)
+    with state.lock:
+        if state.gallery_job["running"]:
+            raise HTTPException(409, "Wait for the gallery upload before changing the Slate connection.")
+        state.slate_token = token
+    return bookings
+
+
+@app.get("/api/slate/bookings")
+def slate_bookings(q: str = Query("", max_length=150), offset: int = Query(0, ge=0, le=100_000)) -> dict:
+    if not (token := state.slate_token):
+        raise HTTPException(401, "Copy a Slate Cull connection code from the booking's Photos tab.")
+    return _slate_bookings(token, q, offset)
+
+
+class GalleryUploadIn(BaseModel):
+    booking_id: UUID
+    render_first: bool = False
+    auto_tone: bool = True
+    skin: int = Field(0, ge=0, le=100)
+
+
+class AlbumExportIn(BaseModel):
+    booking_id: UUID
+    layout: str = Field("", pattern="^(|single|pair)$")
+
+
+@app.post("/api/slate/album")
+def export_album(body: AlbumExportIn) -> dict:
+    if not (token := state.slate_token):
+        raise HTTPException(401, "Connect Slate web to load the submitted album selection.")
+    c = cat()
+    booking_id = str(body.booking_id)
+    try:
+        selection = slate_web.api(token, f"/bookings/{booking_id}/album")
+        if not selection["submitted_at"]:
+            raise HTTPException(409, "The couple has not submitted their album selection.")
+        return albums.export(c, albums.match(c, booking_id, selection["photos"]), body.layout)
+    except slate_web.SlateError as exc:
+        raise HTTPException(exc.status if 400 <= exc.status <= 599 else 502, str(exc)) from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/api/slate/upload")
+def gallery_upload() -> dict:
+    with state.lock:
+        c = cat()
+        job = state.gallery_job if state.gallery_job.get("event") == str(c.folder.resolve()) else {}
+        result = c.get("gallery_export", {}).get("result", {})
+        return {**job, "exported": result.get("photos", 0), "failed": len(result.get("failed", []))}
+
+
+@app.post("/api/slate/upload")
+def start_gallery_upload(body: GalleryUploadIn) -> dict:
+    with state.lock:
+        if state.gallery_job["running"] or state.export_job["running"]:
+            raise HTTPException(409, "Wait for the current export or upload to finish.")
+        if not (token := state.slate_token):
+            raise HTTPException(401, "Connect to Slate web before uploading.")
+        c = cat()
+        if state.worker and state.worker.is_alive():
+            raise HTTPException(409, "Wait for analysis to finish before uploading.")
+        delivery = c.get("gallery_export", {})
+        manifest = delivery.get("manifest", [])
+        selected = {row["id"] for row in exporter.keepers(c, use_ai=False)}
+        if not selected:
+            raise HTTPException(409, "Add photos to Final Selection before uploading.")
+        if not body.render_first and not manifest:
+            raise HTTPException(409, "Export Final Selection as client gallery JPEGs first.")
+        if not body.render_first and (delivery["result"]["failed"] or {item["id"] for item in manifest} != selected):
+            raise HTTPException(409, "Export the current Final Selection and resolve any failed files before uploading.")
+        booking_id = str(body.booking_id)
+        url = f"{slate_web.ORIGIN}/bookings/{booking_id}?tab=photos"
+        c.put("booking_link", url)
+        job = state.gallery_job = {"running": True, "done": 0, "total": len(selected), "error": None,
+                                   "rendering": body.render_first,
+                                   "url": url, "event": str(c.folder.resolve())}
+
+        def progress(done):
+            with state.lock:
+                job["done"] = done
+
+        def work():
+            try:
+                files = manifest
+                if body.render_first:
+                    result = _run_export(c, ExportIn(files="gallery", auto_tone=body.auto_tone, skin=body.skin),
+                                         lambda done, total: progress(done))
+                    files = c.get("gallery_export")["manifest"]
+                    if result["failed"] or {item["id"] for item in files} != selected:
+                        raise ValueError("Delivery stopped during rendering. Check Final Selection and any unreadable originals.")
+                    with state.lock:
+                        job.update(rendering=False, done=0)
+                slate_web.upload(c, token, booking_id, files, progress)
+            except (OSError, RuntimeError, ValueError) as exc:
                 with state.lock:
                     job["error"] = str(exc)
             finally:

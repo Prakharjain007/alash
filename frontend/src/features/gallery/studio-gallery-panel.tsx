@@ -137,15 +137,34 @@ function GalleryStatus({
 /** Publishing controls for the links in the booking's share strip. */
 function Sharing({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
   const save = useSaveGallery(orderId);
+  const qc = useQueryClient();
   if (!g.published) {
     return <p className="text-ink-soft text-sm">Publish the gallery to activate the links above.</p>;
   }
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-ink-soft text-sm">Stop sharing to turn off access to the gallery.</p>
-      <Button variant="outline" onClick={() => save({ published: false }, "Gallery hidden")}>
-        Stop sharing the gallery
-      </Button>
+    <div className="space-y-4">
+      {g.guest_search ? (
+        <section aria-label="Guest selfie search" className="space-y-3">
+          <StatGroup columns={3}>
+            <Stat label="Shared photos scanned" value={g.guest_search.photos_indexed} />
+            <Stat label="Guests who searched" value={g.guest_search.guests_searched} />
+            <Stat label="Guests with strong or confirmed matches" value={g.guest_search.guests_matched} />
+          </StatGroup>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => qc.invalidateQueries({ queryKey: galleryKeys.gallery(orderId) })}
+          >
+            <RefreshCw aria-hidden="true" /> Refresh guest search counts
+          </Button>
+        </section>
+      ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-ink-soft text-sm">Stop sharing to turn off access to the gallery.</p>
+        <Button variant="outline" onClick={() => save({ published: false }, "Gallery hidden")}>
+          Stop sharing the gallery
+        </Button>
+      </div>
     </div>
   );
 }

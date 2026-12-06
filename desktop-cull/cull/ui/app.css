@@ -482,6 +482,7 @@ dialog .person-choice { border-radius: 10px; box-shadow: none; }
 .develop-body { display: grid; grid-template-columns: minmax(0, 1fr) 16rem; gap: 1.25rem; }
 .develop-preview { background: #151515; border-radius: 12px; display: grid; place-items: center; min-height: 16rem; overflow: hidden; }
 .develop-preview img { display: block; max-width: 100%; max-height: 66vh; object-fit: contain; }
+.develop-preview .heal-mode { cursor: crosshair; }
 .develop-tools { display: grid; gap: .75rem; align-content: start; }
 .develop-tools h3, .develop-tools p { margin: 0; }
 .develop-tools label { display: grid; grid-template-columns: 1fr auto; gap: .25rem; }
@@ -519,4 +520,4 @@ dialog .person-choice { border-radius: 10px; box-shadow: none; }
 .delivery-folders li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem; margin-bottom: .35rem; }
 .booking-photos-link { color: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
 .booking-photos-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.delivery-handoff input[type=url] { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 8px; }
+.delivery-handoff :is(input, select) { min-width: 0; width: 100%; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 8px; }

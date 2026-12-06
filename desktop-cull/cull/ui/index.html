@@ -16,7 +16,7 @@
   <button id="filters-btn" class="outline" aria-controls="side" aria-expanded="false" hidden>Filters</button>
   <button id="undo-btn" hidden class="ghost" title="Undo (Ctrl+Z)">Undo</button>
   <button id="help-btn" class="ghost" title="Keyboard shortcuts (?)">Shortcuts</button>
-  <button id="export-btn" class="primary" hidden disabled>Export final selection</button>
+  <button id="export-btn" class="primary" hidden>Export final selection</button>
 </header>
 
 <div class="layout" id="layout">
@@ -184,11 +184,22 @@
       <label for="develop-warmth">Warmth <output id="develop-warmth-value" for="develop-warmth"></output>
         <input id="develop-warmth" type="range" min="-30" max="30" value="0">
       </label>
+      <label>Contrast <output id="develop-contrast-value"></output><input id="develop-contrast" type="range" min="-100" max="100" value="0"></label>
+      <label>Highlights <output id="develop-highlights-value"></output><input id="develop-highlights" type="range" min="-100" max="100" value="0"></label>
+      <label>Shadows <output id="develop-shadows-value"></output><input id="develop-shadows" type="range" min="-100" max="100" value="0"></label>
+      <label>Saturation <output id="develop-saturation-value"></output><input id="develop-saturation" type="range" min="-100" max="100" value="0"></label>
+      <label>Centred crop
+        <select id="develop-crop"><option value="original">Original</option><option>3:2</option><option>4:5</option><option>1:1</option><option>16:9</option></select>
+      </label>
       <h3>AI Retouch</h3>
       <label for="develop-skin">Skin smoothing <output id="develop-skin-value" for="develop-skin"></output>
         <input id="develop-skin" type="range" min="0" max="100" value="0">
       </label>
-      <p class="muted" id="develop-model" hidden>Skin smoothing requires the MediaPipe model.</p>
+      <label>Background blur <output id="develop-background-value"></output><input id="develop-background" type="range" min="0" max="100" value="0"></label>
+      <p class="muted" id="develop-model" hidden>Skin smoothing and background blur require the MediaPipe model.</p>
+      <button class="outline" id="develop-spot" type="button" aria-pressed="false">Heal spots</button>
+      <button class="ghost" id="develop-unspot" type="button" disabled>Undo last spot</button>
+      <p class="muted" id="develop-spot-help" hidden>Click a spot on the original preview. Switch back to edits to inspect it.</p>
       <button class="outline" id="develop-before" type="button" aria-pressed="false">Show original</button>
       <button class="outline" id="develop-recipe" type="button">Save settings for export</button>
       <button class="ghost" id="develop-reset" type="button" hidden>Clear saved settings</button>
