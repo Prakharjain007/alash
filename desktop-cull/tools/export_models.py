@@ -1,35 +1,28 @@
 """One-time: export the larger models used by the "models" and "hybrid" engines to ONNX.
 
-Needs PyTorch, transformers and open_clip in a separate environment (not the app's), e.g.:
+Needs PyTorch and Transformers in a separate environment (not the app's), e.g.:
 
   uv venv .venv-export --python 3.12
   uv pip install --python .venv-export/Scripts/python.exe torch --index-url https://download.pytorch.org/whl/cpu
-  uv pip install --python .venv-export/Scripts/python.exe transformers open_clip_torch onnx onnxruntime pillow "numpy<2"
+  uv pip install --python .venv-export/Scripts/python.exe transformers onnx onnxruntime pillow "numpy<2"
   .venv-export/Scripts/python.exe tools/export_models.py
 
 Writes to models/ (all licences allow commercial use):
   dinov2_small.onnx        DINOv2 ViT-S/14 (Meta, Apache-2.0): scene fingerprints for bursts and taste
   siglip2_vision.onnx      SigLIP 2 B/16-224 image tower (Google, Apache-2.0): zero-shot checks and scenes
   siglip2_text.npz         the prompt embeddings, made once here (so the app has no text model)
-  clip_aesthetic.onnx      CLIP ViT-B/32 (OpenAI, MIT) + LAION aesthetic head v1 (MIT): aesthetic score
-  auraface_ft.onnx         fine-tuned AuraFace (Apache-2.0 base) from ml/runs/round2: people
 """
 
 from __future__ import annotations
 
-import io
 import json
 import sys
-import urllib.request
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "models"
-AURAFACE = ROOT.parent / "ml" / "runs" / "round2" / "finetuned.onnx"
-AESTHETIC_HEAD = "https://github.com/LAION-AI/aesthetic-predictor/raw/main/sa_0_4_vit_b_32_linear.pth"
-
 # Prompt pairs: (good, bad). The app compares the two and uses the share that goes to "bad".
 PHOTO_PAIRS = {
     "sharp": ("a sharp, in-focus photograph", "a blurry, out-of-focus photograph"),
@@ -123,40 +116,8 @@ def siglip2() -> None:
     export(Vision(), torch.randn(1, 3, 224, 224), OUT / "siglip2_vision.onnx", ["embedding"])
 
 
-def clip_aesthetic() -> None:
-    import open_clip
-    import torch
-
-    model, _, _ = open_clip.create_model_and_transforms("ViT-B-32", pretrained="openai")
-    head = torch.nn.Linear(512, 1)
-    with urllib.request.urlopen(AESTHETIC_HEAD, timeout=60) as r:
-        head.load_state_dict(torch.load(io.BytesIO(r.read()), map_location="cpu"))
-
-    class Aesthetic(torch.nn.Module):
-        def __init__(self):
-            super().__init__()
-            self.m, self.h = model, head
-
-        def forward(self, x):
-            e = torch.nn.functional.normalize(self.m.encode_image(x), dim=-1)
-            return self.h(e).squeeze(-1)
-
-    export(Aesthetic(), torch.randn(1, 3, 224, 224), OUT / "clip_aesthetic.onnx", ["score"])
-
-
-def auraface() -> None:
-    import onnx
-
-    if not AURAFACE.exists():
-        print(f"  skipped AuraFace: {AURAFACE} not found", flush=True)
-        return
-    model = onnx.load(str(AURAFACE))  # pulls in the external weights file next to it
-    onnx.save(model, str(OUT / "auraface_ft.onnx"))
-    print(f"  wrote auraface_ft.onnx ({(OUT / 'auraface_ft.onnx').stat().st_size / 2**20:.0f} MB)", flush=True)
-
-
 def main() -> None:
-    steps = {"dinov2": dinov2, "siglip2": siglip2, "aesthetic": clip_aesthetic, "auraface": auraface}
+    steps = {"dinov2": dinov2, "siglip2": siglip2}
     chosen = sys.argv[1:] or list(steps)
     for name in chosen:
         print(f"Exporting {name}...", flush=True)
@@ -164,9 +125,6 @@ def main() -> None:
     (OUT / "deep_models.json").write_text(json.dumps({
         "dinov2": {"file": "dinov2_small.onnx", "size": 224, "mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]},
         "siglip2": {"file": "siglip2_vision.onnx", "size": 224, "mean": [0.5, 0.5, 0.5], "std": [0.5, 0.5, 0.5]},
-        "aesthetic": {"file": "clip_aesthetic.onnx", "size": 224, "mean": [0.48145466, 0.4578275, 0.40821073],
-                      "std": [0.26862954, 0.26130258, 0.27577711]},
-        "auraface": {"file": "auraface_ft.onnx", "size": 112},
     }, indent=1))
     print("Done.")
 

@@ -58,16 +58,19 @@ def test_installed_head_changes_ranking(tmp_path: Path, monkeypatch) -> None:
     from cull.catalog import Catalog
 
     cat = train_taste.analyse(orig, "E1", tmp_path / "work")
-    photos, vectors = scoring._vectors(cat)
     n = len(scoring.FEATURES)
-    # A head that only likes soft frames: with full blend, a soft frame must win every burst.
+    # The head can prefer soft frames in its scores. Quality flags still govern keeper priority.
     w = [0.0] * (2 * n)
     w[n + scoring.FEATURES.index("sharp")] = -5.0
     head = {"features": scoring.FEATURES, "w": w, "b": 0.0, "mu": [0.0] * (2 * n), "sd": [1.0] * (2 * n), "blend": 1.0}
     res = scoring.compute(cat, "balanced", head=head, use_taste=False)
     winners = [p for p, r in res.items() if r["rank"] == 0]
     sharp = {p for p, r in res.items() if Path(cat.q("SELECT rel FROM photos WHERE id=?", (p,))[0]["rel"]).stem.endswith("1")}
-    assert winners and not (set(winners) & sharp)
+    assert set(winners) == sharp
+    for winner in winners:
+        alternatives = [row for row in res.values() if row["burst"] == res[winner]["burst"]
+                        and "blurred" in row["buckets"]]
+        assert alternatives and max(row["score"] for row in alternatives) > res[winner]["score"]
     assert isinstance(cat, Catalog)
 
 

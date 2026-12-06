@@ -2,9 +2,9 @@
 
 classic  Fast measurements + small face models (YuNet, MediaPipe, SFace). Runs on any laptop.
 models   Learned models only: DINOv2 for bursts and clock sync, SigLIP 2 zero-shot checks for blur,
-         exposure, closed eyes and talking, the LAION aesthetic score, fine-tuned AuraFace for people.
-hybrid   Classic measurements and MediaPipe eyes (precise), DINOv2 bursts, AuraFace people, plus the
-         aesthetic and SigLIP sharpness in the score; SigLIP fills in eyes where MediaPipe can't.
+         exposure, closed eyes and talking, and SFace for people.
+hybrid   Classic measurements and MediaPipe eyes, DINOv2 bursts, SFace people, and SigLIP 2
+         sharpness and fallback expression cues.
 
 Each engine keeps its own catalog inside the event (.studioslate-cull, -models, -hybrid), so the
 three can review the same folder side by side without touching each other's results.
@@ -13,7 +13,7 @@ three can review the same folder side by side without touching each other's resu
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -30,21 +30,27 @@ class Engine:
     merge_people: float
     weights: tuple[float, ...]  # one per scoring.FEATURES
 
+    auraface: bool = False
+
     @property
     def store(self) -> str:
-        return ".studioslate-cull" if self.name == "classic" else f".studioslate-cull-{self.name}"
+        base = ".studioslate-cull" if self.name == "classic" else f".studioslate-cull-{self.name}"
+        return f"{base}-auraface" if self.auraface else base
 
 
 # sharp, eye_sharp, exposure, noise, motion, blink, speech, smile, gaze, faces, vip, face_size, aesthetic, ai_sharp
 ENGINES = {
     "classic": Engine("classic", "Classic", False, True, True, 0.92, 0.0, True, 0.42, 0.55,
                       (1.2, 1.6, -0.9, -0.25, -0.8, -1.8, -0.9, 0.5, -0.4, 0.15, 0.9, 0.3, 0.0, 0.0)),
-    "models": Engine("models", "Models", True, False, False, 0.80, -0.07, False, 0.50, 0.60,
-                     (1.2, 0.6, -0.9, 0.0, 0.0, -1.8, -0.9, 0.5, 0.0, 0.15, 0.9, 0.3, 1.4, 0.0)),
-    "hybrid": Engine("hybrid", "Hybrid", True, True, False, 0.80, -0.07, True, 0.50, 0.60,
-                     (1.2, 1.6, -0.9, -0.25, -0.8, -1.8, -0.9, 0.5, -0.4, 0.15, 0.9, 0.3, 1.0, 0.5)),
+    "models": Engine("models", "Models", True, False, True, 0.80, -0.07, False, 0.42, 0.55,
+                     (1.2, 0.6, -0.9, 0.0, 0.0, -1.8, -0.9, 0.5, 0.0, 0.15, 0.9, 0.3, 0.0, 0.0)),
+    "hybrid": Engine("hybrid", "Hybrid", True, True, True, 0.80, -0.07, True, 0.42, 0.55,
+                     (1.2, 1.6, -0.9, -0.25, -0.8, -1.8, -0.9, 0.5, -0.4, 0.15, 0.9, 0.3, 0.0, 0.5)),
 }
 
 
 def current() -> Engine:
-    return ENGINES.get(os.environ.get("CULL_ENGINE", "classic").strip().lower(), ENGINES["classic"])
+    engine = ENGINES.get(os.environ.get("CULL_ENGINE", "classic").strip().lower(), ENGINES["classic"])
+    if engine.deep and os.environ.get("CULL_FACE_MODEL") == "auraface":
+        return replace(engine, auraface=True, sface=False, same_person=0.50, merge_people=0.60)
+    return engine

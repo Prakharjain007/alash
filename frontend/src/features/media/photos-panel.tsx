@@ -416,6 +416,16 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
 
   return (
     <div className="space-y-4">
+      {can("media.manage") && (
+        <Button variant="outline" size="sm" onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(new URL(`/bookings/${orderId}?tab=photos`, window.location.origin).href);
+            toast.success("Booking Photos link copied for Slate Cull.");
+          } catch {
+            toast.error("Couldn’t copy. Use the booking URL in your browser’s address bar.");
+          }
+        }}>Copy booking link for Slate Cull</Button>
+      )}
       {drive.data && !drive.data.connected ? (
         <div
           role="status"

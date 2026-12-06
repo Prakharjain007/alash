@@ -91,6 +91,34 @@ def import_roots(card: Path, event: Path, backup: Path | None, subfolder: str | 
         roots.append(root)
     return roots
 
+
+def _write_manifest(root: Path, card: Path, verified: list[dict]) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    manifest_file = root / "import-manifest.json"
+    try:
+        previous = json.loads(manifest_file.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        previous = {"files": []}
+    entries = previous.get("files") if isinstance(previous, dict) else None
+    if not isinstance(entries, list) or any(
+        not isinstance(entry, dict) or not isinstance(entry.get("file"), str) for entry in entries
+    ):
+        raise ValueError("The previous import manifest is invalid.")
+    # Keep earlier verification records when today's card contains only a later batch.
+    records = {entry["file"]: entry for entry in entries + verified}
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root,
+                                         suffix=".partial", delete=False) as handle:
+            temp = Path(handle.name)
+            json.dump({"card": str(card), "at": datetime.now().isoformat(timespec="seconds"),
+                       "files": list(records.values())}, handle, indent=1)
+        temp.replace(manifest_file)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
 def ingest(card: Path, event: Path, backup: Path | None = None, subfolder: str | None = None,
            progress=None) -> IngestReport:
     """Copies photos and videos from `card` into `event/<subfolder>` (default: today's date and the
@@ -127,15 +155,8 @@ def ingest(card: Path, event: Path, backup: Path | None = None, subfolder: str |
             progress(i + 1, len(files))
     report.seconds = time.time() - t0
     for root in roots:
-        root.mkdir(parents=True, exist_ok=True)
-        manifest_file = root / "import-manifest.json"
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root,
-                                         suffix=".partial", delete=False) as handle:
-            temp = Path(handle.name)
-            json.dump(
-            {"card": str(card), "at": datetime.now().isoformat(timespec="seconds"), "files": manifest}, handle, indent=1)
         try:
-            temp.replace(manifest_file)
-        finally:
-            temp.unlink(missing_ok=True)
+            _write_manifest(root, card, manifest)
+        except (OSError, ValueError) as exc:
+            report.failed.append(f"Import manifest in {root}: {exc}")
     return report

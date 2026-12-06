@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from cull import develop, final_selection
 from cull.catalog import Catalog
 
 LABELS = {"red": "Red", "yellow": "Yellow", "green": "Green", "blue": "Blue", "purple": "Purple"}
@@ -93,7 +94,10 @@ def _keywords(cat: Catalog) -> dict[int, list[str]]:
 
 
 def keepers(cat: Catalog, use_ai: bool = True) -> list[dict]:
-    """The photographer's picks, plus the AI's picks they haven't rejected (when `use_ai`)."""
+    """Use the capped final list when configured, with legacy picks for older catalogs."""
+    with cat.lock:
+        if final_selection.limit(cat) is not None:
+            return [dict(row) for row in final_selection.selected_rows(cat)]
     rows = [dict(r) for r in cat.q("SELECT * FROM photos WHERE error IS NULL AND analysed > 0 ORDER BY captured")]
     return [r for r in rows if r["label"] == "pick" or (use_ai and r["label"] is None and r["ai_label"] == "pick")]
 
@@ -104,6 +108,7 @@ def export(cat: Catalog, dest: Path | None = None, files: str = "both", use_ai: 
     RAW) or 'jpeg'."""
     dest = _new_export_dir(dest or cat.folder / "Culled", cat.folder, dest is None)
     chosen = keepers(cat, use_ai)
+    chosen_ids = {row["id"] for row in chosen}
     words = _keywords(cat)
     written: list[str] = []
     failed: list[str] = []
@@ -132,12 +137,83 @@ def export(cat: Catalog, dest: Path | None = None, files: str = "both", use_ai: 
         w = csv.writer(f)
         w.writerow(["file", "raw", "decision", "ai", "stars", "colour", "score", "why", "burst", "chapter"])
         for r in cat.q("SELECT * FROM photos WHERE error IS NULL ORDER BY captured"):
-            decision = r["label"] or ("pick (AI)" if use_ai and r["ai_label"] == "pick" else "not exported")
+            decision = "selected for export" if r["id"] in chosen_ids else "not selected"
             w.writerow([r["rel"], r["raw_rel"] or "", decision, r["ai_label"], r["rating"], r["color"] or "",
                         f"{r['score'] or 0:.3f}", r["reason"] or "", r["burst"], r["chapter"]])
     written.append(str(report))
     cat.record("export", {"files": written, "dest": str(dest)})
     return {"photos": len(chosen), "files": len(written), "failed": failed, "folder": str(dest)}
+
+
+def export_edited(cat: Catalog, dest: Path | None = None, *, auto_tone: bool = True,
+                  skin: int = 0, sidecars: bool = True, progress=None, group_functions: bool = False) -> dict:
+    """Render the approved selection to separate, full-size JPEGs."""
+    if skin and not develop.MASK.is_file():
+        raise ValueError("Skin smoothing requires the MediaPipe skin segmentation model.")
+    chosen = keepers(cat, use_ai=False)
+    if not chosen:
+        raise ValueError("Add photos to Final Selection before exporting.")
+    output = _new_export_dir(dest or cat.folder / "Culled", cat.folder, dest is None)
+    root = cat.folder.resolve()
+    words = _keywords(cat) if sidecars else {}
+    recipes = {row["photo_id"]: (row["exposure"], row["warmth"], row["skin"])
+               for row in cat.q("SELECT photo_id, exposure, warmth, skin FROM photo_edits")}
+    functions = {}
+    folders: dict[str, int] = {}
+    if group_functions:
+        scenes = dict((row["photo_id"], row["scene"]) for row in cat.q("SELECT photo_id, scene FROM deep"))
+        functions = final_selection.wedding_functions(cat, [row | {"scene": scenes.get(row["id"])} for row in chosen])
+    written = []
+    failed = []
+    rendered = 0
+    with develop.SkinRetoucher() as retoucher:
+        for index, row in enumerate(chosen, 1):
+            relative = Path(row["rel"])
+            source = (root / relative).resolve()
+            target = output / relative.parent / f"{relative.name}-edited.jpg"
+            if group_functions:
+                function = functions[row["id"]]
+                section = {"jaimala": "Jaimala", "couple": "Couple portraits"}.get(function, function.title() if function else "Other photos")
+                target = output / section / f"{row['id']}-{relative.stem}.jpg"
+
+            partial = target.with_suffix(".jpg.partial")
+            try:
+                if not source.is_relative_to(root):
+                    raise ValueError("The photo is outside the event folder.")
+                photo = develop.load_original(source)
+                profile = photo.info.get("icc_profile")
+                if row["id"] in recipes:
+                    exposure, warmth, smoothing = recipes[row["id"]]
+                else:
+                    exposure, warmth = develop.suggest(photo) if auto_tone else (0, 0)
+                    smoothing = skin
+                if smoothing and not develop.MASK.is_file():
+                    raise ValueError("The saved retouch needs the skin segmentation model.")
+                result = develop.develop(photo, exposure, warmth, smoothing, retoucher=retoucher)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                result.save(partial, format="JPEG", quality=95, icc_profile=profile)
+                partial.replace(target)
+                written.append(str(target))
+                rendered += 1
+                if group_functions:
+                    folders[section] = folders.get(section, 0) + 1
+                if sidecars:
+                    side = target.with_suffix(".xmp")
+                    side.write_text(xmp(max(1, row["rating"] or 0), row["color"], words.get(row["id"], [])), encoding="utf-8")
+                    written.append(str(side))
+            except (OSError, RuntimeError, ValueError) as exc:
+                failed.append(f"{relative}: {exc}")
+                if partial.exists():
+                    try:
+                        partial.unlink()
+                    except OSError:
+                        pass
+            if progress:
+                progress(index, len(chosen))
+    cat.record("export", {"files": written, "dest": str(output)})
+    return {"photos": rendered, "files": len(written), "failed": failed, "folder": str(output),
+            "function_folders": [{"name": name, "photos": count, "path": str(output / name)}
+                                 for name, count in sorted(folders.items())]}
 
 
 def export_highlights(cat: Catalog, ids: list[int], per_chapter: bool = False) -> dict:

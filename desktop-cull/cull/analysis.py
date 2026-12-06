@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from cull.media import Source, load
+from cull.media import Source, exposure_bias, load
 
 VERSION = 4  # 4: JPEG review copies at 1500 px
 MODELS = Path(__file__).resolve().parent.parent / "models"
@@ -226,6 +226,27 @@ def faces_in(rgb: np.ndarray) -> list[dict]:
 # --- one photo -------------------------------------------------------------------------------------
 
 
+def exposure_histogram(gray: np.ndarray, face_boxes: list[list[int]], frame_size: tuple[int, int]) -> dict:
+    """Measure luminance clipping and the centre of any prominent face."""
+    def distribution(pixels: np.ndarray) -> tuple[float, float, float]:
+        hist = cv2.calcHist([pixels], [0], None, [256], [0, 256]).ravel()
+        median = float(np.searchsorted(hist.cumsum(), pixels.size / 2))
+        return median, float(hist[:6].sum() / pixels.size), float(hist[250:].sum() / pixels.size)
+
+    median, shadows, highlights = distribution(gray)
+    result = {"luminance_median": median, "shadows": shadows, "highlights": highlights}
+    if face_boxes:
+        x, y, w, h = max(face_boxes, key=lambda box: box[2] * box[3])
+        if min(w, h) >= 64:
+            sx, sy = gray.shape[1] / frame_size[0], gray.shape[0] / frame_size[1]
+            face = gray[max(0, int((y + .2 * h) * sy)):int((y + .8 * h) * sy),
+                        max(0, int((x + .2 * w) * sx)):int((x + .8 * w) * sx)]
+            if face.size:
+                mid, dark, bright = distribution(face)
+                result.update(subject_median=mid, subject_shadows=dark, subject_highlights=bright)
+    return result
+
+
 def analyse(task: tuple[int, str, str | None, str]) -> tuple[int, dict | None, str | None]:
     """Worker entry: (photo_id, path, raw path, cache dir) -> (photo_id, result, error)."""
     photo_id, path, raw, cache = task
@@ -250,12 +271,12 @@ def analyse(task: tuple[int, str, str | None, str]) -> tuple[int, dict | None, s
             "sharpness_global": overall,
             "motion": motion_blur(gray),
             "brightness": mean,
-            "highlights": float((gray >= 250).mean()),
-            "shadows": float((gray <= 5).mean()),
             "contrast": float(np.percentile(gray, 98) - np.percentile(gray, 2)),
             "noise": noise_sigma(gray),
         }
         faces = faces_in(rgb) if "yunet" in _models else []
+        features.update(exposure_histogram(gray, [face["box"] for face in faces], image.size))
+        features["exposure_bias"] = exposure_bias(Path(path))
         return photo_id, {
             "meta": {
                 "camera": meta.camera,

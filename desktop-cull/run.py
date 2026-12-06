@@ -17,10 +17,25 @@ import webbrowser
 def main() -> None:
     parser = argparse.ArgumentParser(description="Studio Slate Cull")
     parser.add_argument("event", nargs="?")
+    parser.add_argument("--engine", choices=("classic", "models", "hybrid"))
+    parser.add_argument("--face-model", choices=("sface", "auraface"))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--self-check", action="store_true", help="Validate bundled models and runtime")
     mode.add_argument("--pick-folder", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.engine:
+        os.environ["CULL_ENGINE"] = args.engine
+
+    if not os.environ.get("CULL_ENGINE") and not (args.self_check or args.pick_folder):
+        from cull import deep
+
+        if deep.available():
+            os.environ["CULL_ENGINE"] = "hybrid"
+
+    if args.face_model:
+        os.environ["CULL_FACE_MODEL"] = args.face_model
+    if os.environ.get("CULL_FACE_MODEL") == "auraface" and os.environ.get("CULL_ENGINE") not in {"models", "hybrid"}:
+        parser.error("AuraFace requires --engine hybrid or --engine models.")
 
     if args.pick_folder:
         from cull.dialog import pick_folder

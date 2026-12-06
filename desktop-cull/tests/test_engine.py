@@ -13,7 +13,18 @@ from PIL import Image, ImageFilter
 
 from cull import exporter, ingest, scoring, story, timeline
 from cull.catalog import Catalog
+from cull.media import discover
 from cull.pipeline import Progress, finish, run
+
+
+def test_discovery_keeps_different_images_with_the_same_stem(tmp_path: Path) -> None:
+    for name in ("frame.jpg", "frame.CR3", "frame.png", "take.nef", "take.dng"):
+        (tmp_path / name).touch()
+    sources = {source.path.name: source.raw for source in discover(tmp_path)}
+    assert sources == {
+        "frame.jpg": tmp_path / "frame.CR3", "frame.png": None,
+        "take.nef": None, "take.dng": None,
+    }
 
 
 def scene(seed: int, size=(1500, 1000)) -> Image.Image:
@@ -90,11 +101,17 @@ def test_full_pass(event: Path) -> None:
     assert rows["A00.jpg"]["moment"] != rows["A10.jpg"]["moment"]
     # The soft frame is flagged and never the keeper; the blown frame is flagged.
     assert "blurred" in json.loads(rows["A11.jpg"]["buckets"]) and rows["A11.jpg"]["ai_label"] == "reject"
-    assert "exposure" in json.loads(rows["blown.jpg"]["buckets"])
-    # One keeper (or review) per burst.
+    assert "overexposure" in json.loads(rows["blown.jpg"]["buckets"])
+    # Each burst has one proposed keeper unless its leader directly matches a keeper in another burst.
+    by_id = {r["id"]: r for r in rows.values()}
     for burst in {r["burst"] for r in rows.values()}:
-        labels = [r["ai_label"] for r in rows.values() if r["burst"] == burst]
-        assert sum(1 for x in labels if x in ("pick", "review")) == 1
+        frames = [r for r in rows.values() if r["burst"] == burst]
+        leaders = [r for r in frames if r["ai_label"] in ("pick", "review")]
+        if not leaders:
+            leaders = [r for r in frames if r["duplicate_of"] in by_id
+                       and by_id[r["duplicate_of"]]["burst"] != burst
+                       and by_id[r["duplicate_of"]]["ai_label"] in ("pick", "review")]
+        assert len(leaders) == 1
     # Two chapters (the long pause), cache files written, resumable (nothing left to analyse).
     assert len(cat.q("SELECT * FROM chapters")) == 2
     assert cat.cache_path(rows["A00.jpg"]["id"], "thumb").exists()
@@ -220,3 +237,155 @@ def test_scene_labels_plumbing(event: Path, tmp_path: Path, monkeypatch) -> None
     cat.x("UPDATE chapters SET name='Our Haldi', user_named=1 WHERE id=?", (first,))
     scenes.label_chapters(cat)
     assert cat.q("SELECT name FROM chapters WHERE id=?", (first,))[0]["name"] == "Our Haldi"
+
+
+def test_exposure_histogram_respects_a_well_exposed_portrait():
+    from cull.analysis import exposure_histogram
+
+    gray = np.zeros((100, 100), np.uint8)
+    gray[20:80, 20:80] = 110
+    portrait = exposure_histogram(gray, [[15, 15, 70, 70]], (100, 100))
+    assert portrait["shadows"] > 0.5
+    assert portrait["subject_median"] == 110
+    assert scoring._exposure_flag({"brightness": 40, **portrait}) is None
+    assert scoring._exposure_flag({"brightness": 40, **exposure_histogram(gray, [], (100, 100))}) == "underexposure"
+
+
+def test_exposure_compensation_suppresses_marginal_clipping():
+    bright = {"brightness": 175, "luminance_median": 180, "highlights": 0.12}
+    assert scoring._exposure_flag(bright) == "overexposure"
+    assert scoring._exposure_flag({**bright, "exposure_bias": 1}) is None
+    assert scoring._exposure_flag({**bright, "exposure_bias": 1, "highlights": 0.30}) == "overexposure"
+
+def test_people_groups_never_share_a_frame(tmp_path):
+    from cull import people
+
+    review = Catalog(tmp_path)
+    embedding = np.array([1, 0], dtype=np.float32).tobytes()
+    for n in range(3):
+        photo = review.x("INSERT INTO photos(rel) VALUES(?)", (f"{n}.jpg",))
+        review.db.executemany("INSERT INTO faces(photo_id, embedding, size) VALUES(?, ?, ?)",
+                              [(photo, embedding, 100), (photo, embedding, 95)])
+    people.cluster(review)
+    assert not review.q("""SELECT photo_id, person_id FROM faces WHERE person_id IS NOT NULL
+                        GROUP BY photo_id, person_id HAVING COUNT(*) > 1""")
+
+
+def test_hybrid_duplicate_pass_links_adjacent_bursts(tmp_path, monkeypatch):
+    monkeypatch.setenv("CULL_ENGINE", "hybrid")
+    review = Catalog(tmp_path)
+    vectors = [np.array(v, dtype=np.float16).tobytes() for v in ([1, 0], [.97, .24], [.86, .51])]
+    photos, results = {}, {}
+    for i, (vector, fingerprint) in enumerate(zip(vectors, ["0", "ff", "1ff"]), 1):
+        pid = review.x("INSERT INTO photos(rel, captured, analysed) VALUES(?, ?, 5)", (f"{i}.jpg", 100 + i * 4))
+        photos[pid] = {"descriptor": vector, "dhash": fingerprint, "moment": i, "label": None, "camera": "A"}
+        results[pid] = {"ai_label": "pick", "score": 1 / i, "buckets": ["ai_pick"],
+                        "reason": "", "duplicate_of": None}
+    scoring._deduplicate_sequences(review, photos, results)
+    assert results[2]["duplicate_of"] == 1 and results[2]["buckets"] == ["duplicate"]
+    assert results[3]["ai_label"] == "pick"
+
+
+def test_blur_uses_absolute_detail_and_protects_only_measurably_sharp_eyes():
+    profile = scoring.PROFILES["balanced"]
+    photo = {"f": {"sharpness": 100, "sharpness_global": 25, "brightness": 115},
+             "faces": [{"sharpness": 22}], "eye_rank": 0.50,
+             "vec": {"sharp": 0.50}, "p_blurry": None}
+    assert scoring._blur_reason(photo, profile, "hybrid") == "very low detail across frame"
+    photo["faces"][0]["sharpness"] = 180
+    assert scoring._blur_reason(photo, profile, "hybrid") is None
+    photo["faces"] = []
+    photo["f"]["sharpness"] = 0
+    assert scoring._blur_reason(photo, profile, "hybrid") is None
+
+
+def test_measured_gaussian_blur_without_camera_rank():
+    import cv2
+    from cull.analysis import tile_sharpness
+
+    y, x = np.indices((1024, 1024))
+    sharp = np.where((x // 12 + y // 12) % 2, 185, 65).astype(np.uint8)
+    blurred = cv2.GaussianBlur(sharp, (0, 0), 4)
+    for image, expected in ((sharp, None), (blurred, "very low detail across frame")):
+        peak, global_detail = tile_sharpness(image)
+        photo = {"f": {"sharpness": peak, "sharpness_global": global_detail, "brightness": 125},
+                 "faces": [], "vec": {"sharp": 0.5}, "p_blurry": None}
+        assert scoring._blur_reason(photo, scoring.PROFILES["balanced"], "classic") == expected
+
+
+def test_different_clean_frame_in_burst_goes_to_review(tmp_path, monkeypatch):
+    monkeypatch.setenv("CULL_ENGINE", "classic")
+    catalog = Catalog(tmp_path)
+    signal = {"sharpness": 3000, "brightness": 120, "highlights": 0, "shadows": 0}
+    photos = {
+        pid: {"f": signal, "vec": {"sharp": 0.5, "vip": 0}, "faces": [],
+              "burst": 1, "label": None, "dhash": fingerprint,
+              "descriptor": np.array([1, 0], np.float16).tobytes(), "p_blurry": None}
+        for pid, fingerprint in [(1, "0"), (2, "ffff")]
+    }
+    vectors = {1: np.zeros(len(scoring.FEATURES)), 2: np.zeros(len(scoring.FEATURES))}
+    vectors[1][0] = 1
+    monkeypatch.setattr(scoring, "_vectors", lambda cat: (photos, vectors))
+    result = scoring.compute(catalog, head=None, use_taste=False)
+    assert result[1]["ai_label"] == "pick"
+    assert result[2]["buckets"] == ["needs_review"]
+    assert result[2]["duplicate_of"] is None
+
+
+def test_classic_ai_picks_drop_split_sequence_but_keep_other_functions(tmp_path, monkeypatch):
+    monkeypatch.setenv("CULL_ENGINE", "classic")
+    catalog = Catalog(tmp_path)
+    photos, results = {}, {}
+    vector = np.array([1, 0], np.float16).tobytes()
+    for i, folder in enumerate(("Baraat", "Baraat", "Haldi"), 1):
+        rel = f"{folder}/{i}.jpg"
+        pid = catalog.x("INSERT INTO photos(rel, captured, analysed) VALUES(?, ?, 5)", (rel, 100 + i * 11))
+        photos[pid] = {"rel": rel, "descriptor": vector, "dhash": "3", "label": None, "burst": i, "camera": "A"}
+        results[pid] = {"ai_label": "pick", "score": 1 / i, "buckets": ["ai_pick"], "reason": "", "duplicate_of": None}
+    functions = scoring.wedding_functions(catalog, [dict(row, id=pid) for pid, row in photos.items()])
+    scoring._deduplicate_sequences(catalog, photos, results, functions)
+    assert results[2]["duplicate_of"] == 1
+    assert results[2]["buckets"] == ["duplicate"]
+    assert results[3]["buckets"] == ["ai_pick"]
+
+
+@pytest.mark.parametrize("background_size,confidence", [(300, 0.71), (35, 0.95)])
+def test_background_detection_does_not_override_foreground_eye_quality(tmp_path, monkeypatch, background_size, confidence):
+    monkeypatch.setenv("CULL_ENGINE", "classic")
+    cat = Catalog(tmp_path)
+    features = json.dumps({"sharpness": 3000, "brightness": 120, "noise": 1,
+                           "motion": 0, "highlights": 0, "shadows": 0})
+    soft, clear = [
+        cat.x("INSERT INTO photos(rel, analysed, burst, features) VALUES(?, 4, 1, ?)", (name, features))
+        for name in ("soft.jpg", "clear.jpg")
+    ]
+    cat.many("INSERT INTO faces(photo_id, size, confidence, blink, sharpness) VALUES(?, ?, ?, ?, ?)", [
+        (soft, 120, 0.95, 0.02, 40), (clear, 120, None, 0.02, 180),
+        (soft, background_size, confidence, 0.99, 600),
+    ])
+
+    photos, _ = scoring._vectors(cat)
+    assert photos[soft]["eye_rank"] < photos[clear]["eye_rank"]
+    assert photos[soft]["vec"]["blink"] == pytest.approx(0.02)
+    result = scoring.compute(cat, head=None, use_taste=False)
+    assert result[soft]["buckets"] == ["blurred"]
+    assert result[clear]["ai_label"] == "pick"
+
+
+def test_close_burst_scores_only_trigger_review_against_clean_rivals(tmp_path, monkeypatch):
+    monkeypatch.setenv("CULL_ENGINE", "classic")
+    cat = Catalog(tmp_path)
+    clean = {"sharpness": 3000, "brightness": 120, "highlights": 0, "shadows": 0}
+    photos = {
+        pid: {"f": clean.copy(), "vec": {"sharp": 0.5, "vip": 0}, "faces": [],
+              "burst": 1, "label": None, "dhash": None, "descriptor": None, "p_blurry": None}
+        for pid in (1, 2)
+    }
+    vectors = {pid: np.zeros(len(scoring.FEATURES)) for pid in photos}
+    monkeypatch.setattr(scoring, "_vectors", lambda cat: (photos, vectors))
+
+    assert scoring.compute(cat, head=None, use_taste=False)[1]["ai_label"] == "review"
+    photos[2]["f"].update(brightness=200, highlights=0.4)
+    result = scoring.compute(cat, head=None, use_taste=False)
+    assert result[1]["ai_label"] == "pick"
+    assert "overexposure" in result[2]["buckets"]

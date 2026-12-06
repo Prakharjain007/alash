@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from cull import analysis, deep, people, scenes, scoring, story, timeline
+from cull import analysis, deep, final_selection, people, scenes, scoring, story, timeline
 from cull.catalog import Catalog
 from cull.media import discover
 
@@ -32,6 +32,7 @@ class Progress:
     message: str = ""
     per_second: float = 0.0
     log: list[str] = field(default_factory=list)
+    timings: dict[str, float] = field(default_factory=dict)
 
 
 def plan_workers(eco: bool = False) -> int:
@@ -57,13 +58,23 @@ def plan_workers(eco: bool = False) -> int:
 
 
 def run(cat: Catalog, progress: Progress, cancel: threading.Event, profile: str = "balanced",
-        eco: bool = False) -> Progress:
+        eco: bool = False, *, retry_failed: bool = False) -> Progress:
+    if cat.engine.deep and not deep.available(auraface=cat.engine.auraface):
+        progress.stage = "error"
+        progress.message = "Missing DINOv2, SigLIP 2 or the selected AuraFace checkpoint. Check model setup."
+        return progress
     progress.stage, progress.started, progress.message = "scanning", time.time(), "Finding photos"
+    phase_start = time.perf_counter()
     sources = discover(cat.folder)
     added, changed = cat.sync_sources(sources)
-    todo = cat.q("SELECT id, rel, raw_rel FROM photos WHERE analysed < ? ORDER BY rel", (analysis.VERSION,))
+    version = analysis.VERSION + int(cat.engine.deep)
+    todo = cat.q("""SELECT id, rel, raw_rel FROM photos
+                    WHERE analysed < ? OR (? AND error IS NOT NULL) ORDER BY rel""",
+                 (version, retry_failed))
     progress.total, progress.done, progress.errors = len(todo), 0, 0
     progress.message = f"{len(sources)} photos, {len(todo)} to analyse"
+    progress.timings["discover"] = time.perf_counter() - phase_start
+    phase_start = time.perf_counter()
     if todo:
         progress.stage = "analysing"
         n = plan_workers(eco)
@@ -80,18 +91,25 @@ def run(cat: Catalog, progress: Progress, cancel: threading.Event, profile: str 
                     progress.stage, progress.message = "cancelled", "Stopped. Finished photos are kept."
                     return progress
                 if error:
-                    cat.save_error(photo_id, error, analysis.VERSION)
+                    cat.save_error(photo_id, error, version)
                     progress.errors += 1
                     progress.log.append(error)
                 else:
-                    cat.save_analysis(photo_id, result, analysis.VERSION)  # type: ignore[arg-type]
+                    cat.save_analysis(photo_id, result, version)  # type: ignore[arg-type]
                 progress.done += 1
                 progress.per_second = progress.done / max(0.001, time.time() - t0)
+    progress.timings["read_photos"] = time.perf_counter() - phase_start
     if cat.engine.deep:
-        if not deep.available():
-            progress.stage, progress.message = "error", "Model files missing: run tools/export_models.py once."
+        phase_start = time.perf_counter()
+        try:
+            deep.run(cat, progress, cancel)
+        except Exception as exc:
+            progress.stage = "error"
+            progress.message = "The enhanced model pass stopped. Completed batches are saved. Check the models and retry."
+            progress.log.append(f"{type(exc).__name__}: {exc}"[:300])
             return progress
-        deep.run(cat, progress, cancel)
+        finally:
+            progress.timings["models"] = time.perf_counter() - phase_start
         if cancel.is_set():
             progress.stage, progress.message = "cancelled", "Stopped. Finished photos are kept."
             return progress
@@ -101,22 +119,35 @@ def run(cat: Catalog, progress: Progress, cancel: threading.Event, profile: str 
 def finish(cat: Catalog, progress: Progress, profile: str = "balanced") -> Progress:
     """Everything after per-photo analysis; quick, so it reruns after any change of settings."""
     prof = scoring.PROFILES[profile]
+    phase_start = time.perf_counter()
     progress.stage, progress.message = "timeline", "Aligning camera clocks"
     timeline.estimate_offsets(cat)
     progress.message = "Grouping bursts"
     eng = cat.engine
     timeline.group(cat, prof.burst_window, prof.burst_hash if eng.use_dhash else 64,
                    prof.burst_cosine + eng.burst_cosine_shift)
+    progress.timings["grouping"] = time.perf_counter() - phase_start
+    phase_start = time.perf_counter()
     progress.stage, progress.message = "people", "Finding people"
     people.cluster(cat)
-    progress.stage, progress.message = "scoring", "Choosing keepers"
-    counts = scoring.score(cat, profile)
+    progress.timings["people"] = time.perf_counter() - phase_start
+    phase_start = time.perf_counter()
     story.chapters(cat)
     if cat.engine.deep:
         deep.label_chapters(cat)
     elif scenes.available():
         progress.stage, progress.message = "scenes", "Naming chapters"
         scenes.label_chapters(cat)
+    coverage_time = time.perf_counter() - phase_start
+    progress.stage, progress.message = "scoring", "Choosing keepers"
+    phase_start = time.perf_counter()
+    counts = scoring.score(cat, profile)
+    progress.timings["rank_and_flags"] = time.perf_counter() - phase_start
+    phase_start = time.perf_counter()
+    final_selection.populate(cat)
+    progress.timings["coverage_and_selection"] = coverage_time + time.perf_counter() - phase_start
+    cat.put("last_analysis_timings", progress.timings)
+    cat.put("similarity_rules_v3", True)
     progress.stage, progress.finished = "done", time.time()
     progress.message = f"{counts.get('ai_pick', 0)} suggested keepers"
     return progress

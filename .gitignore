@@ -69,3 +69,4 @@ Thumbs.db
 .claude/skills/impeccable/scripts/bin/
 .github/skills/impeccable/scripts/bin/
 .codex/skills/impeccable/scripts/bin/
+/desktop-cull/models/selfie_multiclass_256x256.tflite

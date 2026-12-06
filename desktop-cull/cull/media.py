@@ -61,14 +61,18 @@ def discover(folder: Path) -> list[Source]:
         if path.is_file() and not path.is_symlink() and path.suffix.lower() in RASTER | RAW:
             if not path.name.startswith("._"):  # macOS resource forks on exFAT cards
                 files.append(path)
-    by_stem: dict[tuple[Path, str], dict[str, Path]] = {}
+    by_stem: dict[tuple[Path, str], list[Path]] = {}
     for path in files:
-        kind = "raw" if path.suffix.lower() in RAW else "img"
-        by_stem.setdefault((path.parent, path.stem.casefold()), {})[kind] = path
+        by_stem.setdefault((path.parent, path.stem.casefold()), []).append(path)
     sources = []
-    for pair in by_stem.values():
-        img, raw = pair.get("img"), pair.get("raw")
-        sources.append(Source(path=img or raw, raw=raw if img else None))  # type: ignore[arg-type]
+    for group in by_stem.values():
+        raw = [path for path in group if path.suffix.lower() in RAW]
+        jpeg = [path for path in group if path.suffix.lower() in {".jpg", ".jpeg"}]
+        if len(raw) == len(jpeg) == 1:
+            sources.append(Source(path=jpeg[0], raw=raw[0]))
+            sources.extend(Source(path) for path in group if path not in (jpeg[0], raw[0]))
+        else:
+            sources.extend(Source(path) for path in group)
     return sorted(sources, key=lambda s: s.path.as_posix().casefold())
 
 
@@ -87,6 +91,23 @@ def _parse_time(value: str | None, sub: str | None = None, offset: str | None = 
         hours, minutes = offset.strip()[1:6].split(":")
         tz = timezone(sign * timedelta(hours=int(hours), minutes=int(minutes)))
     return moment.replace(tzinfo=tz).timestamp()
+
+
+def exposure_bias(path: Path) -> float | None:
+    """EXIF exposure compensation, in stops, when the original records it."""
+    try:
+        if path.suffix.lower() in RAW:
+            import exifread
+
+            with path.open("rb") as handle:
+                tags = exifread.process_file(handle, details=False, stop_tag="ExposureBiasValue")
+            value = tags.get("EXIF ExposureBiasValue")
+            return float(value.values[0]) if value else None
+        with Image.open(path) as image:
+            value = image.getexif().get_ifd(0x8769).get(37380)
+            return float(value) if value is not None else None
+    except (OSError, ValueError, TypeError, ZeroDivisionError, AttributeError, IndexError):
+        return None
 
 
 def _raw_meta(path: Path) -> Meta:
