@@ -172,7 +172,6 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         )}
       </div>
       <StudioSwitcher />
-      {!onNavigate && me.active_studio ? <StudioAssistant key={me.active_studio.id} /> : null}
       <NavLinks onNavigate={onNavigate} />
       <div className="mt-auto rounded-lg bg-white/6 px-3 py-3">
         <p className="text-paper text-sm font-medium">Need help?</p>
@@ -222,7 +221,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="bg-oxblood flex items-center justify-between px-4 py-3 md:hidden">
         <BrandLockup onDark size="sm" href="/dashboard" />
         <div className="flex items-center gap-1">
-          {me.active_studio ? <StudioAssistant key={me.active_studio.id} compact /> : null}
           <NotificationBell className="text-paper hover:text-paper hover:bg-white/10" />
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger
@@ -250,6 +248,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <LetterheadBanner />
         {children}
       </main>
+      {me.active_studio ? <StudioAssistant key={me.active_studio.id} /> : null}
     </div>
   );
 }

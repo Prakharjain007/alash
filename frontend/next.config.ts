@@ -7,12 +7,13 @@ const backend = process.env.API_INTERNAL_URL ?? "http://localhost:8000";
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
 ];
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  devIndicators: { position: "bottom-right" },
+  devIndicators: { position: "bottom-left" },
+  experimental: { proxyTimeout: 100_000 },
   turbopack: {
     rules: { "*.css": { loaders: ["@tailwindcss/turbopack"] } },
   },

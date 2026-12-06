@@ -40,6 +40,47 @@ cd frontend && npm run dev
 
 Open http://localhost:3000. In development, OTP codes and email links appear at http://localhost:3000/api/v1/dev/outbox.
 
+### Studio Assistant with Ollama
+
+Start [Ollama](https://ollama.com/download) on the backend host and download the model:
+
+```bash
+ollama pull qwen3.5:4b
+```
+
+Set `ASSISTANT_PROVIDER=ollama` in `backend/.env` and restart the API. Open the chat bubble in the studio workspace and choose a reply language or use **Match my question**. Qwen3.5-4B is an [Apache-2.0 open-weight model](https://huggingface.co/Qwen/Qwen3.5-4B). This integration uses the local model tag and requires no API key.
+
+The API uses `http://127.0.0.1:11434` by default. For a containerized backend, set `OLLAMA_BASE_URL` to an Ollama instance reachable on a private network from the API container. The assistant sends the question and permission-filtered studio records to that instance. `OLLAMA_ASSISTANT_MODEL` can override the installed model tag.
+
+### Studio Assistant voice input
+
+Run [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases) with the [Whisper large-v3-turbo Q5 model](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-large-v3-turbo-q5_0.bin) to transcribe voice questions locally:
+
+```bash
+whisper-server --host 127.0.0.1 --port 8088 -m ggml-large-v3-turbo-q5_0.bin -l auto
+```
+
+For **Hindi to English** in the spoken-language picker, set
+`WHISPER_TRANSLATION_BASE_URL=http://127.0.0.1:8089` and start a second
+whisper.cpp server with a translation-capable multilingual model. Use Whisper
+Large v3 Q5 on a GPU with room for it, or Whisper Small Q5 on a CPU. Set the
+URL to the port you run the translation server on. The translated text appears
+in the editable draft.
+
+```sh
+whisper-server --host 127.0.0.1 --port 8089 -m ggml-large-v3-q5_0.bin -l hi
+```
+
+Deploy Whisper on the API host or set `WHISPER_BASE_URL` to a server on the API's private network. Keep the Whisper server private. Open Studio Slate on HTTPS or localhost, select the microphone, and stop recording to get an editable question. Set **Spoken language** when automatic detection picks the wrong script. Each recording can be up to 30 seconds. The assistant processes the text when you send it.
+
+To use [Shruti Hindi](https://github.com/udgamlabs/shruti) for Hindi and Hinglish, download the 4-bit ONNX files ahead of time from the backend directory:
+
+```bash
+uv run hf download udgamlabs/Shruti-ONNX --include "hi/onnx/*" --local-dir .local/shruti
+```
+
+Set `SHRUTI_HINDI_MODEL_DIR=.local/shruti/hi/onnx` in `backend/.env`, restart the API, and choose **हिन्दी / Hinglish** under **Spoken language**. For Docker, put the downloaded files in `deploy/models/shruti/hi/onnx` and set `SHRUTI_HINDI_MODEL_DIR=/models/shruti/hi/onnx` in the API environment. Auto-detect and other languages use Whisper, which also handles Hindi if Shruti fails.
+
 ## Tests
 
 ```bash

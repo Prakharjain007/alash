@@ -1,9 +1,10 @@
 """Small, capability-scoped context for the assistant. Titles are untrusted record data."""
 
 import re
+import unicodedata
 from typing import Any
 
-from sqlalchemy import case, desc, func, literal, or_, select
+from sqlalchemy import ColumnElement, case, desc, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import Capability
@@ -87,7 +88,7 @@ _STOP = frozenset(
 
 
 def _matches(terms: list[str], columns: tuple[Any, ...]) -> list[Any]:
-    # Terms come from the alphanumeric tokenizer below, so they cannot contain LIKE wildcards.
+    # The tokenizer excludes LIKE wildcards.
     return [or_(*(column.ilike(f"%{term}%") for column in columns)) for term in terms]
 
 
@@ -116,7 +117,12 @@ async def build_context(
     db: AsyncSession, ctx: StudioContext, question: str
 ) -> dict[str, list[dict[str, str]]]:
     """Retrieve accessible records using bounded lexical matching over explicit fields."""
-    words = re.findall(r"[^\W_]+(?:-[^\W_]+)*", question[:1200].lower())
+    # Vowel signs and other combining marks are part of names in Indic scripts.
+    searchable = "".join(
+        char if char.isalnum() or char == "-" or unicodedata.category(char).startswith("M") else " "
+        for char in question[:1200].lower()
+    )
+    words = re.findall(r"[^ -]+(?:-[^ -]+)*", searchable)
     terms = list(dict.fromkeys(word for word in words if 2 <= len(word) <= 64 and word not in _STOP))[
         :_MAX_TERMS
     ]
@@ -127,7 +133,7 @@ async def build_context(
         query = select(Order.id, Order.title, Order.number, Order.status).where(
             Order.studio_id == ctx.studio_id
         )
-        fallback = Order.created_at.desc()
+        fallback: ColumnElement[Any] = Order.created_at.desc()
         if all_bookings and {"upcoming", "coming", "next"}.intersection(words):
             next_date = (
                 select(func.min(EventFunction.event_date))

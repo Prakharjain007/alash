@@ -5,9 +5,10 @@ unsafe production value stops the process before it serves traffic.
 """
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Environment = Literal["development", "test", "staging", "production"]
@@ -67,12 +68,17 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     ai_model: str = "claude-opus-5-5"
     ai_daily_limit: int = 60  # extractions per studio per day
-    assistant_provider: Literal["inherit", "off", "anthropic", "sarvam"] = "inherit"
+    assistant_provider: Literal["inherit", "off", "anthropic", "sarvam", "ollama"] = "inherit"
     sarvam_api_key: SecretStr | None = None
     sarvam_assistant_model: Literal["sarvam-105b", "sarvam-105b-conversations"] = "sarvam-105b-conversations"
+    ollama_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
+    ollama_assistant_model: str = Field(default="qwen3.5:4b", min_length=1)
+    whisper_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8088")
+    whisper_translation_base_url: AnyHttpUrl | None = None
+    shruti_hindi_model_dir: Path | None = None
 
     @property
-    def assistant_backend(self) -> Literal["off", "anthropic", "sarvam"]:
+    def assistant_backend(self) -> Literal["off", "anthropic", "sarvam", "ollama"]:
         if self.assistant_provider == "inherit":
             return "anthropic" if self.ai_provider == "anthropic" else "off"
         return self.assistant_provider
