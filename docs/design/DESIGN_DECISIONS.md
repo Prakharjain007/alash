@@ -518,6 +518,8 @@ product's look, and kept Oxblood Editorial Luxury.
   after Drive N", or "Full: skipped until it has space again".
 - Shares follow the same order as bookings: a share starts on a Drive with room and moves on when Google
   says one is full, with a note to the studio. Its "Originals in Drive" link opens the Drive in use now.
+- A Drive that loses access gets one "Reconnect Google Drive" alert, and originals move on to the next usable
+  Drive in the order; they wait as "not connected" only when no other Drive can take them.
 
 ## 2026-12-06 — Payment plans, the family tracking page and the web quote (owner request)
 
