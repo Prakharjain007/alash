@@ -912,4 +912,3 @@ def start_ingest(body: IngestIn) -> dict:
 @app.get("/api/ingest")
 def ingest_status() -> dict:
     return state.ingest_progress
-
