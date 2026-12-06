@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+{# A payment receipt on the template renderer. Figures come from render/sheets.py. #}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Receipt {{ d.number }}</title>
+{% include "styles.html.j2" %}
+{% include "head-style.html.j2" %}
+<style>
+table.details { width: 100%; border-collapse: collapse; margin-bottom: var(--gap); }
+table.details th { text-align: left; font-weight: 600; width: 45mm; padding: 2.4mm 2mm; border-bottom: 0.5pt solid var(--line); vertical-align: top; }
+table.details td { padding: 2.4mm 2mm; border-bottom: 0.5pt solid var(--line); }
+.void table.summary .big { text-decoration: line-through; }
+</style>
+</head>
+<body class="layout-{{ design.layout }} scheme-{{ design.scheme }} table-{{ design.table }} total-{{ design.total }} rules-{{ design.rules }} ornament-{{ design.ornament }}{% if design.heading_case == 'capitals' %} caps{% endif %}{% if d.voided %} void{% endif %}"
+      style="font-family: {{ body_stack }}; font-weight: {{ body_weight }}; font-size: {{ base_pt }}pt;">
+{% include "type.html.j2" %}
+{% include "head.html.j2" %}
+
+<table class="summary">
+  <tr>
+    <td><span>Amount received</span><strong class="big display">{{ amount }}</strong></td>
+    <td><span>Receipt no.</span>{{ d.number }}</td>
+    <td><span>Date</span>{{ date }}</td>
+    <td><span>Status</span>{% if d.voided %}<b class="chip bad">&bull; Void</b>{% else %}<b class="chip ok">&bull; Received</b>{% endif %}</td>
+  </tr>
+</table>
+
+<table class="details">
+  {% for k, v in rows %}<tr><th>{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}
+</table>
+
+{% if d.notes %}<section class="sec keep"><h3 class="section-title">Notes</h3><p class="pre">{{ d.notes }}</p></section>{% endif %}
+
+{% if signature %}
+<div class="signature keep">
+  <img src="{{ signature }}" alt="">
+  <p>For {{ lh.name }}<br>Authorised signatory</p>
+</div>
+{% endif %}
+
+{% if design.rules != "none" %}<div class="rule"></div>{% endif %}
+<p class="footer" style="margin-top: 0">Thank you. This is a computer-generated receipt.{% for label, text, url in links %}<br>{{ label }} <a href="{{ url }}">{{ text }}</a>{% endfor %}</p>
+</body>
+</html>

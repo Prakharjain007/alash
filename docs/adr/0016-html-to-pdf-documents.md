@@ -3,7 +3,10 @@
 **Status:** Accepted (2026-12-06). The owner chose WeasyPrint over headless Chromium. CLAUDE.md's stack
 table has a "Documents" row for it. Quotations use it now. Since 2026-12-06 an invoice can use any template
 too (`render/invoice.py`); the classic ReportLab invoice stays the default until the studio picks one.
-Receipts and the order sheet still use ReportLab.
+Each invoice stores the look it was first issued with (`invoices.look`), so a later template change
+never reprints invoices a family already has. Receipts (in their invoice's look) and booking sheets
+(in the studio's current look) use the templates too (`render/sheets.py`); studios on the classic
+invoice keep the classic ReportLab receipt and sheet.
 
 ## Context
 Quotations, invoices, receipts and the order sheet are drawn with ReportLab in

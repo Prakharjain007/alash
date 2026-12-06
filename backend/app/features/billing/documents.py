@@ -944,10 +944,29 @@ async def _signature(p: BusinessProfile) -> bytes | None:
         return None
 
 
-def _invoice_look(studio: Studio, layout: schemas.InvoiceLayout | None = None) -> pdf.InvoiceLayoutData:
+def _frozen_layout(look: dict[str, Any] | None) -> tuple[schemas.InvoiceLayout, str | None] | None:
+    """An invoice's own look (Invoice.look), or None when it has none or it no longer reads."""
+    if not look:
+        return None
+    try:
+        return schemas.InvoiceLayout.model_validate(look.get("layout") or {}), look.get("brand")
+    except ValueError:
+        return None
+
+
+def _invoice_look(
+    studio: Studio,
+    layout: schemas.InvoiceLayout | None = None,
+    frozen: dict[str, Any] | None = None,
+) -> pdf.InvoiceLayoutData:
+    """The look to print with: a design being tried out, else the invoice's own, else the studio's."""
+    brand = studio.brand_color
+    kept = None if layout else _frozen_layout(frozen)
+    if kept:
+        layout, brand = kept
     lay = layout or billing.invoice_layout_of(studio)
     accent = (
-        (studio.brand_color or schemas.QUOTE_ACCENTS["espresso"])
+        (brand or schemas.QUOTE_ACCENTS["espresso"])
         if lay.accent == "brand"
         else schemas.QUOTE_ACCENTS[lay.accent]
     )
@@ -1132,7 +1151,7 @@ async def _render_invoice(
             notes=inv.notes,
             cancelled=inv.status == InvoiceStatus.CANCELLED,
             version=inv.version,
-            layout=_invoice_look(studio, layout),
+            layout=_invoice_look(studio, layout, inv.look),
             client_gstin=client.gstin if gst_region else None,
             booking_title=title,
             event_dates=days,
@@ -1228,22 +1247,34 @@ async def _receipt_document(db: AsyncSession, studio_id: uuid.UUID, payment_id: 
         else None
     )
     title = await db.scalar(select(Order.title).where(Order.id == pay.order_id)) if pay.order_id else None
-    content = await asyncio.to_thread(
-        pdf.receipt_pdf,
-        pdf.ReceiptData(
-            letterhead=await _letterhead(db, profile),
-            number=pay.receipt_number,
-            paid_on=pay.paid_on,
-            client_name=client.full_name,
-            amount_paise=pay.amount_paise,
-            method=pay.method,
-            reference=pay.reference,
-            invoice_number=invoice_number,
-            booking_title=title,
-            notes=pay.notes,
-            voided=pay.voided_at is not None,
-        ),
+    studio = await db.get_one(Studio, studio_id)
+    # A receipt follows its invoice's look; one not yet against an invoice, the studio's.
+    kept = (
+        await db.scalar(select(Invoice.look).where(Invoice.id == pay.invoice_id)) if pay.invoice_id else None
     )
+    lay = _invoice_look(studio, frozen=kept)
+    data = pdf.ReceiptData(
+        letterhead=await _letterhead(db, profile),
+        number=pay.receipt_number,
+        paid_on=pay.paid_on,
+        client_name=client.full_name,
+        amount_paise=pay.amount_paise,
+        method=pay.method,
+        reference=pay.reference,
+        invoice_number=invoice_number,
+        booking_title=title,
+        notes=pay.notes,
+        voided=pay.voided_at is not None,
+    )
+    if lay.design is not None:
+        from app.features.billing.render import sheets
+
+        data.letterhead.logo = await _stored_image(studio.logo_key)
+        content = await asyncio.to_thread(
+            sheets.receipt_pdf, data, lay.design, lay.accent, lay.page_size, lay.margins
+        )
+    else:
+        content = await asyncio.to_thread(pdf.receipt_pdf, data)
     return Document(filename=f"receipt-{pay.receipt_number}.pdf", content=content)
 
 
@@ -1275,25 +1306,30 @@ async def _order_document(db: AsyncSession, ctx_or_studio: StudioContext, order_
         )
         for f in order.functions
     ]
-    content = await asyncio.to_thread(
-        pdf.order_pdf,
-        pdf.OrderData(
-            letterhead=await _letterhead(db, profile),
-            title=order.title,
-            client_name=order.client.full_name,
-            client_phone=order.client.phone,
-            package_name=order.package_name,
-            total_paise=order.total_amount_paise,
-            paid_paise=paid,
-            status=order.status,
-            functions=functions,
-            contacts=[
-                f"{c.name}{f' ({c.relation})' if c.relation else ''}: {c.phone}" for c in order.contacts
-            ],
-            notes=order.notes,
-            created_on=order.created_at.date(),
-        ),
+    lay = _invoice_look(ctx.studio)
+    data = pdf.OrderData(
+        letterhead=await _letterhead(db, profile),
+        title=order.title,
+        client_name=order.client.full_name,
+        client_phone=order.client.phone,
+        package_name=order.package_name,
+        total_paise=order.total_amount_paise,
+        paid_paise=paid,
+        status=order.status,
+        functions=functions,
+        contacts=[f"{c.name}{f' ({c.relation})' if c.relation else ''}: {c.phone}" for c in order.contacts],
+        notes=order.notes,
+        created_on=order.created_at.date(),
     )
+    if lay.design is not None:
+        from app.features.billing.render import sheets
+
+        data.letterhead.logo = await _stored_image(ctx.studio.logo_key)
+        content = await asyncio.to_thread(
+            sheets.booking_pdf, data, lay.design, lay.accent, lay.page_size, lay.margins
+        )
+    else:
+        content = await asyncio.to_thread(pdf.order_pdf, data)
     await db.commit()
     return Document(filename=f"booking-{order.id.hex[:8]}.pdf", content=content)
 

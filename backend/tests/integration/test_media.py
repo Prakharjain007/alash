@@ -1,5 +1,7 @@
 import io
 import re
+import uuid
+from datetime import UTC, datetime
 
 import httpx
 import respx
@@ -8,7 +10,7 @@ from sqlalchemy import select
 
 from app.core import crypto
 from app.database.session import session_factory
-from app.features.media.drive import requeue_waiting
+from app.features.media.drive import next_with_room, requeue_waiting
 from app.features.media.models import DriveConnection, Photo
 from tests.conftest import Api, ClientFactory
 from tests.helpers import add_member, booking_payload, create_client_record, owner_with_studio
@@ -852,3 +854,45 @@ async def test_drive_problems_reach_the_studio_once(make_client: ClientFactory) 
         stored = await db.get_one(Photo, photo["id"])
         assert stored.drive_status == "not_connected" and stored.staging_key
     assert booking["id"]
+
+
+async def test_studio_arranges_its_drives_in_order(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    _booking, _folder, first, second = await _two_drives(owner)
+    studio_id = (await owner.get("/api/v1/studios/current")).json()["id"]
+    async with session_factory()() as db:
+        third = DriveConnection(
+            studio_id=studio_id, google_email="c@x.com", refresh_token_encrypted=crypto.encrypt("r3")
+        )
+        db.add(third)
+        await db.commit()
+        third_id = third.id
+
+    async def emails() -> list[tuple[str, bool]]:
+        accounts = (await owner.get("/api/v1/media/drive")).json()["accounts"]
+        return [(a["google_email"], a["is_default"]) for a in accounts]
+
+    order = [str(third_id), str(first), str(second)]
+    assert (await owner.put("/api/v1/media/drive/order", json={"ids": order})).status_code == 204
+    assert await emails() == [("c@x.com", True), ("a@x.com", False), ("b@x.com", False)]
+
+    # Making one active moves it to the top; the rest keep their order.
+    assert (
+        await owner.patch(f"/api/v1/media/drive/accounts/{second}", json={"is_default": True})
+    ).status_code == 204
+    assert await emails() == [("b@x.com", True), ("c@x.com", False), ("a@x.com", False)]
+
+    # When the active one is full, the next in the studio's order takes over.
+    async with session_factory()() as db:
+        (await db.get_one(DriveConnection, second)).full_since = datetime.now(UTC)
+        await db.commit()
+        nxt = await next_with_room(db, uuid.UUID(studio_id), second)  # type: ignore[arg-type]
+        assert nxt is not None and nxt.id == third_id
+
+    # The list must name every Drive exactly once.
+    for ids in ([str(first)], [str(first), str(first), str(second), str(third_id)]):
+        bad = await owner.put("/api/v1/media/drive/order", json={"ids": ids})
+        assert bad.status_code == 422 and bad.json()["error"]["code"] == "drive_order"
+    member, _ = await add_member(owner, make_client, "p@example.com", "photographer", "P")
+    denied = await member.put("/api/v1/media/drive/order", json={"ids": order})
+    assert denied.status_code == 403

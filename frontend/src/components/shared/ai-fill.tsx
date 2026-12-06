@@ -43,7 +43,17 @@ function toBase64(file: File): Promise<string> {
  * "Fill with AI": a screenshot or pasted text becomes a draft that fills the form; the studio checks it
  * before saving. Unclear values come back as questions, shown as a toast.
  */
-export function AiFillButton({ kind, onDraft }: { kind: Kind; onDraft: (draft: S["Extraction"]) => void }) {
+export function AiFillButton({
+  kind,
+  onDraft,
+  label = "Fill with AI",
+  submitLabel = "Fill the form",
+}: {
+  kind: Kind;
+  onDraft: (draft: S["Extraction"]) => void;
+  label?: string;
+  submitLabel?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -81,7 +91,7 @@ export function AiFillButton({ kind, onDraft }: { kind: Kind; onDraft: (draft: S
   return (
     <>
       <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(true)}>
-        <Sparkles data-icon="inline-start" aria-hidden /> Fill with AI
+        <Sparkles data-icon="inline-start" aria-hidden /> {label}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-lg">
@@ -126,7 +136,7 @@ export function AiFillButton({ kind, onDraft }: { kind: Kind; onDraft: (draft: S
               Cancel
             </Button>
             <Button type="button" disabled={busy || (!text.trim() && !file)} onClick={read}>
-              {busy ? "Reading…" : "Fill the form"}
+              {busy ? "Reading…" : submitLabel}
             </Button>
           </DialogFooter>
         </DialogContent>

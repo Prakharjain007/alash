@@ -2,6 +2,7 @@
 
 from app.core.rate_limit import RateLimitBucket
 from app.database.base import Base
+from app.features.assistant.models import AssistantExchange
 from app.features.audit.models import AuditLog
 from app.features.auth.models import AuthSession, AuthToken, OtpCode, User
 from app.features.billing.models import (
@@ -51,6 +52,7 @@ from app.features.subscriptions.models import (
 
 __all__ = [
     "AiPack",
+    "AssistantExchange",
     "AuditLog",
     "AuthSession",
     "AuthToken",

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+{# A booking sheet on the template renderer. Figures come from render/sheets.py. #}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ d.title }}</title>
+{% include "styles.html.j2" %}
+{% include "head-style.html.j2" %}
+<style>
+.booking-title { font-size: 1.6em; margin: 0 0 1mm; }
+.split { display: flex; gap: 8mm; margin-bottom: var(--gap); }
+.split > div { flex: 1; }
+table.money tr.balance-row td { font-weight: 600; border-top: 0.8pt solid var(--ink); }
+</style>
+</head>
+<body class="layout-{{ design.layout }} scheme-{{ design.scheme }} table-{{ design.table }} total-{{ design.total }} rules-{{ design.rules }} ornament-{{ design.ornament }}{% if design.heading_case == 'capitals' %} caps{% endif %}"
+      style="font-family: {{ body_stack }}; font-weight: {{ body_weight }}; font-size: {{ base_pt }}pt;">
+{% include "type.html.j2" %}
+{% include "head.html.j2" %}
+
+<h2 class="booking-title display">{{ d.title }}</h2>
+<p class="small" style="margin-bottom: var(--gap)">{{ [d.client_name, d.client_phone] | select | join(" | ") }}</p>
+
+<table class="items">
+  <thead><tr><th>Function</th><th>When</th><th>Venue</th><th>Crew</th></tr></thead>
+  <tbody>
+    {% for f in d.functions %}
+    <tr class="keep"><td><b>{{ f.name }}</b></td><td>{{ f.when }}</td><td>{{ f.venue or "" }}</td><td>{{ f.crew }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<div class="split keep">
+  <div>
+    {% if d.contacts %}
+    <h3 class="section-title">Contacts on the day</h3>
+    {% for c in d.contacts %}<p>{{ c }}</p>{% endfor %}
+    {% endif %}
+  </div>
+  <div>
+    <table class="money">
+      {% for k, v in money %}<tr><td>{{ k }}</td><td class="num">{{ v }}</td></tr>{% endfor %}
+      <tr class="balance-row"><td>Balance</td><td class="num">{{ balance }}</td></tr>
+    </table>
+  </div>
+</div>
+
+{% if d.notes %}<section class="sec keep"><h3 class="section-title">Notes</h3><p class="pre">{{ d.notes }}</p></section>{% endif %}
+
+{% if signature %}
+<div class="signature keep">
+  <img src="{{ signature }}" alt="">
+  <p>For {{ lh.name }}<br>Authorised signatory</p>
+</div>
+{% endif %}
+{% if links %}{% if design.rules != "none" %}<div class="rule"></div>{% endif %}
+<p class="footer" style="margin-top: 0">{% for label, text, url in links %}{% if not loop.first %}<br>{% endif %}{{ label }} <a href="{{ url }}">{{ text }}</a>{% endfor %}</p>{% endif %}
+</body>
+</html>

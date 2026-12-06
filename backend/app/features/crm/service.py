@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, EmailStr, Field, StringConstraints
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rate_limit
@@ -350,6 +350,42 @@ async def create_manual_lead(db: AsyncSession, ctx: StudioContext, data: ManualE
         message=data.message,
         source="manual",
         source_ref=data.channel,
+    )
+    db.add(lead)
+    await db.commit()
+    await db.refresh(lead)
+    return _lead_out(lead)
+
+
+async def create_assistant_lead(db: AsyncSession, ctx: StudioContext, data: EnquiryIn) -> LeadOut:
+    ctx.require(Capability.CLIENTS_WRITE)
+    filters = []
+    if data.phone:
+        filters.append(Client.phone == data.phone)
+    if data.email:
+        filters.append(func.lower(Client.email) == data.email.lower())
+    matches = (
+        (
+            await db.scalars(
+                select(Client.id).where(Client.studio_id == ctx.studio_id, or_(*filters)).limit(2)
+            )
+        ).all()
+        if filters
+        else []
+    )
+    if len(matches) > 1:
+        raise UnprocessableError(
+            "More than one client matches these contact details. Review them in Clients."
+        )
+    lead = Lead(
+        studio_id=ctx.studio_id,
+        name=data.name,
+        phone=data.phone,
+        email=data.email,
+        event_date=data.event_date.isoformat() if data.event_date else None,
+        message=data.message,
+        source="assistant",
+        client_id=matches[0] if matches else None,
     )
     db.add(lead)
     await db.commit()

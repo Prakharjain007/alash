@@ -509,6 +509,16 @@ product's look, and kept Oxblood Editorial Luxury.
   and a per-photo progress panel (preparing, sending, failed with "Try again"/"Hide"); leaving the tab
   mid-upload asks first.
 
+## 2026-12-06 — Drive order: one active Drive, the rest in line (owner request)
+
+- Settings → Google Drive lists the accounts as a numbered list in the order they are used. The first
+  carries an "Active" badge (was "Default"); "Make active" moves an account to the top. Ghost up/down icon
+  buttons (named "Move <email> up/down") rearrange the rest.
+- Each account below the active one says what it does: "Takes over when the active Drive is full", "Next
+  after Drive N", or "Full: skipped until it has space again".
+- Shares follow the same order as bookings: a share starts on a Drive with room and moves on when Google
+  says one is full, with a note to the studio. Its "Originals in Drive" link opens the Drive in use now.
+
 ## 2026-12-06 — Payment plans, the family tracking page and the web quote (owner request)
 
 - **The booking link becomes the family's tracking page** once the booking is confirmed: a header with the
@@ -524,3 +534,7 @@ product's look, and kept Oxblood Editorial Luxury.
   studio-chosen content: they arrive from the API as CSS variables and bundled fonts, never as app tokens.
   The Accept and Ask for changes cards below it stay in the app's design. It widens the column to
   `max-w-2xl` and keeps a "Read the PDF" link.
+- **An invoice keeps its look.** Picking a template changes invoices issued from then on; an issued
+  invoice keeps the look it went out with, through revisions, so the family's copy and the studio's
+  reprint always match. Receipts follow their invoice; booking sheets use the current look. The invoice
+  design page and its save message say so.

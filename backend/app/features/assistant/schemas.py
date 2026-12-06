@@ -1,12 +1,20 @@
 """Shared assistant request, proposal and provider response contracts."""
 
 import uuid
+from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.features.billing.models import ExpenseCategory, PaymentMethod
+from app.features.billing.schemas import Paise, PlanItemIn
+from app.features.bookings.deliverables import Status
+from app.features.bookings.schemas import FunctionName, Title
 from app.features.clients.schemas import City, Company, Name
 from app.features.crm.models import TaskPriority
+from app.features.crm.service import EnquiryIn
+from app.features.packages.schemas import Money, PackageIn, ServiceIn
+from app.features.team.schemas import InvitationCreate
 
 Language = Literal[
     "auto", "en", "hi", "ta", "te", "kn", "ml", "hinglish", "tanglish", "tenglish", "kanglish", "manglish"
@@ -49,11 +57,137 @@ class NewTask(BaseModel):
     priority: TaskPriority = TaskPriority.NORMAL
 
 
+class NewLead(EnquiryIn):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["lead"]
+
+
+class NewService(ServiceIn):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["service"]
+
+
+class NewPackage(PackageIn):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["package"]
+    price_paise: Money
+
+
+class NewBooking(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["booking"]
+    title: Title
+    function_name: FunctionName | None = None
+    event_date: date
+    total_amount_paise: int = Field(ge=0, le=100_000_000_00)
+    client_id: uuid.UUID | None = None
+    lead_id: uuid.UUID | None = None
+    expected_lead_client_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def validate_target(self) -> NewBooking:
+        if (self.client_id is None) == (self.lead_id is None):
+            raise ValueError("Choose one client or one lead")
+        return self
+
+
+class RecordPayment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["payment"]
+    order_id: uuid.UUID
+    amount_paise: Paise
+    method: PaymentMethod
+    paid_on: date
+
+
+class RecordExpense(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["expense"]
+    order_id: uuid.UUID
+    amount_paise: Paise
+    category: ExpenseCategory
+    method: PaymentMethod
+    spent_on: date
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class BlockDate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["date block"]
+    day: date
+    note: str | None = Field(default=None, max_length=120)
+
+
+class ShareByWhatsApp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["WhatsApp draft"]
+    document: Literal["quote", "invoice"]
+    number: str = Field(min_length=1, max_length=40)
+
+
+class InviteMember(InvitationCreate):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["team invitation"]
+
+
+class AssignCrew(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["crew assignment"]
+    order_id: uuid.UUID
+    function_name: str = Field(min_length=1, max_length=120)
+    crew_name: str = Field(min_length=1, max_length=120)
+
+
+class AddPaymentPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["payment plan"]
+    order_id: uuid.UUID
+    items: list[PlanItemIn] = Field(min_length=1, max_length=6)
+
+
+class UpdateCataloguePrice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["catalogue price"]
+    item: Literal["package", "service"]
+    name: str = Field(min_length=1, max_length=120)
+    price_paise: Money
+    expected_price_paise: Money | None = None
+
+
+class UpdateDelivery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["delivery status"]
+    order_id: uuid.UUID
+    deliverable_name: str = Field(min_length=1, max_length=120)
+    status: Status
+    target_id: uuid.UUID | None = None
+    expected_updated_at: datetime | None = None
+
+
+Creation = (
+    NewClient
+    | NewTask
+    | NewLead
+    | NewPackage
+    | NewService
+    | NewBooking
+    | RecordPayment
+    | RecordExpense
+    | BlockDate
+    | ShareByWhatsApp
+    | InviteMember
+    | AssignCrew
+    | AddPaymentPlan
+    | UpdateCataloguePrice
+    | UpdateDelivery
+)
+
+
 class Draft(BaseModel):
     model_config = ConfigDict(extra="forbid")
     answer: str = Field(min_length=1, max_length=3000)
     edit: Edit | None = None
-    create: NewClient | NewTask | None = None
+    create: Creation | None = None
 
 
 class GroundedDraft(BaseModel):
@@ -74,6 +208,26 @@ class Proposal(BaseModel):
     summary: str
 
 
+class ChatLink(BaseModel):
+    label: str
+    url: str
+
+
+class ProposalChoice(BaseModel):
+    label: str
+    proposal: Proposal
+
+
 class ChatResponse(BaseModel):
     answer: str
     proposal: Proposal | None = None
+    links: list[ChatLink] = Field(default_factory=list)
+    suggestions: list[str] = Field(default_factory=list)
+    choices: list[ProposalChoice] = Field(default_factory=list)
+
+
+class ExchangeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    question: str
+    answer: str

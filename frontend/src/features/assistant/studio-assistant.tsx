@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
+import { AiFillButton } from "@/components/shared/ai-fill";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -38,7 +39,14 @@ import { AssistantReply } from "./assistant-reply";
 import { VoiceWaveform } from "./voice-waveform";
 import { useVoiceInput, type VoiceLanguage } from "./voice-input";
 
-type Message = { from: "you" | "assistant"; text: string };
+type Message = {
+  from: "you" | "assistant";
+  text: string;
+  links?: components["schemas"]["ChatResponse"]["links"];
+  suggestions?: string[];
+  choices?: components["schemas"]["ChatResponse"]["choices"];
+};
+type AttachmentKind = "client" | "expense" | "services";
 type Proposal = components["schemas"]["Proposal"];
 
 const LANGUAGES = {
@@ -73,10 +81,17 @@ const SUGGESTIONS = [
   { title: "Open tasks", prompt: "Which studio tasks are still open?", icon: ListTodo },
   { title: "Recent leads", prompt: "Show me recent leads.", icon: Users },
   { title: "Add a client", prompt: "Add a client named ", icon: UserPlus },
+  { title: "Add an enquiry", prompt: "Create a lead for ", icon: UserPlus },
+  { title: "Overdue balances", prompt: "Show overdue balances", icon: ListTodo },
+  { title: "Pending deliveries", prompt: "Show pending deliverables", icon: ListTodo },
 ];
 
 export function StudioAssistant() {
   const [open, setOpen] = useState(false);
+  const [attachmentKind, setAttachmentKind] = useState<AttachmentKind | "">("");
+  const [serviceOptions, setServiceOptions] = useState<
+    NonNullable<components["schemas"]["Extraction"]["services"]>["services"]
+  >([]);
   const [draft, setDraft] = useState("");
   const [language, setLanguage] = useState<ResponseLanguage>("auto");
   const [voiceLanguage, setVoiceLanguage] = useState<VoiceLanguage>("auto");
@@ -112,6 +127,27 @@ export function StudioAssistant() {
 
   useEffect(() => () => request.current?.abort(), []);
 
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    void call(api.GET("/api/v1/assistant/history", { signal: controller.signal }))
+      .then((history) => {
+        if (controller.signal.aborted) return;
+        setMessages((previous) =>
+          previous.length
+            ? previous
+            : history.flatMap(({ question, answer }): Message[] => [
+                { from: "you", text: question },
+                { from: "assistant", text: answer },
+              ]),
+        );
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError("Could not load previous messages.");
+      });
+    return () => controller.abort();
+  }, [open]);
+
   async function ask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const message = draft.trim();
@@ -131,7 +167,13 @@ export function StudioAssistant() {
       setMessages((previous) => [
         ...previous,
         { from: "you", text: message },
-        { from: "assistant", text: result.answer },
+        {
+          from: "assistant",
+          text: result.answer,
+          links: result.links,
+          suggestions: result.suggestions,
+          choices: result.choices,
+        },
       ]);
       setProposal(result.proposal ?? null);
       setDraft("");
@@ -161,7 +203,10 @@ export function StudioAssistant() {
         }),
       );
       if (controller.signal.aborted) return;
-      setMessages((previous) => [...previous, { from: "assistant", text: result.answer }]);
+      setMessages((previous) => [
+        ...previous,
+        { from: "assistant", text: result.answer, links: result.links },
+      ]);
       setProposal(null);
       void queries.invalidateQueries();
     } catch (failure) {
@@ -180,6 +225,9 @@ export function StudioAssistant() {
     setProposal(null);
     setError("");
   }
+
+  const visibleMessages: Message[] =
+    pending === "chat" ? [...messages, { from: "you", text: draft.trim() }] : messages;
 
   return (
     <Dialog
@@ -310,28 +358,80 @@ export function StudioAssistant() {
             ) : null}
 
             <div role="log" aria-label="Assistant conversation" className="flex flex-col gap-2.5">
-              {(pending === "chat" ? [...messages, { from: "you", text: draft.trim() }] : messages).map(
-                (message, index) => (
-                  <div
-                    key={index}
-                    className={cn(
-                      "max-w-[92%] min-w-0 rounded-2xl px-3 py-2 text-sm",
-                      message.from === "you"
-                        ? "bg-oxblood text-paper self-end rounded-br-sm"
-                        : "border-line bg-surface w-fit self-start rounded-bl-sm border",
-                    )}
-                  >
-                    <p className="sr-only">{message.from === "you" ? "You" : "Studio assistant"}</p>
-                    {message.from === "assistant" ? (
+              {visibleMessages.map((message, index) => (
+                <div
+                  key={index}
+                  className={cn(
+                    "max-w-[92%] min-w-0 rounded-2xl px-3 py-2 text-sm",
+                    message.from === "you"
+                      ? "bg-oxblood text-paper self-end rounded-br-sm"
+                      : "border-line bg-surface w-fit self-start rounded-bl-sm border",
+                  )}
+                >
+                  <p className="sr-only">{message.from === "you" ? "You" : "Studio assistant"}</p>
+                  {message.from === "assistant" ? (
+                    <>
                       <AssistantReply text={message.text} />
-                    ) : (
-                      <p dir="auto" className="leading-relaxed wrap-break-word whitespace-pre-wrap">
-                        {message.text}
-                      </p>
-                    )}
-                  </div>
-                ),
-              )}
+                      {message.links?.map(({ url, label }) => {
+                        if (!(
+                          (url.startsWith("/") && !url.startsWith("//")) ||
+                          url.startsWith("https://wa.me/")
+                        ))
+                          return null;
+                        return (
+                          <a
+                            key={url}
+                            href={url}
+                            target={url.startsWith("https:") ? "_blank" : undefined}
+                            rel="noopener noreferrer"
+                            className="text-burgundy mt-2 block font-medium underline"
+                          >
+                            {label}
+                          </a>
+                        );
+                      })}
+                      {message.choices?.map(({ label, proposal: choice }) => (
+                        <Button
+                          key={choice.token}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-2"
+                          disabled={Boolean(pending || proposal || voice.state)}
+                          onClick={() => {
+                            setProposal(choice);
+                            setMessages((current) =>
+                              current.map((entry) => (entry === message ? { ...entry, choices: [] } : entry)),
+                            );
+                          }}
+                        >
+                          {label}
+                        </Button>
+                      ))}
+                      {message.suggestions?.map((suggestion) => (
+                        <Button
+                          key={suggestion}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="me-2 mt-2"
+                          disabled={Boolean(draft.trim() || pending || proposal || voice.state)}
+                          onClick={() => {
+                            setDraft(suggestion);
+                            input.current?.focus();
+                          }}
+                        >
+                          {suggestion}
+                        </Button>
+                      ))}
+                    </>
+                  ) : (
+                    <p dir="auto" className="leading-relaxed wrap-break-word whitespace-pre-wrap">
+                      {message.text}
+                    </p>
+                  )}
+                </div>
+              ))}
             </div>
 
             {proposal ? (
@@ -397,6 +497,76 @@ export function StudioAssistant() {
           </div>
 
           <form onSubmit={ask} className="border-line bg-surface shrink-0 space-y-2 border-t p-3">
+            {!pending && !proposal && !voice.state ? (
+              <>
+                <div className="flex items-center gap-2">
+                  <NativeSelect
+                    aria-label="Photo type"
+                    className="max-w-44 text-xs"
+                    value={attachmentKind}
+                    onChange={(event) => setAttachmentKind(event.target.value as AttachmentKind | "")}
+                  >
+                    <option value="">Add a photo…</option>
+                    <option value="client">Customer message</option>
+                    <option value="expense">Bill or receipt</option>
+                    <option value="services">Rate card</option>
+                  </NativeSelect>
+                  {attachmentKind ? (
+                    <AiFillButton
+                      key={attachmentKind}
+                      kind={attachmentKind}
+                      label="Attach photo"
+                      submitLabel="Extract details"
+                      onDraft={(extracted) => {
+                        if (extracted.services?.services.length) {
+                          setServiceOptions(extracted.services.services);
+                          return;
+                        }
+                        const data = extracted.client ?? extracted.expense;
+                        if (!data) return;
+                        const fields = Object.entries(data)
+                          .filter(([, value]) => value != null && value !== "")
+                          .map(([key, value]) => `${key.replaceAll("_", " ")}: ${value}`)
+                          .join("\n");
+                        const heading = extracted.client
+                          ? "Create a lead using these reviewed details."
+                          : "Record an order expense using these reviewed details. Booking: ";
+                        setDraft((current) =>
+                          [current, heading, fields].filter(Boolean).join("\n").slice(0, 2000),
+                        );
+                        input.current?.focus();
+                      }}
+                    />
+                  ) : null}
+                </div>
+                {serviceOptions.length > 0 ? (
+                  <div className="max-h-24 overflow-y-auto" aria-label="Extracted services">
+                    {serviceOptions.map((line, index) => (
+                      <Button
+                        key={index}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const price = line.price_rupees == null ? "" : ` for ₹${line.price_rupees}`;
+                          const unit = line.unit ? ` ${line.unit}` : "";
+                          setDraft((current) =>
+                            [current, `Create a ${line.kind ?? "service"} named ${line.name}${price}${unit}`]
+                              .filter(Boolean)
+                              .join("\n")
+                              .slice(0, 2000),
+                          );
+                          setServiceOptions([]);
+                          input.current?.focus();
+                        }}
+                      >
+                        {line.name}
+                      </Button>
+                    ))}
+                  </div>
+                ) : null}
+              </>
+            ) : null}
             {voice.state ? (
               <p role="status" className="text-ink-soft flex min-h-6 items-center gap-2 px-1 text-xs">
                 {voice.state === "recording"

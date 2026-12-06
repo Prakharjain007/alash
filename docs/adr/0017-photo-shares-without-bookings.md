@@ -32,6 +32,10 @@ gallery, sometimes for work that has no booking at all.
   4. `POST /shares/{id}/photos/{photo_id}/complete` checks both web copies are real WebP within size
      limits and that the Drive file sits in the share's folder with the declared size, then marks the
      photo ready. No face AI.
+- Shares use the studio's Drives in its arranged order (active first). A Drive known to be full is skipped;
+  when Google refuses a session with "storage full", the share moves to the next Drive with room (if the
+  studio allows hand-over), remembers it on the share's folder and alerts the studio. Completion checks the
+  Drive the photo was actually sent to.
 - The original never touches R2 or our servers, so it costs us no storage or egress. The upload session URL
   is a short-lived capability for one file in the studio's Drive; it is sent only to the signed-in studio.
 - **Unverified until tested against real Google:** that Google answers the browser's CORS PUT to a session

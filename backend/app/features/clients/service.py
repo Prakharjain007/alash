@@ -154,7 +154,9 @@ async def client_out(db: AsyncSession, ctx: StudioContext, client: Client) -> sc
     return schemas.ClientOut.model_validate(client).model_copy(update={"status": status or "lead"})
 
 
-async def create_client(db: AsyncSession, ctx: StudioContext, data: schemas.ClientCreate) -> Client:
+async def create_client(
+    db: AsyncSession, ctx: StudioContext, data: schemas.ClientCreate, *, commit: bool = True
+) -> Client:
     ctx.require(Capability.CLIENTS_WRITE)
     values = data.model_dump(mode="json")
     _check_tax_id(ctx, values)
@@ -169,8 +171,9 @@ async def create_client(db: AsyncSession, ctx: StudioContext, data: schemas.Clie
         entity_type="client",
         entity_id=client.id,
     )
-    await db.commit()
-    await db.refresh(client)
+    if commit:
+        await db.commit()
+        await db.refresh(client)
     return client
 
 

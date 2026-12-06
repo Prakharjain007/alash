@@ -41,6 +41,12 @@ class DriveSettingsIn(BaseModel):
     spillover: bool
 
 
+class DriveOrderIn(BaseModel):
+    """Every connected Drive, in the order they are used. The first becomes the active one."""
+
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
+
+
 class DriveRoom(BaseModel):
     id: uuid.UUID
     google_email: str | None

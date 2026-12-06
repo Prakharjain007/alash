@@ -6,9 +6,14 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { StudioAssistant } from "@/features/assistant/studio-assistant";
 import { api } from "@/lib/api/client";
 
-vi.mock("@/lib/api/client", () => ({ api: { POST: vi.fn() } }));
+vi.mock("@/lib/api/client", () => ({ api: { GET: vi.fn(), POST: vi.fn() } }));
 
-beforeEach(() => vi.mocked(api.POST).mockReset());
+beforeEach(() => {
+  vi.mocked(api.POST).mockReset();
+  vi.mocked(api.GET)
+    .mockReset()
+    .mockResolvedValue({ response: new Response(null), data: [] });
+});
 
 it("minimizes and reopens the chat bubble with the unsent draft", async () => {
   const user = userEvent.setup();
@@ -191,4 +196,35 @@ it("keeps waiting past five seconds and displays the completed reply", async () 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("shows a booking review when a client choice is selected", async () => {
+  vi.mocked(api.POST).mockResolvedValueOnce({
+    response: new Response(null),
+    data: {
+      answer: "Several clients match. Choose one.",
+      choices: [
+        {
+          label: "Asha · Pune",
+          proposal: {
+            token: "choice-pune",
+            summary: "Create booking",
+            changes: [{ field: "client", before: null, after: "Asha · Pune" }],
+          },
+        },
+      ],
+    },
+  });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <StudioAssistant />
+    </QueryClientProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "Studio assistant" }));
+  await user.type(screen.getByRole("textbox", { name: "Ask the studio assistant" }), "Book a shoot for Asha");
+  await user.click(screen.getByRole("button", { name: "Send question" }));
+  await user.click(await screen.findByRole("button", { name: "Asha · Pune" }));
+  expect(screen.getByRole("button", { name: "Apply changes" })).toBeVisible();
+  expect(vi.mocked(api.POST)).toHaveBeenCalledTimes(1);
 });
