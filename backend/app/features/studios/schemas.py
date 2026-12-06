@@ -44,14 +44,13 @@ TemplateText = Annotated[str, StringConstraints(strip_whitespace=True, min_lengt
 
 
 ReminderDetail = Literal["no_date", "no_venue", "no_crew", "no_contact"]
+ALL_REMINDER_DETAILS: list[ReminderDetail] = ["no_date", "no_venue", "no_crew", "no_contact"]
 
 
 class BookingReminderSettings(BaseModel):
     weekly: bool = False
     daily_before_event: bool = False
-    details: list[ReminderDetail] = Field(
-        default_factory=lambda: ["no_date", "no_venue", "no_crew", "no_contact"], max_length=4
-    )
+    details: list[ReminderDetail] = Field(default_factory=lambda: list(ALL_REMINDER_DETAILS), max_length=4)
 
 
 class StudioUpdate(BaseModel):

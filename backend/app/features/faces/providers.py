@@ -268,8 +268,8 @@ class OnnxFaceEngine:
         return self._analyze_rows(image_bgr, self.detect(image_bgr))
 
     def analyze_selfie(self, image_bgr: np.ndarray) -> list[DetectedFace]:
-        rows = self.detect(image_bgr, tiled=False)
-        rows = [r for r in rows if landmarks_plausible(r[4:14].reshape(5, 2), r[:4])]
+        found = self.detect(image_bgr, tiled=False)
+        rows = [r for r in found if landmarks_plausible(r[4:14].reshape(5, 2), r[:4])]
         if rows:
             largest = max(rows, key=lambda row: row[2] * row[3])
             work_scale = min(1.0, self.cfg.work_side / max(image_bgr.shape[:2]))
