@@ -97,7 +97,6 @@ function renderSummary() {
     ? `${summary.final_count.toLocaleString()} selected`
     : `${summary.final_count.toLocaleString()} of ${target.toLocaleString()} selected`;
   $("selection-limit-btn").textContent = target == null ? "Set photo limit" : "Edit limit";
-  $("export-btn").disabled = !summary.final_count;
   renderFinalChapters();
   $("taste").textContent = summary.taste_blend > 0 ? `Your taste counts for ${Math.round(summary.taste_blend * 100)}% of the suggestions.` : "";
   renderBuckets();
@@ -510,8 +509,7 @@ async function renderLoupe() {
   stage.prepend(big);
   big.onload = () => drawBoxes(big, d);
   const f = d.features || {};
-  const histogram = (d.buckets.includes("overexposure") || d.buckets.includes("underexposure"))
-    && typeof f.luminance_median === "number"
+  const histogram = typeof f.luminance_median === "number"
     ? el("div", { class: "hint" },
       `${f.subject_median !== undefined ? "Subject" : "Frame"} histogram · ${Math.round(100 * (f.subject_shadows ?? f.shadows))}% clipped shadows · ${Math.round(100 * (f.subject_highlights ?? f.highlights))}% clipped highlights`,
       typeof f.exposure_bias === "number" ? el("div", {}, `EXIF compensation ${f.exposure_bias > 0 ? "+" : ""}${f.exposure_bias.toFixed(1)} EV`) : null)
@@ -523,7 +521,14 @@ async function renderLoupe() {
     el("h3", {}, p.name),
     el("div", { class: "source-path" }, el("span", {}, "File path"), el("div", {}, sourcePath)),
     el("div", { class: "why" }, d.ai_label === "pick" ? "Suggested keeper" : d.ai_label === "review" ? "Best of its burst, but check it" : "Not suggested",
-      d.reason ? el("div", { class: "muted" }, d.reason) : null, histogram),
+      d.reason ? el("div", { class: "muted" }, d.reason) : null),
+    d.score != null ? el("details", {}, el("summary", {}, "What Slate checked"),
+      el("div", { class: "hint" }, "Ranking score " + Number(d.score).toFixed(2)),
+      histogram,
+      el("div", { class: "hint" }, d.faces.length ?
+        d.faces.filter((face) => face.size >= 40).length + " faces large enough for the eye inspection panel" :
+        "No detected faces. Review subject focus at full size."),
+      d.similar.length > 1 ? el("div", { class: "hint" }, d.similar.length + " frames flagged as visually similar") : null) : null,
     el("dl", {},
       el("dt", {}, "Taken"), el("dd", {}, fmtTime(p.time)),
       el("dt", {}, "Camera"), el("dd", {}, (d.camera || "").split("#")[0]),
@@ -540,7 +545,7 @@ async function renderLoupe() {
   $("eyes").hidden = !faces.length;
   $("eyes").replaceChildren(...faces.map((x) => el("figure", {},
     el("img", { src: faceImg(x.id, true), alt: "Eyes" }),
-    el("figcaption", {}, `${x.person || "Face"}${x.vip ? " ★" : ""} · ${x.blink >= 0.5 ? "eyes closed" : "eyes open"}`))));
+    el("figcaption", {}, `${x.person || "Face"}${x.vip ? " ★" : ""} · ${x.blink == null ? "eyes not checked" : x.blink >= 0.5 ? "closed-eye cue" : "no closed-eye cue"}`))));
 }
 
 function drawBoxes(image, d) {
@@ -768,8 +773,7 @@ async function openWorkspace(workspace, focusHeading = false) {
       "Open selected photos in the viewer to save individual edits", "final");
     editStep.disabled = !finalCount;
     const exportStep = workspaceAction("Review and export", null, exportDialog,
-      "Review delivery checks and export originals or finished JPEGs", "move");
-    exportStep.disabled = !finalCount;
+      "Connect a Slate booking, export, and upload selected JPEGs", "move");
     list.append(analyseStep, reviewStep, coverageStep, editStep, exportStep);
     const shortcuts = el("div", { class: "workspace-list overview-shortcuts" },
       workspaceAction("All photographs", photos, () => setFilter({ bucket: "all" }), "Browse the complete event", "all"),
@@ -1165,7 +1169,7 @@ async function exportDialog() {
   const folder = el("input", { type: "text", placeholder: "Default: event’s Culled folder" });
   const status = el("p", { role: "status", class: "hint" });
   const checks = el("div");
-  const handoff = el("section", { class: "delivery-handoff", hidden: true, "aria-label": "Client gallery handoff" });
+  const handoff = el("section", { class: "delivery-handoff", "aria-label": "Client gallery handoff" });
   const booking = el("input", { type: "url", value: S.summary.booking_link || "", placeholder: "Paste a booking’s Photos link" });
   const linkStatus = el("p", { role: "status", class: "hint" });
   const bookingPhotos = el("a", { class: "outline booking-photos-link", hidden: !S.summary.booking_link,
@@ -1188,19 +1192,145 @@ async function exportDialog() {
     }
   } }, "Save booking link");
   const exportFolders = el("div");
-  handoff.append(el("h3", {}, "Send to the client gallery"), exportFolders,
-    el("p", { class: "hint" }, "In Slate web, copy the booking link from Photos. Choose the matching function folder for each upload, then review access in Gallery before sharing."),
-    el("label", {}, "Booking Photos link", booking), el("div", { class: "row" },
-      el("a", { class: "link", href: "https://app.studioslate.in/bookings", target: "_blank", rel: "noopener noreferrer" }, "Find a booking"),
-      saveLink, bookingPhotos), linkStatus);
+  const code = el("input", { type: "password", autocomplete: "off", placeholder: "Paste connection code" });
+  const query = el("input", { type: "search", maxlength: 150, placeholder: "Booking, client or number" });
+  const book = el("select", {});
+  const cloudStatus = el("p", { role: "status", class: "hint" });
+  const uploadStatus = el("p", { role: "status", class: "hint" });
+  const go = el("button", { type: "button", class: "primary", disabled: true }, "Upload gallery JPEGs privately");
+  const more = el("button", { type: "button", class: "outline", hidden: true }, "Load more");
+  const search = el("button", { type: "button", class: "outline" }, "Search bookings");
+  const results = el("div", { hidden: true }, el("label", {}, "Find a booking or client", query),
+    el("div", { class: "row" }, search, more), el("label", {}, "Upload to booking", book));
+  const connect = el("button", { type: "button", class: "outline" }, "Connect Slate web");
+  const direct = el("button", { type: "button", class: "primary", disabled: true }, "Export and upload privately");
+  const album = el("button", { type: "button", class: "outline", disabled: true }, "Export submitted album picks");
+  const albumLayout = el("select", {},
+    el("option", { value: "" }, "Originals only"),
+    el("option", { value: "single" }, "One photo per page"),
+    el("option", { value: "pair" }, "Two photos per page"));
+  const albumStatus = el("p", { role: "status", class: "hint" });
+  let albumBusy = false;
+  let delivery = {};
+  let exporting = false;
+  let offset = 0;
+  let currentQuery = "";
+  let uploadTimer;
+  const updateUpload = () => {
+    go.disabled = exporting || !delivery.exported || delivery.failed > 0 || delivery.running || !book.value;
+    go.textContent = delivery.exported ? "Upload " + delivery.exported + " JPEGs privately" : "Upload gallery JPEGs privately";
+    direct.disabled = exporting || delivery.running || !book.value || !S.summary.final_count;
+    album.disabled = albumBusy || !book.value;
+  };
+  async function loadBookings({ append = false, quiet = false, connecting = false } = {}) {
+    if (search.disabled) return;
+    if (connecting && !code.value.trim()) {
+      code.focus();
+      cloudStatus.textContent = "Paste the connection code from Slate web.";
+      return;
+    }
+    search.disabled = more.disabled = connect.disabled = true;
+    try {
+      const term = append ? currentQuery : connecting ? "" : query.value.trim();
+      const page = connecting ?
+        await api("/api/slate/connection", { method: "POST", body: { token: code.value.trim() } }) :
+        await api("/api/slate/bookings?" + new URLSearchParams({ q: term, offset: append ? offset : 0 }));
+      const chosen = book.value || (S.summary.booking_link || "").split("/bookings/")[1]?.split("?")[0];
+      if (!append) book.replaceChildren(el("option", { value: "" }, "Choose a booking"));
+      for (const item of page.items) {
+        book.append(el("option", { value: item.id },
+          [item.title, item.client_name, item.first_date, item.number].filter(Boolean).join(" · ")));
+      }
+      if (chosen && [...book.options].some((option) => option.value === chosen)) book.value = chosen;
+      offset = page.offset + page.items.length;
+      currentQuery = term;
+      more.hidden = offset >= page.total;
+      cloudStatus.textContent = page.total ? offset + " of " + page.total + " bookings loaded." : "No bookings found.";
+      results.hidden = false;
+      if (connecting) code.value = query.value = "";
+      updateUpload();
+    } catch (error) {
+      if (!quiet) cloudStatus.textContent = error.message;
+    } finally {
+      search.disabled = more.disabled = connect.disabled = false;
+    }
+  }
+  search.onclick = () => loadBookings();
+  query.onkeydown = (event) => {
+    if (event.key === "Enter") { event.preventDefault(); loadBookings(); }
+  };
+  more.onclick = () => loadBookings({ append: true });
+  connect.onclick = () => loadBookings({ connecting: true });
+  book.onchange = updateUpload;
+  async function pollUpload() {
+    clearTimeout(uploadTimer);
+    try {
+      delivery = await api("/api/slate/upload");
+      if (!uploadStatus.isConnected) return;
+      if (delivery.error) uploadStatus.textContent = delivery.done + " of " + delivery.total + " sent. " + delivery.error;
+      else if (delivery.running) uploadStatus.textContent =
+        (delivery.rendering ? "Rendering " : "Uploading ") + delivery.done + " of " + delivery.total + "…";
+      else if (delivery.total) uploadStatus.textContent = delivery.done + " sent. Check processing in the booking’s Photos tab, then show the folders in the gallery when ready.";
+      else uploadStatus.textContent = delivery.exported ? delivery.exported + " gallery JPEGs ready." :
+        "Export Client gallery JPEGs by function to continue.";
+      if (delivery.url) {
+        S.summary.booking_link = delivery.url;
+        bookingPhotos.href = delivery.url;
+        bookingPhotos.hidden = false;
+      }
+      if (delivery.running) uploadTimer = setTimeout(pollUpload, 800);
+    } catch (error) { uploadStatus.textContent = error.message; }
+    updateUpload();
+  }
+  async function sendGallery(renderFirst) {
+    go.disabled = direct.disabled = true;
+    try {
+      await api("/api/slate/upload", { method: "POST", body: {
+        booking_id: book.value, render_first: renderFirst, auto_tone: autoTone.checked, skin: Number(skin.value),
+      } });
+      await pollUpload();
+    } catch (error) {
+      uploadStatus.textContent = error.message;
+      updateUpload();
+    }
+  }
+  go.onclick = () => sendGallery(false);
+  direct.onclick = () => sendGallery(true);
+  album.onclick = async () => {
+    albumBusy = true;
+    updateUpload();
+    albumStatus.textContent = "Matching submitted picks and exporting…";
+    try {
+      const result = await api("/api/slate/album", {
+        method: "POST", body: { booking_id: book.value, layout: albumLayout.value },
+      });
+      albumStatus.replaceChildren(el("span", {}, result.matched + " picks copied to " + result.folder),
+        result.missing.length ? el("ul", {}, result.missing.map((name) => el("li", {}, name))) : null);
+    } catch (error) {
+      albumStatus.textContent = error.message;
+    } finally {
+      albumBusy = false;
+      updateUpload();
+    }
+  };
+  handoff.append(el("h3", {}, "Send to the client gallery"),
+    el("p", { class: "hint" }, "In a Slate web booking, open Photos and copy the Slate Cull connection code. Uploads arrive in private folders."),
+    el("label", {}, "Slate connection code", code), el("div", { class: "row" }, connect,
+      el("a", { class: "link", href: "https://app.studioslate.in/bookings", target: "_blank", rel: "noopener noreferrer" }, "Open Slate bookings")),
+    cloudStatus, results, uploadStatus, el("div", { class: "row" }, direct, go, bookingPhotos),
+    el("details", {}, el("summary", {}, "Submitted album picks"),
+      el("label", {}, "Album page layout", albumLayout), album, albumStatus),
+    el("details", {}, el("summary", {}, "Manual handoff"), exportFolders,
+      el("label", {}, "Booking Photos link", booking), el("div", { class: "row" }, saveLink), linkStatus));
   const copyPath = (path, label) => el("button", { type: "button", class: "outline", onclick: async () => {
     try { await navigator.clipboard.writeText(path); toast("Folder path copied"); }
     catch { toast("Select and copy the folder path from the export result."); }
   } }, label);
   const start = el("button", { type: "button", class: "primary" }, "Start export");
   const update = (job) => {
-    start.disabled = job.running;
-    handoff.hidden = !job.result?.photos;
+    exporting = job.running;
+    start.disabled = job.running || !S.summary.final_count;
+    updateUpload();
     if (job.running) status.textContent = job.total ? `Exporting ${job.done} of ${job.total}…` : "Preparing export…";
     if (job.error) status.textContent = job.error;
     if (job.result) {
@@ -1220,6 +1350,7 @@ async function exportDialog() {
       if (!status.isConnected) return;
       update(job);
       if (job.running) setTimeout(pollExport, 700);
+      else await pollUpload();
     } catch (error) {
       status.textContent = error.message;
       start.disabled = false;
@@ -1246,7 +1377,7 @@ async function exportDialog() {
   dialog(el("h2", {}, "Review and export"),
     el("p", { class: "hint" }, `${S.summary?.final_count || 0} photos in Final Selection. Exports create copies.`),
     checks, el("label", { for: "export-format" }, "Files", files), edits, el("label", {}, "Destination folder", folder),
-    el("label", { class: "field-inline check" }, xmp, "Include XMP ratings, labels and keywords"), status, handoff,
+    el("label", { class: "field-inline check" }, xmp, "Include XMP metadata and saved tone for originals"), status, handoff,
     el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: close }, "Close"), start));
   try {
     const [functions, preflight] = await Promise.all([api("/api/function-coverage"), api("/api/export-preflight")]);
@@ -1266,6 +1397,7 @@ async function exportDialog() {
   } catch (error) {
     checks.textContent = `Coverage check unavailable. ${error.message}`;
   }
+  void loadBookings({ quiet: true });
   await pollExport();
 }
 
@@ -1544,7 +1676,7 @@ window.addEventListener("resize", () => { if (S.view === "loupe" && S.detail) { 
 const editDialog = $("develop-dialog");
 const editPreview = $("develop-preview");
 const editStatus = $("develop-status");
-const editKeys = ["exposure", "warmth", "skin"];
+const editKeys = ["exposure", "warmth", "contrast", "highlights", "shadows", "saturation", "skin", "background"];
 let editState = null;
 let editTimer;
 
@@ -1555,7 +1687,7 @@ function editValues() {
     values[key] = Number(control.value);
     $("develop-" + key + "-value").textContent = control.value;
   }
-  return values;
+  return { ...values, crop: $("develop-crop").value, spots: editState?.spots || [] };
 }
 
 async function editedImage(state, fullSize, signal) {
@@ -1576,6 +1708,10 @@ function showEditPreview(state) {
   editPreview.src = state.before || !state.url ? img(state.id, "preview") : state.url;
   $("develop-before").setAttribute("aria-pressed", String(state.before));
   $("develop-before").textContent = state.before ? "Show edits" : "Show original";
+  $("develop-spot").setAttribute("aria-pressed", String(Boolean(state.heal)));
+  $("develop-spot-help").hidden = !state.heal;
+  $("develop-unspot").disabled = !state.spots.length;
+  editPreview.classList.toggle("heal-mode", Boolean(state.heal));
 }
 
 function queueEditPreview() {
@@ -1611,11 +1747,13 @@ $("develop-btn").onclick = async () => {
   try {
     const options = await api("/api/develop/" + photo.id);
     if (S.view !== "loupe" || currentPhoto()?.id !== photo.id) return;
-    editState = { id: photo.id, options };
+    editState = { id: photo.id, options, spots: options.saved?.spots || [] };
     $("develop-name").textContent = options.name;
     for (const key of editKeys) $("develop-" + key).value = options.saved?.[key] ?? 0;
+    $("develop-crop").value = options.saved?.crop ?? "original";
     $("develop-reset").hidden = !options.saved;
     $("develop-skin").disabled = !options.retouch;
+    $("develop-background").disabled = !options.retouch;
     $("develop-model").hidden = options.retouch;
     $("develop-save").disabled = false;
     editValues();
@@ -1631,12 +1769,32 @@ $("develop-btn").onclick = async () => {
 };
 
 for (const key of editKeys) $("develop-" + key).oninput = queueEditPreview;
+$("develop-crop").onchange = queueEditPreview;
+$("develop-spot").onclick = () => {
+  editState.heal = !editState.heal;
+  editState.before = editState.heal;
+  showEditPreview(editState);
+};
+editPreview.onclick = (event) => {
+  if (!editState?.heal || editState.spots.length >= 20) return;
+  const box = editPreview.getBoundingClientRect();
+  editState.spots.push([(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height]
+    .map((value) => Math.max(0, Math.min(1, value))));
+  $("develop-unspot").disabled = false;
+  queueEditPreview();
+};
+$("develop-unspot").onclick = () => {
+  editState.spots.pop();
+  $("develop-unspot").disabled = !editState.spots.length;
+  queueEditPreview();
+};
 $("develop-auto").onclick = () => {
   $("develop-exposure").value = editState.options.exposure;
   $("develop-warmth").value = editState.options.warmth;
   queueEditPreview();
 };
 $("develop-before").onclick = () => {
+  editState.heal = false;
   editState.before = !editState.before;
   showEditPreview(editState);
 };

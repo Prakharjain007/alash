@@ -16,7 +16,7 @@ from PIL import Image, ImageOps
 
 RASTER = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".heic"}
 RAW = {".cr2", ".cr3", ".nef", ".nrw", ".arw", ".raf", ".dng", ".rw2", ".orf", ".pef", ".srw", ".3fr", ".iiq"}
-SKIP_DIRS = {".studioslate-cull", "Culled", "Highlights", "$RECYCLE.BIN", "System Volume Information"}
+SKIP_DIRS = {".studioslate-cull", "Culled", "Highlights", "Album picks", "$RECYCLE.BIN", "System Volume Information"}
 
 
 @dataclass

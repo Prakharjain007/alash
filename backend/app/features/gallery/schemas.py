@@ -184,6 +184,12 @@ class SelectorOut(BaseModel):
     removed: int
 
 
+class GuestSearchStats(BaseModel):
+    photos_indexed: int
+    guests_searched: int
+    guests_matched: int
+
+
 class GalleryOut(BaseModel):
     id: uuid.UUID
     order_id: uuid.UUID
@@ -209,6 +215,7 @@ class GalleryOut(BaseModel):
     expires_at: datetime
     instagram_url: str | None
     ai_enabled: bool
+    guest_search: GuestSearchStats | None = None
     best_first: bool
     uploads_locked: bool
     on_studio_qr: bool

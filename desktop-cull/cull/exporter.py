@@ -66,15 +66,30 @@ def _copy(src: Path, dest: Path) -> None:
     tmp.replace(dest)
 
 
-def xmp(rating: int, label: str | None, keywords: list[str]) -> str:
+def photo_recipes(cat: Catalog, pid: int | None = None) -> dict[int, dict]:
+    sql = "SELECT photo_id, exposure, warmth, skin, extra FROM photo_edits"
+    return {row["photo_id"]: {"exposure": row["exposure"], "warmth": row["warmth"],
+                              "skin": row["skin"], **json.loads(row["extra"])}
+            for row in cat.q(sql + " WHERE photo_id=?" if pid is not None else sql,
+                             (pid,) if pid is not None else ())}
+
+
+def xmp(rating: int, label: str | None, keywords: list[str], recipe: dict | None = None) -> str:
     """A minimal XMP sidecar. Rating -1 is a reject in Lightroom; 0-5 are stars."""
     subjects = "".join(f"<rdf:li>{escape(k)}</rdf:li>" for k in keywords)
     label_attr = f' xmp:Label="{LABELS[label]}"' if label in LABELS else ""
+    tone = ""
+    if recipe:
+        tone = ' xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="11.0"'
+        for key, field in (("exposure", "Exposure2012"), ("contrast", "Contrast2012"),
+                           ("highlights", "Highlights2012"), ("shadows", "Shadows2012"),
+                           ("saturation", "Saturation")):
+            tone += f' crs:{field}="{float(recipe.get(key, 0)):.2f}"'
     return f"""<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
   <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
-   xmp:Rating="{rating}"{label_attr}>
+   xmp:Rating="{rating}"{label_attr}{tone}>
    <dc:subject><rdf:Bag>{subjects}</rdf:Bag></dc:subject>
   </rdf:Description>
  </rdf:RDF>
@@ -110,6 +125,7 @@ def export(cat: Catalog, dest: Path | None = None, files: str = "both", use_ai: 
     chosen = keepers(cat, use_ai)
     chosen_ids = {row["id"] for row in chosen}
     words = _keywords(cat)
+    recipes = photo_recipes(cat) if sidecars else {}
     written: list[str] = []
     failed: list[str] = []
     for i, r in enumerate(chosen):
@@ -125,7 +141,8 @@ def export(cat: Catalog, dest: Path | None = None, files: str = "both", use_ai: 
                 written.append(str(target))
                 if sidecars:
                     side = target.with_suffix(".xmp")
-                    side.write_text(xmp(max(1, r["rating"] or 0), r["color"], words.get(r["id"], [])), encoding="utf-8")
+                    side.write_text(xmp(max(1, r["rating"] or 0), r["color"], words.get(r["id"], []),
+                                        recipes.get(r["id"])), encoding="utf-8")
                     written.append(str(side))
             except OSError as exc:
                 failed.append(f"{rel}: {exc}")
@@ -156,8 +173,7 @@ def export_edited(cat: Catalog, dest: Path | None = None, *, auto_tone: bool = T
     output = _new_export_dir(dest or cat.folder / "Culled", cat.folder, dest is None)
     root = cat.folder.resolve()
     words = _keywords(cat) if sidecars else {}
-    recipes = {row["photo_id"]: (row["exposure"], row["warmth"], row["skin"])
-               for row in cat.q("SELECT photo_id, exposure, warmth, skin FROM photo_edits")}
+    recipes = photo_recipes(cat)
     functions = {}
     folders: dict[str, int] = {}
     if group_functions:
@@ -165,6 +181,7 @@ def export_edited(cat: Catalog, dest: Path | None = None, *, auto_tone: bool = T
         functions = final_selection.wedding_functions(cat, [row | {"scene": scenes.get(row["id"])} for row in chosen])
     written = []
     failed = []
+    manifest = []
     rendered = 0
     with develop.SkinRetoucher() as retoucher:
         for index, row in enumerate(chosen, 1):
@@ -183,20 +200,21 @@ def export_edited(cat: Catalog, dest: Path | None = None, *, auto_tone: bool = T
                 photo = develop.load_original(source)
                 profile = photo.info.get("icc_profile")
                 if row["id"] in recipes:
-                    exposure, warmth, smoothing = recipes[row["id"]]
+                    recipe = recipes[row["id"]]
                 else:
                     exposure, warmth = develop.suggest(photo) if auto_tone else (0, 0)
-                    smoothing = skin
-                if smoothing and not develop.MASK.is_file():
-                    raise ValueError("The saved retouch needs the skin segmentation model.")
-                result = develop.develop(photo, exposure, warmth, smoothing, retoucher=retoucher)
+                    recipe = {"exposure": exposure, "warmth": warmth, "skin": skin}
+                if (recipe["skin"] or recipe.get("background")) and not develop.MASK.is_file():
+                    raise ValueError("The saved edit needs the segmentation model.")
+                result = develop.develop(photo, **recipe, retoucher=retoucher)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 result.save(partial, format="JPEG", quality=95, icc_profile=profile)
                 partial.replace(target)
+                if group_functions:
+                    manifest.append({"id": row["id"], "rel": row["rel"], "path": str(target), "digest": _digest(target)})
+                    folders[section] = folders.get(section, 0) + 1
                 written.append(str(target))
                 rendered += 1
-                if group_functions:
-                    folders[section] = folders.get(section, 0) + 1
                 if sidecars:
                     side = target.with_suffix(".xmp")
                     side.write_text(xmp(max(1, row["rating"] or 0), row["color"], words.get(row["id"], [])), encoding="utf-8")
@@ -212,6 +230,7 @@ def export_edited(cat: Catalog, dest: Path | None = None, *, auto_tone: bool = T
                 progress(index, len(chosen))
     cat.record("export", {"files": written, "dest": str(output)})
     return {"photos": rendered, "files": len(written), "failed": failed, "folder": str(output),
+            **({"manifest": manifest} if group_functions else {}),
             "function_folders": [{"name": name, "photos": count, "path": str(output / name)}
                                  for name, count in sorted(folders.items())]}
 

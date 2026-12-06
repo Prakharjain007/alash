@@ -94,6 +94,8 @@ class Catalog:
         self.db = sqlite3.connect(self.dir / "catalog.db", check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        if "extra" not in {column["name"] for column in self.q("PRAGMA table_info(photo_edits)")}:
+            self.db.execute("ALTER TABLE photo_edits ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'")
         if "duplicate_of" not in {column["name"] for column in self.q("PRAGMA table_info(photos)")}:
             self.db.execute("ALTER TABLE photos ADD COLUMN duplicate_of INTEGER")
         for column in ("ai_closed REAL", "ai_talking REAL", "ai_smile REAL"):  # added for the model engines

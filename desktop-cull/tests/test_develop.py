@@ -29,6 +29,13 @@ def test_develop_previews_and_exports_without_changing_original(tmp_path, monkey
     full = client.post(route, params={"full_size": True}, json={"warmth": 10})
     with Image.open(io.BytesIO(full.content)) as rendered:
         assert rendered.size == (1500, 1000)
+    settings = {"crop": "1:1", "contrast": 15, "saturation": -20, "spots": [[0.5, 0.5]]}
+    assert client.put(f"{route}/recipe", json=settings).status_code == 200
+    saved = client.get(route).json()["saved"]
+    assert all(saved[key] == value for key, value in settings.items())
+    cropped = client.post(route, params={"full_size": True}, json=settings)
+    with Image.open(io.BytesIO(cropped.content)) as rendered:
+        assert rendered.size == (1000, 1000)
     assert original.read_bytes() == original_bytes
     monkeypatch.setattr(develop, "MASK", tmp_path / "absent.tflite")
     assert client.post(route, json={"skin": 35}).status_code == 503
@@ -65,6 +72,11 @@ def test_finished_export_job_keeps_originals_and_reports_missing_files(tmp_path,
         assert exported.size == (800, 500)
         assert 155 <= exported.getpixel((0, 0))[0] <= 165
     assert (tmp_path / "Culled" / "keeper.jpg-edited.xmp").is_file()
+    from pathlib import Path
+
+    source_export = client.post("/api/export", json={"files": "jpeg"}).json()
+    sidecar = (Path(source_export["folder"]) / "keeper.xmp").read_text(encoding="utf-8")
+    assert 'crs:Exposure2012="1.00"' in sidecar
     assert original.read_bytes() == original_bytes
 
 
@@ -98,3 +110,84 @@ def test_gallery_export_and_booking_link_use_the_current_event(tmp_path, monkeyp
     server.state.export_job = {"event": str(event.resolve()), "running": False, "result": result}
     assert client.get("/api/export-job").json() == {"running": False}
     assert client.get("/api/summary").json()["booking_link"] is None
+
+
+def test_desktop_delivery_resumes_and_does_not_reupload(tmp_path, monkeypatch):
+    import time
+    from uuid import uuid4
+
+    catalog = Catalog(tmp_path)
+    jpg = tmp_path / "portrait.jpg"
+    Image.new("RGB", (40, 30), (80, 90, 100)).save(jpg)
+    catalog.x("INSERT INTO photos(rel, analysed, label) VALUES('portrait.jpg', 5, 'pick')")
+    monkeypatch.setattr(server, "state", server.State())
+    server.state.cat = catalog
+    client = TestClient(server.app, headers={"X-Cull-Token": server.TOKEN})
+    booking = str(uuid4())
+    calls = []
+
+    def slate(token, path, body=None):
+        assert token == "local-test-connection"
+        calls.append(path)
+        if path.startswith("/bookings?"):
+            return {"items": [{"id": booking, "client_name": "Example Client"}], "total": 1}
+        if path.endswith("/folder"):
+            return {"id": "folder"}
+        if path.endswith("/uploads"):
+            return {"tickets": [{"photo_id": "photo", "upload_token": "ticket", "part_size": 4096,
+                                 "parts": [{"part_number": 1, "url": "https://storage.example/1"}]}]}
+        if path.endswith("/resume"):
+            return {"completed": False, "part_size": 4096,
+                    "parts": [{"part_number": 1, "url": "https://storage.example/2"}]}
+        assert path.endswith("/complete") and body == {"upload_token": "ticket"}
+        return {}
+
+    def storage(url, data):
+        assert data.startswith(b"\xff\xd8")
+        if url.endswith("/1"):
+            raise server.slate_web.SlateError("Interrupted", 503)
+
+    monkeypatch.setattr(server.slate_web, "api", slate)
+    monkeypatch.setattr(server.slate_web, "_put", storage)
+
+    def upload(render_first=False):
+        started = client.post("/api/slate/upload", json={"booking_id": booking, "render_first": render_first})
+        assert started.status_code == 200, started.text
+        for _ in range(100):
+            status = client.get("/api/slate/upload").json()
+            if not status["running"]:
+                return status
+            time.sleep(0.01)
+        raise AssertionError("Gallery upload did not finish")
+
+    assert client.get("/api/slate/bookings").status_code == 401
+    assert client.post("/api/slate/connection", json={"token": "local-test-connection"}).json()["total"] == 1
+    assert upload(render_first=True)["error"] == "Interrupted"
+    assert upload()["done"] == 1
+    previous = calls.copy()
+    assert upload()["done"] == 1
+    assert calls == previous
+    assert calls.count("/folders/folder/uploads") == 1
+    assert calls.count("/photos/photo/resume") == 1
+    assert booking in client.get("/api/summary").json()["booking_link"]
+
+    def album_api(token, path, body=None):
+        assert path == f"/bookings/{booking}/album"
+        return {"submitted_at": "2026-12-06T12:00:00Z", "photos": [
+            {"id": "photo", "filename": "1-portrait.jpg", "folder": "Slate Cull · Other photos"},
+            {"id": "unmatched", "filename": "unmatched.jpg", "folder": "Other"},
+        ]}
+
+    monkeypatch.setattr(server.slate_web, "api", album_api)
+    album = client.post("/api/slate/album", json={"booking_id": booking, "layout": "pair"})
+    assert album.status_code == 200, album.text
+    result = album.json()
+    assert result["matched"] == 1 and result["missing"] == ["unmatched.jpg"]
+    from pathlib import Path
+
+    root = Path(result["folder"])
+    assert (root / "Originals" / "0001-portrait.jpg").read_bytes() == jpg.read_bytes()
+    with Image.open(root / "Pages" / "0001.jpg") as page:
+        assert page.size == (3600, 2400) and page.info["dpi"] == (300, 300)
+    assert (root / "Album proof.pdf").read_bytes().startswith(b"%PDF-")
+    assert len(discover(tmp_path)) == 1

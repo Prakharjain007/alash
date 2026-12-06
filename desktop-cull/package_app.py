@@ -36,7 +36,12 @@ def main() -> None:
     subprocess.run(
         [sys.executable, "-m", "PyInstaller", "--noconfirm", "--name", "Studio Slate Cull",
          *data_args, "--add-data", "cull/ui:cull/ui",
-         "--collect-data", "mediapipe", "run.py"],
+         "--collect-data", "mediapipe",
+         # Uvicorn loads these namespace modules by name at server startup.
+         "--hidden-import", "uvicorn.loops.auto",
+         "--hidden-import", "uvicorn.protocols.http.auto",
+         "--hidden-import", "uvicorn.protocols.websockets.auto",
+         "--hidden-import", "uvicorn.lifespan.on", "run.py"],
         cwd=folder, check=True,
     )
     executable = "Studio Slate Cull" + (".exe" if sys.platform == "win32" else "")

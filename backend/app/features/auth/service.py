@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import structlog
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core import rate_limit, security
 from app.core.config import get_settings
@@ -83,6 +84,15 @@ async def create_session(db: AsyncSession, user: User, client: ClientInfo) -> st
 
 
 async def resolve_session(db: AsyncSession, token: str) -> SessionContext | None:
+    return await _resolve_session(db, AuthSession.token_hash == security.hash_token(token))
+
+
+async def resolve_session_id(db: AsyncSession, session_id: uuid.UUID) -> SessionContext | None:
+    """Resolve a session already authenticated by a signed, purpose-specific grant."""
+    return await _resolve_session(db, AuthSession.id == session_id)
+
+
+async def _resolve_session(db: AsyncSession, match: ColumnElement[bool]) -> SessionContext | None:
     settings = get_settings()
     now = _now()
     row = (
@@ -90,7 +100,7 @@ async def resolve_session(db: AsyncSession, token: str) -> SessionContext | None
             select(AuthSession, User)
             .join(User, User.id == AuthSession.user_id)
             .where(
-                AuthSession.token_hash == security.hash_token(token),
+                match,
                 AuthSession.revoked_at.is_(None),
                 AuthSession.expires_at > now,
                 User.is_active.is_(True),

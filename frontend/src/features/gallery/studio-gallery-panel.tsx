@@ -138,6 +138,7 @@ function GalleryStatus({
 /** The links and poster the studio sends out, and stopping sharing. */
 function Sharing({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
   const save = useSaveGallery(orderId);
+  const qc = useQueryClient();
   return (
     <Panel className="space-y-4">
       <ul className="grid gap-3 sm:grid-cols-3">
@@ -166,6 +167,18 @@ function Sharing({ g, orderId }: { g: S["GalleryOut"]; orderId: string }) {
           <p className="text-ink-muted text-caption">Print for the venue. Opens the guest link.</p>
         </li>
       </ul>
+      {g.guest_search ? (
+        <section aria-label="Guest selfie search" className="border-line space-y-3 border-t pt-4">
+          <StatGroup columns={3}>
+            <Stat label="Shared photos scanned" value={g.guest_search.photos_indexed} />
+            <Stat label="Guests who searched" value={g.guest_search.guests_searched} />
+            <Stat label="Guests with strong or confirmed matches" value={g.guest_search.guests_matched} />
+          </StatGroup>
+          <Button variant="outline" size="sm" onClick={() => qc.invalidateQueries({ queryKey: galleryKeys.gallery(orderId) })}>
+            <RefreshCw aria-hidden="true" /> Refresh guest search counts
+          </Button>
+        </section>
+      ) : null}
       <div className="border-line flex flex-wrap items-center justify-between gap-3 border-t pt-4">
         <p className="text-ink-soft text-sm">
           To let the family choose photos, send each person their own link in Album selection.

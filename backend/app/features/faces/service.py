@@ -22,11 +22,16 @@ from app.core.errors import UnprocessableError
 from app.database.session import session_factory
 from app.features.faces.models import Face, Guest, GuestMatch, Person
 from app.features.faces.providers import DetectedFace, FaceEngine, decode, get_engine
-from app.features.media.models import Photo
+from app.features.media.models import Folder, Photo, PhotoStatus
 from app.integrations.storage import get_storage
 from app.jobs.queue import enqueue
 
 log = structlog.get_logger(__name__)
+GUEST_PHOTO_FILTER = (
+    Folder.hidden.is_(False),
+    Photo.status == PhotoStatus.READY,
+    Photo.display_key.is_not(None),
+)
 
 
 def _now() -> datetime:
@@ -131,6 +136,7 @@ class EventIndex:
     person: np.ndarray  # N ints: people group inside the event, -1 = none
     sure: float  # this event's thresholds (calibrated, never looser than the settings)
     maybe: float
+    visible_folders: tuple[uuid.UUID, ...] = ()
 
 
 # Most recently searched events, per process. Each entry is checked against the database before
@@ -216,22 +222,36 @@ def calibrate(
 
 async def event_index(db: AsyncSession, order_id: uuid.UUID) -> EventIndex:
     model = get_engine().name
+    visible_folders = tuple(
+        await db.scalars(
+            select(Folder.id).where(Folder.order_id == order_id, Folder.hidden.is_(False)).order_by(Folder.id)
+        )
+    )
+    eligible = (
+        select(Face)
+        .join(Photo, Photo.id == Face.photo_id)
+        .where(
+            Face.order_id == order_id,
+            Face.model == model,
+            Photo.folder_id.in_(visible_folders),
+            Photo.status == PhotoStatus.READY,
+            Photo.display_key.is_not(None),
+        )
+    )
     stamp_row = (
         await db.execute(
-            select(func.count(), func.max(Face.created_at), func.count(Face.person_id)).where(
-                Face.order_id == order_id, Face.model == model
-            )
+            eligible.with_only_columns(func.count(), func.max(Face.created_at), func.count(Face.person_id))
         )
     ).one()
     stamp = (int(stamp_row[0]), stamp_row[1], int(stamp_row[2]))
     cached = _INDEX.get(str(order_id))
-    if cached and cached.stamp == stamp:
+    if cached and cached.stamp == stamp and cached.visible_folders == visible_folders:
         _INDEX.move_to_end(str(order_id))
         return cached
     rows = (
         await db.execute(
-            select(Face.id, Face.photo_id, Face.box, Face.embedding, Face.matchable, Face.person_id).where(
-                Face.order_id == order_id, Face.model == model
+            eligible.with_only_columns(
+                Face.id, Face.photo_id, Face.box, Face.embedding, Face.matchable, Face.person_id
             )
         )
     ).all()
@@ -256,6 +276,7 @@ async def event_index(db: AsyncSession, order_id: uuid.UUID) -> EventIndex:
         person=person,
         sure=sure,
         maybe=maybe,
+        visible_folders=visible_folders,
     )
     _remember_index(str(order_id), index)
     return index
@@ -500,11 +521,24 @@ async def _store_matches(
     so one wrong photo can't pull a stranger into "Your photos". Returns only the NEW photos then."""
     index = await event_index(db, order_id)
     results = search(index, queries)
+    visible = (
+        set(
+            await db.scalars(
+                select(Photo.id)
+                .join(Folder, Folder.id == Photo.folder_id)
+                .where(Photo.order_id == order_id, *GUEST_PHOTO_FILTER)
+            )
+        )
+        if results
+        else set()
+    )
     existing = {
         m.photo_id: m for m in await db.scalars(select(GuestMatch).where(GuestMatch.guest_id == guest.id))
     }
     count = 0
     for photo_id, hit in sorted(results.items(), key=lambda kv: -kv[1].score):
+        if photo_id not in visible:
+            continue
         match = existing.get(photo_id)
         if match is None:
             tier = "maybe" if expansion else hit.tier
@@ -556,11 +590,13 @@ async def find_more(db: AsyncSession, guest: Guest, order_id: uuid.UUID) -> int:
             select(Face.embedding, Photo.folder_id, GuestMatch.score)
             .join(Face, Face.id == GuestMatch.face_id)
             .join(Photo, Photo.id == GuestMatch.photo_id)
+            .join(Folder, Folder.id == Photo.folder_id)
             .where(
                 GuestMatch.guest_id == guest.id,
                 GuestMatch.rejected.is_(False),
                 (GuestMatch.tier == "sure") | GuestMatch.confirmed.is_(True),
                 Face.order_id == order_id,
+                *GUEST_PHOTO_FILTER,
             )
         )
     ).all()
@@ -597,7 +633,10 @@ async def confirm(
     face_ids = [m.face_id for m in matches.values() if m.confirmed and m.face_id]
     if face_ids:
         blobs = await db.scalars(
-            select(Face.embedding).where(Face.id.in_(face_ids), Face.order_id == order_id)
+            select(Face.embedding)
+            .join(Photo, Photo.id == Face.photo_id)
+            .join(Folder, Folder.id == Photo.folder_id)
+            .where(Face.id.in_(face_ids), Face.order_id == order_id, *GUEST_PHOTO_FILTER)
         )
         queries = [_unpack(b) for b in blobs]
         await _store_matches(db, guest, order_id, queries, expansion=True)

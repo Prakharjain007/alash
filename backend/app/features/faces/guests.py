@@ -31,7 +31,7 @@ from app.features.gallery.images import SCREEN_EDGE, SOCIAL_EDGE, image_url
 from app.features.gallery.models import Gallery
 from app.features.gallery.service import get_or_create
 from app.features.gallery.watermark import spec_for
-from app.features.media.models import Photo
+from app.features.media.models import Folder, Photo
 from app.features.notifications.service import send
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.links import social_links
@@ -354,10 +354,12 @@ async def guest_photos(
         await db.execute(
             select(GuestMatch, Photo)
             .join(Photo, Photo.id == GuestMatch.photo_id)
+            .join(Folder, Folder.id == Photo.folder_id)
             .where(
                 GuestMatch.guest_id == guest.id,
                 GuestMatch.rejected.is_(False),
-                Photo.display_key.is_not(None),
+                Photo.order_id == gallery.order_id,
+                *service.GUEST_PHOTO_FILTER,
             )
             .order_by(GuestMatch.score.desc())
         )
