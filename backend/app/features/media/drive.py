@@ -355,10 +355,14 @@ async def forward_to_drive(photo_id: str) -> None:
                 DriveStatus.ERROR,
                 "Google Drive access was revoked. Reconnect Drive.",
             )
-            photo.drive_status = DriveSync.WAITING
+            # Move on to the studio's next usable Drive; with none, keep it staged until a reconnect.
+            fallback = await next_with_room(db, photo.studio_id, conn.id)
+            photo.drive_status = DriveSync.WAITING if fallback else DriveSync.NOT_CONNECTED
             if newly_broken:
                 await _drive_revoked(db, conn, photo.studio_id)
             await db.commit()
+            if fallback is not None:
+                await requeue_order(order.id)
             return
         except google_drive.DriveStorageFullError:
             moved_to = await _drive_full(db, conn, photo, order, folder)

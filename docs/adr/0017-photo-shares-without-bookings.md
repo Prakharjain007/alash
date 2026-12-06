@@ -36,6 +36,9 @@ gallery, sometimes for work that has no booking at all.
   when Google refuses a session with "storage full", the share moves to the next Drive with room (if the
   studio allows hand-over), remembers it on the share's folder and alerts the studio. Completion checks the
   Drive the photo was actually sent to.
+- A Drive whose access is revoked raises one alert to reconnect it; its originals move on to the next
+  usable Drive in the studio's order, and stay staged as "not connected" only when no other Drive is usable
+  (owner decision 2026-12-06; replaces the earlier "always stay staged" rule).
 - The original never touches R2 or our servers, so it costs us no storage or egress. The upload session URL
   is a short-lived capability for one file in the studio's Drive; it is sent only to the signed-in studio.
 - **Unverified until tested against real Google:** that Google answers the browser's CORS PUT to a session

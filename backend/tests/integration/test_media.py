@@ -810,7 +810,7 @@ async def test_drive_problems_reach_the_studio_once(make_client: ClientFactory) 
 
     owner = await owner_with_studio(make_client)
     booking, folder, first_id, second_id = await _two_drives(owner, spillover=False)
-    async with session_factory()() as db:  # one Drive, so a revoked one has nowhere to fall back to
+    async with session_factory()() as db:  # one Drive: a revoked one has nowhere to go, so it waits
         await db.delete(await db.get_one(DriveConnection, second_id))
         await db.commit()
     photo = await upload(owner, folder["id"], jpeg())
@@ -857,6 +857,43 @@ async def test_drive_problems_reach_the_studio_once(make_client: ClientFactory) 
         stored = await db.get_one(Photo, photo["id"])
         assert stored.drive_status == "not_connected" and stored.staging_key
     assert booking["id"]
+
+
+async def test_revoked_drive_hands_photos_to_the_next_drive(make_client: ClientFactory) -> None:
+    """A Drive that loses access raises one alert, and its photos go on to the next Drive in order."""
+    from pydantic import SecretStr
+
+    from app.core.config import get_settings
+    from app.features.media.drive import forward_to_drive
+    from app.integrations import messaging
+
+    owner = await owner_with_studio(make_client)
+    _booking, folder, first_id, second_id = await _two_drives(owner, spillover=False)
+    photo = await upload(owner, folder["id"], jpeg())
+    settings = get_settings()
+    settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
+    try:
+        with respx.mock(assert_all_called=False) as mock:
+            _google(mock, [httpx.Response(401), httpx.Response(200, json={"id": "file-2"})])
+            await forward_to_drive(photo["id"])
+            await forward_to_drive(photo["id"])  # a late retry: already saved, nothing more happens
+    finally:
+        settings.google_client_id, settings.google_client_secret = "", None
+
+    async with session_factory()() as db:
+        assert (await db.get_one(DriveConnection, first_id)).status == "error"
+        stored = await db.get_one(Photo, photo["id"])
+        assert stored.drive_status == "done" and stored.drive_connection_id == second_id
+    revoked = [
+        a["title"]
+        for a in (await owner.get("/api/v1/notifications")).json()["items"]
+        if a["kind"] == "drive_error"
+    ]
+    assert len(revoked) == 1 and "a@x.com" in revoked[0]
+    emails = [
+        m for m in messaging.OUTBOX if m.subject == "Reconnect your Google Drive" and "a@x.com" in m.body
+    ]
+    assert len(emails) == 1
 
 
 async def test_studio_arranges_its_drives_in_order(make_client: ClientFactory) -> None:
