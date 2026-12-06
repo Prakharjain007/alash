@@ -25,6 +25,7 @@ dependencies = [
     "reportlab>=5.1.0",
     "segno>=1.6.6",
     "sentry-sdk[fastapi]>=2.74.0",
+    "shruti-onnx==0.2.0",
     "sqlalchemy[asyncio]>=2.1.8",
     "structlog>=26.1.0",
 ]

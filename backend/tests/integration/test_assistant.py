@@ -1,0 +1,362 @@
+"""Exercise assistant edit guardrails without sending studio records to a provider."""
+
+import asyncio
+import io
+import uuid
+import wave
+from datetime import date
+from pathlib import Path
+
+import httpx
+import pytest
+
+from app.core import security
+from app.features.assistant import service as assistant
+from app.features.assistant import speech
+from app.features.assistant.schemas import Draft, Edit, NewClient, NewTask
+from tests.helpers import ClientFactory, add_member, booking_payload, create_client_record, owner_with_studio
+
+APPLY = "/api/v1/assistant/apply"
+CHAT = "/api/v1/assistant/chat"
+MESSAGE = {"message": "Change Priya Sharma's city to Jaipur"}
+
+
+@pytest.fixture
+def enable_assistant(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = assistant.get_settings().model_copy(update={"assistant_provider": "ollama"})
+    monkeypatch.setattr(assistant, "get_settings", lambda: settings)
+
+
+def mock_edit(monkeypatch: pytest.MonkeyPatch, client_id: str, *, visible: bool = True) -> None:
+    async def draft(message, context, allow_edit, language=None):
+        assert any(row["id"] == client_id for row in context.get("clients", [])) == visible
+        assert all("phone" not in row and "email" not in row for row in context.get("clients", []))
+        return Draft(
+            answer="The city has been saved.",
+            edit=Edit(client_id=uuid.UUID(client_id), field="city", value="Jaipur"),
+        )
+
+    monkeypatch.setattr(assistant, "draft_response", draft)
+
+
+@pytest.mark.parametrize(
+    ("action", "path", "field"),
+    [
+        (NewClient(kind="client", name="Ananya", city="Pune"), "/api/v1/clients", "full_name"),
+        (NewTask(kind="task", name="Check album"), "/api/v1/tasks", "title"),
+    ],
+)
+@pytest.mark.usefixtures("enable_assistant")
+async def test_creation_waits_for_confirmation_and_rejects_replay(
+    make_client: ClientFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    action: NewClient | NewTask,
+    path: str,
+    field: str,
+) -> None:
+    owner = await owner_with_studio(make_client)
+    unrelated = await owner_with_studio(make_client, email="assistant-create-other@example.com")
+
+    async def draft(*args):
+        return Draft(answer="Created.", create=action)
+
+    async def records():
+        response = await owner.get(path)
+        assert response.status_code == 200
+        body = response.json()
+        return body if isinstance(body, list) else body["items"]
+
+    monkeypatch.setattr(assistant, "draft_response", draft)
+    response = await owner.post(CHAT, json={"message": f"Create {action.kind} {action.name}"})
+    assert response.status_code == 200
+    proposal = response.json()["proposal"]
+    assert proposal["summary"] == f"Create {action.kind}"
+    assert not await records()
+    token = {"token": proposal["token"]}
+    assert (await unrelated.post(APPLY, json=token)).status_code == 404
+    results = await asyncio.gather(owner.post(APPLY, json=token), owner.post(APPLY, json=token))
+    assert sorted(result.status_code for result in results) == [200, 409]
+    assert [row[field] for row in await records()] == [action.name]
+
+
+@pytest.mark.parametrize("shruti_mode", ["disabled", "ready", "failed"])
+async def test_voice_upload_transcribes_wav_and_rejects_invalid_audio(
+    make_client: ClientFactory, monkeypatch: pytest.MonkeyPatch, shruti_mode: str
+) -> None:
+    owner = await owner_with_studio(make_client)
+    model_dir = None if shruti_mode == "disabled" else Path("test-shruti")
+    settings = speech.get_settings().model_copy(
+        update={
+            "assistant_provider": "ollama",
+            "shruti_hindi_model_dir": model_dir,
+            "whisper_translation_base_url": "http://127.0.0.1:8089",
+        }
+    )
+    monkeypatch.setattr(speech, "get_settings", lambda: settings)
+    recording = io.BytesIO()
+    with wave.open(recording, "wb") as target:
+        target.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        target.writeframes(b"\x00\x00" * 8000)
+    requests = []
+    shruti_calls = []
+    client_type = httpx.AsyncClient
+
+    def transcribe_hindi(path: Path, wav: bytes) -> str:
+        shruti_calls.append(path)
+        assert wav == recording.getvalue()
+        if shruti_mode == "failed":
+            raise OSError("Shruti unavailable")
+        return "अगली booking कब है?"
+
+    monkeypatch.setattr(speech, "_transcribe_hindi", transcribe_hindi)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.url.path == "/inference"
+        assert recording.getvalue() in request.content
+        assert b'name="language"\r\n\r\nhi\r\n' in request.content
+        if request.url.port == 8089:
+            assert b'name="translate"\r\n\r\ntrue\r\n' in request.content
+            text = "  When is the next booking?  " if len(requests) == 1 else "अगली बुकिंग कब है?"
+            return httpx.Response(200, json={"text": text})
+        return httpx.Response(200, json={"text": "  अगली बुकिंग कब है?  "})
+
+    monkeypatch.setattr(
+        speech.httpx,
+        "AsyncClient",
+        lambda **kwargs: client_type(transport=httpx.MockTransport(respond), **kwargs),
+    )
+    path = "/api/v1/assistant/transcribe"
+    response = await owner.post(
+        path, data={"language": "hi"}, files={"audio": ("recording.wav", recording.getvalue(), "audio/wav")}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"text": "अगली booking कब है?" if shruti_mode == "ready" else "अगली बुकिंग कब है?"}
+    assert (await owner.post(path, files={"audio": ("recording.wav", b"invalid")})).status_code == 422
+    assert len(requests) == (0 if shruti_mode == "ready" else 1)
+    assert shruti_calls == ([] if model_dir is None else [model_dir])
+    if shruti_mode == "ready":
+        translation = await owner.post(
+            path,
+            data={"language": "hi-to-en"},
+            files={"audio": ("recording.wav", recording.getvalue(), "audio/wav")},
+        )
+        assert translation.status_code == 200
+        assert translation.json() == {"text": "When is the next booking?"}
+        untranslated = await owner.post(
+            path,
+            data={"language": "hi-to-en"},
+            files={"audio": ("recording.wav", recording.getvalue(), "audio/wav")},
+        )
+        assert untranslated.status_code == 422
+        assert (
+            untranslated.json()["error"]["message"]
+            == "No English translation was produced. Try recording again."
+        )
+        assert shruti_calls == [model_dir]
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_question_can_retrieve_a_client_named_in_hindi(
+    make_client: ClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await owner_with_studio(make_client)
+    target = await create_client_record(owner, "सीता देवी")
+    await create_client_record(owner, "सुनीता चौधरी")
+
+    async def draft(message, context, allow_edit, language):
+        assert language == "hi"
+        assert [row["id"] for row in context["clients"]] == [target]
+        return Draft(answer="सीता देवी का शहर दर्ज नहीं है।")
+
+    monkeypatch.setattr(assistant, "draft_response", draft)
+    response = await owner.post(CHAT, json={"message": "सीता देवी का शहर क्या है?", "language": "hi"})
+    assert response.status_code == 200, response.text
+    assert response.json()["answer"] == "सीता देवी का शहर दर्ज नहीं है।"
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_edit_requires_confirmation_and_rejects_replay(
+    make_client: ClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await owner_with_studio(make_client)
+    client_id = await create_client_record(owner, "Priya Sharma")
+    studio_b = await owner_with_studio(make_client, email="assistant-b@example.com")
+    sales, _ = await add_member(owner, make_client, "assistant-sales@example.com", "sales", "Sales")
+    mock_edit(monkeypatch, client_id)
+
+    result = await owner.post(CHAT, json=MESSAGE)
+    assert result.status_code == 200, result.text
+    assert result.json()["answer"] == "I drafted a change for review."
+    proposal = result.json()["proposal"]
+    token = proposal["token"]
+    assert proposal["changes"] == [{"field": "city", "before": None, "after": "Jaipur"}]
+    path = f"/api/v1/clients/{client_id}"
+    assert (await owner.get(path)).json()["city"] is None
+
+    assert (await studio_b.post(APPLY, json={"token": token})).status_code == 404
+    assert (await sales.post(APPLY, json={"token": token})).status_code == 404
+    assert (await owner.post(APPLY, json={"token": token + "x"})).status_code == 404
+    assert (await owner.post(APPLY, json={"token": token}, headers={"x-csrf-token": ""})).status_code == 403
+    assert (await owner.post(APPLY, json={"token": token})).status_code == 200
+    assert (await owner.get(path)).json()["city"] == "Jaipur"
+    assert (await owner.post(APPLY, json={"token": token})).status_code == 409
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_expired_unsupported_and_stale_proposals(
+    make_client: ClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await owner_with_studio(make_client)
+    client_id = await create_client_record(owner)
+    mock_edit(monkeypatch, client_id)
+    response = await owner.post(CHAT, json=MESSAGE)
+    assert response.status_code == 200, response.text
+    token = response.json()["proposal"]["token"]
+    payload = security.verify_signed_payload(assistant.secret(), token)
+    assert payload
+
+    expired = security.sign_payload(assistant.secret(), payload, ttl_seconds=-5)
+    assert (await owner.post(APPLY, json={"token": expired})).status_code == 404
+
+    unsupported = security.sign_payload(
+        assistant.secret(), {**payload, "edit": {**payload["edit"], "field": "phone"}}, ttl_seconds=300
+    )
+    assert (await owner.post(APPLY, json={"token": unsupported})).status_code == 404
+
+    path = f"/api/v1/clients/{client_id}"
+    update = await owner.patch(path, json={"city": "Pune"})
+    assert update.status_code == 200, update.text
+    assert (await owner.post(APPLY, json={"token": token})).status_code == 409
+    assert (await owner.get(path)).json()["city"] == "Pune"
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_concurrent_confirmation_commits_once(
+    make_client: ClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await owner_with_studio(make_client)
+    client_id = await create_client_record(owner)
+    mock_edit(monkeypatch, client_id)
+    response = await owner.post(CHAT, json=MESSAGE)
+    assert response.status_code == 200, response.text
+    body = {"token": response.json()["proposal"]["token"]}
+    outcomes = await asyncio.gather(owner.post(APPLY, json=body), owner.post(APPLY, json=body))
+    assert sorted(result.status_code for result in outcomes) == [200, 409]
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_model_cannot_expand_scope_or_write_after_role_revocation(
+    make_client: ClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await owner_with_studio(make_client)
+    own_client = await create_client_record(owner)
+    studio_b = await owner_with_studio(make_client, email="unrelated-owner@example.com")
+    other_client = await create_client_record(studio_b)
+    mock_edit(monkeypatch, other_client, visible=False)
+    response = await owner.post(CHAT, json=MESSAGE)
+    assert response.status_code == 200 and response.json()["proposal"] is None
+
+    sales, membership_id = await add_member(owner, make_client, "sales@example.com", "sales", "Sales")
+    mock_edit(monkeypatch, own_client)
+    result = await sales.post(CHAT, json=MESSAGE)
+    assert result.status_code == 200, result.text
+    token = result.json()["proposal"]["token"]
+    changed = await owner.patch(f"/api/v1/team/members/{membership_id}", json={"role": "viewer"})
+    assert changed.status_code == 200, changed.text
+    assert (await sales.post(APPLY, json={"token": token})).status_code == 403
+    result = await sales.post(CHAT, json=MESSAGE)
+    assert result.status_code == 200 and result.json()["proposal"] is None
+    assert (await owner.get(f"/api/v1/clients/{own_client}")).json()["city"] is None
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_open_tasks_starter_returns_scoped_table_without_provider(make_client, monkeypatch):
+    owner = await owner_with_studio(make_client)
+    other = await owner_with_studio(make_client, email="assistant-lookup-other@example.com")
+    assert (
+        await owner.post("/api/v1/tasks", json={"title": "Check | album", "priority": "urgent"})
+    ).status_code == 201
+    assert (await other.post("/api/v1/tasks", json={"title": "Private task"})).status_code == 201
+
+    async def unexpected_provider(*args):
+        pytest.fail("The starter prompt should use a database lookup")
+
+    monkeypatch.setattr(assistant, "draft_response", unexpected_provider)
+    response = await owner.post(CHAT, json={"message": "Which studio tasks are still open?"})
+    assert response.status_code == 200
+    body = response.json()
+    assert "| Check &#124; album | urgent |" in body["answer"]
+    assert "Private task" not in body["answer"]
+    assert body["proposal"] is None
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_monthly_booking_count_deduplicates_functions_and_scopes_studio(make_client, monkeypatch):
+    owner = await owner_with_studio(make_client)
+    other = await owner_with_studio(make_client, email="assistant-month-other@example.com")
+    client_id = await create_client_record(owner)
+    other_client = await create_client_record(other)
+    for account, client, functions in (
+        (owner, client_id, None),
+        (owner, client_id, [{"name": "Wedding", "event_date": "2026-11-30"}]),
+        (other, other_client, None),
+    ):
+        booking = booking_payload(client, status="confirmed")
+        if functions is not None:
+            booking["functions"] = functions
+        response = await account.post("/api/v1/bookings", json=booking)
+        assert response.status_code == 201, response.text
+    monkeypatch.setattr(assistant.clients, "studio_today", lambda ctx: date(2026, 12, 6))
+
+    async def unexpected_provider(*args):
+        pytest.fail("The monthly count should use the database without calling the model")
+
+    monkeypatch.setattr(assistant, "draft_response", unexpected_provider)
+    for question, expected in (
+        ("मेरे इस महीने में कितना बुकिंग था", "इस महीने के लिए **1** पक्की बुकिंग दर्ज हैं।"),
+        (
+            "How many bookings did we have last month?",
+            "Last month has **1** confirmed or completed bookings by event date.",
+        ),
+    ):
+        result = await owner.post(CHAT, json={"message": question})
+        assert result.status_code == 200
+        assert result.json()["answer"] == expected
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_client_starter_prepares_proposal_without_provider(make_client, monkeypatch):
+    owner = await owner_with_studio(make_client)
+
+    async def unexpected_provider(*args):
+        pytest.fail("A simple client name should not need the provider")
+
+    monkeypatch.setattr(assistant, "draft_response", unexpected_provider)
+    result = await owner.post(CHAT, json={"message": "Add a client named Priya Sharma"})
+    assert result.status_code == 200
+    proposal = result.json()["proposal"]
+    assert proposal["changes"] == [{"field": "name", "before": None, "after": "Priya Sharma"}]
+    assert (await owner.get("/api/v1/clients")).json()["items"] == []
+
+    await create_client_record(owner, "Priya Sharma")
+    custom = await owner.post(CHAT, json={"message": "Find client Priya Sharma"})
+    assert custom.status_code == 200
+    assert "| Priya Sharma |" in custom.json()["answer"]
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_hindi_client_count_uses_all_studio_clients(make_client, monkeypatch):
+    owner = await owner_with_studio(make_client)
+    other = await owner_with_studio(make_client, email="assistant-count-other@example.com")
+    for name in ("Asha", "Priya", "Ravi"):
+        await create_client_record(owner, name)
+    await create_client_record(other, "Other studio")
+
+    async def unexpected_provider(*args):
+        pytest.fail("A client count should use the database directly")
+
+    monkeypatch.setattr(assistant, "draft_response", unexpected_provider)
+    result = await owner.post(CHAT, json={"message": "मेरे कितने क्लाइंट्स हैं मेरे को नंबर बताओ"})
+    assert result.status_code == 200
+    assert result.json()["answer"] == "आपके स्टूडियो में **3** क्लाइंट हैं।"

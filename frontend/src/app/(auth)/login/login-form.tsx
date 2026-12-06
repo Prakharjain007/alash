@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { GoogleButton, IconInput, OrDivider, PasswordInput } from "@/features/auth/auth-fields";
+import type { Me } from "@/features/auth/me-context";
+import { MobilePinSetup, pinSchema } from "@/features/auth/mobile-pin-setup";
 import { useAfterSignIn } from "@/features/auth/use-after-sign-in";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
@@ -27,6 +29,7 @@ const emailSchema = z.object({
 });
 
 const phoneSchema = z.object({ phone: mobile });
+const pinLoginSchema = phoneSchema.extend({ pin: pinSchema });
 const codeSchema = z.object({ code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code") });
 
 function EmailLogin() {
@@ -91,9 +94,21 @@ function EmailLogin() {
 function PhoneLogin() {
   const done = useAfterSignIn();
   const [phone, setPhone] = useState<string | null>(null);
+  const [usePin, setUsePin] = useState(false);
+  const [setupFor, setSetupFor] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const phoneForm = useForm<z.infer<typeof phoneSchema>>({ resolver: zodResolver(phoneSchema) });
   const codeForm = useForm<z.infer<typeof codeSchema>>({ resolver: zodResolver(codeSchema) });
+  const pinForm = useForm<z.infer<typeof pinLoginSchema>>({ resolver: zodResolver(pinLoginSchema) });
+
+  const signInWithPin = pinForm.handleSubmit(async (body) => {
+    setError(null);
+    try {
+      done(await call(api.POST("/api/v1/auth/mpin/login", { body })));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't sign in with MPIN.");
+    }
+  });
 
   const sendCode = phoneForm.handleSubmit(async ({ phone: value }) => {
     setError(null);
@@ -109,11 +124,32 @@ function PhoneLogin() {
     if (!phone) return;
     setError(null);
     try {
-      done(await call(api.POST("/api/v1/auth/otp/verify", { body: { phone, code } })));
+      const me = await call(api.POST("/api/v1/auth/otp/verify", { body: { phone, code } }));
+      if (me.user.has_mpin) done(me);
+      else setSetupFor(me);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't verify the code.");
     }
   });
+
+  if (setupFor) {
+    return (
+      <section className="space-y-4" aria-labelledby="setup-mpin-title">
+        <div className="space-y-1">
+          <h2 id="setup-mpin-title" className="font-semibold">
+            Set up an MPIN
+          </h2>
+          <p className="text-ink-soft text-sm">
+            Sign in next time with your mobile number and a 6-digit MPIN.
+          </p>
+        </div>
+        <MobilePinSetup linkedPhone={setupFor.user.phone} onComplete={done} />
+        <Button type="button" variant="ghost" onClick={() => done(setupFor)}>
+          Skip for now
+        </Button>
+      </section>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -122,7 +158,31 @@ function PhoneLogin() {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
-      {phone === null ? (
+      {usePin ? (
+        <form onSubmit={signInWithPin} className="space-y-4" noValidate>
+          <Field
+            label="Mobile number"
+            required
+            htmlFor="mpin-mobile"
+            error={pinForm.formState.errors.phone?.message}
+          >
+            <PhoneInput id="mpin-mobile" {...pinForm.register("phone")} />
+          </Field>
+          <Field label="MPIN" required htmlFor="mpin-login" error={pinForm.formState.errors.pin?.message}>
+            <Input
+              id="mpin-login"
+              type="password"
+              inputMode="numeric"
+              autoComplete="current-password"
+              maxLength={6}
+              {...pinForm.register("pin")}
+            />
+          </Field>
+          <Button type="submit" size="lg" className="w-full" disabled={pinForm.formState.isSubmitting}>
+            {pinForm.formState.isSubmitting ? "Signing in…" : "Sign in with MPIN"}
+          </Button>
+        </form>
+      ) : phone === null ? (
         <form onSubmit={sendCode} className="space-y-4" noValidate>
           <Field
             label="Mobile number"
@@ -169,6 +229,22 @@ function PhoneLogin() {
           </Button>
         </form>
       )}
+      <Button
+        type="button"
+        variant="ghost"
+        disabled={
+          pinForm.formState.isSubmitting ||
+          codeForm.formState.isSubmitting ||
+          phoneForm.formState.isSubmitting
+        }
+        onClick={() => {
+          setError(null);
+          pinForm.reset();
+          setUsePin(!usePin);
+        }}
+      >
+        {usePin ? "Use an SMS code instead" : "Use my MPIN"}
+      </Button>
     </div>
   );
 }

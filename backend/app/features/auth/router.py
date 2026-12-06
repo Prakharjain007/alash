@@ -5,7 +5,7 @@ from fastapi.responses import RedirectResponse
 
 from app.core import rate_limit, security
 from app.core.config import get_settings
-from app.core.errors import ServiceUnavailableError
+from app.core.errors import ServiceUnavailableError, UnauthorizedError
 from app.features.auth import schemas, service
 from app.features.auth.cookies import clear_auth_cookies, set_auth_cookies
 from app.features.auth.dependencies import ClientInfoDep, CurrentSession, DbSession
@@ -165,6 +165,39 @@ async def otp_verify(
     return await _signed_in(db, response, user, token)
 
 
+@router.post(
+    "/mpin/request",
+    response_model=schemas.MessageOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit.limit_by_ip("mpin-otp", limit=20, window_seconds=3600))],
+)
+async def mpin_request(body: schemas.OtpRequest, ctx: CurrentSession, db: DbSession) -> schemas.MessageOut:
+    expires_at = await service.request_mpin_otp(db, ctx, body.phone)
+    return schemas.MessageOut(message="We've sent a 6-digit code by SMS.", expires_at=expires_at)
+
+
+@router.put(
+    "/mpin",
+    response_model=schemas.MeOut,
+    dependencies=[Depends(rate_limit.limit_by_ip("mpin-setup", limit=30, window_seconds=900))],
+)
+async def mpin_setup(body: schemas.MpinSetupRequest, ctx: CurrentSession, db: DbSession) -> schemas.MeOut:
+    await service.set_mpin(db, ctx, phone=body.phone, code=body.code, pin=body.pin)
+    return await service.build_me(db, ctx.user, ctx.session.active_studio_id)
+
+
+@router.post(
+    "/mpin/login",
+    response_model=schemas.MeOut,
+    dependencies=[Depends(rate_limit.limit_by_ip("mpin-login", limit=30, window_seconds=900))],
+)
+async def mpin_login(
+    body: schemas.MpinLoginRequest, response: Response, db: DbSession, client: ClientInfoDep
+) -> schemas.MeOut:
+    user, token = await service.login_with_mpin(db, phone=body.phone, pin=body.pin, client=client)
+    return await _signed_in(db, response, user, token)
+
+
 @router.get("/methods", response_model=schemas.SignInMethods)
 async def sign_in_methods() -> schemas.SignInMethods:
     settings = get_settings()
@@ -231,10 +264,13 @@ async def google_callback(
         or not google.is_configured(settings)
     ):
         return failure
-    identity = await google.exchange_code(
-        settings, code=code, verifier=str(saved["verifier"]), nonce=str(saved["nonce"])
-    )
-    _user, token = await service.login_with_google(db, identity, client)
+    try:
+        identity = await google.exchange_code(
+            settings, code=code, verifier=str(saved["verifier"]), nonce=str(saved["nonce"])
+        )
+        _user, token = await service.login_with_google(db, identity, client)
+    except ServiceUnavailableError, UnauthorizedError:
+        return failure
     ctx = await service.resolve_session(db, token)
     destination = "/dashboard" if ctx and ctx.session.active_studio_id else "/onboarding"
     response = RedirectResponse(f"{settings.frontend_url}{destination}", status_code=302)

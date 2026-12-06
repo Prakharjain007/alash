@@ -25,6 +25,36 @@ test("phone sign-in with a one-time code creates an account", async ({ page, req
   const sms = await lastMessageTo(request, `+91${digits}`);
   await page.getByLabel("Code").fill(sms.body.match(/\d{6}/)![0]);
   await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Skip for now" }).click();
+  await expect(page).toHaveURL(/\/onboarding/);
+});
+
+test("verified mobile can set an MPIN and use it to sign in again", async ({ page, request }) => {
+  const digits = `8${String(Date.now()).slice(-9)}`;
+  const phone = `+91${digits}`;
+  const pin = "583724";
+  await page.goto("/login");
+  await page.getByRole("tab", { name: "Phone" }).click();
+  await page.getByLabel("Mobile number").fill(digits);
+  await page.getByRole("button", { name: "Send code" }).click();
+  await expect(page.getByText(/We sent a 6-digit code/)).toBeVisible();
+  await page.getByLabel("Code", { exact: true }).fill((await lastMessageTo(request, phone)).body.match(/\d{6}/)![0]);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("button", { name: "Send verification code" }).click();
+  await expect(page.getByText(`Code sent to ${phone}.`)).toBeVisible();
+  await page.getByLabel("SMS code").fill((await lastMessageTo(request, phone)).body.match(/\d{6}/)![0]);
+  await page.getByLabel("New MPIN").fill(pin);
+  await page.getByLabel("Confirm MPIN").fill(pin);
+  await page.getByRole("button", { name: "Save MPIN" }).click();
+  await expect(page).toHaveURL(/\/onboarding/);
+
+  await page.context().clearCookies();
+  await page.goto("/login");
+  await page.getByRole("tab", { name: "Phone" }).click();
+  await page.getByRole("button", { name: "Use my MPIN" }).click();
+  await page.getByLabel("Mobile number").fill(digits);
+  await page.getByLabel("MPIN", { exact: true }).fill(pin);
+  await page.getByRole("button", { name: "Sign in with MPIN" }).click();
   await expect(page).toHaveURL(/\/onboarding/);
 });
 

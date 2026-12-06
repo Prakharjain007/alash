@@ -70,6 +70,15 @@ class OtpVerifyRequest(BaseModel):
     code: Annotated[str, StringConstraints(pattern=r"^\d{6}$")]
 
 
+class MpinLoginRequest(BaseModel):
+    phone: Phone
+    pin: Annotated[str, StringConstraints(pattern=r"^[0-9]{6}$")]
+
+
+class MpinSetupRequest(MpinLoginRequest):
+    code: Annotated[str, StringConstraints(pattern=r"^[0-9]{6}$")]
+
+
 class PasswordResetRequest(BaseModel):
     email: Email
 
@@ -101,6 +110,7 @@ class UserOut(BaseModel):
     full_name: str | None
     has_password: bool
     has_google: bool
+    has_mpin: bool = False
     is_superadmin: bool = False
 
 

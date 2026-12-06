@@ -24,6 +24,7 @@ import { useState, type ReactNode } from "react";
 import { BrandLockup } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { StudioAssistant } from "@/features/assistant/studio-assistant";
 import { useCan, useMe, type Capability } from "@/features/auth/me-context";
 import { useStudio } from "@/features/studio-data";
 import { StudioSwitcher } from "@/features/auth/studio-switcher";
@@ -210,6 +211,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const me = useMe();
   const [open, setOpen] = useState(false);
   return (
     <div className="bg-paper min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
@@ -246,6 +248,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <LetterheadBanner />
         {children}
       </main>
+      {me.active_studio ? <StudioAssistant key={me.active_studio.id} /> : null}
     </div>
   );
 }
