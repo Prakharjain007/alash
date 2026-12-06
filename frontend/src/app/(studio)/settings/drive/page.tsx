@@ -1,6 +1,6 @@
 "use client";
 
-import { FolderTree, HardDrive } from "lucide-react";
+import { ArrowDown, ArrowUp, FolderTree, HardDrive } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
@@ -41,6 +41,19 @@ function Drive() {
   const manage = can("media.manage");
   const accounts = d.accounts ?? [];
 
+  // The list is the order Drives are used in: the first is active, the next takes over when it's full.
+  function move(index: number, by: -1 | 1) {
+    const ids = accounts.map((a) => a.id);
+    [ids[index], ids[index + by]] = [ids[index + by], ids[index]];
+    const top = accounts.find((a) => a.id === ids[0]);
+    void run(
+      call(api.PUT("/api/v1/media/drive/order", { body: { ids } })),
+      index + by === 0
+        ? `${top?.google_email ?? "This account"} is now the active Drive`
+        : "Drive order saved",
+    );
+  }
+
   return (
     <>
       {params.get("connected") ? (
@@ -60,7 +73,7 @@ function Drive() {
         icon={HardDrive}
         id="connection"
         title="Connected accounts"
-        description="Connect more than one Google account when a Drive fills up. Each booking, and each function folder, can choose where its originals go."
+        description="New originals, from bookings and shares, go to the active Drive. Connect more Google accounts for when it fills up: they take over in the order listed here. A booking or function folder can still pick its own Drive."
         actions={
           manage && d.configured ? (
             <a
@@ -89,34 +102,76 @@ function Drive() {
           </Panel>
         ) : (
           <Panel flush>
-            <ul className="divide-line divide-y" aria-label="Google Drive accounts">
-              {accounts.map((a) => (
+            <ol
+              className="divide-line divide-y"
+              aria-label="Google Drive accounts, in the order they are used"
+            >
+              {accounts.map((a, i) => (
                 <li
                   key={a.id}
                   className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6"
                 >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-ink text-sm font-medium">{a.google_email ?? "Google account"}</p>
-                      {a.is_default ? <Badge variant="info">Default</Badge> : null}
-                      <Badge variant={a.status === "active" ? "success" : "danger"}>
-                        {a.status === "active" ? "Connected" : "Needs attention"}
-                      </Badge>
-                      {a.full ? <Badge variant="warning">Full</Badge> : null}
-                    </div>
-                    <StorageBar account={a} />
-                    {a.status !== "active" && a.last_error ? (
-                      <p role="alert" className="text-danger text-sm">
-                        {a.last_error}
-                      </p>
+                  <div className="flex min-w-0 items-start gap-3">
+                    {accounts.length > 1 ? (
+                      <span className="text-ink-muted w-4 pt-px text-sm tabular-nums" aria-hidden>
+                        {i + 1}
+                      </span>
                     ) : null}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-ink text-sm font-medium">{a.google_email ?? "Google account"}</p>
+                        {a.is_default ? <Badge variant="info">Active</Badge> : null}
+                        <Badge variant={a.status === "active" ? "success" : "danger"}>
+                          {a.status === "active" ? "Connected" : "Needs attention"}
+                        </Badge>
+                        {a.full ? <Badge variant="warning">Full</Badge> : null}
+                      </div>
+                      <StorageBar account={a} />
+                      {!a.is_default && accounts.length > 1 ? (
+                        <p className="text-ink-muted text-caption">
+                          {a.full
+                            ? "Full: skipped until it has space again"
+                            : i === 1
+                              ? "Takes over when the active Drive is full"
+                              : `Next after Drive ${i}`}
+                        </p>
+                      ) : null}
+                      {a.status !== "active" && a.last_error ? (
+                        <p role="alert" className="text-danger text-sm">
+                          {a.last_error}
+                        </p>
+                      ) : null}
+                    </div>
                   </div>
                   {manage ? (
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {accounts.length > 1 ? (
+                        <>
+                          <Button
+                            size="icon-sm"
+                            variant="ghost"
+                            aria-label={`Move ${a.google_email ?? "this Drive"} up`}
+                            disabled={i === 0}
+                            onClick={() => move(i, -1)}
+                          >
+                            <ArrowUp aria-hidden />
+                          </Button>
+                          <Button
+                            size="icon-sm"
+                            variant="ghost"
+                            aria-label={`Move ${a.google_email ?? "this Drive"} down`}
+                            disabled={i === accounts.length - 1}
+                            onClick={() => move(i, 1)}
+                          >
+                            <ArrowDown aria-hidden />
+                          </Button>
+                        </>
+                      ) : null}
                       {!a.is_default ? (
                         <Button
                           size="sm"
                           variant="outline"
+                          aria-label={`Make ${a.google_email ?? "this Drive"} active`}
                           onClick={() =>
                             run(
                               call(
@@ -125,11 +180,11 @@ function Drive() {
                                   body: { is_default: true },
                                 }),
                               ),
-                              `${a.google_email ?? "This account"} is now the default Drive`,
+                              `${a.google_email ?? "This account"} is now the active Drive`,
                             )
                           }
                         >
-                          Make default
+                          Make active
                         </Button>
                       ) : null}
                       <Button
@@ -153,7 +208,7 @@ function Drive() {
                   ) : null}
                 </li>
               ))}
-            </ul>
+            </ol>
           </Panel>
         )}
         {accounts.length > 0 && d.waiting_photos ? (
@@ -163,7 +218,7 @@ function Drive() {
           <Panel>
             <SettingSwitch
               label="When a Drive is full, use my next Drive with room"
-              help="The rest of that booking's originals go to your next connected Google account with space, and you get a note saying where. Face search and selection keep working either way."
+              help="The rest of that booking's or share's originals go to the next Drive in the list above that has space, and you get a note saying where. Face search, selection and share links keep working either way."
               checked={d.spillover}
               disabled={!manage}
               onChange={(v) =>
@@ -181,8 +236,8 @@ function Drive() {
         <Panel>
           <p className="text-ink-soft text-sm">
             Full-size photos and RAW files are saved in your own Google Drive, in a folder called Studio
-            Photos with a folder for each booking and function. The app can only see files it created or that
-            you pick.
+            Photos with a folder for each booking and function, and a Shares folder for share links. The app
+            can only see files it created or that you pick.
           </p>
         </Panel>
       </Section>

@@ -1,8 +1,10 @@
 """Assistant orchestration and permission-checked mutations."""
 
+import json
 import re
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
+from urllib.parse import quote
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import func, select
@@ -11,31 +13,92 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rate_limit, security
 from app.core.config import get_settings
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import ConflictError, NotFoundError, UnprocessableError
 from app.core.permissions import Capability
+from app.core.region import format_money
 from app.features.assistant.context import build_context
 from app.features.assistant.provider import draft_response
 from app.features.assistant.schemas import (
+    AddPaymentPlan,
     ApplyInput,
+    AssignCrew,
+    BlockDate,
     Change,
     ChatInput,
+    ChatLink,
     ChatResponse,
+    Creation,
     Draft,
     Edit,
+    InviteMember,
+    NewBooking,
     NewClient,
+    NewLead,
+    NewPackage,
+    NewService,
     NewTask,
     Proposal,
+    ProposalChoice,
+    RecordExpense,
+    RecordPayment,
+    ShareByWhatsApp,
+    UpdateCataloguePrice,
+    UpdateDelivery,
 )
 from app.features.audit import service as audit
 from app.features.audit.models import AuditLog
-from app.features.bookings.models import EventFunction, Order, OrderStatus
+from app.features.auth.models import AuthSession
+from app.features.billing import documents, plan
+from app.features.billing import schemas as billing_schemas
+from app.features.billing import service as billing
+from app.features.billing.models import (
+    Invoice,
+    InvoiceStatus,
+    Payment,
+    PaymentPlanItem,
+    Quotation,
+    ShareDocument,
+)
+from app.features.bookings import capacity, deliverables
+from app.features.bookings import schemas as booking_schemas
+from app.features.bookings import service as bookings
+from app.features.bookings.models import EventFunction, FunctionCrew, Order, OrderStatus
 from app.features.clients import schemas
 from app.features.clients import service as clients
 from app.features.clients.models import Client
+from app.features.crew.models import CrewMember
 from app.features.crm import service as crm
+from app.features.crm.models import Lead
+from app.features.packages import schemas as catalogue_schemas
+from app.features.packages import service as catalogue
+from app.features.packages.models import StudioPackage, StudioService
 from app.features.studios.dependencies import StudioContext
+from app.features.team import service as team
 
-CREATE = TypeAdapter(NewClient | NewTask)
+CREATE = TypeAdapter(Creation)
+
+
+def creation_name(create: Creation) -> str:
+    if isinstance(create, NewService):
+        return "service"
+    return create.kind
+
+
+def require_creation_access(create: Creation, ctx: StudioContext) -> None:
+    if isinstance(create, NewBooking):
+        ctx.require(Capability.BOOKINGS_WRITE)
+        ctx.require(Capability.CLIENTS_READ)
+    elif isinstance(create, (RecordPayment, RecordExpense, ShareByWhatsApp, AddPaymentPlan)):
+        ctx.require(Capability.BILLING_MANAGE)
+    elif isinstance(create, InviteMember):
+        ctx.require(Capability.TEAM_MANAGE)
+    elif isinstance(create, (BlockDate, AssignCrew, UpdateDelivery)):
+        ctx.require(Capability.BOOKINGS_WRITE)
+    elif isinstance(create, (NewPackage, NewService, UpdateCataloguePrice)):
+        ctx.require(Capability.STUDIO_MANAGE)
+    else:
+        ctx.require(Capability.CLIENTS_READ)
+        ctx.require(Capability.CLIENTS_WRITE)
 
 
 # Common English lookups share the model's permission-scoped retrieval.
@@ -126,6 +189,80 @@ def validated_edit(edit: Edit) -> schemas.ClientUpdate:
         raise ConflictError("The proposed value is invalid.", code="assistant_invalid_value") from None
 
 
+def creation_proposal(
+    ctx: StudioContext,
+    create: Creation,
+    summary: str,
+    changes: list[Change],
+    *,
+    proposal_id: uuid.UUID | None = None,
+) -> Proposal:
+    token = security.sign_payload(
+        secret(),
+        {
+            "kind": "assistant.create",
+            "studio": str(ctx.studio_id),
+            "user": str(ctx.user.id),
+            "proposal_id": str(proposal_id or uuid.uuid4()),
+            "create": create.model_dump(mode="json"),
+        },
+        ttl_seconds=300,
+    )
+    if len(token) > 8192:
+        raise UnprocessableError("This proposal is too large. Ask for a smaller change.")
+    return Proposal(token=token, summary=summary, changes=changes)
+
+
+async def catalogue_price_target(
+    db: AsyncSession, ctx: StudioContext, change: UpdateCataloguePrice, *, lock: bool = False
+) -> StudioPackage | StudioService:
+    model = StudioPackage if change.item == "package" else StudioService
+    query = select(model).where(
+        model.studio_id == ctx.studio_id,
+        model.archived.is_(False),
+        func.lower(model.name) == change.name.casefold(),
+    )
+    row = await db.scalar(query.with_for_update() if lock else query)
+    if not isinstance(row, (StudioPackage, StudioService)):
+        raise NotFoundError("I could not find that active catalogue item. Use its exact name.")
+    return row
+
+
+async def booking_warnings(db: AsyncSession, ctx: StudioContext, day: date) -> str:
+    check = booking_schemas.AvailabilityCheck(functions=[booking_schemas.AvailabilityItem(event_date=day)])
+    clashes = await bookings.check_availability(db, ctx, check)
+    days = await capacity.day_warnings(db, ctx, [day])
+    if clashes or days:
+        return (
+            f"Calendar check for **{day}** found **{len(clashes)}** existing events "
+            f"and **{len(days)}** capacity warnings."
+        )
+    return f"No booking or capacity conflicts found for **{day}**."
+
+
+OVERDUE_QUESTIONS = {"show overdue balances", "who owes me money", "overdue invoices"}
+
+WORKSPACE_PAGES = {
+    "dashboard": "/dashboard",
+    "leads": "/leads",
+    "clients": "/clients",
+    "bookings": "/bookings",
+    "calendar": "/calendar",
+    "tasks": "/tasks",
+    "crew": "/crew",
+    "team": "/team",
+    "billing": "/billing",
+    "quotes": "/billing/quotations",
+    "payments": "/billing/payments",
+    "expenses": "/billing/expenses",
+    "packages": "/settings/packages",
+    "services": "/settings/services",
+    "deliverables": "/deliverables",
+    "shares": "/shares",
+    "settings": "/settings",
+}
+
+
 async def deterministic_reply(body: ChatInput, ctx: StudioContext, db: AsyncSession) -> ChatResponse | None:
     message = body.message.strip()
     if not message:
@@ -194,7 +331,7 @@ async def deterministic_reply(body: ChatInput, ctx: StudioContext, db: AsyncSess
     return None
 
 
-async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession) -> ChatResponse:
+async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession, session: AuthSession) -> ChatResponse:
     settings = get_settings()
     backend = settings.assistant_backend
     await rate_limit.hit(f"assistant:user:{ctx.user.id}", limit=15, window_seconds=60)
@@ -202,6 +339,83 @@ async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession) -> ChatRes
         f"assistant:studio:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86400
     )
     message = body.message.strip()
+    page = message.casefold().removeprefix("open ").rstrip(".")
+    if message.casefold().startswith("open ") and page in WORKSPACE_PAGES:
+        return ChatResponse(
+            answer=f"Open {page} in Slate.", links=[ChatLink(label=f"Open {page}", url=WORKSPACE_PAGES[page])]
+        )
+    if message.casefold().rstrip("?.") in {"what is left to deliver", "show pending deliverables"}:
+        rows = await deliverables.board(db, ctx, limit=10)
+        return ChatResponse(
+            answer=lookup_table(
+                "Pending deliveries (up to 10)",
+                (("booking", "Booking"), ("item", "Deliverable"), ("status", "Status"), ("due", "Due")),
+                [
+                    {
+                        "booking": row.order_number,
+                        "item": row.name,
+                        "status": deliverables.STATUS_LABEL[row.status],
+                        "due": str(row.due_on) if row.due_on else "",
+                    }
+                    for row in rows
+                ],
+            ),
+            links=[
+                ChatLink(label=f"Open {number}", url=f"/bookings/{order_id}")
+                for order_id, number in {row.order_id: row.order_number for row in rows}.items()
+            ],
+        )
+    availability = re.fullmatch(
+        r"(?:check availability(?: on)?|is) (\d{4}-\d{2}-\d{2})(?: free)?[?.]?", message.casefold()
+    )
+    if availability and body.language in ("en", "auto"):
+        try:
+            day = date.fromisoformat(availability[1])
+        except ValueError:
+            return ChatResponse(answer="Enter a valid date in YYYY-MM-DD format.")
+        return ChatResponse(answer=await booking_warnings(db, ctx, day))
+    if message.casefold().rstrip("?.") in OVERDUE_QUESTIONS:
+        billing.require_read(ctx)
+        await billing.ensure_unlocked(db, ctx, session)
+        paid = (
+            select(func.coalesce(func.sum(Payment.amount_paise), 0))
+            .where(Payment.invoice_id == Invoice.id, Payment.voided_at.is_(None))
+            .correlate(Invoice)
+            .scalar_subquery()
+        )
+        balance = (Invoice.total_paise - paid).label("balance")
+        overdue_rows = (
+            await db.execute(
+                select(Invoice.number, Invoice.due_date, Client.full_name, balance)
+                .join(Client, Client.id == Invoice.client_id)
+                .where(
+                    Invoice.studio_id == ctx.studio_id,
+                    Invoice.status == InvoiceStatus.ISSUED,
+                    Invoice.due_date < clients.studio_today(ctx),
+                    balance > 0,
+                )
+                .order_by(Invoice.due_date, Invoice.id)
+                .limit(10)
+            )
+        ).all()
+        return ChatResponse(
+            suggestions=[f"Remind invoice {row.number}" for row in overdue_rows]
+            if ctx.can(Capability.BILLING_MANAGE)
+            else [],
+            answer=lookup_table(
+                "Overdue invoices (up to 10)",
+                (("number", "Invoice"), ("client", "Client"), ("due", "Due"), ("balance", "Outstanding")),
+                [
+                    {
+                        "number": number,
+                        "client": name,
+                        "due": str(due),
+                        "balance": format_money(amount, ctx.studio.country),
+                    }
+                    for number, due, name, amount in overdue_rows
+                ],
+            ),
+        )
     if (reply := await deterministic_reply(body, ctx, db)) is not None:
         return reply
     english = body.language in ("auto", "en")
@@ -216,8 +430,24 @@ async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession) -> ChatRes
     allow_edit = ctx.can(Capability.CLIENTS_READ) and ctx.can(Capability.CLIENTS_WRITE)
     context: dict[str, list[dict[str, str]]] = {}
     named = SIMPLE_CLIENT.fullmatch(message.rstrip(".")) if english and allow_edit else None
+    blocked = re.fullmatch(r"block (?:date )?(\d{4}-\d{2}-\d{2})[.]?", message.casefold())
+    whatsapp = re.fullmatch(
+        r"(?:send (quote)|remind (invoice)) ([a-z0-9-]{1,40})(?: on whatsapp)?[.]?", message, re.I
+    )
     if named and len(named[1]) <= 120:
         draft = Draft(answer="Review the new client.", create=NewClient(kind="client", name=named[1]))
+    elif blocked:
+        try:
+            day = date.fromisoformat(blocked[1])
+        except ValueError:
+            return ChatResponse(answer="Enter a valid date in YYYY-MM-DD format.")
+        draft = Draft(answer="Review this date block.", create=BlockDate(kind="date block", day=day))
+    elif whatsapp:
+        document = "quote" if whatsapp[1] else "invoice"
+        draft = Draft(
+            answer="Review the WhatsApp draft.",
+            create=ShareByWhatsApp(kind="WhatsApp draft", document=document, number=whatsapp[3]),
+        )
     else:
         context = await build_context(db, ctx, message)
         # Release the read connection before waiting on the provider.
@@ -226,27 +456,168 @@ async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession) -> ChatRes
     if draft.create and draft.edit:
         return ChatResponse(answer="Ask for one change at a time.")
     if draft.create:
-        if not allow_edit:
-            return ChatResponse(answer="You do not have permission to create clients or tasks.")
         create = draft.create
+        require_creation_access(create, ctx)
+        kind = creation_name(create)
+        discriminator = "operation" if isinstance(create, NewService) else "kind"
         changes = [
-            Change(field=field, before=None, after=value)
-            for field, value in create.model_dump(mode="json", exclude={"kind"}, exclude_none=True).items()
+            Change(
+                field=field,
+                before=None,
+                after=value if isinstance(value, str) else json.dumps(value, ensure_ascii=False),
+            )
+            for field, value in create.model_dump(
+                mode="json", exclude={discriminator}, exclude_none=True
+            ).items()
+            if value != []
         ]
-        token = security.sign_payload(
-            secret(),
-            {
-                "kind": "assistant.create",
-                "studio": str(ctx.studio_id),
-                "user": str(ctx.user.id),
-                "proposal_id": str(uuid.uuid4()),
-                "create": create.model_dump(mode="json"),
-            },
-            ttl_seconds=300,
-        )
+        for change in changes:
+            if change.field.endswith("_paise") and change.after:
+                change.field = change.field.removesuffix("_paise")
+                change.after = format_money(int(change.after), ctx.studio.country)
+        answer = "I drafted a change for review."
+        if isinstance(create, NewBooking):
+            scope = "leads" if create.lead_id else "clients"
+            target = next(
+                (
+                    row
+                    for row in context.get(scope, [])
+                    if row.get("id") == str(create.lead_id or create.client_id)
+                ),
+                None,
+            )
+            if target is None:
+                return ChatResponse(
+                    answer="I could not verify that client or enquiry. Include the exact name."
+                )
+            changes = [
+                change
+                for change in changes
+                if change.field not in ("client_id", "lead_id", "expected_lead_client_id")
+            ]
+            matching_names = [
+                row for row in context.get(scope, []) if row["title"].casefold() == target["title"].casefold()
+            ]
+            if len(matching_names) > 1:
+                if scope == "clients":
+                    proposal_id = uuid.uuid4()
+                    choices = []
+                    for index, row in enumerate(matching_names, 1):
+                        label = " · ".join(filter(None, (row["title"], row.get("city"), row.get("company"))))
+                        choice = create.model_copy(update={"client_id": uuid.UUID(row["id"])})
+                        choices.append(
+                            ProposalChoice(
+                                label=f"{index}. {label}",
+                                proposal=creation_proposal(
+                                    ctx,
+                                    choice,
+                                    "Create booking",
+                                    [Change(field="client", before=None, after=label), *changes],
+                                    proposal_id=proposal_id,
+                                ),
+                            )
+                        )
+                    warnings = await booking_warnings(db, ctx, create.event_date)
+                    return ChatResponse(
+                        answer=f"Several clients match. Choose one. {warnings}",
+                        choices=choices,
+                        links=[
+                            ChatLink(
+                                label=f"Open client record {index}", url=f"/clients/{uuid.UUID(row['id'])}"
+                            )
+                            for index, row in enumerate(matching_names, 1)
+                        ],
+                    )
+                return ChatResponse(answer="Several enquiries match. Include the event date to identify one.")
+            changes.insert(0, Change(field=scope[:-1], before=None, after=target["title"]))
+            if create.lead_id:
+                lead = await db.scalar(
+                    select(Lead).where(Lead.id == create.lead_id, Lead.studio_id == ctx.studio_id)
+                )
+                if lead is None or lead.status in ("converted", "closed"):
+                    return ChatResponse(answer="This enquiry is closed or already converted.")
+                create = create.model_copy(update={"expected_lead_client_id": lead.client_id})
+                if lead.client_id:
+                    linked = await clients.get_client(db, ctx, lead.client_id)
+                    changes.insert(1, Change(field="existing client", before=None, after=linked.full_name))
+                else:
+                    ctx.require(Capability.CLIENTS_WRITE)
+                    changes.insert(1, Change(field="new client", before=None, after=lead.name))
+            answer = await booking_warnings(db, ctx, create.event_date)
+        if isinstance(create, (RecordPayment, RecordExpense, AssignCrew, AddPaymentPlan, UpdateDelivery)):
+            order = next(
+                (row for row in context.get("bookings", []) if row.get("id") == str(create.order_id)), None
+            )
+            if order is None:
+                return ChatResponse(
+                    answer="I could not verify that booking. Include its exact title or number."
+                )
+            changes = [change for change in changes if change.field != "order_id"]
+            changes.insert(
+                0, Change(field="booking", before=None, after=f"{order['number']} · {order['title']}")
+            )
+        if isinstance(create, AddPaymentPlan):
+            changes = [change for change in changes if change.field != "items"]
+            changes.extend(
+                Change(
+                    field=item.label,
+                    before=None,
+                    after=(
+                        f"{format_money(item.amount_paise, ctx.studio.country)} · "
+                        f"{item.due_on or 'No due date'}"
+                    ),
+                )
+                for item in create.items
+            )
+        summary = f"Create {kind}"
+        if isinstance(create, (RecordPayment, RecordExpense)):
+            summary = f"Record {kind}"
+        elif isinstance(create, ShareByWhatsApp):
+            summary = f"Prepare {create.document} on WhatsApp"
+        elif isinstance(create, (BlockDate, InviteMember, AssignCrew)):
+            summary = {
+                "date block": "Block date",
+                "team invitation": "Send team invitation",
+                "crew assignment": "Assign crew",
+            }[kind]
+        elif isinstance(create, UpdateDelivery):
+            visible = await deliverables.list_for_order(db, ctx, create.order_id)
+            matches = [row for row in visible if row.name.casefold() == create.deliverable_name.casefold()]
+            if len(matches) != 1:
+                return ChatResponse(answer="Use the exact name of one deliverable on that booking.")
+            delivery_target = matches[0]
+            create = create.model_copy(
+                update={"target_id": delivery_target.id, "expected_updated_at": delivery_target.updated_at}
+            )
+            summary = f"Update {delivery_target.name}"
+            changes = [
+                Change(
+                    field="booking",
+                    before=None,
+                    after=f"{delivery_target.order_number} · {delivery_target.order_title}",
+                ),
+                Change(
+                    field="delivery status",
+                    before=deliverables.STATUS_LABEL[delivery_target.status],
+                    after=deliverables.STATUS_LABEL[create.status],
+                ),
+            ]
+        elif isinstance(create, UpdateCataloguePrice):
+            price_row = await catalogue_price_target(db, ctx, create)
+            create = create.model_copy(update={"expected_price_paise": price_row.price_paise})
+            summary = f"Update price for {price_row.name}"
+            changes = [
+                Change(
+                    field="price",
+                    before=format_money(price_row.price_paise, ctx.studio.country)
+                    if price_row.price_paise is not None
+                    else None,
+                    after=format_money(create.price_paise, ctx.studio.country),
+                )
+            ]
         return ChatResponse(
-            answer="I drafted a change for review.",
-            proposal=Proposal(token=token, summary=f"Create {create.kind}", changes=changes),
+            answer=answer,
+            proposal=creation_proposal(ctx, create, summary, changes),
         )
     edit = draft.edit
     if not edit:
@@ -281,9 +652,7 @@ async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession) -> ChatRes
     )
 
 
-async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession) -> ChatResponse:
-    ctx.require(Capability.CLIENTS_READ)
-    ctx.require(Capability.CLIENTS_WRITE)
+async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession, session: AuthSession) -> ChatResponse:
     payload = security.verify_signed_payload(secret(), body.token)
     if (
         not payload
@@ -298,6 +667,9 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession) -> ChatR
             create = CREATE.validate_python(payload.get("create"))
         except ValidationError, ValueError, KeyError, TypeError, AttributeError:
             raise NotFoundError("This proposal is invalid or has expired.") from None
+        require_creation_access(create, ctx)
+        if isinstance(create, (RecordPayment, RecordExpense, ShareByWhatsApp, AddPaymentPlan)):
+            await billing.ensure_unlocked(db, ctx, session)
         # Use the audit row's primary key to claim the proposal in the same transaction as creation.
         claimed = await db.scalar(
             insert(AuditLog)
@@ -307,7 +679,7 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession) -> ChatR
                 actor_user_id=ctx.user.id,
                 action="assistant.creation_confirmed",
                 entity_type="assistant_proposal",
-                data={"kind": create.kind},
+                data={"kind": creation_name(create)},
             )
             .on_conflict_do_nothing(index_elements=[AuditLog.id])
             .returning(AuditLog.id)
@@ -325,8 +697,219 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession) -> ChatR
                 ),
             )
             return ChatResponse(answer="The client was created.")
-        await crm.save_task(db, ctx, crm.TaskIn(title=create.name, priority=create.priority, remind=False))
-        return ChatResponse(answer="The task was created.")
+        if isinstance(create, NewTask):
+            await crm.save_task(
+                db, ctx, crm.TaskIn(title=create.name, priority=create.priority, remind=False)
+            )
+        elif isinstance(create, NewBooking):
+            warnings = await capacity.day_warnings(db, ctx, [create.event_date])
+            if warnings:
+                raise ConflictError("This date is blocked or at capacity. Review availability in Calendar.")
+            lead = None
+            client_id = create.client_id
+            if create.lead_id:
+                lead = await db.scalar(
+                    select(Lead)
+                    .where(Lead.id == create.lead_id, Lead.studio_id == ctx.studio_id)
+                    .with_for_update()
+                )
+                if lead is None or lead.status in ("converted", "closed"):
+                    raise ConflictError("This enquiry is closed or already converted.")
+                if lead.client_id != create.expected_lead_client_id:
+                    raise ConflictError(
+                        "The enquiry's client changed. Ask for a fresh proposal.", code="assistant_stale"
+                    )
+                if lead.client_id is None:
+                    new_client = await clients.create_client(
+                        db,
+                        ctx,
+                        schemas.ClientCreate(
+                            full_name=lead.name, phone=lead.phone, email=lead.email, notes=lead.message
+                        ),
+                        commit=False,
+                    )
+                    lead.client_id = new_client.id
+                client_id = lead.client_id
+                lead.status = "converted"
+            assert client_id is not None
+            booking = await bookings.create_order(
+                db,
+                ctx,
+                booking_schemas.OrderCreate(
+                    client_id=client_id,
+                    title=create.title,
+                    total_amount_paise=create.total_amount_paise,
+                    functions=[
+                        booking_schemas.FunctionIn(
+                            name=create.function_name or "Event", event_date=create.event_date
+                        )
+                    ],
+                ),
+            )
+            return ChatResponse(
+                answer="The booking was created.",
+                links=[ChatLink(label="Open booking", url=f"/bookings/{booking.id}")],
+            )
+        elif isinstance(create, AddPaymentPlan):
+            order = await db.scalar(
+                select(Order)
+                .where(Order.id == create.order_id, Order.studio_id == ctx.studio_id)
+                .with_for_update()
+            )
+            if order is None:
+                raise NotFoundError("Booking not found.")
+            if await db.scalar(
+                select(PaymentPlanItem.id).where(PaymentPlanItem.order_id == order.id).limit(1)
+            ):
+                raise ConflictError("This booking already has a payment plan. Review it on the booking page.")
+            if sum(item.amount_paise for item in create.items) != order.total_amount_paise:
+                raise ConflictError("The instalments must add up to the booking total.")
+            await plan.save_plan(db, ctx, order.id, billing_schemas.PaymentPlanIn(items=create.items))
+            return ChatResponse(answer="Payment plan created.")
+        elif isinstance(create, RecordPayment):
+            await billing.create_payment(
+                db, ctx, billing_schemas.PaymentIn.model_validate(create.model_dump())
+            )
+        elif isinstance(create, RecordExpense):
+            await billing.save_expense(db, ctx, billing_schemas.ExpenseIn.model_validate(create.model_dump()))
+        elif isinstance(create, UpdateDelivery):
+            delivery = await db.scalar(
+                select(deliverables.Deliverable)
+                .where(
+                    deliverables.Deliverable.id == create.target_id,
+                    deliverables.Deliverable.studio_id == ctx.studio_id,
+                    deliverables.Deliverable.order_id == create.order_id,
+                )
+                .with_for_update()
+            )
+            if delivery is None or delivery.updated_at != create.expected_updated_at:
+                raise ConflictError(
+                    "The deliverable changed. Ask for a fresh proposal.", code="assistant_stale"
+                )
+            details = deliverables.DeliverableIn.model_validate(delivery, from_attributes=True)
+            await deliverables.update(
+                db, ctx, delivery.id, details.model_copy(update={"status": create.status})
+            )
+            return ChatResponse(
+                answer="Delivery status updated.",
+                links=[ChatLink(label="Open booking", url=f"/bookings/{create.order_id}")],
+            )
+        elif isinstance(create, UpdateCataloguePrice):
+            row = await catalogue_price_target(db, ctx, create, lock=True)
+            if row.price_paise != create.expected_price_paise:
+                raise ConflictError(
+                    "The price changed since this proposal. Ask again.", code="assistant_stale"
+                )
+            if isinstance(row, StudioPackage):
+                package = catalogue_schemas.PackageIn.model_validate(row, from_attributes=True)
+                await catalogue.save_package(
+                    db, ctx, package.model_copy(update={"price_paise": create.price_paise}), row.id
+                )
+            else:
+                service = catalogue_schemas.ServiceIn.model_validate(row, from_attributes=True)
+                await catalogue.save_service(
+                    db, ctx, service.model_copy(update={"price_paise": create.price_paise}), row.id
+                )
+            return ChatResponse(answer="Catalogue price updated.")
+        elif isinstance(create, InviteMember):
+            await team.invite(db, ctx, create)
+            return ChatResponse(answer="Team invitation sent.")
+        elif isinstance(create, AssignCrew):
+            functions = (
+                await db.scalars(
+                    select(EventFunction.id)
+                    .where(
+                        EventFunction.studio_id == ctx.studio_id,
+                        EventFunction.order_id == create.order_id,
+                        func.lower(EventFunction.name) == create.function_name.casefold(),
+                    )
+                    .limit(2)
+                )
+            ).all()
+            crew = (
+                await db.scalars(
+                    select(CrewMember.id)
+                    .where(
+                        CrewMember.studio_id == ctx.studio_id,
+                        CrewMember.is_active.is_(True),
+                        func.lower(CrewMember.name) == create.crew_name.casefold(),
+                    )
+                    .limit(2)
+                )
+            ).all()
+            if len(functions) != 1 or len(crew) != 1:
+                raise ConflictError("I could not identify one function and one crew member. Check the names.")
+            if await db.get(FunctionCrew, (functions[0], crew[0])) is None:
+                await bookings.update_function(
+                    db,
+                    ctx,
+                    create.order_id,
+                    functions[0],
+                    booking_schemas.FunctionUpdate(
+                        crew_details=[booking_schemas.CrewAssignmentIn(crew_member_id=crew[0])]
+                    ),
+                )
+            else:
+                await db.commit()
+            return ChatResponse(answer="Crew assignment confirmed.")
+        elif isinstance(create, BlockDate):
+            await capacity.set_limit(
+                db, ctx, create.day, capacity.DayLimitIn(max_functions=0, note=create.note)
+            )
+            return ChatResponse(answer=f"**{create.day}** is blocked.")
+        elif isinstance(create, ShareByWhatsApp):
+            if create.document == "invoice":
+                invoice_id = await db.scalar(
+                    select(Invoice.id).where(
+                        Invoice.studio_id == ctx.studio_id,
+                        func.lower(Invoice.number) == create.number.casefold(),
+                    )
+                )
+                if invoice_id is None:
+                    raise NotFoundError("Invoice not found.")
+                reminder = await documents.payment_reminder(db, ctx, invoice_id)
+                url = reminder.whatsapp_url
+            else:
+                quote_row = (
+                    await db.execute(
+                        select(Quotation, Client.phone)
+                        .join(Client, Client.id == Quotation.client_id)
+                        .where(
+                            Quotation.studio_id == ctx.studio_id,
+                            func.lower(Quotation.number) == create.number.casefold(),
+                        )
+                    )
+                ).one_or_none()
+                if quote_row is None:
+                    raise NotFoundError("Quote not found.")
+                quotation, phone = quote_row
+                share = await documents.create_share(
+                    db,
+                    ctx,
+                    billing_schemas.ShareIn(
+                        document_type=ShareDocument.QUOTATION,
+                        document_id=quotation.id,
+                    ),
+                )
+                digits = re.sub(r"[^0-9]", "", phone or "")
+                url = f"https://wa.me/{digits}?text={quote(f'{quotation.title}: {share.url}', safe='')}"
+            return ChatResponse(
+                answer="Your message is ready to review and send in WhatsApp.",
+                links=[ChatLink(label="Open WhatsApp draft", url=url)],
+            )
+        elif isinstance(create, NewLead):
+            await crm.create_assistant_lead(db, ctx, create)
+        elif isinstance(create, NewPackage):
+            await catalogue.save_package(
+                db, ctx, catalogue_schemas.PackageIn.model_validate(create.model_dump(exclude={"kind"}))
+            )
+        else:
+            await catalogue.save_service(
+                db, ctx, catalogue_schemas.ServiceIn.model_validate(create.model_dump(exclude={"operation"}))
+            )
+        return ChatResponse(answer=f"The {creation_name(create)} was created.")
+    ctx.require(Capability.CLIENTS_READ)
+    ctx.require(Capability.CLIENTS_WRITE)
     try:
         edit = Edit.model_validate(payload.get("edit"))
     except ValidationError:

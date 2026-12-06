@@ -187,7 +187,12 @@ async def list_for_order(db: AsyncSession, ctx: StudioContext, order_id: uuid.UU
 
 
 async def board(
-    db: AsyncSession, ctx: StudioContext, *, mine: bool = False, include_delivered: bool = False
+    db: AsyncSession,
+    ctx: StudioContext,
+    *,
+    mine: bool = False,
+    include_delivered: bool = False,
+    limit: int = 1000,
 ) -> list[DeliverableOut]:
     """Every booking's deliverables in one list: late first, then by due date."""
     query = select(Deliverable).where(Deliverable.studio_id == ctx.studio_id)
@@ -195,7 +200,7 @@ async def board(
         query = query.where(Deliverable.assignee_membership_id == ctx.membership.id)
     if not include_delivered:
         query = query.where(Deliverable.status != "delivered")
-    rows = list(await db.scalars(query.order_by(Deliverable.due_on.asc().nulls_last()).limit(1000)))
+    rows = list(await db.scalars(query.order_by(Deliverable.due_on.asc().nulls_last()).limit(limit)))
     outs = await _outs(db, rows)
     return sorted(outs, key=lambda d: (not d.late, d.due_on or date.max))
 

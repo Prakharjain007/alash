@@ -31,8 +31,10 @@ class DriveConnection(UUIDPrimaryKey, Timestamps, Base):
     __tablename__ = "drive_connections"
 
     studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
-    # A studio can connect several Google accounts (when one fills up); one is the default.
+    # A studio can connect several Google accounts (when one fills up). The default one is "active":
+    # new originals go there. When it is full, the others take over in `position` order.
     is_default: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    position: Mapped[int] = mapped_column(SmallInteger, default=0, server_default=text("0"))
     google_email: Mapped[str | None] = mapped_column(String(254))
     refresh_token_encrypted: Mapped[str] = mapped_column(Text)
     root_folder_id: Mapped[str | None] = mapped_column(String(128))
@@ -45,6 +47,10 @@ class DriveConnection(UUIDPrimaryKey, Timestamps, Base):
     # Set when Drive said "storage full"; cleared once it accepts files again or shows free space.
     full_since: Mapped[datetime | None]
     connected_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+# The order a studio's Drives are used in: the active (default) one, then the studio's own order.
+DRIVE_ORDER = (DriveConnection.is_default.desc(), DriveConnection.position, DriveConnection.created_at)
 
 
 class Folder(UUIDPrimaryKey, Timestamps, Base):

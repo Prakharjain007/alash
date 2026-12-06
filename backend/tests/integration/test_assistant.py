@@ -13,7 +13,16 @@ import pytest
 from app.core import security
 from app.features.assistant import service as assistant
 from app.features.assistant import speech
-from app.features.assistant.schemas import Draft, Edit, NewClient, NewTask
+from app.features.assistant.schemas import (
+    Creation,
+    Draft,
+    Edit,
+    NewClient,
+    NewLead,
+    NewPackage,
+    NewService,
+    NewTask,
+)
 from tests.helpers import ClientFactory, add_member, booking_payload, create_client_record, owner_with_studio
 
 APPLY = "/api/v1/assistant/apply"
@@ -44,13 +53,16 @@ def mock_edit(monkeypatch: pytest.MonkeyPatch, client_id: str, *, visible: bool 
     [
         (NewClient(kind="client", name="Ananya", city="Pune"), "/api/v1/clients", "full_name"),
         (NewTask(kind="task", name="Check album"), "/api/v1/tasks", "title"),
+        (NewLead(kind="lead", name="New enquiry"), "/api/v1/leads", "name"),
+        (NewPackage(kind="package", name="Gold package", price_paise=100000), "/api/v1/packages", "name"),
+        (NewService(operation="service", name="Drone", price_paise=50000), "/api/v1/services", "name"),
     ],
 )
 @pytest.mark.usefixtures("enable_assistant")
 async def test_creation_waits_for_confirmation_and_rejects_replay(
     make_client: ClientFactory,
     monkeypatch: pytest.MonkeyPatch,
-    action: NewClient | NewTask,
+    action: Creation,
     path: str,
     field: str,
 ) -> None:
@@ -64,13 +76,16 @@ async def test_creation_waits_for_confirmation_and_rejects_replay(
         response = await owner.get(path)
         assert response.status_code == 200
         body = response.json()
-        return body if isinstance(body, list) else body["items"]
+        return [
+            row for row in (body if isinstance(body, list) else body["items"]) if row[field] == action.name
+        ]
 
     monkeypatch.setattr(assistant, "draft_response", draft)
-    response = await owner.post(CHAT, json={"message": f"Create {action.kind} {action.name}"})
+    kind = assistant.creation_name(action)
+    response = await owner.post(CHAT, json={"message": f"Create {kind} {action.name}"})
     assert response.status_code == 200
     proposal = response.json()["proposal"]
-    assert proposal["summary"] == f"Create {action.kind}"
+    assert proposal["summary"] == f"Create {kind}"
     assert not await records()
     token = {"token": proposal["token"]}
     assert (await unrelated.post(APPLY, json=token)).status_code == 404
@@ -360,3 +375,112 @@ async def test_hindi_client_count_uses_all_studio_clients(make_client, monkeypat
     result = await owner.post(CHAT, json={"message": "मेरे कितने क्लाइंट्स हैं मेरे को नंबर बताओ"})
     assert result.status_code == 200
     assert result.json()["answer"] == "आपके स्टूडियो में **3** क्लाइंट हैं।"
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_history_is_private_to_the_studio_member(make_client):
+    owner = await owner_with_studio(make_client)
+    other = await owner_with_studio(make_client, email="assistant-history-other@example.com")
+    result = await owner.post(CHAT, json={"message": "How many clients do I have?"})
+    assert result.status_code == 200
+    history = await owner.get("/api/v1/assistant/history")
+    assert history.status_code == 200
+    assert history.headers["cache-control"] == "private, no-store"
+    assert [row["answer"] for row in history.json()] == [result.json()["answer"]]
+    assert (await other.get("/api/v1/assistant/history")).json() == []
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_enquiry_to_booking_and_plan_use_existing_services(make_client, monkeypatch):
+    owner = await owner_with_studio(make_client)
+
+    async def draft(message, context, *args):
+        if message.startswith("Create a lead"):
+            return Draft(answer="Review.", create=NewLead(kind="lead", name="Asha Patel"))
+        if message.startswith("Convert"):
+            lead = context["leads"][0]
+            return Draft(
+                answer="Review.",
+                create=assistant.NewBooking(
+                    kind="booking",
+                    lead_id=uuid.UUID(lead["id"]),
+                    title="Asha Patel wedding",
+                    event_date=date(2030, 12, 1),
+                    total_amount_paise=150000,
+                ),
+            )
+        order = context["bookings"][0]
+        if message.startswith("Mark the album"):
+            return Draft(
+                answer="Review.",
+                create=assistant.UpdateDelivery(
+                    kind="delivery status",
+                    order_id=uuid.UUID(order["id"]),
+                    deliverable_name="Wedding album",
+                    status="ready",
+                ),
+            )
+        if message.startswith("Record the advance"):
+            return Draft(
+                answer="Review.",
+                create=assistant.RecordPayment(
+                    kind="payment",
+                    order_id=uuid.UUID(order["id"]),
+                    amount_paise=50000,
+                    method="upi",
+                    paid_on=date(2026, 12, 6),
+                ),
+            )
+        return Draft(
+            answer="Review.",
+            create=assistant.AddPaymentPlan(
+                kind="payment plan",
+                order_id=uuid.UUID(order["id"]),
+                items=[
+                    assistant.billing_schemas.PlanItemIn(label="Advance", amount_paise=50000),
+                    assistant.billing_schemas.PlanItemIn(label="Balance", amount_paise=100000),
+                ],
+            ),
+        )
+
+    monkeypatch.setattr(assistant, "draft_response", draft)
+
+    async def confirm(message):
+        proposed = await owner.post(CHAT, json={"message": message})
+        assert proposed.status_code == 200, proposed.text
+        token = proposed.json()["proposal"]["token"]
+        response = await owner.post(APPLY, json={"token": token})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    await confirm("Create a lead for Asha Patel")
+    booked = await confirm("Convert lead Asha Patel to a booking")
+    assert booked["links"][0]["url"].startswith("/bookings/")
+    order_id = booked["links"][0]["url"].rsplit("/", 1)[1]
+    await confirm("Create a payment plan for booking Asha Patel wedding")
+    plan = await owner.get(f"/api/v1/billing/orders/{order_id}/payment-plan")
+    assert plan.status_code == 200, plan.text
+    assert [item["amount_paise"] for item in plan.json()["items"]] == [50000, 100000]
+    await confirm("Record the advance for booking Asha Patel wedding")
+    plan = await owner.get(f"/api/v1/billing/orders/{order_id}/payment-plan")
+    assert plan.json()["items"][0]["paid_paise"] == 50000
+    path = f"/api/v1/bookings/{order_id}/deliverables"
+    assert (await owner.post(path, json={"name": "Wedding album"})).status_code == 201
+    await confirm("Mark the album ready on booking Asha Patel wedding")
+    assert (await owner.get(path)).json()[0]["status"] == "ready"
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_date_block_and_quote_confirmation(make_client):
+    owner = await owner_with_studio(make_client)
+    pending = await owner.post(CHAT, json={"message": "Block date 2030-12-15"})
+    assert pending.status_code == 200, pending.text
+    proposal = pending.json()["proposal"]
+    assert proposal["summary"] == "Block date"
+    result = await owner.post(APPLY, json={"token": proposal["token"]})
+    assert result.status_code == 200, result.text
+    availability = await owner.post(CHAT, json={"message": "Check availability on 2030-12-15"})
+    assert "1** capacity warnings" in availability.json()["answer"]
+    whatsapp = await owner.post(CHAT, json={"message": "Send quote QT-MISSING on WhatsApp"})
+    token = whatsapp.json()["proposal"]["token"]
+    assert (await owner.post(APPLY, json={"token": token})).status_code == 404

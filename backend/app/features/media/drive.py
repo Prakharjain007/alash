@@ -17,6 +17,7 @@ from app.database.session import session_factory
 from app.features.auth.models import User
 from app.features.bookings.models import Order
 from app.features.media.models import (
+    DRIVE_ORDER,
     DriveConnection,
     DriveFolder,
     DriveStatus,
@@ -64,7 +65,7 @@ async def refresh_quota(conn: DriveConnection, client: google_drive.DriveClient)
 async def next_with_room(
     db: AsyncSession, studio_id: uuid.UUID, exclude: uuid.UUID
 ) -> DriveConnection | None:
-    """The studio's next active Drive that isn't full: the default first, then the oldest."""
+    """The studio's next connected Drive that isn't full, in the studio's order (active one first)."""
     rows = await db.scalars(
         select(DriveConnection)
         .where(
@@ -72,7 +73,7 @@ async def next_with_room(
             DriveConnection.status == DriveStatus.ACTIVE,
             DriveConnection.id != exclude,
         )
-        .order_by(DriveConnection.is_default.desc(), DriveConnection.created_at)
+        .order_by(*DRIVE_ORDER)
     )
     return next((c for c in rows if has_room(c) and _token(c)), None)
 
@@ -151,11 +152,11 @@ def _token(conn: DriveConnection) -> str | None:
 
 
 async def default_connection(db: AsyncSession, studio_id: uuid.UUID) -> DriveConnection | None:
-    """The studio's default Drive, else its oldest active one."""
+    """The studio's active (default) Drive, else the first connected one in the studio's order."""
     return await db.scalar(
         select(DriveConnection)
         .where(DriveConnection.studio_id == studio_id, DriveConnection.status == DriveStatus.ACTIVE)
-        .order_by(DriveConnection.is_default.desc(), DriveConnection.created_at)
+        .order_by(*DRIVE_ORDER)
         .limit(1)
     )
 

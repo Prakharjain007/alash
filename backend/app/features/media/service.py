@@ -29,6 +29,7 @@ from app.features.audit import service as audit
 from app.features.bookings.models import EventFunction, FunctionStaff, Order
 from app.features.media import schemas
 from app.features.media.models import (
+    DRIVE_ORDER,
     DriveConnection,
     DriveStatus,
     DriveSync,
@@ -642,9 +643,7 @@ async def _refresh_stale_quotas(db: AsyncSession, accounts: Iterable[DriveConnec
 async def drive_status(db: AsyncSession, ctx: StudioContext) -> schemas.DriveStatusOut:
     accounts = (
         await db.scalars(
-            select(DriveConnection)
-            .where(DriveConnection.studio_id == ctx.studio_id)
-            .order_by(DriveConnection.is_default.desc(), DriveConnection.created_at)
+            select(DriveConnection).where(DriveConnection.studio_id == ctx.studio_id).order_by(*DRIVE_ORDER)
         )
     ).all()
     await _refresh_stale_quotas(db, accounts)
@@ -735,7 +734,7 @@ async def drive_space(db: AsyncSession, ctx: StudioContext, folder_id: uuid.UUID
                 DriveConnection.status == DriveStatus.ACTIVE,
                 DriveConnection.id != (conn.id if conn else None),
             )
-            .order_by(DriveConnection.is_default.desc(), DriveConnection.created_at)
+            .order_by(*DRIVE_ORDER)
         )
     ).all()
     return schemas.DriveSpaceOut(
@@ -788,8 +787,14 @@ async def drive_callback(db: AsyncSession, code: str, state: str, user_id: uuid.
                 DriveConnection.studio_id == studio_id, DriveConnection.is_default.is_(True)
             )
         )
+        last = await db.scalar(
+            select(func.max(DriveConnection.position)).where(DriveConnection.studio_id == studio_id)
+        )
         conn = DriveConnection(
-            studio_id=studio_id, refresh_token_encrypted="", is_default=has_default is None
+            studio_id=studio_id,
+            refresh_token_encrypted="",
+            is_default=has_default is None,
+            position=0 if last is None else last + 1,
         )
         db.add(conn)
     conn.refresh_token_encrypted = crypto.encrypt(grant.refresh_token)
@@ -817,7 +822,7 @@ async def disconnect_drive(
         conn = await db.scalar(
             select(DriveConnection)
             .where(DriveConnection.studio_id == ctx.studio_id)
-            .order_by(DriveConnection.is_default.desc(), DriveConnection.created_at)
+            .order_by(*DRIVE_ORDER)
             .limit(1)
         )
     if conn is None:
@@ -829,7 +834,7 @@ async def disconnect_drive(
         nxt = await db.scalar(
             select(DriveConnection)
             .where(DriveConnection.studio_id == ctx.studio_id)
-            .order_by(DriveConnection.created_at)
+            .order_by(*DRIVE_ORDER)
             .limit(1)
         )
         if nxt is not None:
@@ -841,10 +846,44 @@ async def disconnect_drive(
 async def set_default_drive(db: AsyncSession, ctx: StudioContext, connection_id: uuid.UUID) -> None:
     ctx.require(Capability.MEDIA_MANAGE)
     target = await _own_connection(db, ctx, connection_id)
-    for conn in (
-        await db.scalars(select(DriveConnection).where(DriveConnection.studio_id == ctx.studio_id))
-    ).all():
-        conn.is_default = conn.id == target.id
+    # The active Drive moves to the top; the others keep their order behind it.
+    rest = (
+        await db.scalars(
+            select(DriveConnection)
+            .where(DriveConnection.studio_id == ctx.studio_id, DriveConnection.id != target.id)
+            .order_by(*DRIVE_ORDER)
+        )
+    ).all()
+    for n, conn in enumerate([target, *rest]):
+        conn.position = n
+        conn.is_default = conn is target
+    await db.commit()
+
+
+async def set_drive_order(db: AsyncSession, ctx: StudioContext, data: schemas.DriveOrderIn) -> None:
+    """The studio's Drives in the order they are used: the first is active (new originals go there);
+    when one is full, the next with room takes over. Every connected account must be listed once."""
+    ctx.require(Capability.MEDIA_MANAGE)
+    conns = {
+        c.id: c
+        for c in (
+            await db.scalars(select(DriveConnection).where(DriveConnection.studio_id == ctx.studio_id))
+        ).all()
+    }
+    if len(set(data.ids)) != len(data.ids) or set(data.ids) != set(conns):
+        raise UnprocessableError(
+            "The list of Drives changed. Reload the page and try again.", code="drive_order"
+        )
+    for n, conn_id in enumerate(data.ids):
+        conns[conn_id].position = n
+        conns[conn_id].is_default = n == 0
+    audit.record(
+        db,
+        "drive.order_updated",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        data={"ids": [str(i) for i in data.ids]},
+    )
     await db.commit()
 
 

@@ -33,13 +33,22 @@ from app.features.audit import service as audit
 from app.features.bookings.models import Order
 from app.features.gallery.images import SCREEN_EDGE, image_url
 from app.features.media import drive as drive_sync
-from app.features.media.models import DriveFolder, DriveStatus, DriveSync, Folder, Photo, PhotoStatus
+from app.features.media.models import (
+    DriveConnection,
+    DriveFolder,
+    DriveStatus,
+    DriveSync,
+    Folder,
+    Photo,
+    PhotoStatus,
+)
+from app.features.notifications.service import notify
 from app.features.shares import schemas
 from app.features.shares.models import Share
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.models import Studio
 from app.integrations import google_drive
-from app.integrations.storage import get_storage, sniff_image
+from app.integrations.storage import Storage, get_storage, sniff_image
 
 log = structlog.get_logger(__name__)
 
@@ -51,6 +60,8 @@ DRIVE_FOLDER_URL = "https://drive.google.com/drive/folders/"
 THUMB_MAX_BYTES = 1024 * 1024
 DISPLAY_MAX_BYTES = 8 * 1024 * 1024
 ORIGINAL_MAX_BYTES = 200 * 1024 * 1024
+# How many times one request may move on to the next Drive when Google says one is full.
+MAX_DRIVE_SWITCHES = 5
 WRONG_LIMIT = 30  # wrong PINs per share per hour, from every address together
 WRONG_WINDOW = 3600
 
@@ -139,9 +150,13 @@ async def _outs(db: AsyncSession, shares: list[Share]) -> list[schemas.PhotoShar
     drive_urls = {
         uuid.UUID(key.removeprefix("share:")): DRIVE_FOLDER_URL + folder_id
         for key, folder_id in await db.execute(
-            select(DriveFolder.key, DriveFolder.drive_folder_id).where(
-                DriveFolder.key.in_([f"share:{i}" for i in ids])
+            select(DriveFolder.key, DriveFolder.drive_folder_id)
+            .where(
+                DriveFolder.studio_id == shares[0].studio_id,
+                DriveFolder.key.in_([f"share:{i}" for i in ids]),
             )
+            # A share that moved to another Drive links to the newest folder.
+            .order_by(DriveFolder.created_at)
         )
     }
     order_ids = {s.order_id for s in shares if s.order_id}
@@ -455,6 +470,71 @@ async def _open_share(db: AsyncSession, ctx: StudioContext, share_id: uuid.UUID)
     return share, folder
 
 
+async def _open_upload_sessions(
+    db: AsyncSession,
+    ctx: StudioContext,
+    share: Share,
+    folder: Folder,
+    conn: DriveConnection,
+    token: str,
+    data: schemas.ShareUploadsIn,
+    have: set[tuple[str, int]],
+    position: int,
+    storage: Storage,
+) -> tuple[list[schemas.ShareUploadTicket], list[str], list[str]]:
+    """Photo rows plus a Drive upload session and two signed web-copy PUTs for each new file."""
+    tickets: list[schemas.ShareUploadTicket] = []
+    already: list[str] = []
+    rejected: list[str] = []
+    async with google_drive.DriveClient(get_settings(), token) as client:
+        parent = await drive_sync.ensure_share_folder(client, conn, share.id, share.title)
+        for file in data.files:
+            name = _SAFE_NAME.sub("_", PurePath(file.filename).name)[:255] or "photo"
+            if file.size_bytes > ORIGINAL_MAX_BYTES:
+                rejected.append(f"{file.filename}: larger than {ORIGINAL_MAX_BYTES // (1024 * 1024)} MB")
+                continue
+            if (name, file.size_bytes) in have:
+                already.append(file.filename)
+                continue
+            photo = Photo(
+                studio_id=ctx.studio_id,
+                share_id=share.id,
+                folder_id=folder.id,
+                original_filename=name,
+                content_type=file.content_type,
+                size_bytes=file.size_bytes,
+                status=PhotoStatus.UPLOADING,
+                faces_status="off",
+                drive_status=DriveSync.PENDING,
+                drive_connection_id=conn.id,
+                position=position,
+                uploaded_by=ctx.user.id,
+            )
+            position += 1
+            db.add(photo)
+            await db.flush()
+            session = await client.start_upload(
+                name=name,
+                parent=parent,
+                content_type=file.content_type,
+                size=file.size_bytes,
+                origin=_origin(),
+            )
+            base = web_prefix(share.studio_id, share.id) + photo.id.hex
+            thumb = storage.presign_upload(f"{base}/t.webp", "image/webp", THUMB_MAX_BYTES)
+            display = storage.presign_upload(f"{base}/d.webp", "image/webp", DISPLAY_MAX_BYTES)
+            tickets.append(
+                schemas.ShareUploadTicket(
+                    photo_id=photo.id,
+                    filename=name,
+                    drive_upload_url=session,
+                    thumb=schemas.SignedPut(url=thumb.url, headers=thumb.headers),
+                    display=schemas.SignedPut(url=display.url, headers=display.headers),
+                )
+            )
+    return tickets, already, rejected
+
+
 async def start_uploads(
     db: AsyncSession, ctx: StudioContext, share_id: uuid.UUID, data: schemas.ShareUploadsIn
 ) -> schemas.ShareUploadsOut:
@@ -472,6 +552,13 @@ async def start_uploads(
             code="drive_not_connected",
         )
     conn, token = found
+    if not drive_sync.has_room(conn) and ctx.studio.drive_spillover:
+        # The share's Drive is known to be full: start on the next one with room instead.
+        nxt = await drive_sync.next_with_room(db, ctx.studio_id, conn.id)
+        switched = await drive_sync.connection_by_id(db, nxt.id if nxt else None)
+        if switched is not None:
+            conn, token = switched
+            folder.drive_connection_id = conn.id
     have = {
         (name, size)
         for name, size in await db.execute(
@@ -487,69 +574,58 @@ async def start_uploads(
         or 0
     )
     storage = get_storage()
-    tickets: list[schemas.ShareUploadTicket] = []
-    already: list[str] = []
-    rejected: list[str] = []
-    try:
-        async with google_drive.DriveClient(get_settings(), token) as client:
-            parent = await drive_sync.ensure_share_folder(client, conn, share.id, share.title)
-            for file in data.files:
-                name = _SAFE_NAME.sub("_", PurePath(file.filename).name)[:255] or "photo"
-                if file.size_bytes > ORIGINAL_MAX_BYTES:
-                    rejected.append(f"{file.filename}: larger than {ORIGINAL_MAX_BYTES // (1024 * 1024)} MB")
-                    continue
-                if (name, file.size_bytes) in have:
-                    already.append(file.filename)
-                    continue
-                photo = Photo(
-                    studio_id=ctx.studio_id,
-                    share_id=share.id,
-                    folder_id=folder.id,
-                    original_filename=name,
-                    content_type=file.content_type,
-                    size_bytes=file.size_bytes,
-                    status=PhotoStatus.UPLOADING,
-                    faces_status="off",
-                    drive_status=DriveSync.PENDING,
-                    drive_connection_id=conn.id,
-                    position=position,
-                    uploaded_by=ctx.user.id,
-                )
-                position += 1
-                db.add(photo)
-                await db.flush()
-                session = await client.start_upload(
-                    name=name,
-                    parent=parent,
-                    content_type=file.content_type,
-                    size=file.size_bytes,
-                    origin=_origin(),
-                )
-                base = web_prefix(share.studio_id, share.id) + photo.id.hex
-                thumb = storage.presign_upload(f"{base}/t.webp", "image/webp", THUMB_MAX_BYTES)
-                display = storage.presign_upload(f"{base}/d.webp", "image/webp", DISPLAY_MAX_BYTES)
-                tickets.append(
-                    schemas.ShareUploadTicket(
-                        photo_id=photo.id,
-                        filename=name,
-                        drive_upload_url=session,
-                        thumb=schemas.SignedPut(url=thumb.url, headers=thumb.headers),
-                        display=schemas.SignedPut(url=display.url, headers=display.headers),
-                    )
-                )
-    except (
-        google_drive.DriveAuthError,
-        google_drive.DriveQuotaError,
-        google_drive.DriveTransientError,
-    ) as exc:
-        await db.rollback()
-        if isinstance(exc, google_drive.DriveAuthError):
-            conn.status, conn.last_error = (
-                DriveStatus.ERROR,
-                "Google Drive access was revoked. Reconnect Drive.",
+    for _attempt in range(MAX_DRIVE_SWITCHES + 1):
+        try:
+            tickets, already, rejected = await _open_upload_sessions(
+                db, ctx, share, folder, conn, token, data, have, position, storage
+            )
+            break
+        except google_drive.DriveStorageFullError as exc:
+            # Google says this Drive is full: mark it and carry on in the next Drive with room.
+            await db.rollback()
+            for row in (conn, folder, share, ctx.studio, ctx.user):
+                await db.refresh(row)
+            conn.full_since = conn.full_since or _now()
+            nxt = (
+                await drive_sync.next_with_room(db, ctx.studio_id, conn.id)
+                if ctx.studio.drive_spillover
+                else None
+            )
+            switched = await drive_sync.connection_by_id(db, nxt.id if nxt else None)
+            if switched is None:
+                await db.commit()
+                raise _drive_problem(exc) from exc
+            full_email = conn.google_email
+            conn, token = switched
+            folder.drive_connection_id = conn.id
+            notify(
+                db,
+                ctx.studio_id,
+                "drive_switched",
+                f"{share.title} continues on {conn.google_email or 'your next Drive'}",
+                f"{full_email or 'A Google Drive'} is full, so this share's originals now go to "
+                f"{conn.google_email or 'your next Drive'}.",
+                link=f"/shares/{share.id}",
             )
             await db.commit()
-        raise _drive_problem(exc) from exc
+        except (
+            google_drive.DriveAuthError,
+            google_drive.DriveQuotaError,
+            google_drive.DriveTransientError,
+        ) as exc:
+            await db.rollback()
+            if isinstance(exc, google_drive.DriveAuthError):
+                conn.status, conn.last_error = (
+                    DriveStatus.ERROR,
+                    "Google Drive access was revoked. Reconnect Drive.",
+                )
+                await db.commit()
+            raise _drive_problem(exc) from exc
+    else:
+        raise ConflictError(
+            "Every connected Google Drive is full. Free up space or connect another account.",
+            code="drive_full",
+        )
     await db.commit()
     return schemas.ShareUploadsOut(tickets=tickets, already_there=already, rejected=rejected)
 

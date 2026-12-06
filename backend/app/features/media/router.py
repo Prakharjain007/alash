@@ -26,6 +26,13 @@ async def drive_settings(data: schemas.DriveSettingsIn, studio: CurrentStudio, d
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.put("/drive/order", status_code=status.HTTP_204_NO_CONTENT)
+async def drive_order(data: schemas.DriveOrderIn, studio: CurrentStudio, db: DbSession) -> Response:
+    """Arrange the studio's Drives: the first is active, the rest take over in turn when one is full."""
+    await service.set_drive_order(db, studio, data)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/folders/{folder_id}/drive-space", response_model=schemas.DriveSpaceOut)
 async def drive_space(folder_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> schemas.DriveSpaceOut:
     """Where this folder's new originals go and how much room is left there."""

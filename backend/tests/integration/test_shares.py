@@ -36,6 +36,7 @@ class ShareDrive(FakeDrive):
         super().__init__()
         self.files: dict[str, tuple[int, str]] = {}  # drive file id -> (size, parent folder id)
         self.origins: list[str | None] = []
+        self.full_starts = 0  # this many upload sessions answer "storage full" first
 
     def mount(self, mock: respx.MockRouter) -> None:
         def meta(req: httpx.Request) -> httpx.Response:
@@ -48,6 +49,9 @@ class ShareDrive(FakeDrive):
             )
 
         def start(req: httpx.Request) -> httpx.Response:
+            if self.full_starts:
+                self.full_starts -= 1
+                return httpx.Response(403, json={"error": {"errors": [{"reason": "storageQuotaExceeded"}]}})
             self.origins.append(req.headers.get("origin"))
             return httpx.Response(200, headers={"Location": "https://upload.example/session"})
 
@@ -57,7 +61,8 @@ class ShareDrive(FakeDrive):
         mock.post(re.compile(r"https://www.googleapis.com/upload/drive/v3/files.*")).mock(side_effect=start)
 
     def folder(self, title: str) -> str:
-        return next(fid for fid, (name, _) in self.folders.items() if name == title)
+        """The newest folder with this name (a share that moved Drives has one per account)."""
+        return [fid for fid, (name, _) in self.folders.items() if name == title][-1]
 
     def receive(self, title: str, size: int) -> str:
         """What Google does when the browser PUTs the original to the session URL."""
@@ -321,3 +326,85 @@ async def test_share_permissions(make_client: ClientFactory, drive: ShareDrive) 
     denied = await photographer.post("/api/v1/shares", json={"title": "Mine", "expires_on": _later()})
     assert denied.status_code == 403
     assert (await photographer.get(f"/api/v1/shares/{share['id']}")).status_code == 403
+
+
+async def _second_drive(owner: Api, *, spillover: bool = True) -> tuple[str, str]:
+    """The default Drive plus a second one behind it in the studio's order."""
+    studio_id = (await owner.get("/api/v1/studios/current")).json()["id"]
+    async with session_factory()() as db:
+        first = DriveConnection(
+            studio_id=studio_id,
+            google_email="a@x.com",
+            is_default=True,
+            refresh_token_encrypted=crypto.encrypt("r1"),
+        )
+        second = DriveConnection(
+            studio_id=studio_id,
+            google_email="b@x.com",
+            position=1,
+            refresh_token_encrypted=crypto.encrypt("r2"),
+        )
+        db.add_all([first, second])
+        await db.commit()
+        ids = (str(first.id), str(second.id))
+    if not spillover:
+        assert (await owner.put("/api/v1/media/drive/settings", json={"spillover": False})).status_code == 204
+    return ids
+
+
+async def test_a_full_drive_hands_the_share_to_the_next_one(
+    make_client: ClientFactory, drive: ShareDrive
+) -> None:
+    owner = await owner_with_studio(make_client)
+    first_id, second_id = await _second_drive(owner)
+    share = await _share(owner)
+
+    drive.full_starts = 1  # Google says the active Drive is full
+    photo = await share_upload(owner, share, drive, jpeg())
+    async with session_factory()() as db:
+        row = await db.get_one(Photo, photo["id"])
+        assert str(row.drive_connection_id) == second_id
+        assert (await db.get_one(DriveConnection, first_id)).full_since is not None
+    detail = (await owner.get(f"/api/v1/shares/{share['id']}")).json()
+    assert detail["drive_folder_url"].endswith(drive.folder("Sangeet picks"))
+    alerts = (await owner.get("/api/v1/notifications")).json()
+    assert any("continues on b@x.com" in n["title"] for n in alerts["items"])
+
+    # The share remembers its new Drive; the full one isn't asked again.
+    later = await start_share_upload(owner, share, jpeg(), name="IMG_0002.jpg")
+    async with session_factory()() as db:
+        row = await db.get_one(Photo, later["tickets"][0]["photo_id"])
+        assert str(row.drive_connection_id) == second_id
+
+
+async def test_a_new_share_skips_a_drive_known_to_be_full(
+    make_client: ClientFactory, drive: ShareDrive
+) -> None:
+    owner = await owner_with_studio(make_client)
+    first_id, second_id = await _second_drive(owner)
+    async with session_factory()() as db:
+        (await db.get_one(DriveConnection, first_id)).full_since = datetime.now(UTC)
+        await db.commit()
+    share = await _share(owner)
+    started = await start_share_upload(owner, share, jpeg())
+    async with session_factory()() as db:
+        row = await db.get_one(Photo, started["tickets"][0]["photo_id"])
+        assert str(row.drive_connection_id) == second_id
+
+
+async def test_without_spillover_a_full_drive_stops_the_share(
+    make_client: ClientFactory, drive: ShareDrive
+) -> None:
+    owner = await owner_with_studio(make_client)
+    await _second_drive(owner, spillover=False)
+    share = await _share(owner)
+    drive.full_starts = 1
+    data = jpeg()
+    response = await owner.post(
+        f"/api/v1/shares/{share['id']}/uploads",
+        json={"files": [{"filename": "a.jpg", "size_bytes": len(data), "content_type": "image/jpeg"}]},
+    )
+    assert response.status_code == 409 and response.json()["error"]["code"] == "drive_full"
+    async with session_factory()() as db:
+        left = await db.scalars(select(Photo).where(Photo.share_id == share["id"]))
+        assert left.all() == []  # no half-made photo
