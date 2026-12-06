@@ -11,6 +11,8 @@ from datetime import UTC, datetime, timedelta
 import segno
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core import rate_limit, security
 from app.core.config import get_settings
@@ -516,7 +518,7 @@ async def qr_svg(db: AsyncSession, studio: StudioContext, order_id: uuid.UUID, t
     return buffer.getvalue()
 
 
-def _indexing(order_id):
+def _indexing(order_id: uuid.UUID | InstrumentedAttribute[uuid.UUID]) -> ColumnElement[bool]:
     return (
         (Photo.order_id == order_id)
         & Photo.status.in_([PhotoStatus.PROCESSING, PhotoStatus.READY])

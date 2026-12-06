@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { PageContainer, PageHeader, Panel } from "@/components/layout/page";
@@ -88,7 +88,11 @@ export default function LeadsPage() {
 
   const [search, setSearch] = useState("");
   const [view, setView] = useState("active");
-  const now = Date.now();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const all = leads.data ?? [];
   const isActive = (l: S["LeadOut"]) => l.status === "new" || l.status === "contacted";
   const isDue = (l: S["LeadOut"]) =>

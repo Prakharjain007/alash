@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CloudUpload, FolderOpen, FolderPlus, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import { Panel } from "@/components/layout/page";
@@ -27,6 +27,7 @@ import {
   readUploadDirectory, withoutSource, type DirHandle, type Picked,
 } from "./uploads/sources";
 
+const subscribeToFilePickerSupport = () => () => {};
 const ACTIVE_STATES = new Set(["queued", "uploading", "offline"]);
 
 /**
@@ -52,8 +53,7 @@ function Uploader({
   const [dragging, setDragging] = useState(false);
   const [watch, setWatch] = useState<DirHandle | null>(null);
   const [watchError, setWatchError] = useState("");
-  const [canWatch, setCanWatch] = useState(false);
-  useEffect(() => setCanWatch(canReopenFiles()), []);
+  const canWatch = useSyncExternalStore(subscribeToFilePickerSupport, canReopenFiles, () => false);
   const spaceRef = useRef(space);
   useEffect(() => { spaceRef.current = space; }, [space]);
 
