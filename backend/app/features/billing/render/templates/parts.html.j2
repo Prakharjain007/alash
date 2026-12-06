@@ -1,0 +1,217 @@
+{# The pieces each layout is built from. Every value is escaped by Jinja. #}
+
+{% macro studio_lines() %}
+  {% for line in contact %}<p class="pre">{{ line }}</p>{% endfor %}
+  {% for label, text, url in links %}<p>{{ label }} <a href="{{ url }}">{{ text }}</a></p>{% endfor %}
+{% endmacro %}
+
+{% macro meta_list(cls="meta") %}
+<table class="{{ cls }}">
+  {% for k, v in meta %}<tr><th>{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}
+</table>
+{% endmacro %}
+
+{% macro logo_img(cls="logo") %}{% if logo %}<img class="{{ cls }}" src="{{ logo }}" alt="">{% endif %}{% endmacro %}
+
+{% macro rule() %}{% if design.rules != "none" %}<div class="rule"></div>{% endif %}{% endmacro %}
+
+{# desk: studio on the left, the document word and its details on the right #}
+{% macro desk_header() %}
+<header class="desk{% if logo_pos == 'center' %} centred{% endif %}">
+  <div class="desk-studio">
+    {{ logo_img() }}
+    <h1 class="studio-name">{{ d.letterhead.name }}</h1>
+    <div class="small">{{ studio_lines() }}</div>
+  </div>
+  <div class="desk-doc">
+    <h2 class="doc-word">{{ title_word }}</h2>
+    {{ meta_list() }}
+  </div>
+</header>
+{{ rule() }}
+{% endmacro %}
+
+{# The document's own title and who it is for #}
+{% macro title_block() %}
+<div class="title-block">
+  <h2 class="doc-title">{{ d.title }}</h2>
+  <p>Prepared for <strong>{{ d.client_name }}</strong>{% if d.client_phone %}, {{ d.client_phone }}{% endif %}</p>
+  {% if d.bride_name or d.groom_name %}
+  <p class="soft">
+    {% if d.bride_name %}Bride <strong>{{ d.bride_name }}</strong>{% endif %}
+    {% if d.bride_name and d.groom_name %}&nbsp;·&nbsp;{% endif %}
+    {% if d.groom_name %}Groom <strong>{{ d.groom_name }}</strong>{% endif %}
+  </p>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{# crest: centred, the couple first #}
+{% macro crest_header() %}
+<header class="crest">
+  {% if cover %}<div class="crest-photo"><img src="{{ cover }}" alt=""></div>
+  {% elif design.ornament == "monogram" %}<div class="monogram display">{{ monogram }}</div>
+  {% else %}{{ logo_img("logo centre") }}{% endif %}
+  {% if couple %}
+    <h1 class="couple {% if design.script_font != 'none' %}script{% else %}display{% endif %}">{{ couple }}</h1>
+  {% else %}
+    <h1 class="couple display">{{ d.client_name }}</h1>
+  {% endif %}
+  <p class="crest-sub">{{ d.title }}{% if dates %} · {{ dates }}{% endif %}</p>
+  {% if design.ornament != "none" %}<div class="flourish"><span></span><i></i><span></span></div>{% endif %}
+  <table class="strip">
+    <tr>
+      <td><span>Prepared for</span>{{ d.client_name }}</td>
+      {% for k, v in meta %}<td><span>{{ k }}</span>{{ v }}</td>{% endfor %}
+    </tr>
+  </table>
+  <p class="crest-studio"><strong>{{ d.letterhead.name }}</strong>{% for line in contact %} · {{ line }}{% endfor %}</p>
+  {% if links %}<p class="crest-studio">{% for label, text, url in links %}{% if not loop.first %} · {% endif %}<a href="{{ url }}">{{ text }}</a>{% endfor %}</p>{% endif %}
+</header>
+{% endmacro %}
+
+{# cover: a page of its own, then a slim running header #}
+{% macro cover() %}
+<section class="cover-page">
+  {% if cover %}<div class="cover-photo"><img src="{{ cover }}" alt=""></div>{% endif %}
+  <div class="cover-text{% if not cover %} no-photo{% endif %}">
+    {% if logo %}<img class="logo centre" src="{{ logo }}" alt="">{% endif %}
+    <p class="cover-word">{{ title_word }}</p>
+    <h1 class="couple {% if design.script_font != 'none' %}script{% else %}display{% endif %}">{{ couple or d.client_name }}</h1>
+    {% if design.ornament != "none" %}<div class="flourish"><span></span><i></i><span></span></div>{% endif %}
+    {% if dates %}<p class="cover-dates">{{ dates }}</p>{% endif %}
+    <p class="cover-for">{{ d.title }}</p>
+    <p class="cover-studio display">{{ d.letterhead.name }}</p>
+  </div>
+</section>
+{% endmacro %}
+
+{% macro running_header() %}
+<header class="running">
+  <span class="display">{{ d.letterhead.name }}</span>
+  <span>{% for k, v in meta %}{% if not loop.first %} · {% endif %}{{ k }} {{ v }}{% endfor %}</span>
+</header>
+{{ rule() }}
+{% endmacro %}
+
+{# band: a full-width coloured band #}
+{% macro band_header() %}
+<header class="band">
+  <div class="band-studio">
+    {{ logo_img() }}
+    <h1 class="studio-name">{{ d.letterhead.name }}</h1>
+    <div class="small">{{ studio_lines() }}</div>
+  </div>
+  <div class="band-doc">
+    <h2 class="doc-word">{{ title_word }}</h2>
+    {% if d.number %}<p class="band-number">{{ d.number }}</p>{% endif %}
+  </div>
+</header>
+<table class="strip band-strip">
+  <tr>{% for k, v in meta %}<td><span>{{ k }}</span>{{ v }}</td>{% endfor %}{% if dates %}<td><span>Event dates</span>{{ dates }}</td>{% endif %}</tr>
+</table>
+{% endmacro %}
+
+{# margin: a tinted column with the details beside the title #}
+{% macro margin_header() %}
+<header class="margin">
+  <aside class="margin-col">
+    {{ logo_img() }}
+    <p class="studio-name display">{{ d.letterhead.name }}</p>
+    <div class="small">{{ studio_lines() }}</div>
+    {{ meta_list("meta stacked") }}
+    {% if dates %}<p class="label">Event dates</p><p>{{ dates }}</p>{% endif %}
+    <div class="margin-total"><p class="label">Total</p><p class="figure display">{{ total }}</p></div>
+  </aside>
+  <div class="margin-main">
+    <h2 class="doc-word">{{ title_word }}</h2>
+    <h1 class="doc-title display">{{ d.title }}</h1>
+    <p>Prepared for <strong>{{ d.client_name }}</strong>{% if d.client_phone %}, {{ d.client_phone }}{% endif %}</p>
+    {% if couple %}<p class="couple-line {% if design.script_font != 'none' %}script{% else %}display{% endif %}">{{ couple }}</p>{% endif %}
+    {% if d.intro %}<p class="intro">{{ d.intro }}</p>{% endif %}
+  </div>
+</header>
+{% endmacro %}
+
+{# letter: a letterhead, then "Dear …," #}
+{% macro letter_header() %}
+<header class="letterhead">
+  {% if design.ornament == "monogram" %}<div class="monogram display small-mono">{{ monogram }}</div>{% else %}{{ logo_img("logo centre") }}{% endif %}
+  <h1 class="studio-name display">{{ d.letterhead.name }}</h1>
+  <p class="small">{% for line in contact %}{% if not loop.first %} · {% endif %}{{ line }}{% endfor %}</p>
+  {% if links %}<p class="small">{% for label, text, url in links %}{% if not loop.first %} · {% endif %}<a href="{{ url }}">{{ text }}</a>{% endfor %}</p>{% endif %}
+</header>
+{{ rule() }}
+<div class="letter-meta">
+  <p>{% for k, v in meta %}{% if not loop.first %} · {% endif %}{{ k }} <strong>{{ v }}</strong>{% endfor %}</p>
+</div>
+<p class="greeting {% if design.script_font != 'none' %}script{% else %}display{% endif %}">{{ greeting }}</p>
+{% if d.intro %}<p class="intro letter-intro">{{ d.intro }}</p>{% endif %}
+<p class="letter-subject">{{ title_word }}: <strong>{{ d.title }}</strong>{% if couple %} for {{ couple }}{% endif %}{% if dates %}, {{ dates }}{% endif %}</p>
+{% endmacro %}
+
+{# summary: the figures first #}
+{% macro figures() %}
+<table class="figures">
+  <tr>
+    <td class="fig-total"><span>Total</span><strong class="display">{{ total }}</strong></td>
+    <td><span>Functions</span><strong class="display">{{ functions }}</strong></td>
+    <td><span>Event dates</span><strong>{{ dates or "To be decided" }}</strong></td>
+    <td><span>Valid until</span><strong>{{ d.valid_until.strftime("%d %b %Y") if d.valid_until else "On request" }}</strong></td>
+  </tr>
+</table>
+{% endmacro %}
+
+{# --- sections --- #}
+
+{% macro heading(sec) %}
+<h3 class="section-title">{{ sec.title }}{% if sec.suffix %} <span class="suffix">({{ sec.suffix }})</span>{% endif %}</h3>
+{% if design.ornament == "divider" %}<div class="mini-rule"></div>{% endif %}
+{% endmacro %}
+
+{% macro section(sec) %}
+<section class="sec sec-{{ sec.key }}">
+{% if sec.key == "programs" %}
+  {{ heading(sec) }}
+  <div class="programs cols-{{ lay.program_columns }}">
+    {% for prog in d.programs %}
+    <div class="program keep">
+      <p class="program-name display">{{ prog.name }}</p>
+      {% if lay.show_program_details and (prog.when or prog.venue) %}
+      <p class="soft small">{{ [prog.when, prog.venue] | select | join(", ") }}</p>
+      {% endif %}
+      {% if prog.services %}<ul class="plain">{% for s in prog.services %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+      {% if prog.note %}<p class="note">{{ prog.note }}</p>{% endif %}
+      {% if prog.price and lay.show_line_prices %}<p class="program-price">{{ prog.price }}</p>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+{% elif sec.key == "price" %}
+  <div class="keep">
+  {{ heading(sec) }}
+  <table class="money">
+    {% for row in money %}
+    <tr class="{% if row.total %}total-row{% endif %}{% if row.negative %} negative{% endif %}">
+      <td>{{ row.label }}</td><td class="num">{{ row.amount }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% for n in money_notes %}<p class="soft small">{{ n }}</p>{% endfor %}
+  </div>
+{% else %}
+  {{ heading(sec) }}
+  <ul class="bullets{% if sec.key in ('deliverables', 'complimentary') %} two{% endif %}">
+    {% for item in sec.items %}<li>{{ item }}</li>{% endfor %}
+  </ul>
+{% endif %}
+</section>
+{% endmacro %}
+
+{% macro block(b, image) %}
+{% if b.kind == "divider" %}<div class="block-divider"></div>
+{% elif b.kind == "spacer" %}<div class="block-space {{ b.size }}"></div>
+{% elif b.kind == "image" %}{% if image %}<p class="block-image {{ b.size }}" style="text-align: {{ b.align }}"><img src="{{ image }}" alt=""></p>{% endif %}
+{% elif b.text and b.kind == "heading" %}<h3 class="block-heading {{ b.size }}" style="text-align: {{ b.align }}">{{ b.text }}</h3>
+{% elif b.text %}<p class="block-text pre {{ b.size }}" style="text-align: {{ b.align }}">{{ b.text }}</p>
+{% endif %}
+{% endmacro %}

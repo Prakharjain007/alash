@@ -26,9 +26,9 @@ test("studio owner signs up, books a wedding and is warned about a double-bookin
   await page.getByRole("button", { name: "Save booking" }).click();
 
   await expect(page).toHaveURL(/\/bookings\/[0-9a-f-]{36}$/);
-  await expect(page.getByRole("heading", { name: "Priya Sharma wedding" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Priya Sharma Wedding" })).toBeVisible();
   await expect(
-    page.getByRole("list", { name: "Functions of Priya Sharma wedding" }).getByRole("listitem"),
+    page.getByRole("list", { name: "Functions of Priya Sharma Wedding" }).getByRole("listitem"),
   ).toHaveCount(2);
   await expect(page.getByText("₹2,00,000")).toBeVisible(); // balance
   await expect(page.getByText("Rahul Sharma")).toBeVisible();
@@ -40,26 +40,26 @@ test("studio owner signs up, books a wedding and is warned about a double-bookin
   await fillBooking(page, "Anita Verma", [{ name: "Sangeet", date: "2026-12-10", crew: ["Aman Candid"] }]);
   await expect(page.getByText("Double-booked")).toBeVisible();
   await expect(
-    page.getByText(/Aman Candid is already booked for Priya Sharma wedding \(Haldi\)/),
+    page.getByText(/Aman Candid is already booked for Priya Sharma Wedding \(Haldi\)/),
   ).toBeVisible();
   await page.getByRole("button", { name: "Save booking" }).click();
   const confirm = page.getByRole("alertdialog");
   await expect(confirm.getByText("This booking overlaps other work")).toBeVisible();
   await confirm.getByRole("button", { name: "Save anyway" }).click();
-  await expect(page.getByRole("heading", { name: "Anita Verma wedding" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Anita Verma Wedding" })).toBeVisible();
 
   // Both appear in the list and on the calendar.
   await page.getByRole("link", { name: "Bookings", exact: true }).first().click();
-  await expect(page.getByRole("link", { name: "Priya Sharma wedding" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Anita Verma wedding" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Priya Sharma Wedding" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Anita Verma Wedding" })).toBeVisible();
 
   await page.goto("/calendar");
   for (let i = 0; i < monthsFromNow("2026-12-01"); i += 1) {
     await page.getByRole("button", { name: "Next month" }).click();
   }
   await expect(page.getByText("December 2026")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Haldi: Priya Sharma wedding" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Sangeet: Anita Verma wedding" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Haldi: Priya Sharma Wedding" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sangeet: Anita Verma Wedding" })).toBeVisible();
 });
 
 test("owner edits a function, adds crew from the picker and cancels a booking", async ({ page }) => {

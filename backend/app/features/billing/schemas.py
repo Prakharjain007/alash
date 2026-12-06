@@ -514,6 +514,78 @@ class QuoteBlock(BaseModel):
     size: Literal["small", "normal", "large"] = "normal"
 
 
+HexColour = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
+DocLayout = Literal["desk", "crest", "cover", "band", "margin", "letter", "summary", "compact"]
+DocScheme = Literal["light", "tinted", "deep", "ivory", "contrast"]
+DocFont = Literal["inter", "manrope", "jost", "cormorant", "playfair", "marcellus", "cinzel", "dm_serif"]
+DocScript = Literal["none", "great_vibes", "alex_brush"]
+DOC_TOKENS: tuple[str, ...] = (
+    "paper",
+    "ink",
+    "ink_soft",
+    "accent",
+    "accent_ink",
+    "head",
+    "head_ink",
+    "tint",
+    "line",
+)
+DocToken = Literal["paper", "ink", "ink_soft", "accent", "accent_ink", "head", "head_ink", "tint", "line"]
+
+
+class DocumentDesign(BaseModel):
+    """The look of a document: a page layout, colours made from one brand colour, fonts and shapes.
+
+    A template is a preset of these values. The sections, words and switches stay on QuoteLayout, so
+    picking a template never changes the content. Colours given in `colours` replace the generated ones;
+    every text colour is checked against its background (4.5:1) when the document is drawn."""
+
+    preset: Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,30}$")] | None = Field(
+        default=None, description="The template this design started from (for the picker only)"
+    )
+    layout: DocLayout = "desk"
+    brand: HexColour | None = Field(default=None, description="The one colour the palette is made from")
+    scheme: DocScheme = "light"
+    colours: dict[DocToken, HexColour] = Field(
+        default_factory=dict, description="The studio's own colour for single tokens"
+    )
+    heading_font: DocFont = "cormorant"
+    body_font: DocFont = "inter"
+    script_font: DocScript = Field(default="none", description="The couple's names in a script face")
+    heading_case: Literal["as_typed", "capitals"] = "as_typed"
+    scale: Literal["small", "regular", "large"] = "regular"
+    table: Literal["lines", "boxed", "striped", "open"] = "lines"
+    total: Literal["solid", "outline", "bar"] = "bar"
+    corners: Literal["square", "soft", "round"] = "soft"
+    spacing: Literal["compact", "regular", "airy"] = "regular"
+    rules: Literal["none", "thin", "double"] = "thin"
+    ornament: Literal["none", "divider", "monogram"] = "none"
+    cover_image_key: Annotated[str, StringConstraints(max_length=300)] | None = Field(
+        default=None, description="Cover photo for the cover and crest layouts (a quotation image key)"
+    )
+    greeting: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = Field(
+        default=None, description='The letter layout\'s opening, e.g. "Dear Priya and Arjun,"'
+    )
+
+
+class DocumentTemplate(BaseModel):
+    id: str
+    name: str
+    group: Literal["wedding", "modern", "minimal", "formal"]
+    description: str
+    design: DocumentDesign
+
+
+class DocumentPaletteIn(BaseModel):
+    brand: HexColour
+
+
+class DocumentPalette(BaseModel):
+    scheme: DocScheme
+    label: str
+    colours: dict[DocToken, str]
+
+
 class QuoteLayout(BaseModel):
     """How the quotation prints: the studio's design choices, kept with each version so a sent one
     keeps them."""
@@ -557,6 +629,8 @@ class QuoteLayout(BaseModel):
     show_footer: bool = Field(
         default=True, description='"This is a quotation, not a tax invoice" and validity'
     )
+    # The template look. None: older quotations, drawn from accent / font / style above.
+    design: DocumentDesign | None = None
 
     @model_validator(mode="after")
     def _complete_order(self) -> QuoteLayout:
@@ -602,6 +676,9 @@ class InvoiceLayout(BaseModel):
     )
     hidden: Annotated[list[InvoiceSection], Field(max_length=4)] = Field(default_factory=list)
     footer_text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+    design: DocumentDesign | None = Field(
+        default=None, description="A document template's look; none keeps the classic invoice"
+    )
 
     @model_validator(mode="after")
     def _complete(self) -> InvoiceLayout:
@@ -803,6 +880,9 @@ class ShareInfo(BaseModel):
     accepted_name: str | None = None
     # Changes the family asked for on this page, oldest first.
     comments: list[QuoteCommentOut] = []
+    # Booking links, and quotation links once the booking is confirmed: the family's wedding tracker.
+    tracking: WeddingTracking | None = None
+    web_quote: WebQuote | None = None
 
 
 class QuoteCommentOut(BaseModel):
@@ -904,3 +984,189 @@ class ProofOut(BaseModel):
 
 class ReviewProof(BaseModel):
     decision: Literal["approve", "decline"]
+
+
+# --- payment plans and the family's tracking link -------------------------------------------
+
+PlanStatus = Literal["paid", "part_paid", "due", "overdue"]
+ReportMethod = Literal["upi", "bank_transfer", "card", "cheque", "cash", "other"]
+
+
+class PlanItemIn(BaseModel):
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    due_on: date | None = Field(default=None, description="Empty: no fixed date")
+    amount_paise: Paise
+
+
+class PaymentPlanIn(BaseModel):
+    items: Annotated[list[PlanItemIn], Field(max_length=12)]
+
+
+class PlanItemOut(BaseModel):
+    id: uuid.UUID
+    label: str
+    due_on: date | None
+    amount_paise: int
+    paid_paise: int = Field(description="Received money filled into the items in due order")
+    status: PlanStatus
+
+
+class PaymentReportOut(BaseModel):
+    id: uuid.UUID
+    plan_item_id: uuid.UUID | None
+    plan_label: str | None
+    name: str
+    amount_paise: int
+    paid_on: date
+    method: str
+    reference: str | None
+    status: Literal["pending", "approved", "declined"]
+    has_image: bool
+    payment_id: uuid.UUID | None
+    created_at: datetime
+
+
+class PaymentPlanOut(BaseModel):
+    items: list[PlanItemOut]
+    planned_paise: int
+    total_paise: int = Field(description="The booking total; the plan should add up to it")
+    received_paise: int
+    reports: list[PaymentReportOut]
+
+
+class PaymentReportIn(BaseModel):
+    """The family's "I've paid". A reference or a screenshot is needed unless it was cash."""
+
+    submission_key: uuid.UUID
+    plan_item_id: uuid.UUID | None = None
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    amount_paise: Paise
+    paid_on: date
+    method: ReportMethod
+    reference: Text120 | None = None
+    screenshot: Annotated[str, Field(max_length=1_400_000)] | None = None
+
+    @model_validator(mode="after")
+    def has_evidence(self) -> PaymentReportIn:
+        if self.method != "cash" and not self.reference and not self.screenshot:
+            raise ValueError("Add the transaction reference or a screenshot.")
+        return self
+
+
+class TrackFunction(BaseModel):
+    name: str
+    event_date: date | None
+    tentative: bool
+    time: str | None
+    venue: str | None
+    map_url: str | None
+
+
+class TrackDocument(BaseModel):
+    kind: Literal["quotation", "invoice", "receipt", "booking"]
+    label: str
+    detail: str | None = None
+    amount_paise: int | None = None
+    url: str
+
+
+class TrackDeliverable(BaseModel):
+    name: str
+    status: str
+    status_label: str
+    due_on: date | None
+    note: str | None
+    link: str | None
+
+
+class TrackReport(BaseModel):
+    plan_label: str | None
+    amount_paise: int
+    paid_on: date
+    status: Literal["pending", "approved", "declined"]
+
+
+class WeddingTracking(BaseModel):
+    """What the family sees on its booking link: schedule, money, documents and delivery."""
+
+    title: str
+    couple: str | None
+    number: str
+    status: Literal["quoted", "confirmed", "completed", "cancelled", "declined"]
+    country: str
+    first_date: date | None
+    functions: list[TrackFunction]
+    studio_phone: str | None
+    studio_email: str | None
+    total_paise: int
+    received_paise: int
+    balance_paise: int
+    plan: list[PlanItemOut]
+    reports: list[TrackReport]
+    upi_id: str | None
+    upi_link: str | None = Field(default=None, description="UPI link for the next amount due (India)")
+    bank_details: str | None
+    documents: list[TrackDocument]
+    deliverables: list[TrackDeliverable]
+    gallery_url: str | None
+    review_url: str | None
+
+
+# --- the portfolio-style web quote (paid plans; owner decision 2026-12-06) ------------------------
+
+
+class WebFont(BaseModel):
+    family: str
+    weight: int
+    style: str
+    url: str
+
+
+class WebProgram(BaseModel):
+    name: str
+    when: str | None = None
+    venue: str | None = None
+    services: list[str] = Field(default_factory=list)
+    note: str | None = None
+    price: str | None = None
+
+
+class WebSection(BaseModel):
+    key: str  # programs, price, deliverables, complimentary, notes, payment_terms, terms, add_ons, text
+    title: str = ""
+    suffix: str = ""
+    items: list[str] = Field(default_factory=list)
+
+
+class WebMoney(BaseModel):
+    label: str
+    amount: str
+    total: bool = False
+    negative: bool = False
+
+
+class WebQuote(BaseModel):
+    """The sent quotation as a themed web page: the same design and words as its PDF."""
+
+    layout: DocLayout
+    scheme: DocScheme
+    colours: dict[str, str]
+    fonts: list[WebFont]
+    heading_family: str
+    body_family: str
+    script_family: str | None = None
+    capitals: bool = False
+    studio_name: str
+    title: str
+    couple: str | None = None
+    dates: str = ""
+    client_name: str
+    greeting: str | None = None
+    intro: str | None = None
+    valid_until: date | None = None
+    cover_url: str | None = None
+    programs: list[WebProgram] = Field(default_factory=list)
+    flow: list[WebSection] = Field(default_factory=list)
+    money: list[WebMoney] = Field(default_factory=list)
+    money_notes: list[str] = Field(default_factory=list)
+    total: str

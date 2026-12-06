@@ -41,7 +41,12 @@ export function FormSections({ children }: { children: ReactNode }) {
 /** Submit row: secondary actions first, primary last, aligned right. */
 export function FormActions({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cn("flex flex-wrap items-center justify-end gap-2 pt-2", className)}>{children}</div>
+    <div
+      data-slot="form-actions"
+      className={cn("flex flex-wrap items-center justify-end gap-2 pt-2", className)}
+    >
+      {children}
+    </div>
   );
 }
 

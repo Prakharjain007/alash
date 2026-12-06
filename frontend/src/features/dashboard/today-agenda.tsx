@@ -1,7 +1,8 @@
 "use client";
 
-import { CalendarDays, Clock, MapPin } from "lucide-react";
+import { ArrowRight, CalendarDays, Clock, MapPin } from "lucide-react";
 import Link from "next/link";
+import { formatDisplayName } from "@/lib/format";
 
 import { Panel, Section } from "@/components/layout/page";
 import { EmptyState } from "@/components/shared/states";
@@ -69,7 +70,7 @@ export function TodayMasthead({
             {d.day}
           </p>
           <div className="space-y-1 pb-1">
-            <h1 className="text-champagne font-sans text-sm font-medium tracking-normal">Today</h1>
+            <h1 className="text-champagne-light font-sans text-sm font-bold tracking-normal">Today</h1>
             <p className="font-display text-3xl leading-9 font-semibold sm:text-4xl sm:leading-10">
               {WEEKDAY_LONG[d.weekday] ?? d.weekday}
             </p>
@@ -110,20 +111,17 @@ function AgendaItem({ e, showCrewGaps }: { e: S["CalendarEntry"]; showCrewGaps: 
   const time = [formatTime(e.start_time), formatTime(e.end_time)].filter(Boolean).join(" to ");
   const people = who(e);
   return (
-    <li className="hover:bg-paper relative grid gap-x-5 gap-y-1 px-5 py-4 sm:grid-cols-[6.5rem_minmax(0,1fr)] sm:px-6">
-      <p className="text-ink flex items-center gap-1.5 text-sm font-medium tabular-nums sm:block">
-        <Clock className="text-ink-muted size-3.5 sm:hidden" aria-hidden />
-        {time || <span className="text-ink-muted font-normal">Time not set</span>}
-      </p>
-      <div className="min-w-0 space-y-1">
+    <li className="hover:bg-champagne-subtle/45 focus-within:bg-champagne-subtle/45 group/event relative grid gap-x-4 gap-y-2 px-4 py-4 transition-colors sm:grid-cols-[minmax(0,1fr)_auto] sm:px-5">
+      <div className="min-w-0 space-y-1.5">
         <Link
           href={`/bookings/${e.order_id}`}
-          className="text-ink font-display text-xl leading-6 font-semibold underline-offset-4 after:absolute after:inset-0 hover:underline"
+          className="text-ink inline-flex max-w-full items-center gap-2 rounded-sm text-base leading-6 font-bold wrap-anywhere underline-offset-4 after:absolute after:inset-0 hover:underline focus-visible:underline"
         >
           {e.function_name}
+          <ArrowRight className="text-burgundy size-4 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/event:translate-x-1 motion-safe:group-active/event:scale-90" aria-hidden />
         </Link>
-        <p className="text-ink-soft flex flex-wrap items-center gap-2 text-sm">
-          {e.order_title}
+        <p className="text-ink-soft flex flex-wrap items-center gap-2 text-sm wrap-anywhere">
+          {formatDisplayName(e.order_title)}
           {e.tentative ? <Badge variant="warning">Tentative</Badge> : null}
         </p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
@@ -140,6 +138,10 @@ function AgendaItem({ e, showCrewGaps }: { e: S["CalendarEntry"]; showCrewGaps: 
           ) : null}
         </div>
       </div>
+      <p className="bg-surface-sunken text-ink-soft inline-flex w-fit items-center gap-1.5 self-start rounded-lg px-2.5 py-1 text-xs font-semibold tabular-nums">
+        <Clock className="text-burgundy size-3.5 shrink-0" aria-hidden />
+        {time || "Time not set"}
+      </p>
     </li>
   );
 }
@@ -174,7 +176,8 @@ export function DateAgenda({
       title="Coming up"
       description="Every function in the next 45 days, by date."
       actions={
-        <Link href="/calendar" className={buttonVariants({ variant: "outline", size: "sm" })}>
+        <Link href="/calendar" className={buttonVariants({ variant: "outline", size: "sm", className: "motion-safe:transition-[scale,background-color] motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:active:scale-95" })}>
+          <CalendarDays aria-hidden />
           Open calendar
         </Link>
       }
@@ -207,26 +210,26 @@ export function DateAgenda({
             return (
               <li
                 key={iso}
-                className="bg-surface border-line shadow-card grid overflow-hidden rounded-2xl border sm:grid-cols-[9.5rem_minmax(0,1fr)]"
+                className="bg-surface border-line shadow-card grid overflow-hidden rounded-2xl border sm:grid-cols-[7.75rem_minmax(0,1fr)]"
               >
                 <div
                   className={cn(
-                    "flex items-center gap-4 px-5 py-4 sm:flex-col sm:items-start sm:justify-center sm:gap-1 sm:px-6",
-                    soon ? "bg-champagne-subtle" : "bg-surface-sunken/60",
+                    "flex items-center gap-3 px-4 py-3 sm:flex-col sm:items-start sm:justify-center sm:gap-1",
+                    soon ? "bg-oxblood text-paper" : "bg-champagne-subtle text-burgundy",
                   )}
                 >
-                  <p className="font-display text-ink text-6xl leading-none font-semibold [font-variant-numeric:lining-nums_proportional-nums]">
+                  <p className="text-5xl leading-none font-bold tabular-nums">
                     {d.day}
                   </p>
                   <div>
-                    <p className="font-display text-ink text-2xl leading-7 font-semibold">{d.month}</p>
-                    <p className="text-ink-soft text-sm">
+                    <p className="text-base leading-5 font-bold">{d.month}</p>
+                    <p className={cn("text-xs leading-5", soon ? "text-paper/85" : "text-ink-soft")}>
                       {WEEKDAY_LONG[d.weekday] ?? d.weekday} {d.year}
                     </p>
                     <p
                       className={cn(
-                        "text-caption mt-1 font-medium",
-                        soon ? "text-champagne-deep" : "text-ink-muted",
+                        "text-caption mt-1 font-semibold",
+                        soon ? "text-paper" : "text-burgundy",
                       )}
                     >
                       {relativeDay(today, iso)}

@@ -12,7 +12,7 @@ export function PackCards({ packs }: { packs: Pack[] }) {
         return (
           <li key={k.id} className="flex">
             <GlassCard className="flex w-full items-center gap-5 p-6">
-              <p className="font-display text-site-accent w-20 shrink-0 text-center text-5xl leading-none font-semibold lining-nums tabular-nums">
+              <p className="font-display text-accent w-20 shrink-0 text-center text-5xl leading-none font-semibold lining-nums tabular-nums">
                 {k.events}
               </p>
               <div className="border-canvas-line min-w-0 border-l pl-5">

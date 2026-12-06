@@ -93,6 +93,7 @@ def to_out(studio: Studio) -> schemas.StudioOut:
         onboarding_completed=studio.onboarding_completed_at is not None,
         created_at=studio.created_at,
         message_templates=studio.message_templates or {},
+        booking_reminders=schemas.BookingReminderSettings.model_validate(studio.booking_reminders or {}),
     )
 
 
@@ -117,7 +118,10 @@ async def update_studio(db: AsyncSession, ctx: StudioContext, data: schemas.Stud
         if field == "white_label" and value:
             await _check_white_label_allowed(db, ctx.studio)
         if (
-            field in ("lead_whatsapp_alerts", "solo_mode", "timezone", "message_templates", "white_label")
+            field in (
+                "lead_whatsapp_alerts", "solo_mode", "timezone", "message_templates",
+                "white_label", "booking_reminders",
+            )
             and value is None
         ):
             continue  # leaving it out (or null) keeps it as it is

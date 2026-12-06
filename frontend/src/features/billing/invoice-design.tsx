@@ -18,6 +18,7 @@ import { useRegion } from "@/lib/region";
 import { cn } from "@/lib/utils";
 
 import { QUOTE_ACCENTS, type QuoteAccent } from "./quote-accents";
+import { DesignControls, TemplatePicker } from "./quote-templates";
 
 type Labels = Required<S["InvoiceLabels"]>;
 /** The design with every field filled in (the API fills defaults). */
@@ -132,26 +133,44 @@ function Editor({ initial }: { initial: Layout }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
       <div className="space-y-5">
-        <div role="radiogroup" aria-label="Accent colour" className="flex flex-wrap gap-2">
-          {(Object.keys(QUOTE_ACCENTS) as QuoteAccent[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="radio"
-              aria-checked={layout.accent === key}
-              aria-label={QUOTE_ACCENTS[key].label}
-              title={QUOTE_ACCENTS[key].label}
-              onClick={() => set("accent", key)}
-              className={cn(
-                "border-line size-9 rounded-full border-2",
-                layout.accent === key && "ring-burgundy ring-2 ring-offset-2",
-              )}
-              style={{
-                background: key === "brand" ? (brand ?? QUOTE_ACCENTS.espresso.hex) : QUOTE_ACCENTS[key].hex,
-              }}
-            />
-          ))}
-        </div>
+        <fieldset className="space-y-3">
+          <legend className="text-ink text-sm font-medium">Template</legend>
+          <p className="text-ink-soft text-caption">
+            Use the same templates as your quotations, or keep the classic invoice. Only the look changes;
+            every figure stays.
+          </p>
+          <TemplatePicker design={layout.design} onPick={(d) => set("design", d)} />
+          {layout.design ? (
+            <Button type="button" variant="ghost" onClick={() => set("design", null)}>
+              Use the classic invoice instead
+            </Button>
+          ) : null}
+        </fieldset>
+        {layout.design ? (
+          <DesignControls design={layout.design} onChange={(d) => set("design", d)} studioBrand={brand} />
+        ) : (
+          <div role="radiogroup" aria-label="Accent colour" className="flex flex-wrap gap-2">
+            {(Object.keys(QUOTE_ACCENTS) as QuoteAccent[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={layout.accent === key}
+                aria-label={QUOTE_ACCENTS[key].label}
+                title={QUOTE_ACCENTS[key].label}
+                onClick={() => set("accent", key)}
+                className={cn(
+                  "border-line size-9 rounded-full border-2",
+                  layout.accent === key && "ring-burgundy ring-2 ring-offset-2",
+                )}
+                style={{
+                  background:
+                    key === "brand" ? (brand ?? QUOTE_ACCENTS.espresso.hex) : QUOTE_ACCENTS[key].hex,
+                }}
+              />
+            ))}
+          </div>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Paper" htmlFor="inv-page">
             <NativeSelect

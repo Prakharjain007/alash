@@ -14,7 +14,7 @@ A web app for Indian wedding/event photography studios. It covers booking, billi
 - Product name: **Studio Slate** (final, 2026-11-12). Never copy any competitor's name, logo, copy or visual design.
 
 ### Do NOT build (rejected scope)
-Enquiry pipeline, instalment schedules, full shoot-day details (only 1–2 POCs per wedding), profit per wedding, contract e-sign, pay-balance-to-unlock, client portal, crew accept-flow / crew logins, Hindi, per-GB or per-seat pricing, photographer mobile apps, Mac app, desktop sync. Don't add features that aren't in the PRD unless asked. (2026-11-26: an optional "Review us on Google" card is now allowed, never a gate; see `docs/research/pixaconnect-gap-plan.md`. 2026-12-01: the owner asked for a deliverables tracker with client-visible progress, follow-up tasks on enquiries and white label, so those are in scope.)
+Enquiry pipeline, full shoot-day details (only 1–2 POCs per wedding), profit per wedding, contract e-sign, pay-balance-to-unlock, client portal, crew accept-flow / crew logins, Hindi, per-GB or per-seat pricing, photographer mobile apps, Mac app, desktop sync. Don't add features that aren't in the PRD unless asked. (2026-11-26: an optional "Review us on Google" card is now allowed, never a gate; see `docs/research/pixaconnect-gap-plan.md`. 2026-12-01: the owner asked for a deliverables tracker with client-visible progress, follow-up tasks on enquiries and white label, so those are in scope. 2026-12-06: the owner approved payment plans (instalments with due dates), an "I've paid" report the studio approves, and the booking link as the family's tracking page; still no contracts or e-sign. The portfolio-style web quote is for the plans listed in `WEB_QUOTE_PLANS`.)
 
 ## Hard rules
 
@@ -31,7 +31,7 @@ Decided 2026-11-09; reasons in `docs/adr/`. Ask before changing any of it.
 | Layer | Choice |
 | --- | --- |
 | Shape | Modular monolith: `backend/` FastAPI + `frontend/` Next.js (ADR 0001) |
-| Web | Next.js 16 App Router, React 19, Tailwind 4, shadcn (Base UI style), TanStack Query, React Hook Form + Zod |
+| Web | Next.js 16 App Router, React 19, Tailwind 4, shadcn (Base UI style), TanStack Query, React Hook Form + Zod; antd (+ dayjs) and prefixed daisyUI on booking surfaces only (ADR 0015) |
 | API | FastAPI (Python 3.14, uv), REST at `/api/v1`, OpenAPI is the contract (ADR 0010) |
 | Database | PostgreSQL on AWS RDS Mumbai; SQLAlchemy 2 async + asyncpg; Alembic migrations; pgvector for faces (ADR 0002); float16 rows + per-event in-memory search for now (ADR 0012) |
 | Jobs | Procrastinate (Postgres-backed queue), separate worker process; no Redis (ADR 0003) |
@@ -40,6 +40,7 @@ Decided 2026-11-09; reasons in `docs/adr/`. Ask before changing any of it.
 | Edge | Cloudflare CDN/WAF; no business logic at the edge (ADR 0007). Images are served by the signed `/api/v1/img/{token}` route behind the CDN instead of a Worker (ADR 0013) |
 | Face AI | ONNX Runtime CPU workers in the same Python codebase, behind provider interfaces (ADR 0006) |
 | Payments | Razorpay, server-created orders, verified signatures, idempotent webhooks (ADR 0011) |
+| Documents | Billing PDFs from Jinja HTML templates rendered by WeasyPrint (Pango), bundled OFL fonts, no network fetches; quotations first, invoices next (ADR 0016) |
 | Messaging | Resend email, MSG91 SMS, WhatsApp Business Cloud API |
 | Tests | pytest (+ contract test), Vitest + Testing Library, Playwright |
 | Infra | Beta: one Oracle Cloud Always Free ARM server (Mumbai/Hyderabad) with Postgres in Docker and nightly dumps to R2 (ADR 0014). Production: AWS Mumbai (ECS), RDS, Cloudflare |
@@ -114,7 +115,7 @@ Build order is slices S1–S6 in `docs/FEATURE_MAP.md`. S1–S6 are built and te
 
 ## Design (frontend)
 
-Studio Slate has one permanent identity: **Oxblood Editorial Luxury** (oxblood sidebar, warm ivory workspace,
+Studio Slate has one permanent identity: **Oxblood Editorial Luxury** (oxblood sidebar, rose-ivory workspace,
 espresso text, champagne used sparingly, Cormorant Garamond titles, Inter for everything operational).
 - `docs/design/` is the source of truth; tokens live in `frontend/src/app/globals.css` and must match it.
 - For any frontend work, use the project skill `studio-slate-design` (`.claude/skills/studio-slate-design/`) **and** the

@@ -72,7 +72,7 @@ export function PlanCards({ plans, trialDays }: { plans: Plan[]; trialDays: numb
         {shown.map((p, i) =>
           i === featured ? (
             <li key={p.id} className="relative z-10 flex lg:-my-4">
-              <GlassCard className="border-site-accent/60 bg-canvas-raised flex w-full flex-col p-7 sm:p-8 lg:py-12">
+              <GlassCard className="border-accent/60 bg-canvas-raised flex w-full flex-col p-7 sm:p-8 lg:py-12">
                 <PlanBody plan={p} trialDays={trialDays} featured />
               </GlassCard>
             </li>
@@ -110,7 +110,7 @@ function PlanBody({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-fg text-lg font-semibold">{p.name}</h3>
         {featured ? (
-          <span className="bg-site-accent text-canvas rounded-full px-3 py-1 text-xs font-semibold">
+          <span className="bg-accent text-canvas rounded-full px-3 py-1 text-xs font-semibold">
             Recommended
           </span>
         ) : null}
@@ -125,7 +125,7 @@ function PlanBody({
             </p>
             <p className="text-fg-muted mt-2 text-sm">
               Launch prices are coming.{" "}
-              <Link href={CTA.talk.href} className="text-fg hover:text-site-accent underline underline-offset-4">
+              <Link href={CTA.talk.href} className="text-fg hover:text-accent underline underline-offset-4">
                 {CTA.talk.label}
               </Link>
             </p>
@@ -141,7 +141,7 @@ function PlanBody({
               <span
                 className={cn(
                   "font-display text-6xl leading-none font-semibold lining-nums tabular-nums",
-                  featured && "text-site-accent",
+                  featured && "text-accent",
                 )}
               >
                 {price.amount}
@@ -156,14 +156,14 @@ function PlanBody({
       <dl className="border-canvas-line mt-7 space-y-4 border-t pt-6">
         {limits.map(({ icon: Icon, label, value }) => (
           <div key={label} className="flex items-center gap-3">
-            <Icon aria-hidden className={cn("size-5 shrink-0", featured ? "text-site-accent" : "text-fg-soft")} />
+            <Icon aria-hidden className={cn("size-5 shrink-0", featured ? "text-accent" : "text-fg-soft")} />
             <dt className="text-fg-soft flex-1 text-sm">{label}</dt>
             <dd className="text-fg text-sm font-semibold tabular-nums">{value}</dd>
           </div>
         ))}
       </dl>
       <p className="text-fg-soft mt-5 flex items-center gap-3 text-sm">
-        <Check aria-hidden className="text-site-accent size-5 shrink-0" />
+        <Check aria-hidden className="text-accent size-5 shrink-0" />
         Every feature, unlimited team members
       </p>
 

@@ -56,6 +56,12 @@ class Draft(BaseModel):
     create: NewClient | NewTask | None = None
 
 
+class GroundedDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    answer: str = Field(min_length=1, max_length=3000)
+    sources: list[int] = Field(max_length=8)
+
+
 class Change(BaseModel):
     field: str
     before: str | None

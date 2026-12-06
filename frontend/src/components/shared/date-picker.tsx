@@ -2,7 +2,7 @@
 
 import { format, isValid, parse, parseISO } from "date-fns";
 import { CalendarDays } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Calendar } from "@/components/ui/calendar";
 import { TimePicker } from "@/components/shared/time-picker";
@@ -86,6 +86,8 @@ export function DatePicker({
   className,
   fromDate,
   unavailable,
+  numeric = false,
+  renderCalendar,
   size = "default",
   "aria-describedby": describedBy,
 }: {
@@ -102,20 +104,30 @@ export function DatePicker({
   fromDate?: Date;
   /** Days that can't be picked in the calendar (yyyy-MM-dd), e.g. dates a studio is already booked. */
   unavailable?: string[];
+  /** Use a digit-only date field and expose incomplete text to the form validator. */
+  numeric?: boolean;
+  renderCalendar?: (selected: Date | undefined, select: (date: Date) => void) => ReactNode;
   /** "lg" is the 44px field used on public phone pages. */
   size?: "default" | "lg";
   "aria-describedby"?: string;
 }) {
-  const selected = toDate(value);
+  const selected = toDate(numeric && !/^\d{4}-\d{2}-\d{2}$/.test(value ?? "") ? undefined : value);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null); // text while the person is typing
-  const shown = draft ?? (selected ? format(selected, DISPLAY) : "");
+  const shown = draft ?? (selected ? format(selected, numeric ? "dd/MM/yyyy" : DISPLAY) : "");
   const problem = draft ? dateProblem(draft) : null;
 
   function commitText(text: string) {
     if (!text.trim()) return onChange("");
     const d = parseTypedDate(text);
     if (d) onChange(format(d, "yyyy-MM-dd"));
+    else if (numeric) onChange(text);
+  }
+
+  function selectDate(date: Date) {
+    onChange(format(date, "yyyy-MM-dd"));
+    setDraft(null);
+    setOpen(false);
   }
 
   return (
@@ -134,7 +146,10 @@ export function DatePicker({
         maxLength={20}
         aria-describedby={describedBy}
         onChange={(e) => {
-          const text = maskDate(e.target.value, draft ?? shown);
+          const text = maskDate(
+            numeric ? e.target.value.replace(/[^0-9/.-]/g, "") : e.target.value,
+            draft ?? shown,
+          );
           setDraft(text);
           commitText(text);
         }}
@@ -157,6 +172,7 @@ export function DatePicker({
           <CalendarDays className="size-4" aria-hidden />
         </PopoverTrigger>
         <PopoverContent align="end" className="w-auto p-1">
+          {renderCalendar ? renderCalendar(selected, selectDate) : (
           <Calendar
             mode="single"
             captionLayout="dropdown"
@@ -169,12 +185,11 @@ export function DatePicker({
               ...(unavailable ?? []).map((d) => toDate(d)).filter((d): d is Date => Boolean(d)),
             ]}
             onSelect={(d) => {
-              if (d) onChange(format(d, "yyyy-MM-dd"));
-              setDraft(null);
-              setOpen(false);
+              if (d) selectDate(d);
             }}
             autoFocus
           />
+          )}
         </PopoverContent>
       </Popover>
       {problem ? (

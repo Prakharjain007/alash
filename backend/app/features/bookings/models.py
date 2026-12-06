@@ -68,6 +68,8 @@ class Order(UUIDPrimaryKey, Timestamps, Base):
         ForeignKey("drive_connections.id", ondelete="SET NULL")
     )
 
+    booking_details_reminded_on: Mapped[date | None]
+
     client: Mapped[Client] = relationship(lazy="raise")
     functions: Mapped[list[EventFunction]] = relationship(
         back_populates="order",

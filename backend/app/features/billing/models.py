@@ -396,3 +396,47 @@ class InvoiceProof(UUIDPrimaryKey, Timestamps, Base):
         UniqueConstraint("invoice_id", "submission_key"),
         CheckConstraint("amount_paise > 0", name="positive_amount"),
     )
+
+
+class PaymentPlanItem(UUIDPrimaryKey, Timestamps, Base):
+    """One instalment of a booking's payment plan (owner decision 2026-12-06): what the family pays and
+    by when. Payments are not linked to items; received money fills the items in due order."""
+
+    __tablename__ = "payment_plan_items"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
+    order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(80))
+    due_on: Mapped[date | None]
+    amount_paise: Mapped[int] = mapped_column(BigInteger)
+    position: Mapped[int] = mapped_column(SmallInteger, default=0)
+
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="amount_positive"),)
+
+
+class PaymentReport(UUIDPrimaryKey, Timestamps, Base):
+    """The family's "I've paid" on a booking's tracking link. The studio approves it (which records
+    the payment) or declines it; until then it changes no figures."""
+
+    __tablename__ = "payment_reports"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
+    order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    plan_item_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("payment_plan_items.id", ondelete="SET NULL")
+    )
+    submission_key: Mapped[uuid.UUID] = mapped_column()
+    name: Mapped[str] = mapped_column(String(120))
+    amount_paise: Mapped[int] = mapped_column(BigInteger)
+    paid_on: Mapped[date]
+    method: Mapped[str] = mapped_column(String(20))
+    reference: Mapped[str | None] = mapped_column(String(120))
+    image: Mapped[bytes | None] = mapped_column(deferred=True)
+    status: Mapped[str] = mapped_column(String(12), default="pending")
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    payment_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("payments.id", ondelete="SET NULL"))
+
+    __table_args__ = (
+        UniqueConstraint("order_id", "submission_key"),
+        CheckConstraint("amount_paise > 0", name="amount_positive"),
+    )

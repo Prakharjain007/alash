@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.core.pagination import Page, PageParams, page_params
 from app.features.auth.dependencies import DbSession
-from app.features.bookings import deliverables, labels, schemas, service
+from app.features.bookings import capacity, deliverables, labels, schemas, service
 from app.features.bookings import next_steps as next_steps_service
 from app.features.bookings.models import OrderStatus
 from app.features.studios.dependencies import CurrentStudio
@@ -86,7 +86,16 @@ async def create_booking(body: schemas.OrderCreate, studio: CurrentStudio, db: D
 async def check_availability(
     body: schemas.AvailabilityCheck, studio: CurrentStudio, db: DbSession
 ) -> schemas.AvailabilityOut:
-    return schemas.AvailabilityOut(clashes=await service.check_availability(db, studio, body))
+    clashes = await service.check_availability(db, studio, body)
+    own = [f.function_id for f in body.functions if f.function_id]
+    days = await capacity.day_warnings(
+        db,
+        studio,
+        [f.event_date for f in body.functions if f.event_date],
+        exclude_order_id=body.exclude_order_id,
+        exclude_function_ids=own,
+    )
+    return schemas.AvailabilityOut(clashes=clashes, days=days)
 
 
 @router.get("/bookings/next-steps", response_model=list[schemas.NextStep])

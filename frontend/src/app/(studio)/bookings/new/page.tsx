@@ -13,11 +13,7 @@ export default async function NewBookingPage({
   const { client, stage, lead } = await searchParams;
   return (
     <PageContainer width="form">
-      <PageHeader
-        back={{ href: "/bookings", label: "Bookings" }}
-        title="New booking"
-        description="Add each function with its own date and venue. We'll warn you if a date or a crew member is already booked."
-      />
+      <PageHeader back={{ href: "/bookings", label: "Bookings" }} title="New booking" />
       <BookingForm
         initialClientId={client}
         initialStage={stage === "query" ? "quoted" : "confirmed"}

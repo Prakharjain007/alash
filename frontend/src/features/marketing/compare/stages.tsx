@@ -14,7 +14,7 @@ function StageRow({ stage, index }: { stage: Stage; index: number }) {
   return (
     <li className="relative grid gap-4 md:grid-cols-[12rem_minmax(0,1fr)_minmax(0,1fr)] md:gap-8 lg:gap-12">
       <div className="flex items-baseline gap-3 md:block md:pt-5">
-        <span className="bg-site-accent text-canvas relative z-10 inline-grid size-9 place-items-center rounded-full text-sm font-semibold tabular-nums">
+        <span className="bg-accent text-canvas relative z-10 inline-grid size-9 place-items-center rounded-full text-sm font-semibold tabular-nums">
           {index + 1}
         </span>
         <h3 className="font-display text-fg text-2xl leading-8 font-semibold md:mt-3">{stage.stage}</h3>
@@ -40,9 +40,9 @@ function StageRow({ stage, index }: { stage: Stage; index: number }) {
 
       <PointerTilt className="h-full" max={5}>
         <div className="tone-dark lift h-full rounded-2xl p-5">
-          <p className="text-site-accent mb-3 text-xs font-medium">With Studio Slate</p>
+          <p className="text-accent mb-3 text-xs font-medium">With Studio Slate</p>
           <p className="text-fg flex gap-3 text-sm leading-6">
-            <span className="bg-site-accent text-canvas mt-0.5 grid size-5 shrink-0 place-items-center rounded-full">
+            <span className="bg-accent text-canvas mt-0.5 grid size-5 shrink-0 place-items-center rounded-full">
               <Check aria-hidden className="size-3.5" strokeWidth={3} />
             </span>
             <span>{stage.withSlate}</span>

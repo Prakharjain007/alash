@@ -10,6 +10,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date
 from io import BytesIO
+from typing import TYPE_CHECKING, Any
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_RIGHT
@@ -17,10 +18,22 @@ from reportlab.lib.pagesizes import A4, LETTER
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
-from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.platypus import (
+    Image,
+    KeepTogether,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
 
 from app.core.region import format_money, format_rate, region_of
 from app.features.billing import gst, upi
+
+if TYPE_CHECKING:
+    from app.features.billing.schemas import DocumentDesign
 
 _COUNTRY: ContextVar[str] = ContextVar("pdf_country", default="IN")
 
@@ -221,6 +234,18 @@ class InvoiceLayoutData:
     order: list[str] = field(default_factory=lambda: ["notes", "bank", "upi", "signature"])
     hidden: list[str] = field(default_factory=list)
     footer_text: str | None = None
+    design: Any = None  # a schemas.DocumentDesign: drawn by render/invoice.py instead
+
+
+@dataclass
+class InvoicePaymentData:
+    """A payment counted towards the invoice (voided ones are left out by the caller)."""
+
+    paid_on: date
+    method: str  # a PaymentMethod value
+    amount_paise: int
+    receipt_number: str | None = None
+    reference: str | None = None
 
 
 @dataclass
@@ -247,12 +272,303 @@ class InvoiceData:
     layout: InvoiceLayoutData = field(default_factory=InvoiceLayoutData)
     client_company: str | None = None
     client_gstin: str | None = None
+    booking_title: str | None = None
+    event_dates: list[date] = field(default_factory=list)  # the booking's function dates
+    payments: list[InvoicePaymentData] = field(default_factory=list)
+    view_url: str | None = None  # the invoice's live share link, when it has one
+    today: date | None = None  # the studio's today, for "Overdue"
+    draft: bool = False  # a preview of unsaved changes, not an issued invoice
 
 
-def invoice_pdf(d: InvoiceData) -> bytes:
-    _COUNTRY.set(d.letterhead.country)
+# Status tones on the PDF (the app's success / warning / danger pairs, readable in greyscale
+# because every chip also says what it means).
+_TONES: dict[str, tuple[colors.Color, colors.Color]] = {
+    "success": (colors.HexColor("#3d5a2f"), colors.HexColor("#ecf0e4")),
+    "warning": (colors.HexColor("#7f5700"), colors.HexColor("#f8efd9")),
+    "danger": (colors.HexColor("#a8281e"), colors.HexColor("#f8e7e3")),
+}
+_CURRENCY_WORDS = {"INR": "Indian rupees (Rs.)", "USD": "US dollars ($)"}
+METHOD_WORDS = {
+    "cash": "Cash",
+    "upi": "UPI",
+    "bank_transfer": "Bank transfer",
+    "card": "Card",
+    "cheque": "Cheque",
+    "other": "Other",
+}
+CARD_FILL = colors.HexColor("#f6f4f1")  # a quiet warm grey for the parties and payment cards
+
+
+def _tint(c: colors.Color, amount: float) -> colors.Color:
+    """The colour mixed into white: amount 0.08 gives a soft band that still prints light."""
+    return colors.Color(*(1 - (1 - v) * amount for v in (c.red, c.green, c.blue)))
+
+
+def _light(c: colors.Color) -> bool:
+    """A light colour (a pale brand colour) can't carry white text or be read as text on white."""
+    return bool(0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue > 0.6)
+
+
+def date_span(days: list[date]) -> str:
+    """The booking's dates as one short line: "28 Nov 2026", "28-30 Nov 2026" (with an en dash)."""
+    unique = sorted(set(days))
+    if not unique:
+        return ""
+    first, last = unique[0], unique[-1]
+    if first == last:
+        return fmt_date(first)
+    dash = chr(0x2013)  # en dash
+    if (first.year, first.month) == (last.year, last.month):
+        return f"{first:%d}{dash}{fmt_date(last)}"
+    if first.year == last.year:
+        return f"{first:%d %b} {dash} {fmt_date(last)}"
+    return f"{fmt_date(first)} {dash} {fmt_date(last)}"
+
+
+def invoice_status(d: InvoiceData) -> tuple[str, str]:
+    """What the invoice's money looks like now, as words and a tone: paid in full, part paid, due,
+    overdue or cancelled."""
+    if d.cancelled:
+        return "Cancelled", "danger"
+    if d.paid_paise >= d.total_paise:
+        return "Paid in full", "success"
+    if d.due_date and d.today and d.due_date < d.today:
+        return "Overdue", "danger"
+    return ("Part paid", "warning") if d.paid_paise > 0 else ("Due", "warning")
+
+
+def _chip(label: str, tone: str) -> Table:
+    fg, bg = _TONES[tone]
+    text = f"\u2022  {label}"
+    chip = Table(
+        [[text]],
+        colWidths=[stringWidth(text, "Helvetica-Bold", 8.5) + 16],
+        hAlign="LEFT",
+        cornerRadii=[7, 7, 7, 7],
+    )
+    chip.setStyle(
+        TableStyle(
+            [
+                ("FONT", (0, 0), (-1, -1), "Helvetica-Bold", 8.5),
+                ("TEXTCOLOR", (0, 0), (-1, -1), fg),
+                ("BACKGROUND", (0, 0), (-1, -1), bg),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]
+        )
+    )
+    return chip
+
+
+@dataclass
+class _Ink:
+    """The invoice's colours, from the studio's accent."""
+
+    accent: colors.Color  # rules, the total bar
+    text: colors.Color  # accent-coloured text (falls back to espresso for a pale accent)
+    on_accent: colors.Color  # text on the total bar
+    band: colors.Color  # the summary band
+
+
+def _ink(hex_colour: str) -> _Ink:
+    try:
+        accent = colors.HexColor(hex_colour)
+    except Exception:  # a bad colour must not stop the document
+        accent = INK
+    light = _light(accent)
+    return _Ink(
+        accent=accent,
+        text=INK if light else accent,
+        on_accent=INK if light else colors.white,
+        band=_tint(accent, 0.07),
+    )
+
+
+def _style(name: str, **kw: object) -> ParagraphStyle:
+    return ParagraphStyle(name, parent=BODY, **kw)
+
+
+_LABEL = _style("inv_label", fontSize=8, leading=10, textColor=SOFT)
+_VALUE = _style("inv_value", fontName="Helvetica-Bold", fontSize=9, leading=12)
+
+
+def _invoice_head(d: InvoiceData, ink: _Ink, width: float, title: str) -> list[object]:
+    """Logo (or the studio's initial on an accent tile), name and contact; the document's label above
+    a large invoice number on the right."""
+    lh = d.letterhead
+    logo: object | None = _image(lh.logo, 38 * mm, 18 * mm, "LEFT")
+    if logo is None:
+        initial = (lh.name.strip()[:1] or "S").upper()
+        tile = Table([[initial]], colWidths=[13 * mm], rowHeights=[13 * mm], cornerRadii=[4, 4, 4, 4])
+        tile.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, -1), ink.accent),
+                    ("TEXTCOLOR", (0, 0), (-1, -1), ink.on_accent),
+                    ("FONT", (0, 0), (-1, -1), "Helvetica-Bold", 17),
+                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("TOPPADDING", (0, 0), (-1, -1), 0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                ]
+            )
+        )
+        logo, logo_w = tile, 13 * mm + 4 * mm
+    else:
+        logo_w = getattr(logo, "drawWidth", 38 * mm) + 4 * mm
+    contact = " · ".join(_esc(x) for x in (lh.phone, lh.email) if x)
+    name = [Paragraph(_esc(lh.name), _style("inv_name", fontName="Helvetica-Bold", fontSize=15, leading=18))]
+    if contact:
+        name.append(Paragraph(contact, SMALL))
+    right_style = _style("inv_kind", fontName="Helvetica-Bold", fontSize=8.5, leading=11, alignment=TA_RIGHT)
+    right: list[object] = [
+        Paragraph(f'<font color="{ink.text.hexval().replace("0x", "#")}">{_esc(title)}</font>', right_style),
+        Paragraph(
+            _esc(d.number),
+            _style("inv_no", fontName="Helvetica-Bold", fontSize=20, leading=24, alignment=TA_RIGHT),
+        ),
+    ]
+    if d.version > 1:
+        right.append(
+            Paragraph(f"Revision {d.version}", ParagraphStyle("rv", parent=SMALL, alignment=TA_RIGHT))
+        )
+    if d.draft:
+        right.append(
+            Paragraph(
+                "Draft preview, not issued",
+                ParagraphStyle("df", parent=SMALL, alignment=TA_RIGHT, textColor=_TONES["danger"][0]),
+            )
+        )
+    right_w = 72 * mm
+    head = Table([[logo, name, right]], colWidths=[logo_w, width - logo_w - right_w, right_w])
+    head.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LEFTPADDING", (0, 0), (0, 0), 0),
+                ("RIGHTPADDING", (-1, 0), (-1, 0), 0),
+                ("LINEBELOW", (0, 0), (-1, 0), 1.2, ink.accent),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
+            ]
+        )
+    )
+    return [head, Spacer(1, 5 * mm)]
+
+
+def _invoice_band(d: InvoiceData, ink: _Ink, width: float) -> list[object]:
+    """The summary band: the invoice total in large figures, the dates and the payment status."""
     lay = d.layout
-    accent = colors.HexColor(lay.accent)
+    amount: list[object] = [
+        Paragraph("Invoice total", _LABEL),
+        Paragraph(
+            rupees(d.total_paise), _style("inv_amt", fontName="Helvetica-Bold", fontSize=18, leading=22)
+        ),
+    ]
+    balance = d.total_paise - d.paid_paise
+    if lay.show_received and not d.cancelled and 0 < d.paid_paise < d.total_paise:
+        amount.append(Paragraph(f"Balance due <b>{rupees(balance)}</b>", SMALL))
+    facts: list[tuple[str, str]] = [("Invoice date", fmt_date(d.issue_date))]
+    if d.event_dates:
+        facts.append(
+            ("Event dates" if len(set(d.event_dates)) > 1 else "Event date", date_span(d.event_dates))
+        )
+    if d.due_date:
+        facts.append(("Due by", fmt_date(d.due_date)))
+    cells: list[object] = [amount]
+    cells += [[Paragraph(k, _LABEL), Paragraph(_esc(v), _VALUE)] for k, v in facts]
+    show_status = lay.show_received or d.cancelled
+    if show_status:
+        cells.append([Paragraph("Status", _LABEL), Spacer(1, 1.5), _chip(*invoice_status(d))])
+    first, status_w = width * 0.34, (90.0 if show_status else 0.0)
+    plain = len(facts)
+    widths = [first] + [(width - first - status_w) / plain] * plain + ([status_w] if show_status else [])
+    band = Table([cells], colWidths=widths, cornerRadii=[8, 8, 8, 8])
+    band.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), ink.band),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 9),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+                ("LEFTPADDING", (0, 0), (0, 0), 14),
+                ("LEFTPADDING", (1, 0), (-1, 0), 6),
+                ("RIGHTPADDING", (1, 0), (-1, 0), 4),
+            ]
+        )
+    )
+    return [band, Spacer(1, 4 * mm)]
+
+
+def _card(rows: list[object], width: float, fill: colors.Color = CARD_FILL) -> Table:
+    card = Table([[rows]], colWidths=[width], cornerRadii=[6, 6, 6, 6], hAlign="LEFT")
+    card.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), fill),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
+                ("LEFTPADDING", (0, 0), (-1, -1), 12),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+            ]
+        )
+    )
+    return card
+
+
+def _pair(left: Table, right: Table, width: float, gap: float = 5 * mm) -> Table:
+    """Two cards side by side, the same height."""
+    row = Table([[left, right]], colWidths=[(width - gap) / 2 + gap, (width - gap) / 2])
+    row.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (0, 0), gap),
+                ("RIGHTPADDING", (1, 0), (1, 0), 0),
+                ("TOPPADDING", (0, 0), (-1, -1), 0),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+            ]
+        )
+    )
+    return row
+
+
+def _invoice_parties(d: InvoiceData, width: float) -> list[object]:
+    """Billed by (with the studio's GSTIN and state) and Billed to (with the client's GSTIN and the
+    place of supply)."""
+    lh = d.letterhead
+    head = _style("inv_party", fontName="Helvetica-Bold", fontSize=8, leading=11, textColor=SOFT)
+    name = _style("inv_pname", fontName="Helvetica-Bold", fontSize=10.5, leading=14)
+    by: list[object] = [Paragraph("Billed by", head), Paragraph(_esc(lh.name), name)]
+    if lh.address:
+        by.append(Paragraph(_esc(lh.address), BODY))
+    if lh.gstin:
+        state = gst.STATES.get(lh.state_code or "", "")
+        by.append(Paragraph(f"GSTIN <b>{_esc(lh.gstin)}</b>" + (f" · {state}" if state else ""), BODY))
+    to: list[object] = [Paragraph("Billed to", head), Paragraph(_esc(d.client_name), name)]
+    if d.client_company:
+        to.append(Paragraph(_esc(d.client_company), BODY))
+    if d.booking_title:
+        to.append(Paragraph(f"For {_esc(d.booking_title)}", SMALL))
+    if d.client_address:
+        to.append(Paragraph(_esc(d.client_address), BODY))
+    if d.client_phone:
+        to.append(Paragraph(_esc(d.client_phone), BODY))
+    if d.client_gstin:
+        to.append(Paragraph(f"GSTIN <b>{_esc(d.client_gstin)}</b>", BODY))
+    if _gst():
+        state = gst.STATES.get(d.place_of_supply, d.place_of_supply)
+        to.append(Paragraph(f"Place of supply: {_esc(state)} ({_esc(d.place_of_supply)})", BODY))
+    half = (width - 5 * mm) / 2
+    return [_pair(_card(by, half), _card(to, half), width), Spacer(1, 5 * mm)]
+
+
+def _invoice_items(d: InvoiceData, ink: _Ink, width: float) -> list[object]:
+    """The line items: a bold description over a grey line with the SAC code and tax rate, then the
+    quantity and rate, the taxable value and the tax, as the studio's design shows them."""
+    lay = d.layout
     label = {
         "description": "Description",
         "quantity": "Qty",
@@ -261,114 +577,325 @@ def invoice_pdf(d: InvoiceData) -> bytes:
         "tax": "Tax",
     }
     label.update(lay.labels)
-    tax_invoice = bool(d.letterhead.gstin and d.tax_mode != "none")
-    title = "TAX INVOICE" if tax_invoice else (lay.title_text or "INVOICE").upper()
-    meta = [("Invoice no.", d.number), ("Date", fmt_date(d.issue_date))]
-    if d.due_date:
-        meta.append(("Due", fmt_date(d.due_date)))
-    if d.version > 1:
-        meta.append(("Revision", str(d.version)))
-    story = _header(d.letterhead, "CANCELLED INVOICE" if d.cancelled else title, meta, accent)
-    bill_to = f"<b>Bill to</b><br/>{_esc(d.client_name)}"
-    if d.client_company:
-        bill_to += f"<br/>{_esc(d.client_company)}"
-    if d.client_address:
-        bill_to += f"<br/>{_esc(d.client_address)}"
-    if d.client_phone:
-        bill_to += f"<br/>{_esc(d.client_phone)}"
-    if d.client_gstin:
-        bill_to += f"<br/>GSTIN: {_esc(d.client_gstin)}"
-    if _gst():
-        bill_to += f"<br/>Place of supply: {gst.STATES.get(d.place_of_supply, d.place_of_supply)}"
-    story += [Paragraph(bill_to, BODY), Spacer(1, 5 * mm)]
-    # Columns: (heading, width mm, value per line); optional ones follow the design.
+    taxed = d.tax_mode != "none"
+    if not taxed and label["taxable"] == "Taxable":
+        label["taxable"] = "Amount"
+
+    def describe(li: InvoiceLineData) -> object:
+        bits = []
+        if _gst() and lay.show_sac and li.sac_code:
+            bits.append(f"SAC {_esc(li.sac_code)}")
+        if taxed and lay.show_tax_columns:
+            bits.append(f"{_tax_word()} {format_rate(li.gst_rate)}%")
+        text = f"<b>{_esc(li.description)}</b>"
+        if bits:
+            text += f"<br/><font size=8 color='#5c524c'>{' · '.join(bits)}</font>"
+        return Paragraph(text, _style("inv_desc", leading=13))
+
     columns: list[tuple[str, float, Callable[[InvoiceLineData], object]]] = [
-        ("#", 8, lambda _: ""),
-        (label["description"], 62, lambda li: Paragraph(_esc(li.description), BODY)),
+        (label["description"], 0, describe),
     ]
-    if _gst() and lay.show_sac:
-        columns.append(("SAC", 15, lambda li: li.sac_code or ""))
     if lay.show_quantity:
         columns += [
-            (label["quantity"], 10, lambda li: str(li.quantity)),
-            (label["rate"], 24, lambda li: rupees(li.unit_price_paise)),
+            (label["quantity"], 13, lambda li: str(li.quantity)),
+            (label["rate"], 30, lambda li: rupees(li.unit_price_paise)),
         ]
-    if lay.show_tax_columns:
-        columns.append((_tax_word() + " %", 12, lambda li: f"{format_rate(li.gst_rate)}%"))
-    columns.append((label["taxable"], 26, lambda li: rupees(li.taxable_paise)))
-    if lay.show_tax_columns:
-        columns.append((label["tax"], 23, lambda li: rupees(li.tax_paise)))
-    fixed = sum(w for i, (_, w, _) in enumerate(columns) if i != 1)
-    widths = [w for _, w, _ in columns]
-    widths[1] = max(62.0, 180 - fixed)
+    columns.append((label["taxable"], 32, lambda li: rupees(li.taxable_paise)))
+    if lay.show_tax_columns and taxed:
+        columns.append((label["tax"], 28, lambda li: rupees(li.tax_paise)))
+    widths = [w * mm for _, w, _ in columns]
+    widths[0] = width - sum(widths[1:])
     rows: list[list[object]] = [[h for h, _, _ in columns]]
-    for i, line in enumerate(d.lines, 1):
-        cells = [fn(line) for _, _, fn in columns]
-        cells[0] = str(i)
-        rows.append(cells)
-    numeric_from = next((i for i, (h, _, _) in enumerate(columns) if i > 1 and h != "SAC"), len(columns) - 1)
-    grid = _grid(rows, widths, numeric_from)
-    grid.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, 0), 0.8, accent)]))
-    story += [grid, Spacer(1, 4 * mm)]
-    totals: list[tuple[str, int]] = [("Taxable value", d.subtotal_paise)]
-    if d.cgst_paise or d.sgst_paise:
-        totals += [("CGST", d.cgst_paise), ("SGST", d.sgst_paise)]
-    if d.igst_paise:
-        totals.append(("IGST" if _gst() else "Tax", d.igst_paise))
-    totals.append(("Total", d.total_paise))
-    total_row = len(totals) - 1
-    if lay.show_received:
-        totals += [("Received", d.paid_paise), ("Balance due", d.total_paise - d.paid_paise)]
-    t = Table([[k, rupees(v)] for k, v in totals], colWidths=[40 * mm, 35 * mm], hAlign="RIGHT")
-    t.setStyle(
+    rows += [[fn(li) for _, _, fn in columns] for li in d.lines]
+    table = Table(rows, colWidths=widths, repeatRows=1)
+    table.setStyle(
         TableStyle(
             [
-                ("ALIGN", (1, 0), (1, -1), "RIGHT"),
-                ("TEXTCOLOR", (0, 0), (-1, -1), INK),
-                ("FONT", (0, total_row), (-1, total_row), "Helvetica-Bold", 10),
-                ("TEXTCOLOR", (0, total_row), (-1, total_row), accent),
-                ("LINEABOVE", (0, total_row), (-1, total_row), 0.8, accent),
+                ("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8.5),
+                ("TEXTCOLOR", (0, 0), (-1, 0), SOFT),
+                ("FONT", (0, 1), (-1, -1), "Helvetica", 9.5),
+                ("TEXTCOLOR", (0, 1), (-1, -1), INK),
+                ("LINEBELOW", (0, 0), (-1, 0), 1, ink.accent),
+                ("LINEBELOW", (0, 1), (-1, -1), 0.4, LINE),
+                ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 1), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 1), (-1, -1), 6),
+                ("LEFTPADDING", (0, 0), (0, -1), 0),
+                ("RIGHTPADDING", (-1, 0), (-1, -1), 0),
             ]
         )
     )
-    story.append(t)
-    if d.tax_mode == "inclusive":
-        story.append(Paragraph(f"Prices include {_tax_word() if _gst() else 'tax'}.", SMALL))
+    return [table, Spacer(1, 5 * mm)]
+
+
+def invoice_money_rows(d: InvoiceData) -> list[tuple[str, int]]:
+    """The tax breakdown above the total, exactly as stored: CGST + SGST within the studio's state,
+    IGST across states, one plain tax outside India."""
+    taxed = bool(d.cgst_paise or d.sgst_paise or d.igst_paise)
+    rows: list[tuple[str, int]] = [
+        ("Taxable value" if taxed or d.tax_mode != "none" else "Subtotal", d.subtotal_paise)
+    ]
+    if d.cgst_paise or d.sgst_paise:
+        rows += [("CGST", d.cgst_paise), ("SGST", d.sgst_paise)]
+    if d.igst_paise:
+        rows.append(("IGST" if _gst() else "Tax", d.igst_paise))
+    return rows
+
+
+def _invoice_totals(d: InvoiceData, ink: _Ink, width: float) -> Table:
+    lay = d.layout
+    rows: list[list[object]] = [[k, rupees(v)] for k, v in invoice_money_rows(d)]
+    total_at = len(rows)
+    rows.append(["Total", rupees(d.total_paise)])
+    style: list[tuple[object, ...]] = [
+        ("FONT", (0, 0), (-1, -1), "Helvetica", 9.5),
+        ("TEXTCOLOR", (0, 0), (-1, -1), INK),
+        ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("BACKGROUND", (0, total_at), (-1, total_at), ink.accent),
+        ("TEXTCOLOR", (0, total_at), (-1, total_at), ink.on_accent),
+        ("FONT", (0, total_at), (-1, total_at), "Helvetica-Bold", 11.5),
+        ("TOPPADDING", (0, total_at), (-1, total_at), 7),
+        ("BOTTOMPADDING", (0, total_at), (-1, total_at), 8),
+    ]
+    if lay.show_received and not d.cancelled:
+        paid_at = len(rows)
+        rows.append(["Paid so far", rupees(d.paid_paise)])
+        rows.append(["Balance due", rupees(max(0, d.total_paise - d.paid_paise))])
+        style += [
+            ("TEXTCOLOR", (0, paid_at), (-1, paid_at), _TONES["success"][0]),
+            ("TOPPADDING", (0, paid_at), (-1, paid_at), 7),
+            ("FONT", (0, paid_at + 1), (-1, paid_at + 1), "Helvetica-Bold", 10.5),
+            ("LINEBELOW", (0, paid_at + 1), (-1, paid_at + 1), 0.6, LINE),
+        ]
+    table = Table(rows, colWidths=[width * 0.5, width * 0.5], hAlign="RIGHT")
+    table.setStyle(TableStyle(style))
+    return table
+
+
+def _invoice_closing(d: InvoiceData, ink: _Ink, width: float, pay_by: list[str]) -> list[object]:
+    """Bottom left: a thank-you, how to pay and the online link. Bottom right: the totals."""
+    lh = d.letterhead
     balance = d.total_paise - d.paid_paise
-    for section in lay.order:
-        if section in lay.hidden:
-            continue
-        if section == "notes" and d.notes:
-            story += [Spacer(1, 5 * mm), Paragraph(f"<b>Notes</b><br/>{_esc(d.notes)}", BODY)]
-        elif section == "bank" and d.letterhead.bank_details:
-            story += [
-                Spacer(1, 5 * mm),
-                Paragraph(f"<b>Payment details</b><br/>{_esc(d.letterhead.bank_details)}", BODY),
-            ]
-        elif (
-            section == "upi"
-            and d.letterhead.upi_id
-            and d.letterhead.country == "IN"
-            and balance > 0
-            and not d.cancelled
-        ):
-            uri = upi.pay_uri(d.letterhead.upi_id, d.letterhead.name, balance, f"Invoice {d.number}")
-            qr = Image(BytesIO(upi.qr_png(uri)), width=32 * mm, height=32 * mm)
-            text = Paragraph(
-                f"<b>Scan to pay {rupees(balance)}</b><br/>"
-                "Any UPI app: GPay, PhonePe, Paytm or your bank's app."
-                f"<br/>Goes straight to {_esc(d.letterhead.name)} ({_esc(d.letterhead.upi_id)}).",
+    left: list[object] = [
+        Paragraph(
+            f'<font color="{ink.text.hexval().replace("0x", "#")}">Thank you for your booking!</font>',
+            _style("inv_thanks", fontName="Helvetica-Bold", fontSize=11.5, leading=15),
+        )
+    ]
+    if d.cancelled:
+        left.append(Paragraph("This invoice has been cancelled; nothing is due on it.", BODY))
+    elif balance <= 0:
+        left.append(Paragraph("This invoice is paid in full.", BODY))
+    elif pay_by:
+        how = " or ".join(pay_by)
+        left.append(Paragraph(f"To pay {_esc(lh.name)}, {how} below, quoting <b>{_esc(d.number)}</b>.", BODY))
+    else:
+        left.append(Paragraph(f"Please quote <b>{_esc(d.number)}</b> when you pay {_esc(lh.name)}.", BODY))
+    if d.view_url:
+        href = _esc(d.view_url).replace('"', "&quot;")
+        left.append(
+            Paragraph(
+                f'View it online: <a href="{href}" color="{ink.text.hexval().replace("0x", "#")}">'
+                f"<u>{_esc(_readable(d.view_url))}</u></a>",
                 BODY,
             )
-            box = Table([[qr, text]], colWidths=[36 * mm, 100 * mm], hAlign="LEFT")
-            box.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
-            story += [Spacer(1, 5 * mm), box]
-        elif section == "signature":
-            story += _signature(d.letterhead)
-    footer = lay.footer_text or "This is a computer-generated invoice."
-    story += [Spacer(1, 10 * mm), Paragraph(_esc(footer), SMALL)]
+        )
+    if d.tax_mode == "inclusive":
+        left.append(Paragraph(f"Prices include {_tax_word() if _gst() else 'tax'}.", SMALL))
+    right_w = width * 0.45
+    right: list[object] = [_invoice_totals(d, ink, right_w)]
+    words = _CURRENCY_WORDS.get(region_of(_COUNTRY.get()).currency)
+    if words:
+        right.append(
+            Paragraph(
+                f"All amounts in {words}",
+                ParagraphStyle("cur", parent=SMALL, alignment=TA_RIGHT, fontSize=7.5),
+            )
+        )
+    row = Table([[left, right]], colWidths=[width - right_w, right_w])
+    row.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (0, 0), 0),
+                ("RIGHTPADDING", (0, 0), (0, 0), 10 * mm),
+                ("LEFTPADDING", (1, 0), (1, 0), 0),
+                ("RIGHTPADDING", (1, 0), (1, 0), 0),
+            ]
+        )
+    )
+    return [KeepTogether([row]), Spacer(1, 5 * mm)]
+
+
+def _section_title(text: str) -> Paragraph:
+    return Paragraph(
+        text, _style("inv_sec", fontName="Helvetica-Bold", fontSize=10.5, leading=14, spaceAfter=3)
+    )
+
+
+def _invoice_payments(d: InvoiceData, ink: _Ink, width: float) -> list[object]:
+    """Payments received: date, receipt, method and reference, amount (the payment plan lives on
+    the booking's tracking link)."""
+    if not d.payments or not d.layout.show_received:
+        return []
+    rows: list[list[object]] = [["Date", "Receipt", "Method", "Reference", "Amount"]]
+    for p in sorted(d.payments, key=lambda p: p.paid_on):
+        rows.append(
+            [
+                fmt_date(p.paid_on),
+                p.receipt_number or "",
+                METHOD_WORDS.get(p.method, p.method.replace("_", " ").capitalize()),
+                Paragraph(_esc(p.reference), _style("inv_ref", fontSize=9, leading=11)),
+                rupees(p.amount_paise),
+            ]
+        )
+    widths = [26 * mm, 28 * mm, 28 * mm, 0.0, 32 * mm]
+    widths[3] = width - sum(widths)
+    table = Table(rows, colWidths=widths, repeatRows=1)
+    table.setStyle(
+        TableStyle(
+            [
+                ("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8.5),
+                ("TEXTCOLOR", (0, 0), (-1, 0), SOFT),
+                ("FONT", (0, 1), (-1, -1), "Helvetica", 9),
+                ("TEXTCOLOR", (0, 1), (-1, -1), INK),
+                ("TEXTCOLOR", (-1, 1), (-1, -1), _TONES["success"][0]),
+                ("LINEBELOW", (0, 0), (-1, 0), 1, ink.accent),
+                ("LINEBELOW", (0, 1), (-1, -1), 0.4, LINE),
+                ("ALIGN", (-1, 0), (-1, -1), "RIGHT"),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 1), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 1), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (0, -1), 0),
+                ("RIGHTPADDING", (-1, 0), (-1, -1), 0),
+            ]
+        )
+    )
+    return [KeepTogether([_section_title("Payments received"), table]), Spacer(1, 6 * mm)]
+
+
+def _upi_card(d: InvoiceData, balance: int, width: float) -> Table:
+    lh = d.letterhead
+    assert lh.upi_id
+    uri = upi.pay_uri(lh.upi_id, lh.name, balance, f"Invoice {d.number}")
+    qr = Image(BytesIO(upi.qr_png(uri)), width=28 * mm, height=28 * mm)
+    text = Paragraph(
+        f"<b>Scan to pay {rupees(balance)}</b><br/>"
+        "Any UPI app: GPay, PhonePe, Paytm or your bank's app."
+        f"<br/>Goes straight to {_esc(lh.name)} ({_esc(lh.upi_id)}).",
+        _style("inv_upi", fontSize=9, leading=12),
+    )
+    inner = Table([[qr, text]], colWidths=[31 * mm, width - 31 * mm - 24])
+    inner.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ]
+        )
+    )
+    return _card(
+        [
+            Paragraph("Pay by UPI", _style("inv_ch", fontName="Helvetica-Bold", fontSize=9.5, leading=13)),
+            inner,
+        ],
+        width,
+    )
+
+
+def _bank_card(d: InvoiceData, width: float) -> Table:
+    return _card(
+        [
+            Paragraph(
+                "Pay by bank transfer", _style("inv_bh", fontName="Helvetica-Bold", fontSize=9.5, leading=13)
+            ),
+            Paragraph(_esc(d.letterhead.bank_details), _style("inv_bank", fontSize=9, leading=12.5)),
+        ],
+        width,
+    )
+
+
+def invoice_pdf(d: InvoiceData) -> bytes:
+    """A clean, print-safe invoice: header with the logo and a large number, a summary band (total,
+    dates, status), Billed by / Billed to, the items, the GST breakdown with a strong total, paid so
+    far and balance due, the payments received, how to pay (UPI QR, bank) and the studio's notes.
+    Colour follows the studio's accent; every status is also written out, so greyscale prints read."""
+    if d.layout.design is not None:
+        from app.features.billing.render import invoice as templated
+
+        return templated.invoice_pdf(d, d.layout.design)
+    _COUNTRY.set(d.letterhead.country)
+    story, _ = invoice_story(d)
+    lay = d.layout
     page = LETTER if lay.page_size == "letter" else A4
     return _build(story, f"Invoice {d.number}", pagesize=page, margin=_MARGINS.get(lay.margins, 15) * mm)
+
+
+def invoice_story(d: InvoiceData) -> tuple[list[object], float]:
+    """The invoice's flowables and the usable width (tests read the text from these)."""
+    _COUNTRY.set(d.letterhead.country)
+    lay = d.layout
+    ink = _ink(lay.accent)
+    page = LETTER if lay.page_size == "letter" else A4
+    width = page[0] - 2 * _MARGINS.get(lay.margins, 15) * mm
+    lh = d.letterhead
+    tax_invoice = bool(lh.gstin and d.tax_mode != "none")
+    title = "TAX INVOICE" if tax_invoice else (lay.title_text or "INVOICE").upper()
+    if d.cancelled:
+        title = "CANCELLED INVOICE"
+    balance = d.total_paise - d.paid_paise
+    visible = [s for s in lay.order if s not in lay.hidden]
+    show_upi = "upi" in visible and bool(lh.upi_id) and lh.country == "IN" and balance > 0 and not d.cancelled
+    show_bank = "bank" in visible and bool(lh.bank_details)
+    pay_by = (["scan the UPI QR"] if show_upi else []) + (["use the bank details"] if show_bank else [])
+
+    story: list[object] = _invoice_head(d, ink, width, title)
+    story += _invoice_band(d, ink, width)
+    story += _invoice_parties(d, width)
+    story += _invoice_items(d, ink, width)
+    story += _invoice_closing(d, ink, width, pay_by)
+    story += _invoice_payments(d, ink, width)
+
+    half = (width - 5 * mm) / 2
+    i = 0
+    while i < len(visible):
+        section = visible[i]
+        nxt = visible[i + 1] if i + 1 < len(visible) else None
+        if {section, nxt} == {"bank", "upi"} and show_bank and show_upi:
+            cards = {"bank": _bank_card(d, half), "upi": _upi_card(d, balance, half)}
+            story += [KeepTogether([_pair(cards[section], cards[nxt or "upi"], width)]), Spacer(1, 5 * mm)]
+            i += 2
+            continue
+        if section == "notes" and d.notes:
+            story += [
+                KeepTogether([_section_title("Notes"), Paragraph(_esc(d.notes), BODY)]),
+                Spacer(1, 5 * mm),
+            ]
+        elif section == "bank" and show_bank:
+            story += [_bank_card(d, half), Spacer(1, 5 * mm)]
+        elif section == "upi" and show_upi:
+            story += [_upi_card(d, balance, half * 1.3), Spacer(1, 5 * mm)]
+        elif section == "signature":
+            story += _signature(lh)
+        i += 1
+
+    footer: list[str] = [_esc(lay.footer_text or "This is a computer-generated invoice.")]
+    if lh.links:
+        footer.append(" · ".join(_link(label, url) for label, url in lh.links))
+    story += [Spacer(1, 8 * mm), _rule(width), Paragraph("<br/>".join(footer), SMALL)]
+    return story, width
+
+
+def _rule(width: float) -> Table:
+    line = Table([[""]], colWidths=[width], rowHeights=[4])
+    line.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, -1), 0.4, LINE)]))
+    return line
 
 
 @dataclass
@@ -554,6 +1081,8 @@ class QuoteLayoutData:
     show_bank: bool = True
     show_signature: bool = True
     show_footer: bool = True
+    design: DocumentDesign | None = None  # the template look; None draws the older accent/font look
+    cover_image: bytes | None = None  # the cover photo for the cover and crest layouts
 
 
 @dataclass
@@ -586,68 +1115,10 @@ class QuoteData:
     terms: list[str]
     layout: QuoteLayoutData = field(default_factory=QuoteLayoutData)
     pricing: str = "package"
+    event_dates: list[date] = field(default_factory=list)  # the functions' dates, for covers
 
 
-_FONTS = {
-    "sans": ("Helvetica", "Helvetica-Bold", "Helvetica-Oblique"),
-    "serif": ("Times-Roman", "Times-Bold", "Times-Italic"),
-}
 _MARGINS = {"narrow": 10, "normal": 15, "wide": 22}
-_ALIGN = {"left": 0, "center": 1, "right": 2}
-
-
-@dataclass
-class _Look:
-    """Paragraph styles and colours for one quotation's design."""
-
-    body: ParagraphStyle
-    small: ParagraphStyle
-    heading: ParagraphStyle
-    accent: colors.Color
-    bold: str
-    regular: str
-    gap: float
-    width: float  # usable page width in points
-
-
-def _look(lay: QuoteLayoutData) -> _Look:
-    regular, bold, _ = _FONTS.get(lay.font, _FONTS["sans"])
-    compact = lay.style == "compact"
-    try:
-        accent = colors.HexColor(lay.accent)
-    except Exception:  # a bad colour must not stop the document
-        accent = INK
-    body = ParagraphStyle("qbody", parent=BODY, fontName=regular, fontSize=9 if compact else 9.5)
-    small = ParagraphStyle("qsmall", parent=SMALL, fontName=regular)
-    heading = ParagraphStyle(
-        "qhead",
-        parent=body,
-        fontName=bold,
-        textColor=accent,
-        fontSize=10.5 if compact else 11.5,
-        leading=13 if compact else 15,
-        spaceBefore=2 if compact else 4,
-        spaceAfter=2 if compact else 3,
-    )
-    page = LETTER if lay.page_size == "letter" else A4
-    margin = _MARGINS.get(lay.margins, 15) * mm
-    return _Look(
-        body, small, heading, accent, bold, regular, (2.5 if compact else 4) * mm, page[0] - 2 * margin
-    )
-
-
-def _bullets(lines: list[str], style: ParagraphStyle = BODY) -> Paragraph:
-    return Paragraph("<br/>".join(f"&bull; {_esc(x)}" for x in lines), style)
-
-
-def _price(unit: str | None, price: int, qty: int) -> str:
-    each = rupees(price) + (f" {unit}" if unit else "")
-    return f"{qty} x {each}" if qty > 1 else each
-
-
-def _add_on(name: str, unit: str | None, price: int, qty: int) -> str:
-    line = f"{name}: {_price(unit, price, qty)}"
-    return f"{line} = {rupees(price * qty)}" if qty > 1 else line
 
 
 def _image(data: bytes | None, max_w: float, max_h: float, align: str) -> Image | None:
@@ -664,278 +1135,18 @@ def _image(data: bytes | None, max_w: float, max_h: float, align: str) -> Image 
     return Image(BytesIO(data), width=w * scale, height=h * scale, hAlign=align.upper())
 
 
-def _quote_header(d: QuoteData, look: _Look, meta: list[tuple[str, str]]) -> list[object]:
-    lay, lh = d.layout, d.letterhead
-    name_style = ParagraphStyle("qn", parent=H1, fontName=look.bold, textColor=look.accent)
-    lines: list[object] = []
-    if lay.show_contact:
-        contact = " | ".join(x for x in (lh.phone, lh.email) if x)
-        if lh.address:
-            lines.append(Paragraph(_esc(lh.address), look.small))
-        if contact:
-            lines.append(Paragraph(_esc(contact), look.small))
-        if lh.gstin:
-            lines.append(
-                Paragraph(f"GSTIN {lh.gstin} ({gst.STATES.get(lh.state_code or '', '')})", look.small)
-            )
-    if lay.show_links:
-        lines += [Paragraph(_link(label, url), look.small) for label, url in lh.links]
-    title = (lay.title_text or "QUOTATION").upper()
-    meta_lines = [
-        Paragraph(f"{_esc(k)}: <b>{_esc(v)}</b>", ParagraphStyle("qm", parent=look.body, alignment=2))
-        for k, v in meta
-    ]
-    title_p = Paragraph(
-        f"<b>{_esc(title)}</b>",
-        ParagraphStyle(
-            "qt", parent=look.body, fontName=look.bold, fontSize=14, leading=18, textColor=look.accent
-        ),
-    )
-    logo = (
-        _image(lh.logo, 40 * mm, 20 * mm, "CENTER" if lay.logo == "center" else "LEFT")
-        if lay.logo != "none"
-        else None
-    )
-    rule = ("LINEBELOW", (0, -1), (-1, -1), 1, look.accent)
-    if lay.logo == "center":
-        centred = ParagraphStyle("qc", parent=look.small, alignment=1)
-        stack: list[object] = [logo] if logo else []
-        stack.append(Paragraph(_esc(lh.name), ParagraphStyle("qnc", parent=name_style, alignment=1)))
-        stack += [Paragraph(p.text, centred) for p in lines if isinstance(p, Paragraph)]
-        top = Table([[stack]], colWidths=[look.width])
-        top.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER")]))
-        row = Table(
-            [
-                [
-                    Paragraph(
-                        f"<b>{_esc(title)}</b>", ParagraphStyle("qtl", parent=title_p.style, alignment=0)
-                    ),
-                    meta_lines,
-                ]
-            ],
-            colWidths=[look.width * 0.5, look.width * 0.5],
-        )
-        row.setStyle(
-            TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), rule, ("BOTTOMPADDING", (0, 0), (-1, -1), 8)])
-        )
-        return [top, Spacer(1, 2 * mm), row, Spacer(1, 6 * mm)]
-    left: list[object] = [logo] if logo else []
-    left += [Paragraph(_esc(lh.name), name_style), *lines]
-    right = [
-        Paragraph(f"<b>{_esc(title)}</b>", ParagraphStyle("qtr", parent=title_p.style, alignment=2)),
-        *meta_lines,
-    ]
-    table = Table([[left, right]], colWidths=[look.width * 0.58, look.width * 0.42])
-    table.setStyle(
-        TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), rule, ("BOTTOMPADDING", (0, 0), (-1, 0), 8)])
-    )
-    return [table, Spacer(1, 6 * mm)]
+def _price(unit: str | None, price: int, qty: int) -> str:
+    each = rupees(price) + (f" {unit}" if unit else "")
+    return f"{qty} x {each}" if qty > 1 else each
 
 
-def _quote_programs(d: QuoteData, look: _Look) -> list[object]:
-    lay = d.layout
-    cells = []
-    for prog in d.programs:
-        lines = [f"<b>{_esc(prog.name)}</b>"]
-        details = ", ".join(x for x in (prog.when, prog.venue) if x)
-        if details and lay.show_program_details:
-            lines.append(f"<font size=8.5 color='#5c524c'>{_esc(details)}</font>")
-        lines += [_esc(x) for x in prog.services]
-        if prog.note:
-            lines.append(f"<i>{_esc(prog.note)}</i>")
-        if prog.price and lay.show_line_prices:
-            lines.append(f"<b>{_esc(prog.price)}</b>")
-        cells.append(Paragraph("<br/>".join(lines), look.body))
-    cols = 2 if lay.program_columns == 2 else 1
-    rows = [
-        cells[i : i + cols] + [""] * (cols - len(cells[i : i + cols])) for i in range(0, len(cells), cols)
-    ]
-    grid = Table(rows, colWidths=[look.width / cols] * cols)
-    grid.setStyle(
-        TableStyle(
-            [
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LINEBELOW", (0, 0), (-1, -1), 0.4, LINE),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ]
-        )
-    )
-    return [grid]
-
-
-def _quote_price(d: QuoteData, look: _Look | None = None) -> list[object]:
-    look = look or _look(d.layout)
-    lay = d.layout
-    chosen = d.chosen_add_ons
-    package = d.package_paise
-    if not lay.show_line_prices:
-        # Chosen add-ons fold into the package figure; their names are listed under it.
-        package += sum(price * qty for _, _, price, qty in chosen)
-    money: list[tuple[str, int]] = []
-    label = "Functions total" if d.pricing == "per_function" else "Package price"
-    if lay.show_discount:
-        money.append((label, package))
-        if d.discount_paise:
-            money.append((f"Discount ({d.discount_percent:g}%)", -d.discount_paise))
-    else:
-        money.append((label, package - d.discount_paise))
-    if lay.show_line_prices:
-        for name, unit, price, qty in chosen:
-            detail = _price(unit, price, qty) if qty > 1 or unit else ""
-            money.append((f"Add-on: {name}" + (f" ({detail})" if detail else ""), price * qty))
-    if d.tax_mode == "exclusive" and d.gst_rate:
-        money.append((f"{_tax_word()} {format_rate(d.gst_rate)}%", d.gst_paise))
-    money.append(("Total", d.total_paise))
-    amount_w = 40 * mm
-    t = Table(
-        [[k, rupees(v)] for k, v in money],
-        colWidths=[min(125 * mm, look.width - amount_w), amount_w],
-        hAlign="LEFT",
-    )
-    t.setStyle(
-        TableStyle(
-            [
-                ("ALIGN", (1, 0), (1, -1), "RIGHT"),
-                ("FONT", (0, 0), (-1, -2), look.regular, 9.5),
-                ("TEXTCOLOR", (0, 0), (-1, -1), INK),
-                ("FONT", (0, -1), (-1, -1), look.bold, 12),
-                ("TEXTCOLOR", (0, -1), (-1, -1), look.accent),
-                ("LINEABOVE", (0, -1), (-1, -1), 0.8, look.accent),
-                ("TOPPADDING", (0, -1), (-1, -1), 5),
-            ]
-        )
-    )
-    out: list[object] = [t]
-    if chosen and not lay.show_line_prices:
-        out.append(Paragraph("Includes: " + _esc(", ".join(name for name, *_ in chosen)) + ".", look.small))
-    if d.tax_mode == "inclusive" and d.gst_rate:
-        out.append(
-            Paragraph(
-                f"The price includes {_tax_word()} at {format_rate(d.gst_rate)}% ({rupees(d.gst_paise)}).",
-                look.small,
-            )
-        )
-    elif d.tax_mode == "none" or not d.gst_rate:
-        out.append(Paragraph(f"No {_tax_word()} is charged on this quotation.", look.small))
-    return out
-
-
-def _quote_sections(d: QuoteData, look: _Look | None = None) -> dict[str, tuple[list[object], str]]:
-    """Each section's body and a heading suffix, for those with something to show."""
-    look = look or _look(d.layout)
-    lay = d.layout
-    optional = (
-        [_add_on(*a) for a in d.optional_add_ons]
-        if lay.show_line_prices
-        else [name for name, *_ in d.optional_add_ons]
-    )
-    found: dict[str, tuple[list[object], str]] = {}
-    if d.programs:
-        found["programs"] = (_quote_programs(d, look), "")
-    if d.deliverables:
-        found["deliverables"] = ([_bullets(d.deliverables, look.body)], "")
-    if d.complimentary:
-        found["complimentary"] = ([_bullets(d.complimentary, look.body)], "")
-    found["price"] = (_quote_price(d, look), "")
-    if optional:
-        found["add_ons"] = (
-            [_bullets(optional, look.body)],
-            " <font size=8.5 color='#5c524c'>(not included in the price above"
-            + ("" if lay.show_line_prices else "; prices on request")
-            + ")</font>",
-        )
-    if d.notes:
-        found["notes"] = ([_bullets(d.notes, look.body)], "")
-    if d.payment_terms:
-        found["payment_terms"] = ([_bullets(d.payment_terms, look.body)], "")
-    if d.terms:
-        found["terms"] = ([_bullets(d.terms, look.body)], "")
-    return found
-
-
-def _quote_block(block: QuoteBlockData, look: _Look) -> list[object]:
-    """One of the studio's own blocks, or nothing when it's empty."""
-    align = _ALIGN.get(block.align, 0)
-    if block.kind == "divider":
-        line = Table([[""]], colWidths=[look.width])
-        line.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.8, look.accent)]))
-        return [line, Spacer(1, 2 * mm)]
-    if block.kind == "spacer":
-        return [Spacer(1, {"small": 4, "normal": 8, "large": 16}.get(block.size, 8) * mm)]
-    if block.kind == "image":
-        height = {"small": 25, "normal": 45, "large": 80}.get(block.size, 45) * mm
-        img = _image(block.image, look.width, height, block.align.upper())
-        return [img, Spacer(1, 2 * mm)] if img else []
-    if not block.text:
-        return []
-    if block.kind == "heading":
-        size: float = {"small": 11, "normal": 14, "large": 18}.get(block.size, 14)
-        style = ParagraphStyle(
-            f"qbh{block.id}", parent=look.heading, fontSize=size, leading=size * 1.3, alignment=align
-        )
-        return [Paragraph(f"<b>{_esc(block.text)}</b>", style)]
-    text_size: float = {"small": 8.5, "normal": 9.5, "large": 11}.get(block.size, 9.5)
-    style = ParagraphStyle(
-        f"qbt{block.id}", parent=look.body, fontSize=text_size, leading=text_size * 1.4, alignment=align
-    )
-    return [Paragraph(_esc(block.text), style)]
+def _add_on(name: str, unit: str | None, price: int, qty: int) -> str:
+    line = f"{name}: {_price(unit, price, qty)}"
+    return f"{line} = {rupees(price * qty)}" if qty > 1 else line
 
 
 def quotation_pdf(d: QuoteData) -> bytes:
-    """A studio package quotation: who it's for, the programs covered with what's included, the
-    deliverables, one price for the event, add-ons, notes, payment terms and terms, plus the studio's
-    own blocks. The studio picks the design, order, headings and what shows (QuoteLayoutData). The
-    price section always prints."""
-    _COUNTRY.set(d.letterhead.country)
-    lay = d.layout
-    look = _look(lay)
-    gap = Spacer(1, look.gap)
-    meta = [("Quotation no.", d.number)] if d.number else []
-    meta.append(("Date", fmt_date(d.issued_on)))
-    if d.version > 1:
-        meta.append(("Revision", str(d.version)))
-    if d.valid_until:
-        meta.append(("Valid until", fmt_date(d.valid_until)))
-    story = _quote_header(d, look, meta)
-    story.append(
-        Paragraph(
-            f"<b>{_esc(d.title)}</b>",
-            ParagraphStyle("qtitle", parent=look.body, fontName=look.bold, fontSize=13, leading=17),
-        )
-    )
-    who = [
-        f"Prepared for <b>{_esc(d.client_name)}</b>" + (f", {_esc(d.client_phone)}" if d.client_phone else "")
-    ]
-    couple = [x for x in ((d.bride_name, "Bride"), (d.groom_name, "Groom")) if x[0]]
-    if couple:
-        who.append(" &nbsp; ".join(f"{label}: <b>{_esc(name)}</b>" for name, label in couple))
-    story += [Paragraph("<br/>".join(who), look.body), gap]
-    if d.intro:
-        story += [Paragraph(_esc(d.intro), look.body), gap]
+    """A studio package quotation in the studio's chosen design (render/quotation.py, ADR 0016)."""
+    from app.features.billing.render.quotation import quotation_pdf as render_quotation
 
-    sections = _quote_sections(d, look)
-    blocks = {f"block:{b.id}": b for b in lay.blocks}
-    for key in dict.fromkeys([*lay.order, *QUOTE_HEADINGS, *blocks]):
-        if key in blocks:
-            story += _quote_block(blocks[key], look)
-            continue
-        if key not in sections or (key in lay.hidden and key != "price"):
-            continue
-        body, suffix = sections[key]
-        title = lay.headings.get(key) or QUOTE_HEADINGS[key]
-        story += [Paragraph(f"{_esc(title)}{suffix}", look.heading), *body, gap]
-
-    if d.letterhead.bank_details and lay.show_bank:
-        story.append(Paragraph(f"<b>Payment details</b><br/>{_esc(d.letterhead.bank_details)}", look.body))
-    if lay.closing_note:
-        story += [gap, Paragraph(_esc(lay.closing_note), look.body)]
-    if lay.show_signature:
-        story += _signature(d.letterhead)
-    if lay.show_footer:
-        footer = "This is a quotation, not a tax invoice."
-        if d.valid_until:
-            footer += f" Valid until {fmt_date(d.valid_until)}."
-        story += [Spacer(1, (6 if lay.style == "compact" else 10) * mm), Paragraph(footer, look.small)]
-    page = LETTER if lay.page_size == "letter" else A4
-    return _build(story, d.title, pagesize=page, margin=_MARGINS.get(lay.margins, 15) * mm)
+    return render_quotation(d)

@@ -46,11 +46,11 @@ owner's go-ahead. Never fake data, never add a control that does nothing.
 - **Reuse before you build:** PageHeader, Section, Panel, SubNav, StatGroup/Stat, Table in Panel flush,
   RowActions, FormSections/Field/FormActions, Dialog, EmptyState/ErrorState/RowsSkeleton, Badge. Details
   and code in `references/component-guidelines.md`.
-- **Avoid generic SaaS:** no gradients, glass, coloured cards, multi-colour icon grids, all-caps eyebrows, italic one-word accents, decorative charts, page-load animations.
+- **Avoid generic SaaS:** no gradients beyond the listed ones in `DESIGN_SYSTEM.md` (brand gradient on oxblood fills, booking hero), no glass, coloured cards, multi-colour icon grids, all-caps eyebrows, italic one-word accents, decorative charts, page-load animations.
 - **Engineering:** App Router; Server Components by default and `"use client"` at the leaf; TanStack Query
   for server state via `features/*/api.ts` hooks and `api` + `call()`; React Hook Form + Zod for validated
   forms; never hand-write API types; keep business rules in FastAPI; small components; no dead code; no new
-  dependencies without a reason.
+  dependencies without a reason (a new UI library needs an ADR; antd and daisyUI are limited to booking surfaces, ADR 0015).
 - **Accessibility:** labels on every control (tests rely on them), one h1, visible burgundy focus ring,
   contrast ≥ 4.5:1, colour never the only signal, 40px controls (44px on public phone pages).
 

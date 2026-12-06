@@ -60,14 +60,14 @@ export function Home() {
                 className="group glass lift relative isolate flex h-full flex-col overflow-hidden rounded-3xl p-7 sm:p-9"
               >
                 <CoupleArt className="pointer-events-none absolute -right-8 -bottom-10 -z-10 w-48 opacity-25 transition-opacity group-hover:opacity-40 sm:w-56" />
-                <span className="bg-site-accent text-canvas grid size-12 place-items-center rounded-xl">
+                <span className="bg-accent text-canvas grid size-12 place-items-center rounded-xl">
                   <a.icon aria-hidden className="size-5" strokeWidth={1.8} />
                 </span>
                 <span className="font-display text-fg mt-8 block max-w-sm text-3xl leading-9 font-semibold">
                   {a.title}
                 </span>
                 <span className="text-fg-soft mt-3 block max-w-md text-base leading-7">{a.line}</span>
-                <span className="text-site-accent mt-auto inline-flex items-center gap-1.5 pt-10 text-sm font-semibold">
+                <span className="text-accent mt-auto inline-flex items-center gap-1.5 pt-10 text-sm font-semibold">
                   Read more
                   <ArrowUpRight
                     aria-hidden

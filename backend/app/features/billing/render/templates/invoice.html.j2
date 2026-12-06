@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+{# The invoice on the template renderer. Figures come worked out from render/invoice.py. #}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Invoice {{ d.number }}</title>
+{% include "styles.html.j2" %}
+<style>
+.inv-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8mm; }
+.inv-head .doc-word { font-size: 1em; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-soft); margin: 0 0 1mm; }
+.inv-number { font-size: 2.1em; color: var(--accent); margin: 0; }
+.inv-right { text-align: right; flex: 0 0 40%; }
+.inv-centre { text-align: center; }
+.inv-centre .inv-right { text-align: center; }
+.draft { color: #b42318; font-size: 0.86em; }
+table.summary { width: 100%; border-collapse: separate; border-spacing: 0; margin: 0 0 var(--gap); background: var(--tint); border-radius: var(--radius); }
+table.summary td { padding: 2.6mm 3.5mm; vertical-align: middle; }
+table.summary td span { display: block; font-size: 0.78em; color: var(--ink-soft); margin-bottom: 0.6mm; }
+table.summary .big { font-size: 1.7em; }
+.chip { display: inline-block; padding: 0.6mm 2.6mm; border-radius: 4mm; font-size: 0.86em; font-weight: 600; }
+.chip.ok { color: #166c3b; background: #e4f5ea; }
+.chip.warn { color: #8f5a00; background: #fff1d6; }
+.chip.bad { color: #b42318; background: #fde9e6; }
+.parties { display: flex; gap: 5mm; margin-bottom: var(--gap); }
+.party { flex: 1; border: 0.6pt solid var(--line); border-radius: var(--radius); padding: 3mm 3.5mm; }
+.party .label { margin-top: 0; }
+.party .name { font-weight: 600; font-size: 1.08em; margin-bottom: 1mm; }
+table.items { width: 100%; border-collapse: collapse; margin-bottom: var(--gap); }
+table.items th { text-align: left; font-size: 0.86em; color: var(--ink-soft); padding: 1.6mm 2mm; border-bottom: 1pt solid var(--accent); }
+table.items td { padding: 2.2mm 2mm; vertical-align: top; border-bottom: 0.5pt solid var(--line); }
+table.items .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.items .detail { display: block; font-size: 0.84em; color: var(--ink-soft); }
+.table-boxed table.items td, .table-boxed table.items th { border: 0.6pt solid var(--line); }
+.table-striped table.items tbody tr:nth-child(odd) td { background: var(--tint); border-bottom: 0; }
+.table-open table.items td { border-bottom: 0; }
+.closing-row { display: flex; gap: 10mm; margin-bottom: var(--gap); }
+.closing-left { flex: 1; }
+.closing-left .thanks { font-size: 1.25em; color: var(--accent); margin-bottom: 1.5mm; }
+.closing-right { flex: 0 0 46%; }
+table.money tr.paid-row td { color: #166c3b; }
+table.money tr.balance-row td { font-weight: 600; }
+.currency { text-align: right; font-size: 0.78em; color: var(--ink-soft); margin-top: 1mm; }
+.cards { display: flex; gap: 5mm; margin-bottom: var(--gap); }
+.card { flex: 1; border: 0.6pt solid var(--line); background: var(--tint); border-radius: var(--radius); padding: 3.5mm 4mm; }
+.card h3 { font-size: 1.05em; margin-bottom: 1.5mm; }
+.upi { display: flex; gap: 4mm; align-items: center; }
+.upi img { width: 24mm; height: 24mm; }
+.party p, .card p, .closing-left p { margin-bottom: 0.6mm; }
+.closing-right table.money td { padding: 1.1mm 2mm; }
+.closing-right table.money tr.total-row td { padding: 2mm 2mm; font-size: 1.15em; }
+.card { padding: 3mm 3.5mm; }
+</style>
+</head>
+<body class="layout-{{ design.layout }} scheme-{{ design.scheme }} table-{{ design.table }} total-{{ design.total }} rules-{{ design.rules }} ornament-{{ design.ornament }}{% if design.heading_case == 'capitals' %} caps{% endif %}"
+      style="font-family: {{ body_stack }}; font-weight: {{ body_weight }}; font-size: {{ base_pt }}pt;">
+{% include "type.html.j2" %}
+
+{% macro doc_side() %}
+<div class="inv-right">
+  <p class="doc-word">{{ title_word }}</p>
+  <p class="inv-number display">{{ d.number }}</p>
+  {% if d.version > 1 %}<p class="small">Revision {{ d.version }}</p>{% endif %}
+  {% if d.draft %}<p class="draft">Draft preview, not issued</p>{% endif %}
+</div>
+{% endmacro %}
+
+{% if design.layout == "band" %}
+<header class="band">
+  <div class="band-studio">
+    {% if logo %}<img class="logo" src="{{ logo }}" alt="">{% endif %}
+    <h1 class="studio-name">{{ lh.name }}</h1>
+    <div class="small">{% for line in contact %}<p class="pre">{{ line }}</p>{% endfor %}</div>
+  </div>
+  <div class="band-doc">
+    <h2 class="doc-word">{{ title_word }}</h2>
+    <p class="band-number">{{ d.number }}</p>
+    {% if d.draft %}<p class="band-number">Draft preview, not issued</p>{% endif %}
+  </div>
+</header>
+<div style="height: var(--gap)"></div>
+{% elif design.layout in ("crest", "letter", "cover", "margin") %}
+<header class="letterhead">
+  {% if logo %}<img class="logo centre" src="{{ logo }}" alt="">{% endif %}
+  <h1 class="studio-name display">{{ lh.name }}</h1>
+  <p class="small">{% for line in contact %}{% if not loop.first %} · {% endif %}{{ line }}{% endfor %}</p>
+</header>
+{% if design.rules != "none" %}<div class="rule"></div>{% endif %}
+<div class="inv-centre">{{ doc_side() }}</div>
+<div style="height: 3mm"></div>
+{% else %}
+<header class="inv-head">
+  <div>
+    {% if logo %}<img class="logo" src="{{ logo }}" alt="">{% endif %}
+    <h1 class="studio-name">{{ lh.name }}</h1>
+    <div class="small">{% for line in contact %}<p class="pre">{{ line }}</p>{% endfor %}</div>
+  </div>
+  {{ doc_side() }}
+</header>
+{% if design.rules != "none" %}<div class="rule"></div>{% endif %}
+{% endif %}
+
+<table class="summary">
+  <tr>
+    <td><span>Invoice total</span><strong class="big display">{{ total }}</strong></td>
+    {% for k, v in meta[1:] %}<td><span>{{ k }}</span>{{ v }}</td>{% endfor %}
+    {% if dates %}<td><span>{{ date_label }}</span>{{ dates }}</td>{% endif %}
+    {% if show_status %}<td><span>Status</span><b class="chip {{ tone }}">&bull; {{ status }}</b></td>{% endif %}
+  </tr>
+</table>
+
+<div class="parties">
+  <div class="party">
+    <p class="label">Billed by</p>
+    <p class="name">{{ lh.name }}</p>
+    {% if lh.address %}<p class="pre">{{ lh.address }}</p>{% endif %}
+    {% if lh.gstin %}<p>GSTIN <b>{{ lh.gstin }}</b></p>{% endif %}
+  </div>
+  <div class="party">
+    <p class="label">Billed to</p>
+    <p class="name">{{ d.client_name }}</p>
+    {% if d.booking_title %}<p class="small">For {{ d.booking_title }}</p>{% endif %}
+    {% if d.client_address %}<p class="pre">{{ d.client_address }}</p>{% endif %}
+    {% if d.client_phone %}<p>{{ d.client_phone }}</p>{% endif %}
+    {% if d.client_gstin %}<p>GSTIN <b>{{ d.client_gstin }}</b></p>{% endif %}
+    {% if place %}<p>Place of supply: {{ place }}</p>{% endif %}
+  </div>
+</div>
+
+<table class="items">
+  <thead>
+    <tr>
+      <th>{{ labels.description }}</th>
+      {% if show_qty %}<th class="num">{{ labels.quantity }}</th><th class="num">{{ labels.rate }}</th>{% endif %}
+      <th class="num">{{ labels.taxable }}</th>
+      {% if show_tax %}<th class="num">{{ labels.tax }}</th>{% endif %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for li in lines %}
+    <tr class="keep">
+      <td><b>{{ li.description }}</b>{% if li.detail %}<span class="detail">{{ li.detail }}</span>{% endif %}</td>
+      {% if show_qty %}<td class="num">{{ li.quantity }}</td><td class="num">{{ li.rate }}</td>{% endif %}
+      <td class="num">{{ li.taxable }}</td>
+      {% if show_tax %}<td class="num">{{ li.tax }}</td>{% endif %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<div class="closing-row keep">
+  <div class="closing-left">
+    <p class="thanks display">Thank you for your booking!</p>
+    <p>{{ closing }}</p>
+    {% if d.view_url %}<p>View it online: <a href="{{ d.view_url }}">{{ d.view_url }}</a></p>{% endif %}
+    {% if inclusive %}<p class="small">{{ inclusive }}</p>{% endif %}
+  </div>
+  <div class="closing-right">
+    <table class="money">
+      {% for k, v in money %}<tr><td>{{ k }}</td><td class="num">{{ v }}</td></tr>{% endfor %}
+      <tr class="total-row"><td>Total</td><td class="num">{{ total }}</td></tr>
+      {% if received %}
+      <tr class="paid-row"><td>Paid so far</td><td class="num">{{ paid }}</td></tr>
+      <tr class="balance-row"><td>Balance due</td><td class="num">{{ balance }}</td></tr>
+      {% endif %}
+    </table>
+    {% if currency_words %}<p class="currency">All amounts in {{ currency_words }}</p>{% endif %}
+  </div>
+</div>
+
+{% if payments %}
+<section class="sec keep">
+  <h3 class="section-title">Payments received</h3>
+  <table class="items">
+    <thead><tr><th>Date</th><th>Receipt</th><th>Method</th><th>Reference</th><th class="num">Amount</th></tr></thead>
+    <tbody>
+      {% for p in payments %}
+      <tr><td>{{ p.date }}</td><td>{{ p.receipt }}</td><td>{{ p.method }}</td><td>{{ p.reference }}</td><td class="num">{{ p.amount }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% set cards_done = namespace(v=false) %}
+{% for s in sections %}
+  {% if s == "notes" and d.notes %}
+  <section class="sec keep"><h3 class="section-title">Notes</h3><p class="pre">{{ d.notes }}</p></section>
+  {% elif s in ("bank", "upi") and not cards_done.v and (show_bank or show_upi) %}
+  {% set cards_done.v = true %}
+  <div class="cards keep">
+    {% for c in sections if c in ("bank", "upi") %}
+      {% if c == "upi" and show_upi %}
+      <div class="card">
+        <h3>Pay by UPI</h3>
+        <div class="upi">
+          <img src="{{ upi.qr }}" alt="UPI QR code">
+          <p><b>Scan to pay {{ upi.amount }}</b><br>Any UPI app: GPay, PhonePe, Paytm or your bank's app.<br>Goes straight to {{ lh.name }} ({{ upi.id }}).</p>
+        </div>
+      </div>
+      {% elif c == "bank" and show_bank %}
+      <div class="card"><h3>Pay by bank transfer</h3><p class="pre">{{ lh.bank_details }}</p></div>
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% elif s == "signature" and signature %}
+  <div class="signature keep">
+    <img src="{{ signature }}" alt="">
+    <p>For {{ lh.name }}<br>Authorised signatory</p>
+  </div>
+  {% endif %}
+{% endfor %}
+
+{% if design.rules != "none" %}<div class="rule"></div>{% endif %}
+<p class="footer" style="margin-top: 0">{{ footer }}{% for label, text, url in links %}<br>{{ label }} <a href="{{ url }}">{{ text }}</a>{% endfor %}</p>
+</body>
+</html>

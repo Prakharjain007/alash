@@ -43,7 +43,19 @@ TemplateKey = Literal[
 TemplateText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1500)]
 
 
+ReminderDetail = Literal["no_date", "no_venue", "no_crew", "no_contact"]
+
+
+class BookingReminderSettings(BaseModel):
+    weekly: bool = False
+    daily_before_event: bool = False
+    details: list[ReminderDetail] = Field(
+        default_factory=lambda: ["no_date", "no_venue", "no_crew", "no_contact"], max_length=4
+    )
+
+
 class StudioUpdate(BaseModel):
+    booking_reminders: BookingReminderSettings | None = None
     name: StudioName | None = None
     brand_color: HexColor | None = None
     phone: Phone | None = None
@@ -101,6 +113,7 @@ class StudioOut(BaseModel):
     timezone: str
     onboarding_completed: bool
     created_at: datetime
+    booking_reminders: BookingReminderSettings = Field(default_factory=BookingReminderSettings)
     message_templates: dict[str, str] = Field(default_factory=dict)
 
 

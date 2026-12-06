@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useId } from "react";
 
+import { NativeSelect } from "@/components/ui/native-select";
 import { useMe } from "@/features/auth/me-context";
 import { api } from "@/lib/api/client";
 import { call } from "@/lib/api/errors";
@@ -38,21 +39,21 @@ export function StudioSwitcher() {
       <label htmlFor={id} className="text-paper/70 text-caption">
         Switch studio
       </label>
-      <select
+      <NativeSelect
         id={id}
         value={me.active_studio?.id ?? ""}
         disabled={change.isPending}
         onChange={(e) => change.mutate(e.target.value)}
-        className="text-paper focus-visible:ring-champagne mt-1 h-9 w-full rounded-lg border border-white/15 bg-white/5 px-2 text-sm focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60"
+        className="native-select--dark mt-1"
       >
         {list.map((s) => (
-          <option key={s.id} value={s.id} className="text-ink">
+          <option key={s.id} value={s.id}>
             {s.name} ({s.role})
           </option>
         ))}
-      </select>
+      </NativeSelect>
       {change.error ? (
-        <p role="alert" className="text-champagne text-caption mt-1">
+        <p role="alert" className="text-champagne-light text-caption mt-1">
           {change.error.message}
         </p>
       ) : null}

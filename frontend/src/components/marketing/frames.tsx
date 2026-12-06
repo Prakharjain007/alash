@@ -34,7 +34,7 @@ export function BrowserFrame({
       <div className="border-canvas-line flex items-center gap-3 border-b px-4 py-2.5" aria-hidden>
         <span className="flex gap-1.5">
           <span className="bg-canvas-line/70 size-2.5 rounded-full" />
-          <span className="bg-site-accent/70 size-2.5 rounded-full" />
+          <span className="bg-accent/70 size-2.5 rounded-full" />
           <span className="bg-fg-muted/60 size-2.5 rounded-full" />
         </span>
         <span className="bg-canvas text-fg-muted mx-auto rounded-full px-4 py-0.5 text-xs">{url}</span>

@@ -9,6 +9,14 @@ import { cn } from "@/lib/utils";
  *   `featured` (oxblood) per group, for the figure the page is about. Optional `icon` tile.
  * - variant "strip": one card divided into cells, for 4+ closely related figures that read as a set.
  */
+/** Icon tile colours: brand blush by default, the status colour when the figure carries one. */
+const TONE_TILE = {
+  default: "bg-champagne-subtle text-burgundy",
+  danger: "bg-danger-subtle text-danger",
+  success: "bg-success-subtle text-success",
+  warning: "bg-warning-subtle text-warning",
+} as const;
+
 const COLUMNS = { 2: "sm:grid-cols-2", 3: "sm:grid-cols-3", 4: "sm:grid-cols-2 lg:grid-cols-4" } as const;
 
 export function StatGroup({
@@ -74,8 +82,8 @@ export function Stat({
             aria-hidden
             className={cn(
               // Hidden on phones, where two cards share a row and the label needs the width.
-              "hidden size-8 shrink-0 items-center justify-center rounded-lg sm:flex",
-              featured ? "text-champagne bg-white/10" : "bg-champagne-subtle text-burgundy",
+              "hidden size-9 shrink-0 items-center justify-center rounded-xl sm:flex",
+              featured ? "text-champagne bg-white/10" : TONE_TILE[tone],
             )}
           >
             <Icon className="size-4" />
@@ -84,7 +92,7 @@ export function Stat({
       </div>
       <dd
         className={cn(
-          "font-display mt-2 text-3xl leading-none font-semibold",
+          "font-display mt-3 text-3xl leading-none font-semibold tracking-tight",
           "group-data-[variant=cards]/stats:text-figure",
           featured && "text-paper",
           !featured && tone === "default" && "text-ink",

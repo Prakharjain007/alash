@@ -9,6 +9,7 @@ from tests.helpers import (
     booking_payload,
     create_client_record,
     create_crew,
+    manual_invoicing,
     owner_with_studio,
 )
 
@@ -281,3 +282,49 @@ async def test_crew_filter_and_totals(make_client: ClientFactory) -> None:
     other = await owner_with_studio(make_client, "other@example.com", "Other Studio")
     assert (await other.get("/api/v1/bookings/totals")).json()["count"] == 0
     assert (await other.get("/api/v1/bookings", params={"crew_id": rahul})).json()["total"] == 0
+
+
+async def test_overdue_comes_from_issued_invoices_past_due(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    await manual_invoicing(owner)
+    profile = (await owner.get("/api/v1/billing/profiles")).json()[0]
+    state = {**{k: profile[k] for k in ("name", "invoice_prefix", "receipt_prefix")}, "state_code": "23"}
+    assert (await owner.put(f"/api/v1/billing/profiles/{profile['id']}", json=state)).status_code == 200
+    photographer, membership_id = await add_member(owner, make_client, "p@example.com", "photographer", "Pia")
+    client_id = await create_client_record(owner)
+    booking = await _book(
+        owner, client_id, functions=_one_function("Wedding", "2027-01-10", staff_ids=[membership_id])
+    )
+    url = f"/api/v1/bookings/{booking['id']}"
+    fresh = (await owner.get(url)).json()
+    assert fresh["overdue_paise"] == 0 and fresh["overdue_since"] is None
+    assert "address" in fresh["client"] and "city" in fresh["client"]
+
+    async def invoice(issue: str, due: str) -> dict[str, Any]:
+        res = await owner.post(
+            "/api/v1/billing/invoices",
+            json={
+                "client_id": client_id,
+                "order_id": booking["id"],
+                "issue_date": issue,
+                "due_date": due,
+                "lines": [{"description": "Wedding photography", "unit_price_paise": 1000000}],
+            },
+        )
+        assert res.status_code == 201, res.text
+        return dict(res.json())
+
+    late = await invoice("2026-01-01", "2026-01-15")
+    await invoice("2026-01-01", "2099-01-15")  # not due yet
+    paid = await owner.post(
+        "/api/v1/billing/payments",
+        json={"invoice_id": late["id"], "amount_paise": 100000, "method": "upi", "paid_on": "2026-01-10"},
+    )
+    assert paid.status_code == 201, paid.text
+    seen = (await owner.get(url)).json()
+    assert seen["overdue_paise"] == late["total_paise"] - 100000
+    assert seen["overdue_since"] == "2026-01-15"
+    assert seen["overdue_paise"] <= seen["balance_paise"]
+
+    hidden = (await photographer.get(url)).json()
+    assert hidden["overdue_paise"] is None and hidden["overdue_since"] is None

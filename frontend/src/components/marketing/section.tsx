@@ -7,10 +7,10 @@ import { cn } from "@/lib/utils";
 
 /** Sand pill button classes for marketing calls to action (one primary per view). */
 export const ctaPrimary =
-  "press-motion bg-site-accent text-canvas hover:bg-site-accent-hover inline-flex h-12 items-center justify-center gap-2 rounded-lg px-6 text-sm font-semibold transition-colors";
+  "bg-accent text-canvas hover:bg-accent-hover inline-flex h-12 items-center justify-center gap-2 rounded-lg px-6 text-sm font-semibold transition-colors";
 /** Glass pill for the secondary action next to it. */
 export const ctaSecondary =
-  "press-motion border-fg/25 text-fg hover:bg-fg/[0.06] inline-flex border h-12 items-center justify-center gap-2 rounded-lg px-6 text-sm font-medium transition-colors";
+  "border-fg/25 text-fg hover:bg-fg/[0.06] inline-flex border h-12 items-center justify-center gap-2 rounded-lg px-6 text-sm font-medium transition-colors";
 
 /** A small sentence-case pill that names a section (never all caps). */
 export function SectionLabel({ children, className }: { children: ReactNode; className?: string }) {
@@ -21,7 +21,7 @@ export function SectionLabel({ children, className }: { children: ReactNode; cla
         className,
       )}
     >
-      <span aria-hidden className="bg-site-accent size-1.5 rounded-full" />
+      <span aria-hidden className="bg-accent size-1.5 rounded-full" />
       {children}
     </span>
   );

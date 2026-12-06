@@ -28,7 +28,7 @@ function PagerLink({
         dir === "next" && "flex-row-reverse text-right",
       )}
     >
-      <Icon aria-hidden className="text-site-accent size-5 shrink-0" />
+      <Icon aria-hidden className="text-accent size-5 shrink-0" />
       <span className="flex-1">
         <span className="text-fg-muted block text-xs">{label}</span>
         <span className="text-fg block text-base font-medium">{name}</span>
@@ -79,7 +79,7 @@ export function FeatureDetail({ page }: { page: FeaturePage }) {
               <ul className="mt-6 space-y-3">
                 {b.points.map((p) => (
                   <li key={p} className="text-fg flex gap-3 text-sm leading-6">
-                    <Check aria-hidden className="text-site-accent mt-1 size-4 shrink-0" strokeWidth={2.2} />
+                    <Check aria-hidden className="text-accent mt-1 size-4 shrink-0" strokeWidth={2.2} />
                     {p}
                   </li>
                 ))}

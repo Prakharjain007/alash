@@ -8,6 +8,7 @@ from typing import Any
 from openpyxl import Workbook, load_workbook
 
 from app.features.billing import pdf
+from app.features.billing.render import quotation
 from tests.conftest import ClientFactory
 from tests.helpers import booking_payload, create_client_record, owner_with_studio
 
@@ -201,8 +202,7 @@ def _quote(layout: pdf.QuoteLayoutData) -> pdf.QuoteData:
 
 def test_quote_price_lines_follow_the_layout() -> None:
     def labels(layout: pdf.QuoteLayoutData) -> list[str]:
-        table = pdf._quote_price(_quote(layout))[0]
-        return [row[0] for row in table._cellvalues]  # type: ignore[attr-defined]
+        return [row.label for row in quotation.money_rows(_quote(layout))[0]]
 
     assert labels(pdf.QuoteLayoutData()) == [
         "Package price",
@@ -212,12 +212,14 @@ def test_quote_price_lines_follow_the_layout() -> None:
         "Total",
     ]
     # Prices off: the chosen add-on folds into the package; discount off: one net figure.
-    folded = pdf._quote_price(_quote(pdf.QuoteLayoutData(show_line_prices=False, show_discount=False)))
-    rows = folded[0]._cellvalues  # type: ignore[attr-defined]
-    assert [r[0] for r in rows] == ["Package price", "GST 18%", "Total"]
-    assert rows[0][1] == pdf.rupees(10_000_000 + 1_500_000 - 1_000_000)
-    sections = pdf._quote_sections(_quote(pdf.QuoteLayoutData(show_line_prices=False)))
-    assert "LED wall" in sections["add_ons"][0][0].text and "Rs." not in sections["add_ons"][0][0].text
+    rows, notes = quotation.money_rows(
+        _quote(pdf.QuoteLayoutData(show_line_prices=False, show_discount=False))
+    )
+    assert [r.label for r in rows] == ["Package price", "GST 18%", "Total"]
+    assert rows[0].amount == pdf.rupees(10_000_000 + 1_500_000 - 1_000_000)
+    assert notes == ["Includes: Drone."]
+    sections = quotation.sections(_quote(pdf.QuoteLayoutData(show_line_prices=False)))
+    assert sections["add_ons"].items == ["LED wall"]
     assert pdf.quotation_pdf(_quote(pdf.QuoteLayoutData(hidden=["price", "deliverables"]))).startswith(
         b"%PDF-"
     )
@@ -225,9 +227,9 @@ def test_quote_price_lines_follow_the_layout() -> None:
 
 # A 1x1 PNG, to print as a logo or an image block.
 TINY_PNG = bytes.fromhex(
-    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
-    "1f15c4890000000d49444154789c6360f8cfc0f01f0005000201e2"
-    "21bc330000000049454e44ae426082"
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f"
+    "15c4890000000d49444154789c6338c1c0f01f00042401c806a1c4780000"
+    "000049454e44ae426082"
 )
 
 
@@ -301,9 +303,12 @@ def test_designer_blocks_and_header_render() -> None:
     )
     d = _quote(lay)
     d.letterhead.logo = TINY_PNG
-    look = pdf._look(lay)
-    assert pdf._quote_block(lay.blocks[3], look) == []  # unreadable image is left out
-    assert pdf._quote_block(lay.blocks[4], look) == []  # empty text block prints nothing
-    assert len(pdf._quote_block(lay.blocks[2], look)) == 2
+    html = quotation.quotation_html(d)
+    assert "Hello" in html and "A paragraph" in html and "Estimate" in html
+    assert html.count('src="data:image/png') == 2  # the logo and the readable image block only
     out = pdf.quotation_pdf(d)
-    assert out.startswith(b"%PDF-") and b"612" in out  # US Letter is 612 points wide
+    assert out.startswith(b"%PDF-")
+    import pypdfium2
+
+    width, _ = pypdfium2.PdfDocument(out)[0].get_size()
+    assert round(width) == 612  # US Letter is 612 points wide

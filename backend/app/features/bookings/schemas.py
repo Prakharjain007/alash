@@ -209,8 +209,19 @@ class Clash(BaseModel):
     tentative: bool = False
 
 
+class DayWarning(BaseModel):
+    """A date the studio closed, or already full against its functions-per-day limit. Warns only."""
+
+    event_date: date
+    kind: Literal["closed", "full"]
+    limit: int
+    booked: int = Field(description="Booked functions already on that date, not counting this booking")
+    note: str | None = None
+
+
 class AvailabilityOut(BaseModel):
     clashes: list[Clash]
+    days: list[DayWarning] = Field(default_factory=list)
 
 
 class ClientRef(BaseModel):
@@ -218,6 +229,8 @@ class ClientRef(BaseModel):
     full_name: str
     phone: str | None
     email: str | None
+    city: str | None = Field(default=None, description="Null when the caller can't see contacts")
+    address: str | None = Field(default=None, description="Null when the caller can't see contacts")
 
 
 class CrewRef(BaseModel):
@@ -278,6 +291,14 @@ class OrderOut(BaseModel):
     total_amount_paise: int | None = Field(description="Null when the caller can't see finances")
     paid_paise: int | None = Field(description="Sum of payments recorded for this booking")
     balance_paise: int | None
+    overdue_paise: int | None = Field(
+        default=None,
+        description="Unpaid on issued invoices past their due date, at most the balance. "
+        "Null when the caller can't see finances",
+    )
+    overdue_since: date | None = Field(
+        default=None, description="Earliest due date among the overdue invoices"
+    )
     status: OrderStatus
     notes: str | None
     dispatch_on: date | None = None

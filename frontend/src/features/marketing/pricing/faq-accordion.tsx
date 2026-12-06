@@ -51,7 +51,7 @@ export function FaqAccordion({
         return (
           <li
             key={item.q}
-            className={cn("glass rounded-2xl transition-colors duration-300", isOpen && "border-site-accent/40")}
+            className={cn("glass rounded-2xl transition-colors duration-300", isOpen && "border-accent/40")}
           >
             <Heading className="font-sans text-base font-medium">
               <button
@@ -66,7 +66,7 @@ export function FaqAccordion({
                   aria-hidden
                   className={cn(
                     "border-canvas-line grid size-10 shrink-0 place-items-center rounded-xl border transition-colors duration-300",
-                    isOpen ? "bg-site-accent/15 text-site-accent border-site-accent/30" : "bg-canvas-raised text-fg-soft",
+                    isOpen ? "bg-accent/15 text-accent border-accent/30" : "bg-canvas-raised text-fg-soft",
                   )}
                 >
                   <Icon className="size-5" strokeWidth={1.75} />
@@ -76,7 +76,7 @@ export function FaqAccordion({
                   aria-hidden
                   className={cn(
                     "grid size-9 shrink-0 place-items-center rounded-full border transition-[background-color,border-color,color] duration-300",
-                    isOpen ? "bg-site-accent text-canvas border-site-accent" : "border-canvas-line text-fg-soft",
+                    isOpen ? "bg-accent text-canvas border-accent" : "border-canvas-line text-fg-soft",
                   )}
                 >
                   <Plus

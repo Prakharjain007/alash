@@ -87,6 +87,7 @@ function ClientDialogBody({
       })),
     },
     resolver: zodResolver(schema),
+    mode: "onTouched",
   });
   const contacts = useFieldArray({ control: form.control, name: "contacts" });
   const draft = useFormDraft(`client:${client?.id ?? "new"}`, form);

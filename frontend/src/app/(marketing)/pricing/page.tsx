@@ -116,7 +116,7 @@ export default async function PricingPage() {
         lede={
           <>
             Straight answers about the trial, payments and invoices. More in the{" "}
-            <Link href="/faq" className="text-fg hover:text-site-accent underline underline-offset-4">
+            <Link href="/faq" className="text-fg hover:text-accent underline underline-offset-4">
               full FAQ
             </Link>
             .

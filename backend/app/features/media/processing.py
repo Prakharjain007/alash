@@ -15,7 +15,7 @@ from PIL import ExifTags, Image, ImageFilter, ImageOps, ImageStat
 from sqlalchemy import select
 
 from app.database.session import session_factory
-from app.features.media.models import Photo, PhotoStatus
+from app.features.media.models import DriveSync, Photo, PhotoStatus
 from app.integrations.storage import get_storage
 from app.jobs.queue import enqueue
 
@@ -104,14 +104,27 @@ async def process_photo(photo_id: str) -> None:
                 await db.commit()
                 log.warning("photo_processing_failed", photo_id=photo_id, error=type(exc).__name__)
                 return
-            base = f"studios/{photo.studio_id}/web/{photo.order_id.hex}/{photo.id.hex}"
+            if photo.share_id is not None:
+                from app.features.shares.service import web_prefix
+
+                base = web_prefix(photo.studio_id, photo.share_id) + photo.id.hex
+            else:
+                assert photo.order_id is not None
+                base = f"studios/{photo.studio_id}/web/{photo.order_id.hex}/{photo.id.hex}"
             await storage.put(f"{base}/t.webp", thumb, "image/webp")
             await storage.put(f"{base}/d.webp", display, "image/webp")
             photo.thumb_key, photo.display_key = f"{base}/t.webp", f"{base}/d.webp"
             photo.width, photo.height, photo.taken_at, photo.sharpness = width, height, taken, sharp
         else:
             photo.faces_status = "skipped"
-        if not photo.is_raw:
+        shared = photo.share_id is not None
+        staging: str | None = None
+        if shared:
+            # A share keeps web copies only: the original stays on the studio's own disk.
+            photo.faces_status = "off"
+            photo.drive_status = DriveSync.SKIPPED
+            staging, photo.staging_key = photo.staging_key, None
+        elif not photo.is_raw:
             from app.features.gallery.models import Gallery
 
             ai_on = await db.scalar(select(Gallery.ai_enabled).where(Gallery.order_id == photo.order_id))
@@ -120,6 +133,10 @@ async def process_photo(photo_id: str) -> None:
         photo.status = PhotoStatus.READY
         await db.commit()
         faces_needed = photo.faces_status == "pending"
+    if shared:
+        if staging:
+            await storage.delete(staging)
+        return
     if faces_needed:
         await enqueue("faces.detect_photo", lock=f"faces:{photo_id}", photo_id=photo_id)
     await enqueue("media.forward_to_drive", lock=f"drive:{photo_id}", photo_id=photo_id)

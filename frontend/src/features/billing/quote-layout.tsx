@@ -27,6 +27,7 @@ import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 
 import { QUOTE_ACCENTS, type QuoteAccent } from "./quote-accents";
+import { DesignControls, TemplatePicker } from "./quote-templates";
 
 export type QuoteLayout = Required<Omit<S["QuoteLayout"], "closing_note" | "title_text">> & {
   closing_note: string | null;
@@ -54,6 +55,7 @@ export const DEFAULT_LAYOUT: QuoteLayout = {
   hidden: [],
   headings: {},
   blocks: [],
+  design: null,
   program_columns: 2,
   show_program_details: true,
   show_line_prices: true,
@@ -174,7 +176,7 @@ function Group({ title, hint, children }: { title: string; hint?: string; childr
   );
 }
 
-async function uploadImage(file: File): Promise<string> {
+export async function uploadImage(file: File): Promise<string> {
   const type = file.type === "image/png" ? "image/png" : "image/jpeg";
   const ticket = await call(
     api.POST("/api/v1/billing/quotations/images/upload", {
@@ -354,55 +356,70 @@ export function QuoteDesigner({
         </Button>
       </div>
       <Group
-        title="Colour and type"
-        hint="The accent colours the studio name, headings, lines and the total."
+        title="Template"
+        hint="Picking a template changes only the look. Your sections, prices and words stay as they are."
       >
-        <div role="radiogroup" aria-label="Accent colour" className="flex flex-wrap gap-2">
-          {(Object.keys(QUOTE_ACCENTS) as QuoteAccent[]).map((key) => {
-            const colour = key === "brand" ? (brand ?? QUOTE_ACCENTS.espresso.hex) : QUOTE_ACCENTS[key].hex;
-            const on = layout.accent === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => set("accent", key)}
-                className={cn(
-                  "flex items-center gap-2 rounded-full border px-2.5 py-1 text-sm transition-colors",
-                  on
-                    ? "border-oxblood bg-surface text-ink"
-                    : "border-line text-ink-soft hover:border-ink-soft",
-                )}
-              >
-                {/* The swatch shows the PDF's colour: document content, not an app colour. */}
-                <span className="size-4 rounded-full" style={{ backgroundColor: colour }} aria-hidden />
-                {QUOTE_ACCENTS[key].label}
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex flex-wrap gap-6">
-          <Choice
-            label="Type"
-            value={layout.font}
-            options={[
-              { value: "sans", label: "Modern (sans)" },
-              { value: "serif", label: "Classic (serif)" },
-            ]}
-            onChange={(v) => set("font", v)}
-          />
-          <Choice
-            label="Spacing"
-            value={layout.style}
-            options={[
-              { value: "classic", label: "Roomy" },
-              { value: "compact", label: "Compact" },
-            ]}
-            onChange={(v) => set("style", v)}
-          />
-        </div>
+        <TemplatePicker design={layout.design} onPick={(d) => set("design", d)} />
       </Group>
+      {layout.design ? (
+        <DesignControls
+          design={layout.design}
+          onChange={(d) => set("design", d)}
+          studioBrand={brand}
+          uploadImage={uploadImage}
+        />
+      ) : (
+        <Group
+          title="Classic look"
+          hint="This quotation uses the classic design. Pick a template above for more layouts, colours and fonts."
+        >
+          <div role="radiogroup" aria-label="Accent colour" className="flex flex-wrap gap-2">
+            {(Object.keys(QUOTE_ACCENTS) as QuoteAccent[]).map((key) => {
+              const colour = key === "brand" ? (brand ?? QUOTE_ACCENTS.espresso.hex) : QUOTE_ACCENTS[key].hex;
+              const on = layout.accent === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => set("accent", key)}
+                  className={cn(
+                    "flex items-center gap-2 rounded-full border px-2.5 py-1 text-sm transition-colors",
+                    on
+                      ? "border-oxblood bg-surface text-ink"
+                      : "border-line text-ink-soft hover:border-ink-soft",
+                  )}
+                >
+                  {/* The swatch shows the PDF's colour: document content, not an app colour. */}
+                  <span className="size-4 rounded-full" style={{ backgroundColor: colour }} aria-hidden />
+                  {QUOTE_ACCENTS[key].label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap gap-6">
+            <Choice
+              label="Type"
+              value={layout.font}
+              options={[
+                { value: "sans", label: "Modern (sans)" },
+                { value: "serif", label: "Classic (serif)" },
+              ]}
+              onChange={(v) => set("font", v)}
+            />
+            <Choice
+              label="Spacing"
+              value={layout.style}
+              options={[
+                { value: "classic", label: "Roomy" },
+                { value: "compact", label: "Compact" },
+              ]}
+              onChange={(v) => set("style", v)}
+            />
+          </div>
+        </Group>
+      )}
 
       <Group title="Page">
         <div className="flex flex-wrap gap-6">

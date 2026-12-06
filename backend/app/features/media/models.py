@@ -4,6 +4,7 @@ from enum import StrEnum
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     Float,
     ForeignKey,
     Index,
@@ -47,12 +48,18 @@ class DriveConnection(UUIDPrimaryKey, Timestamps, Base):
 
 
 class Folder(UUIDPrimaryKey, Timestamps, Base):
-    """A photo folder inside a booking. Each function gets one automatically; studios add more."""
+    """A photo folder inside a booking (each function gets one automatically; studios add more),
+    or the one folder of a share (`share_id`, no booking: kept out of the album and selection)."""
 
     __tablename__ = "photo_folders"
 
     studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
-    order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    share_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shares.id", ondelete="CASCADE"), index=True
+    )
     function_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("event_functions.id", ondelete="SET NULL")
     )
@@ -66,6 +73,8 @@ class Folder(UUIDPrimaryKey, Timestamps, Base):
     cover_photo_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("photos.id", ondelete="SET NULL", use_alter=True)
     )
+
+    __table_args__ = (CheckConstraint("(order_id IS NULL) <> (share_id IS NULL)", name="order_or_share"),)
 
 
 class PhotoStatus(StrEnum):
@@ -81,13 +90,16 @@ class DriveSync(StrEnum):
     DONE = "done"
     FAILED = "failed"
     NOT_CONNECTED = "not_connected"
+    SKIPPED = "skipped"  # share photos: the original stays on the studio's own disk
 
 
 class Photo(UUIDPrimaryKey, Timestamps, Base):
     __tablename__ = "photos"
 
     studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
-    order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
+    # Exactly one of order_id (a booking's photo) and share_id (a share's photo) is set.
+    order_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
+    share_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("shares.id", ondelete="CASCADE"))
     folder_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("photo_folders.id", ondelete="CASCADE"))
     original_filename: Mapped[str] = mapped_column(String(255))
     content_type: Mapped[str] = mapped_column(String(80))
@@ -118,6 +130,8 @@ class Photo(UUIDPrimaryKey, Timestamps, Base):
         Index("ix_photos_folder_position", "folder_id", "position"),
         Index("ix_photos_order", "order_id"),
         Index("ix_photos_studio_drive", "studio_id", "drive_status"),
+        Index("ix_photos_share", "share_id", postgresql_where=text("share_id IS NOT NULL")),
+        CheckConstraint("(order_id IS NULL) <> (share_id IS NULL)", name="order_or_share"),
     )
 
 

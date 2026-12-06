@@ -17,7 +17,7 @@ const linkBase = "rounded-full px-3.5 py-2 text-sm transition-colors";
 function HomeLogo() {
   return (
     <Link href="/" aria-label={`${PRODUCT_NAME} home`} className="flex items-center gap-2.5 rounded-full">
-      <SlateGlyph className="text-site-accent size-7" />
+      <SlateGlyph className="text-accent size-7" />
       <span className="font-display text-fg text-lg leading-none whitespace-nowrap sm:text-2xl font-semibold">{PRODUCT_NAME}</span>
     </Link>
   );
@@ -62,7 +62,7 @@ export function SiteHeader() {
                           href={f.href}
                           className="hover:bg-fg/[0.06] focus-visible:bg-fg/[0.06] flex items-start gap-3 rounded-xl px-3 py-2.5"
                         >
-                          <span className="bg-site-accent text-canvas mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg">
+                          <span className="bg-accent text-canvas mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg">
                             <f.icon aria-hidden className="size-4" />
                           </span>
                           <span>
@@ -75,7 +75,7 @@ export function SiteHeader() {
                     <li className="border-canvas-line mt-1 border-t pt-1">
                       <Link
                         href="/features"
-                        className="text-site-accent hover:bg-fg/[0.06] block rounded-xl px-3 py-2.5 text-sm font-medium"
+                        className="text-accent hover:bg-fg/[0.06] block rounded-xl px-3 py-2.5 text-sm font-medium"
                       >
                         See every feature
                       </Link>
@@ -105,7 +105,7 @@ export function SiteHeader() {
           </Link>
           <Link
             href={CTA.trial.href}
-            className="press-motion bg-site-accent text-canvas hover:bg-site-accent-hover inline-flex h-11 items-center whitespace-nowrap rounded-lg px-3 sm:px-5 text-sm font-semibold transition-colors"
+            className="bg-accent text-canvas hover:bg-accent-hover inline-flex h-11 items-center whitespace-nowrap rounded-lg px-3 sm:px-5 text-sm font-semibold transition-colors"
           >
             {CTA.trial.label}
           </Link>
@@ -142,7 +142,7 @@ export function SiteHeader() {
                     href={f.href}
                     className="text-fg-soft hover:text-fg hover:bg-fg/10 flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm"
                   >
-                    <f.icon aria-hidden className="text-site-accent size-4" />
+                    <f.icon aria-hidden className="text-accent size-4" />
                     {f.name}
                   </Link>
                 ))}

@@ -214,9 +214,12 @@ async def _gst_reminders() -> int:
 
 
 async def run_hourly() -> None:
+    from app.features.bookings.reminders import booking_detail_reminders
     from app.features.crm.service import task_reminders
     from app.features.faces.guests import send_ready_emails
     from app.features.gallery.zips import delete_old_zips
+    from app.features.search.retrieval import refresh_vectors
+    from app.features.shares.service import expire_shares
 
     async with session_factory()() as db:
         ready_emails = await send_ready_emails(db)
@@ -225,11 +228,18 @@ async def run_hourly() -> None:
         "face_ready_emails": ready_emails,
         "selection_reminders": await selection_reminders(),
         "task_reminders": await task_reminders(),
+        "booking_detail_reminders": await booking_detail_reminders(),
         "expiry_warnings": await expiry_warnings(),
         "expired_galleries": await expire_galleries(),
+        "expired_shares": await expire_shares(),
         "pruned_copies": await prune_removed_copies(),
         "old_zips": await delete_old_zips(),
         "abandoned_uploads": await abandoned_uploads(),
         "gst_reminders": await _gst_reminders(),
     }
+    try:
+        async with session_factory()() as db:
+            results["search_vectors"] = await refresh_vectors(db)
+    except Exception:
+        log.exception("search_vector_refresh_failed")
     log.info("hourly_maintenance", **results)

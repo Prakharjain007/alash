@@ -275,6 +275,41 @@ async def ensure_folder(
     return result
 
 
+async def ensure_share_folder(
+    client: google_drive.DriveClient, conn: DriveConnection, share_id: uuid.UUID, title: str
+) -> str:
+    """Creates (once per Google account) and returns `<root>/Shares/<share title>` for a share's
+    originals. Same advisory lock and `drive_folders` mapping as `ensure_folder`."""
+    async with session_factory()() as lock_db:
+        await lock_db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"drive-folders:{conn.id}"},
+        )
+        fresh_conn = await lock_db.get_one(DriveConnection, conn.id, populate_existing=True)
+        if not fresh_conn.root_folder_id or not await client.folder_exists(fresh_conn.root_folder_id):
+            fresh_conn.root_folder_id = await client.create_folder(
+                get_settings().drive_root_folder_name, None
+            )
+        parent = fresh_conn.root_folder_id
+        for key, name in (("shares", "Shares"), (f"share:{share_id}", title)):
+            row = await lock_db.scalar(
+                select(DriveFolder).where(DriveFolder.connection_id == conn.id, DriveFolder.key == key)
+            )
+            if row is None:
+                row = DriveFolder(
+                    studio_id=conn.studio_id,
+                    connection_id=conn.id,
+                    key=key,
+                    drive_folder_id=await client.create_folder(name, parent),
+                )
+                lock_db.add(row)
+            parent = row.drive_folder_id
+        await lock_db.commit()
+        root_id = fresh_conn.root_folder_id
+    conn.root_folder_id = root_id
+    return parent
+
+
 async def maybe_cleanup_staging(db: AsyncSession, photo: Photo) -> None:
     if photo.staging_key and photo.drive_status == DriveSync.DONE and photo.faces_status != "pending":
         await get_storage().delete(photo.staging_key)
@@ -286,7 +321,7 @@ async def forward_to_drive(photo_id: str) -> None:
         photo = await db.scalar(select(Photo).where(Photo.id == uuid.UUID(photo_id)).with_for_update())
         if photo is None or photo.drive_status == DriveSync.DONE or not photo.staging_key:
             return
-        if photo.status != PhotoStatus.READY:
+        if photo.status != PhotoStatus.READY or photo.order_id is None:  # share photos stay local
             return
         order = await db.get_one(Order, photo.order_id)
         folder = await db.get_one(Folder, photo.folder_id)
@@ -453,7 +488,7 @@ async def import_from_drive(studio_id: str, folder_id: str, drive_file_id: str, 
 
     async with session_factory()() as db:
         folder = await db.get(Folder, uuid.UUID(folder_id))
-        if folder is None:
+        if folder is None or folder.order_id is None:
             return
         order = await db.get(Order, folder.order_id)
         found = await resolve_connection(db, uuid.UUID(studio_id), order, folder)

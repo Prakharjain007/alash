@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Clock, MapPin, Pencil, UserRound, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -13,7 +13,7 @@ import { useCan } from "@/features/auth/me-context";
 import { BookingDetailsDialog, ContactsDialog } from "@/features/bookings/booking-edit-dialogs";
 import { FunctionDialog } from "@/features/bookings/function-dialog";
 import { useBooking, useCalendar, useCalendarLayers, type S } from "@/features/studio-data";
-import { formatDate, formatPaise, formatTime, toIsoDate } from "@/lib/format";
+import { formatDate, formatDisplayName, formatPaise, formatTime, toIsoDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -123,8 +123,8 @@ function FunctionChip({ e, onSelect }: { e: S["CalendarEntry"]; onSelect: () => 
     <button
       type="button"
       onClick={onSelect}
-      title={`${e.function_name}: ${e.order_title}${e.tentative ? " (tentative, a query)" : ""}`}
-      aria-label={`${e.function_name}${e.tentative ? " (tentative)" : ""}: ${e.order_title}`}
+      title={`${e.function_name}: ${formatDisplayName(e.order_title)}${e.tentative ? " (tentative, a query)" : ""}`}
+      aria-label={`${e.function_name}${e.tentative ? " (tentative)" : ""}: ${formatDisplayName(e.order_title)}`}
       className={cn(
         "text-caption relative block w-full rounded-md px-1.5 py-1 text-left leading-tight",
         e.tentative
@@ -136,8 +136,8 @@ function FunctionChip({ e, onSelect }: { e: S["CalendarEntry"]; onSelect: () => 
         {e.function_name}
         {e.tentative ? " (tentative)" : ""}
       </span>
-      <span className={cn("block truncate", e.tentative ? "text-ink-soft" : "text-paper/75")}>
-        {e.order_title}
+      <span className={cn("hidden truncate xl:block", e.tentative ? "text-ink-soft" : "text-paper/75")}>
+        {formatDisplayName(e.order_title)}
       </span>
     </button>
   );
@@ -145,10 +145,8 @@ function FunctionChip({ e, onSelect }: { e: S["CalendarEntry"]; onSelect: () => 
 
 function CalendarEventCard({
   entry,
-  highlighted,
 }: {
   entry: S["CalendarEntry"];
-  highlighted: boolean;
 }) {
   const query = useBooking(entry.order_id);
   const can = useCan();
@@ -176,12 +174,12 @@ function CalendarEventCard({
   const time = [formatTime(entry.start_time), formatTime(entry.end_time)].filter(Boolean).join(" to ");
   const overview = (
     <div className="space-y-2.5">
-      <dl className="bg-surface-sunken grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg p-3 text-sm">
-        <dt className="text-ink-soft">Client</dt>
-        <dd className="font-medium break-words">{entry.client_name}</dd>
+      <dl className="bg-paper grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 rounded-lg p-2.5 text-sm">
+        <dt className="text-ink-soft flex items-start gap-1.5 font-medium"><UserRound className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />Client</dt>
+        <dd className="line-clamp-2 font-medium wrap-anywhere" title={formatDisplayName(entry.client_name)}>{formatDisplayName(entry.client_name)}</dd>
         {booking ? (
           <>
-            <dt className="text-ink-soft">Booking dates</dt>
+            <dt className="text-ink-soft flex items-start gap-1.5 font-medium"><CalendarDays className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />Booking dates</dt>
             <dd>
               {lastDate && firstDate !== lastDate
                 ? `${formatDate(firstDate)} – ${formatDate(lastDate)}`
@@ -189,9 +187,9 @@ function CalendarEventCard({
             </dd>
           </>
         ) : null}
-        <dt className="text-ink-soft">Time</dt>
+        <dt className="text-ink-soft flex items-start gap-1.5 font-medium"><Clock className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />Time</dt>
         <dd>{time || "Not set"}</dd>
-        <dt className="text-ink-soft">Venue</dt>
+        <dt className="text-ink-soft flex items-start gap-1.5 font-medium"><MapPin className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />Venue</dt>
         <dd className="break-words">
           {fn?.map_url && /^https?:\/\//i.test(fn.map_url) ? (
             <a href={fn.map_url} target="_blank" rel="noopener noreferrer" className="underline">
@@ -218,24 +216,24 @@ function CalendarEventCard({
         </div>
       ) : null}
       {hasMoney ? (
-        <dl className="bg-surface-sunken grid grid-cols-3 gap-2 rounded-lg px-2.5 py-2 text-sm">
+        <dl className="bg-champagne-subtle grid grid-cols-3 gap-1.5 rounded-lg p-2.5 text-sm">
           <div>
             <dt className="text-ink-soft text-caption">
               {booking.status === "quoted" ? "Estimate" : "Booked"}
             </dt>
-            <dd className="font-semibold break-words tabular-nums">
+            <dd className="font-bold wrap-anywhere tabular-nums">
               {formatPaise(booking.total_amount_paise)}
             </dd>
           </div>
           <div>
             <dt className="text-ink-soft text-caption">Received</dt>
-            <dd className="font-semibold break-words tabular-nums">{formatPaise(booking.paid_paise)}</dd>
+            <dd className="font-bold wrap-anywhere tabular-nums">{formatPaise(booking.paid_paise)}</dd>
           </div>
           <div>
             <dt className="text-ink-soft text-caption">Balance</dt>
             <dd
               className={cn(
-                "font-semibold break-words tabular-nums",
+                "font-bold wrap-anywhere tabular-nums",
                 (booking.balance_paise ?? 0) > 0 && "text-warning",
               )}
             >
@@ -244,12 +242,14 @@ function CalendarEventCard({
           </div>
         </dl>
       ) : null}
-      <div className="border-line flex flex-wrap gap-1.5 border-t pt-2.5">
-        <Link href={bookingHref} className={buttonVariants({ variant: "outline", size: "sm" })}>
+      <div className="border-line flex flex-wrap gap-1.5 border-t pt-2">
+        <Link href={bookingHref} className={buttonVariants({ size: "sm" })}>
+          <ArrowUpRight aria-hidden />
           Open booking
         </Link>
         {canEdit && fn ? (
-          <Button size="sm" variant="ghost" onClick={() => setEdit("function")}>
+          <Button size="sm" variant="outline" onClick={() => setEdit("function")}>
+            <Pencil aria-hidden />
             Edit event
           </Button>
         ) : null}
@@ -258,6 +258,7 @@ function CalendarEventCard({
             href={`${bookingHref}?tab=money`}
             className={buttonVariants({ variant: "ghost", size: "sm" })}
           >
+            <Wallet aria-hidden />
             Payments
           </Link>
         ) : null}
@@ -266,11 +267,22 @@ function CalendarEventCard({
   );
 
   const detailTabs = (
-    <Tabs defaultValue="contacts">
-      <TabsList aria-label={`Details for ${entry.function_name}`}>
-        <TabsTrigger value="contacts">Contacts</TabsTrigger>
-        <TabsTrigger value="notes">Crew &amp; notes</TabsTrigger>
+    <Tabs defaultValue="overview">
+      <TabsList
+        aria-label={`Details for ${entry.function_name}`}
+        className="group-data-horizontal/tabs:h-auto grid w-full grid-cols-3 gap-0.5"
+      >
+        <TabsTrigger value="overview" className="h-auto min-h-9 px-1 text-xs whitespace-normal">
+          Overview
+        </TabsTrigger>
+        <TabsTrigger value="contacts" className="h-auto min-h-9 px-1 text-xs whitespace-normal">
+          Contacts
+        </TabsTrigger>
+        <TabsTrigger value="notes" className="h-auto min-h-9 px-1 text-xs whitespace-normal">
+          Crew &amp; notes
+        </TabsTrigger>
       </TabsList>
+      <TabsContent value="overview">{overview}</TabsContent>
       <TabsContent value="contacts" className="space-y-2 pt-2 text-sm">
         {booking?.bride_name || booking?.groom_name ? (
           <p className="font-medium break-words">
@@ -343,15 +355,12 @@ function CalendarEventCard({
 
   return (
     <article
-      aria-label={`${entry.function_name} · ${entry.order_title}`}
-      className={cn(
-        "border-line bg-surface shadow-card min-w-0 space-y-3 rounded-xl border p-3 sm:p-4",
-        highlighted && "border-burgundy",
-      )}
+      aria-label={`${entry.function_name} · ${formatDisplayName(entry.order_title)}`}
+      className="border-line bg-surface shadow-card min-w-0 space-y-2 rounded-xl border p-3"
     >
       <div>
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <h3 className="text-ink text-base font-semibold break-words">{entry.function_name}</h3>
+          <h3 className="text-ink text-base font-bold wrap-anywhere">{entry.function_name}</h3>
           <div className="flex flex-wrap items-center gap-1">
             {status ? (
               <Badge variant={booking?.status === "completed" ? "success" : "neutral"}>{status}</Badge>
@@ -359,18 +368,12 @@ function CalendarEventCard({
             {entry.tentative ? <Badge variant="warning">Tentative</Badge> : null}
           </div>
         </div>
-        <p className="text-ink-soft text-sm break-words">
-          {entry.order_title}
+        <p className="text-ink-soft line-clamp-2 text-sm wrap-anywhere">
+          {formatDisplayName(entry.order_title)}
           {booking?.number ? ` · ${booking.number}` : ""}
         </p>
       </div>
-      {overview}
-      <details className="border-line border-t pt-1">
-        <summary className="text-ink-soft hover:text-ink cursor-pointer px-1 py-2 text-sm font-medium">
-          Contacts, crew &amp; notes
-        </summary>
-        <div className="pt-1">{detailTabs}</div>
-      </details>
+      {detailTabs}
       {edit === "function" && fn && booking ? (
         <FunctionDialog
           orderId={booking.id}
@@ -409,61 +412,121 @@ function DayPanel({
   entries,
   items,
   selected,
-  onClose,
+  onSelect,
+  onClear,
+  loading,
+  unavailable,
 }: {
   date: string | null;
   entries: S["CalendarEntry"][];
   items: S["CalendarItem"][];
   selected: string | null;
-  onClose: () => void;
+  onSelect: (id: string | null) => void;
+  onClear: () => void;
+  loading: boolean;
+  unavailable: boolean;
 }) {
   const panel = useRef<HTMLElement>(null);
+  const [summaryPage, setSummaryPage] = useState(0);
+  const event = entries.length === 1 ? entries[0] : entries.find((entry) => entry.function_id === selected);
+  const pageCount = Math.ceil(entries.length / 3);
+  const currentPage = Math.min(summaryPage, Math.max(0, pageCount - 1));
+  const summaries = entries.slice(currentPage * 3, (currentPage + 1) * 3);
   useEffect(() => {
-    if (date && !window.matchMedia("(min-width: 80rem)").matches) {
+    if (date && !window.matchMedia("(min-width: 56.25rem)").matches) {
       panel.current?.scrollIntoView({ block: "nearest" });
     }
   }, [date]);
-  if (!date) return null;
   return (
     <aside
       ref={panel}
       aria-labelledby="calendar-day-title"
-      className="border-line bg-surface-sunken min-w-0 self-start rounded-xl border xl:sticky xl:top-4"
+      className="border-line bg-surface-sunken shadow-card min-w-0 self-start overflow-hidden rounded-2xl border min-[900px]:sticky min-[900px]:top-4"
     >
-      <header className="border-line bg-surface flex items-center justify-between gap-3 rounded-t-xl border-b px-4 py-3">
-        <div>
-          <h2 id="calendar-day-title" className="text-ink text-base font-semibold">
-            Events for {formatDate(date)}
-          </h2>
-          <p className="text-ink-soft text-sm" aria-live="polite">
-            {entries.length === 1 ? "1 function" : `${entries.length} functions`}
-            {items.length > 0 ? `, ${items.length} other ${items.length === 1 ? "item" : "items"}` : ""}
-          </p>
+      <header className="bg-oxblood text-paper flex items-center justify-between gap-3 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="bg-white/15 grid size-9 shrink-0 place-items-center rounded-lg">
+            <CalendarDays className="size-5" aria-hidden />
+          </span>
+          <div>
+            <h2 id="calendar-day-title" className="font-sans text-base font-bold">
+              {date ? `Events for ${formatDate(date)}` : "Day schedule"}
+            </h2>
+            {date && !loading && !unavailable ? (
+              <p className="text-paper/85 text-sm" aria-live="polite">
+                {entries.length === 1 ? "1 function" : `${entries.length} functions`}
+                {items.length > 0 ? `, ${items.length} other ${items.length === 1 ? "item" : "items"}` : ""}
+              </p>
+            ) : null}
+          </div>
         </div>
-        <Button variant="ghost" size="icon" aria-label="Close day details" onClick={onClose}>
-          <X className="size-4" aria-hidden />
-        </Button>
-      </header>
-      <div className="space-y-3 p-3 sm:p-4">
-        <ClashMarker entries={entries} wrap />
-        {entries.length === 0 && items.length === 0 ? (
-          <p className="border-line bg-surface text-ink-soft rounded-lg border p-4 text-sm">Nothing on this day.</p>
+        {date ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="shrink-0 text-paper hover:bg-white/15 hover:text-white"
+            onClick={event && entries.length > 1 ? () => onSelect(null) : onClear}
+          >
+            {event && entries.length > 1 ? "All events" : "Clear date"}
+          </Button>
         ) : null}
-        {entries.length ? (
-          <ul className="space-y-3" aria-label="Bookings for this day">
-            {entries.map((entry) => (
-              <li key={entry.function_id}>
-                <CalendarEventCard
-                  entry={entry}
-                  highlighted={entry.function_id === selected}
-                />
-              </li>
-            ))}
-          </ul>
+      </header>
+      <div className="space-y-2 p-2.5 sm:p-3">
+        <ClashMarker entries={entries} wrap />
+        {loading ? (
+          <p role="status" className="text-ink-soft rounded-xl bg-surface p-4 text-sm">Loading day schedule…</p>
+        ) : !date || (entries.length === 0 && items.length === 0) ? (
+          <div className="border-line bg-surface space-y-1 rounded-xl border p-4">
+            <p className="text-ink font-bold">{!date ? "Select a date" : unavailable ? "Schedule unavailable" : "Nothing scheduled"}</p>
+            <p className="text-ink-soft text-sm">
+              {!date ? "Pick a date or event to see its bookings and deadlines here."
+                : unavailable ? "Retry the calendar above to load this day."
+                : "There are no bookings or visible deadlines for this day."}
+            </p>
+          </div>
+        ) : null}
+        {event ? (
+          <CalendarEventCard key={event.function_id} entry={event} />
+        ) : entries.length > 1 ? (
+          <>
+            <ul className="space-y-2" aria-label="Events for this day">
+              {summaries.map((entry) => (
+                <li key={entry.function_id}>
+                  <button
+                    type="button"
+                    className="border-line bg-surface hover:border-burgundy hover:bg-paper flex w-full min-w-0 items-center gap-2.5 rounded-xl border p-3 text-left transition-colors"
+                    onClick={() => onSelect(entry.function_id)}
+                  >
+                    <span className="bg-champagne-subtle text-burgundy grid size-9 shrink-0 place-items-center rounded-lg">
+                      <CalendarDays className="size-4" aria-hidden />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="text-ink block truncate text-sm font-bold">{entry.function_name}</span>
+                      <span className="text-ink-soft block truncate text-xs">
+                        {formatDisplayName(entry.order_title)}{entry.start_time ? ` · ${formatTime(entry.start_time)}` : ""}
+                      </span>
+                    </span>
+                    <ChevronRight className="text-burgundy size-4 shrink-0" aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {pageCount > 1 ? (
+              <nav aria-label="Event pages" className="flex items-center justify-between gap-2 text-xs">
+                <Button variant="outline" size="sm" disabled={currentPage === 0} onClick={() => setSummaryPage(currentPage - 1)}>
+                  Previous
+                </Button>
+                <span aria-live="polite">{currentPage + 1} of {pageCount}</span>
+                <Button variant="outline" size="sm" disabled={currentPage + 1 >= pageCount} onClick={() => setSummaryPage(currentPage + 1)}>
+                  Next
+                </Button>
+              </nav>
+            ) : null}
+          </>
         ) : null}
         {items.length > 0 ? (
           <details
-            className="border-line bg-surface rounded-lg border px-3 py-2"
+            className="border-line rounded-lg border px-2 py-1.5"
             open={entries.length === 0 || undefined}
           >
             <summary className="text-ink cursor-pointer px-1 text-sm font-medium">
@@ -508,6 +571,8 @@ export default function CalendarPage() {
   const move = (delta: number) => {
     const d = new Date(cursor.year, cursor.month + delta, 1);
     setCursor({ year: d.getFullYear(), month: d.getMonth() });
+    setOpenDay(null);
+    setSelectedEvent(null);
   };
   const inMonth = (iso: string) => Number(iso.slice(5, 7)) - 1 === cursor.month;
   const listDates = [
@@ -565,7 +630,7 @@ export default function CalendarPage() {
                           onClick={() => openDate(date, entries, e.function_id)}
                           className="text-ink text-left font-medium after:absolute after:inset-0"
                         >
-                          {e.function_name}: {e.order_title}
+                          {e.function_name}: {formatDisplayName(e.order_title)}
                         </button>{" "}
                         {e.tentative ? <Badge variant="warning">Tentative</Badge> : null}
                         <p className="text-ink-soft text-sm">
@@ -593,7 +658,7 @@ export default function CalendarPage() {
   );
 
   return (
-    <PageContainer>
+    <PageContainer className="space-y-4">
       <PageHeader
         title="Calendar"
 
@@ -625,7 +690,11 @@ export default function CalendarPage() {
             {!isThisMonth ? (
               <Button
                 variant="outline"
-                onClick={() => setCursor({ year: now.getFullYear(), month: now.getMonth() })}
+                onClick={() => {
+                  setCursor({ year: now.getFullYear(), month: now.getMonth() });
+                  setOpenDay(null);
+                  setSelectedEvent(null);
+                }}
               >
                 This month
               </Button>
@@ -669,7 +738,7 @@ export default function CalendarPage() {
         {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
 
         <div
-          className={cn("grid min-w-0 gap-4", openDay && "xl:grid-cols-[minmax(0,1fr)_minmax(18rem,23rem)]")}
+          className="grid min-w-0 gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(18.5rem,42%)] xl:grid-cols-[minmax(0,1fr)_minmax(19rem,24rem)]"
         >
           <div className="min-w-0">
             {view === "month" ? (
@@ -693,7 +762,7 @@ export default function CalendarPage() {
                       <div
                         key={iso}
                         className={cn(
-                          "relative min-h-[clamp(4rem,11vh,7rem)] min-w-0 space-y-1 p-1.5",
+                          "relative min-h-[clamp(3.25rem,8.5vh,6rem)] min-w-0 space-y-0.5 p-1.5",
                           openDay === iso && "ring-burgundy ring-2 ring-inset",
                           thisMonth ? "bg-surface" : "bg-paper",
                         )}
@@ -717,10 +786,10 @@ export default function CalendarPage() {
                             <button
                               type="button"
                               onClick={() => openDate(iso, entries)}
-                              className="bg-surface-sunken text-ink hover:bg-line text-caption relative rounded-full px-2 py-0.5 tabular-nums"
+                              className="bg-surface-sunken text-ink hover:bg-line text-caption relative rounded-full px-1.5 py-0.5 tabular-nums xl:px-2"
                               aria-label={`Open ${formatDate(iso)}: ${count} ${count === 1 ? "item" : "items"}`}
                             >
-                              All: {count}
+                              <span className="hidden xl:inline">All: </span>{count}
                             </button>
                           ) : null}
                         </div>
@@ -763,11 +832,18 @@ export default function CalendarPage() {
             <div className={view === "month" ? "md:hidden" : undefined}>{list}</div>
           </div>
           <DayPanel
+            key={openDay}
             date={openDay}
             entries={openDay ? (byDate.get(openDay) ?? []) : []}
             items={openDay ? (itemsByDate.get(openDay) ?? []) : []}
             selected={selectedEvent}
-            onClose={() => setOpenDay(null)}
+            onSelect={setSelectedEvent}
+            loading={Boolean(openDay && query.isPending)}
+            unavailable={Boolean(openDay && query.isError)}
+            onClear={() => {
+              setOpenDay(null);
+              setSelectedEvent(null);
+            }}
           />
         </div>
       </div>

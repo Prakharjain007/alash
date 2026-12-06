@@ -59,7 +59,7 @@ export function FaqExplorer() {
                     className={cn(
                       "flex min-h-11 items-center gap-2.5 rounded-full border px-4 text-sm whitespace-nowrap transition-colors duration-200 lg:rounded-xl lg:px-3 lg:whitespace-normal",
                       current
-                        ? "bg-site-accent text-canvas border-site-accent font-semibold"
+                        ? "bg-accent text-canvas border-accent font-semibold"
                         : "border-canvas-line bg-canvas-high text-fg-soft hover:text-fg lg:hover:bg-fg/5 lg:border-transparent lg:bg-transparent",
                     )}
                   >

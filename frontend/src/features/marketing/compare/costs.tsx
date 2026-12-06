@@ -26,7 +26,7 @@ function Art({ kind }: { kind: CostArt }) {
             strokeLinecap="round"
             className={`${line} text-fg-soft`}
           />
-          <g className="text-site-accent" strokeWidth="2">
+          <g className="text-accent" strokeWidth="2">
             <path
               d="M98 30h18l6 7h26a4 4 0 0 1 4 4v38a4 4 0 0 1-4 4H98a4 4 0 0 1-4-4V34a4 4 0 0 1 4-4z"
               className={line}
@@ -97,7 +97,7 @@ function Art({ kind }: { kind: CostArt }) {
             strokeWidth="1.5"
             className={`${line} text-fg`}
           />
-          <g className="fill-site-accent">
+          <g className="fill-accent">
             <rect x="111" y="64" width="3" height="6" rx="1" />
             <rect x="116" y="61" width="3" height="9" rx="1" />
             <rect x="121" y="58" width="3" height="12" rx="1" />

@@ -11,7 +11,7 @@ export function CoupleArt({ className }: { className?: string }) {
   return (
     <svg aria-hidden viewBox="0 0 320 360" className={cn("text-fg", className)}>
       {/* Mandap arch, double line */}
-      <g className="text-site-accent">
+      <g className="text-accent">
         <path d="M34 352V150a126 126 0 0 1 252 0v202" {...line} strokeWidth={2} />
         <path d="M48 352V152a112 112 0 0 1 224 0v200" {...line} strokeWidth={1} opacity={0.6} />
         {/* Hanging garlands */}
@@ -44,12 +44,12 @@ export function CoupleArt({ className }: { className?: string }) {
 
       {/* Bride */}
       <g>
-        <path d="M122 146c-4 30-2 52 0 60l-30 138h88l-24-138c3-10 4-32 0-60z" className="fill-site-accent/15" />
+        <path d="M122 146c-4 30-2 52 0 60l-30 138h88l-24-138c3-10 4-32 0-60z" className="fill-accent/15" />
         <path d="M122 146c-4 30-2 52 0 60l-30 138h88l-24-138c3-10 4-32 0-60z" {...line} />
         <path d="M96 296q42 14 80 0M100 320q40 12 76 0" {...line} strokeWidth={1} opacity={0.6} />
         <circle cx="139" cy="124" r="15" {...line} />
         {/* Dupatta over the head and down the back */}
-        <path d="M120 120c2-24 36-30 42-4M120 120c-10 40-16 110-22 150" {...line} className="text-site-accent" />
+        <path d="M120 120c2-24 36-30 42-4M120 120c-10 40-16 110-22 150" {...line} className="text-accent" />
         <path d="M134 206h12" {...line} strokeWidth={1} />
         {/* Arm reaching to the groom */}
         <path d="M152 158c8 18 14 32 20 44" {...line} />
@@ -69,7 +69,7 @@ export function CoupleArt({ className }: { className?: string }) {
         <path
           d="M195 120c0-16 32-20 32 0M195 120h32M226 116c10 6 14 18 10 30"
           {...line}
-          className="text-site-accent"
+          className="text-accent"
         />
         {/* Arm reaching to the bride */}
         <path d="M197 160c-8 16-14 30-20 42" {...line} />
@@ -79,11 +79,11 @@ export function CoupleArt({ className }: { className?: string }) {
       <path
         d="M172 202q4 22 5 0"
         {...line}
-        className="text-site-accent"
+        className="text-accent"
         strokeWidth={2.2}
         strokeDasharray="0.5 4.5"
       />
-      <circle cx="175" cy="204" r="3" className="fill-site-accent" />
+      <circle cx="175" cy="204" r="3" className="fill-accent" />
     </svg>
   );
 }

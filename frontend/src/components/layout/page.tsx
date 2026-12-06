@@ -51,7 +51,7 @@ export function PageHeader({
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 space-y-1">
-          <h1 className="text-ink text-title font-semibold text-balance wrap-anywhere">{title}</h1>
+          <h1 className="text-ink text-title font-bold text-balance wrap-anywhere">{title}</h1>
           {description ? <p className="text-ink-soft max-w-prose text-sm">{description}</p> : null}
           {meta ? (
             <div className="text-ink-soft flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">{meta}</div>
@@ -107,7 +107,7 @@ export function Section({
                 <p className="text-champagne-deep text-caption mb-0.5 font-medium">{eyebrow}</p>
               ) : null}
               {title ? (
-                <h2 id={id ? `${id}-title` : undefined} className="text-ink text-section font-semibold">
+                <h2 id={id ? `${id}-title` : undefined} className="text-ink text-section font-bold">
                   {title}
                 </h2>
               ) : null}

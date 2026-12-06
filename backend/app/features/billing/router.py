@@ -1,16 +1,17 @@
 import uuid
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
 from app.core import rate_limit
+from app.core.errors import NotFoundError
 from app.core.pagination import Page, PageParams, page_params
 from app.features.auth.dependencies import CurrentSession, DbSession, OptionalSession
-from app.features.billing import documents, gst, proofs, schemas, suppliers
+from app.features.billing import documents, gst, plan, proofs, schemas, suppliers, web_quote
 from app.features.billing import service as billing
 from app.features.billing import terms as terms_library
 from app.features.billing.models import ShareDocument
@@ -19,6 +20,7 @@ from app.features.studios.dependencies import CurrentStudio, StudioContext
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 public_router = APIRouter(tags=["share"])
+PNG_SIGNATURE = bytes([0x89]) + b"PNG"
 
 
 async def unlocked_studio(studio: CurrentStudio, session: CurrentSession, db: DbSession) -> StudioContext:
@@ -106,6 +108,40 @@ async def save_invoice_design(
 async def invoice_design_preview(body: schemas.InvoiceDesign, ctx: Billing, db: DbSession) -> Response:
     """Your latest invoice (or a sample) drawn with this design, before you save it."""
     return _pdf_response(await documents.invoice_design_preview(db, ctx, body), inline=True)
+
+
+@router.post(
+    "/invoices/preview",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def invoice_preview(
+    body: schemas.InvoiceIn,
+    ctx: Billing,
+    db: DbSession,
+    invoice_id: Annotated[
+        uuid.UUID | None, Query(description="The invoice being revised; leave out for a new one")
+    ] = None,
+) -> Response:
+    """The PDF of the invoice editor's unsaved values (the live preview). Nothing is saved and no
+    invoice number is used up."""
+    return _pdf_response(await documents.invoice_draft_preview(db, ctx, body, invoice_id), inline=True)
+
+
+@router.get("/document-templates", response_model=list[schemas.DocumentTemplate])
+async def document_templates(ctx: Billing) -> list[schemas.DocumentTemplate]:
+    """The designs a quotation can start from (thumbnails: /document-templates/<id>.png on the web)."""
+    from app.features.billing.render.design import TEMPLATES
+
+    return TEMPLATES
+
+
+@router.post("/document-palettes", response_model=list[schemas.DocumentPalette])
+async def document_palettes(body: schemas.DocumentPaletteIn, ctx: Billing) -> list[schemas.DocumentPalette]:
+    """The colour schemes made from one brand colour, every text colour checked to 4.5:1."""
+    from app.features.billing.render.design import palettes
+
+    return palettes(body.brand)
 
 
 @router.get("/quotations/default-layout", response_model=schemas.QuoteLayoutDefault)
@@ -616,6 +652,109 @@ async def accept_share(token: str, body: schemas.ShareAcceptIn, db: DbSession) -
 async def report_payment(token: str, body: schemas.ProofIn, db: DbSession) -> Response:
     await proofs.submit(db, token, body)
     return Response(status_code=204)
+
+
+@public_router.get(
+    "/share/{token}/files/{kind}",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+    dependencies=[Depends(rate_limit.limit_by_ip("share", limit=120, window_seconds=3600))],
+)
+async def tracked_booking_file(
+    token: str, kind: Literal["quotation", "booking"], db: DbSession, viewer: OptionalSession
+) -> Response:
+    """The quotation or booking summary of the booking a family's link follows."""
+    doc = await documents.tracked_file(db, token, kind, None, viewer.user.id if viewer else None)
+    return _pdf_response(doc, inline=True)
+
+
+@public_router.get(
+    "/share/{token}/files/{kind}/{doc_id}",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+    dependencies=[Depends(rate_limit.limit_by_ip("share", limit=120, window_seconds=3600))],
+)
+async def tracked_file(
+    token: str,
+    kind: Literal["invoice", "receipt"],
+    doc_id: uuid.UUID,
+    db: DbSession,
+    viewer: OptionalSession,
+) -> Response:
+    """An issued invoice or a receipt of the booking a family's link follows."""
+    doc = await documents.tracked_file(db, token, kind, doc_id, viewer.user.id if viewer else None)
+    return _pdf_response(doc, inline=True)
+
+
+@public_router.get(
+    "/share/{token}/cover",
+    response_class=Response,
+    responses={200: {"content": {"image/jpeg": {}, "image/png": {}}}},
+    dependencies=[Depends(rate_limit.limit_by_ip("share", limit=120, window_seconds=3600))],
+)
+async def share_cover(token: str, db: DbSession) -> Response:
+    """The cover photo of the web quote on a quotation link (paid plans)."""
+    image = await documents.share_cover(db, token)
+    media = "image/png" if image.startswith(PNG_SIGNATURE) else "image/jpeg"
+    return Response(image, media_type=media, headers={"Cache-Control": "private, max-age=600"})
+
+
+@public_router.get(
+    "/document-fonts/{name}",
+    response_class=FileResponse,
+    dependencies=[Depends(rate_limit.ceiling_by_ip("document-fonts", limit=600, window_seconds=600))],
+)
+async def document_font(name: str) -> FileResponse:
+    """A bundled OFL font the web quote uses (the same files the PDFs embed)."""
+    path = web_quote.font_path(name)
+    if path is None:
+        raise NotFoundError("Font not found.")
+    return FileResponse(
+        path, media_type="font/woff2", headers={"Cache-Control": "public, max-age=31536000, immutable"}
+    )
+
+
+@public_router.post(
+    "/share/{token}/paid",
+    response_model=schemas.ShareInfo,
+    dependencies=[Depends(rate_limit.limit_by_ip("share-paid", limit=12, window_seconds=3600))],
+)
+async def report_booking_payment(
+    token: str, body: schemas.PaymentReportIn, db: DbSession
+) -> schemas.ShareInfo:
+    """The family's "I've paid" on its booking link. The studio approves it before it counts."""
+    await plan.submit_report(db, token, body)
+    return await documents.share_info(db, token)
+
+
+@router.get("/orders/{order_id}/payment-plan", response_model=schemas.PaymentPlanOut)
+async def payment_plan(order_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.PaymentPlanOut:
+    return await plan.get_plan(db, ctx, order_id)
+
+
+@router.put("/orders/{order_id}/payment-plan", response_model=schemas.PaymentPlanOut)
+async def save_payment_plan(
+    order_id: uuid.UUID, body: schemas.PaymentPlanIn, ctx: Billing, db: DbSession
+) -> schemas.PaymentPlanOut:
+    """Replaces the booking's instalments (up to 12)."""
+    return await plan.save_plan(db, ctx, order_id, body)
+
+
+@router.post("/orders/{order_id}/payment-reports/{report_id}", response_model=schemas.PaymentPlanOut)
+async def review_booking_payment_report(
+    order_id: uuid.UUID, report_id: uuid.UUID, body: schemas.ReviewProof, ctx: Billing, db: DbSession
+) -> schemas.PaymentPlanOut:
+    """Approve (records the payment and its receipt) or decline the family's report."""
+    return await plan.review_report(db, ctx, order_id, report_id, body.decision)
+
+
+@router.get("/booking-payment-reports/{report_id}/screenshot", response_class=Response)
+async def booking_report_screenshot(report_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    return Response(
+        await plan.report_image(db, ctx, report_id),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.get("/invoices/{invoice_id}/payment-reports", response_model=list[schemas.ProofOut])

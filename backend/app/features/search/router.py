@@ -2,9 +2,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
+from app.features.assistant.schemas import ChatInput
 from app.features.auth.dependencies import CurrentSession, DbSession
-from app.features.search import service
-from app.features.search.schemas import SearchResults
+from app.features.search import answers, guard, service
+from app.features.search.schemas import SearchAnswer, SearchResults
 from app.features.studios.dependencies import CurrentStudio
 
 router = APIRouter(tags=["search"])
@@ -19,4 +20,15 @@ async def search(
 ) -> SearchResults:
     return await service.search(
         db, studio, q, show_billing=service.billing_visible(studio, session.session.billing_unlocked_until)
+    )
+
+
+@router.post("/search/answer", response_model=SearchAnswer)
+async def answer(
+    body: ChatInput, studio: CurrentStudio, db: DbSession, session: CurrentSession
+) -> SearchAnswer:
+    if not guard.allows_question(body.message):
+        return SearchAnswer(answer=guard.REFUSAL)
+    return await answers.answer_question(
+        body, studio, db, show_billing=service.billing_visible(studio, session.session.billing_unlocked_until)
     )

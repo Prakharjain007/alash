@@ -16,6 +16,7 @@ from app.features.billing.models import (
     ShareLink,
     Supplier,
 )
+from app.features.bookings.capacity import DayLimit
 from app.features.bookings.deliverables import Deliverable
 from app.features.bookings.models import (
     EventFunction,
@@ -36,6 +37,7 @@ from app.features.media.models import DriveConnection, Folder, Photo
 from app.features.notifications.models import MessageLog, Notification
 from app.features.packages.models import StudioPackage, StudioService
 from app.features.profile.models import ProfileVisit, StudioProfile
+from app.features.shares.models import Share
 from app.features.studios.models import Invitation, Membership, Studio
 from app.features.subscriptions.models import (
     AiPack,
@@ -56,6 +58,7 @@ __all__ = [
     "BusinessProfile",
     "Client",
     "CrewMember",
+    "DayLimit",
     "Deliverable",
     "DriveConnection",
     "EventFunction",
@@ -96,6 +99,7 @@ __all__ = [
     "QuotationVersion",
     "RateLimitBucket",
     "Selector",
+    "Share",
     "ShareLink",
     "Studio",
     "StudioPackage",

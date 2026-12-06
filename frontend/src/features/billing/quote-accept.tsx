@@ -13,8 +13,12 @@ import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { formatDate } from "@/lib/format";
 
+import { WebQuote } from "./web-quote";
+import { WeddingTracker } from "./wedding-tracker";
+
 /**
- * The page a family opens from a quotation link: read the version the studio sent, then accept it
+ * The page a family opens from a quotation or booking link. Once the wedding is booked it becomes
+ * their tracking page (WeddingTracker). Before that, from a quotation link: read the version the studio sent, then accept it
  * or ask for changes. Both tell the studio. Accepting records their name and the time; it is not a
  * signature or a payment, and the studio confirms the agreed version and the booking itself.
  * Drafts the studio is still editing never show here.
@@ -56,12 +60,21 @@ export function QuoteAccept({ token }: { token: string }) {
 
   return (
     <main id="main" className="bg-paper text-ink min-h-dvh px-4 py-10 sm:py-16">
-      <div className="mx-auto w-full max-w-lg space-y-6">
+      <div
+        className={`mx-auto w-full space-y-6 ${info.data?.web_quote && !info.data.tracking ? "max-w-2xl" : "max-w-lg"}`}
+      >
         {info.isPending ? <RowsSkeleton rows={3} /> : null}
         {info.isError ? <ErrorState error={info.error} /> : null}
-        {info.data ? (
+        {info.data?.tracking ? (
+          <WeddingTracker
+            token={token}
+            info={info.data}
+            tracking={info.data.tracking}
+            onUpdate={(data) => qc.setQueryData(key, data)}
+          />
+        ) : info.data ? (
           <>
-            <header className="space-y-1">
+            <header className={info.data.web_quote ? "sr-only" : "space-y-1"}>
               <p className="text-ink-soft text-sm">{info.data.studio_name}</p>
               <h1 className="text-title font-semibold text-balance">{info.data.title}</h1>
               {info.data.version ? (
@@ -76,10 +89,15 @@ export function QuoteAccept({ token }: { token: string }) {
               <section className="space-y-3 rounded-xl border p-4">
                 <h2 className="font-semibold">{info.data.payment_summary}</h2>
                 {info.data.bank_details && <p className="whitespace-pre-line">{info.data.bank_details}</p>}
-                {info.data.upi_link && <a className={buttonVariants()} href={info.data.upi_link}>Pay with UPI</a>}
+                {info.data.upi_link && (
+                  <a className={buttonVariants()} href={info.data.upi_link}>
+                    Pay with UPI
+                  </a>
+                )}
               </section>
             )}
-            {info.data.version || info.data.document_type !== "quotation" ? (
+            {info.data.web_quote ? <WebQuote quote={info.data.web_quote} pdfUrl={info.data.pdf_url} /> : null}
+            {!info.data.web_quote && (info.data.version || info.data.document_type !== "quotation") ? (
               <a
                 href={info.data.pdf_url}
                 target="_blank"

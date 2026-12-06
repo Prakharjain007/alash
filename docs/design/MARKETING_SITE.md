@@ -16,16 +16,16 @@ band with `.tone-dark` switches them. Every value is an app token.
 
 | Token | Light (pages) | Dark (`.tone-dark` bands) |
 |---|---|---|
-| `canvas` | paper #F7F4EE | oxblood #351019 |
-| `canvas-raised` | parchment #EDE6DC | oxblood-hover #4A1A26 |
-| `canvas-high` (cards) | surface #FFFDF9 | oxblood-hover |
+| `canvas` | paper #FAF5F6 | oxblood #351019 |
+| `canvas-raised` | parchment #F3E9EC | oxblood-hover #65283D |
+| `canvas-high` (cards) | surface #FFFFFF | oxblood-hover |
 | `canvas-line` | line #DDD2C3 | burgundy #713F49 |
 | `fg` / `fg-soft` / `fg-muted` | ink / ink-soft / ink-muted | paper at 100 / 78 / 64% |
 | `accent` / `accent-hover` | oxblood / oxblood-hover | champagne #B69A70 / lighter |
 
 Rules:
 - The accent is the primary button and the only highlight.
-- No gradients, glows, gloss or coloured cards.
+- No gradients except the brand gradient (oxblood → oxblood-hover) on dark bands and the primary button; no glows, gloss or coloured cards.
 - Cards are surface panels with a hairline border and the card shadow.
 
 ## Type

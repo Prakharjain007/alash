@@ -5,6 +5,16 @@
 - Python 3.14 with [uv](https://docs.astral.sh/uv/)
 - Node.js 24 + npm
 - PostgreSQL 16+ binaries (Windows: the EDB installer under `C:\Program Files\PostgreSQL\18`)
+- Pango, for the billing PDFs (WeasyPrint, ADR 0016). Linux/Docker: `libpango-1.0-0 libpangoft2-1.0-0
+  libharfbuzz-subset0 fontconfig`. Windows:
+  1. `winget install MSYS2.MSYS2` (installs to `C:\msys64`)
+  2. In the "MSYS2 UCRT64" shell: `pacman -S --noconfirm mingw-w64-ucrt-x86_64-pango`
+  3. Nothing else: the backend points WeasyPrint at `C:\msys64\ucrt64\bin` on Windows. If MSYS2 lives
+     elsewhere, set `WEASYPRINT_DLL_DIRECTORIES` to its `ucrt64\bin`.
+
+  Check with `cd backend && uv run python -c "import weasyprint; print(weasyprint.__version__)"`. After
+  changing a document template, refresh the picker thumbnails with
+  `uv run python scripts/render_document_templates.py` (writes `frontend/public/document-templates/`).
 
 ## One-time setup
 

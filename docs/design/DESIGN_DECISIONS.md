@@ -350,3 +350,177 @@ protection") held five cards and about 12 controls beside the daily work.
 - **White label.** Client pages drop our "Powered by" line (the privacy link stays), titles and link
   previews use the studio's name, and client emails come from the studio's name on our verified address.
   The studio's own domain needs DNS and certificate set-up and isn't built yet.
+
+## 2026-12-06 — Rose ivory, brand gradient, booking wizard libraries (owner decision)
+
+The owner reviewed the redesign on the `studio-assistant` branch and chose to keep it. This entry records it
+after the fact. The library choice is in ADR 0015.
+
+- **Palette moved from warm to rose ivory.** `paper` #f7f4ee → #faf5f6, `surface` #fffdf9 → #ffffff,
+  parchment #ede6dc → #f3e9ec, `champagne-subtle` #f3ece1 → #fae9ee (now a soft blush). Pure white cards
+  stand out more against the page, and the rose tint ties the neutrals to oxblood. The ink colours didn't
+  change, and every text pair still passes 4.5:1 (ink-muted 5.1:1 and champagne-deep 4.9:1 on parchment
+  are the lowest). Marketing `canvas` tokens follow the app values.
+- **`oxblood-hover` #4a1a26 → #65283d.** The old hover was barely visible against oxblood. The new one is a clear step
+  lighter and is also the light end of the brand gradient (paper on it 10.1:1).
+- **Brand gradient on oxblood fills.** `bg-oxblood`/`bg-primary` now draw `--brand-gradient`
+  (oxblood → oxblood-hover, 145°), so the sidebar, top bar, primary buttons, selected chips and marketing
+  dark bands get depth without a new colour. This relaxes the old "no gradients" rule in the studio app,
+  but only for the gradients listed in `DESIGN_SYSTEM.md`. Glass, glows and multi-hue gradients stay out.
+  Champagne on `oxblood-hover` is only 4.1:1, so a new token, **`champagne-light` #cab598** (champagne mixed
+  70/30 with paper), is used for champagne text on oxblood fills: the sidebar role line and help links,
+  the studio-switcher error, the "Today" label and the studio monogram. It is 5.5:1 on the light end and
+  8.5:1 on oxblood. Plain `champagne` stays for icons, markers and rules (non-text, 3:1 is enough).
+- **Card shadow is oxblood-tinted and deeper** (6% / 23% instead of 4% / 10% espresso), so cards lift off the
+  lighter page.
+- **Booking surfaces have their own look** (`booking-surface.module.css`): hero with a surface → blush
+  gradient, function cards and date tiles at an 18px radius with a 13% oxblood hairline. This is the one
+  radius outside the scale, and it stays in that module.
+- **Booking form is a step-by-step wizard.** Each step's heading takes focus when the step changes, fields
+  are checked when you leave them, and function times that overlap get a warning. Its searchable selects and inline calendar are
+  antd (`Select`, `Calendar`) under a `ConfigProvider` mapped to tokens (primary `oxblood-hover`, border
+  `line-strong`, 8px radius, 40px controls, Inter). The cards are daisyUI `daisy-card`, used only inside a
+  `.daisyui` wrapper.
+- **Native selects** show a burgundy border on hover and a danger border when invalid, like the inputs.
+- **Global search (Ctrl K).** Replaces "no global search box": a dialog that searches records (clients by
+  name/email/phone, bookings, galleries) and jumps to app pages and settings. Only results the person's
+  permissions allow are shown.
+- **Cards | List toggle** on Bookings, Clients and Leads (`ViewToggle` + `RecordList`).
+- **Studio route loading state** (`app/(studio)/loading.tsx`) and a small spinner on the clicked nav item while its page loads, so
+  navigation never looks frozen. Neither is a page-load entrance animation.
+- **Assistant replies render Markdown** (bullets, compact tables, bold sparingly) with `react-markdown` +
+  `remark-gfm`, styled with existing type tokens. Voice input shows a waveform while recording.
+
+## 2026-12-06 — Brighter, crisper, livelier (owner: "looks dull")
+
+The owner asked for a cleaner, brighter and livelier app. We took only those qualities, not any other
+product's look, and kept Oxblood Editorial Luxury.
+
+- **Brighter page, crisper cards.** `paper` #faf5f6 → #fcf9f9 and parchment #f3e9ec → #f5eef0, so white
+  cards sit on an almost-white page and read as clean sheets. `line` #ddd2c3 → #e0d4d8: the old beige hairline
+  looked muddy on the rose page; the new one is a neutral rose-grey. `line-strong` (#cfc3b3) is unchanged
+  because the booking wizard's antd theme copies it (ADR 0015). The card shadow is lighter and tighter
+  (5% / 20%), which reads crisper than the deeper lift. Every text pair improves slightly (ink 14.7:1,
+  ink-muted 5.8:1 on paper; champagne-deep 5.1:1 on parchment is the lowest).
+- **Livelier status colours.** The old olive/ochre/brick/slate pairs were dull. New pairs are clear
+  mid-tones on pale tints of the same hue: success #166c3b / #e4f5ea, warning #8f5a00 / #fff1d6, danger
+  #b42318 / #fde9e6, info #2459b3 / #e7effc. Each passes 4.5:1 on white, on its own subtle tint and on
+  parchment (lowest: warning on parchment 5.1:1). Danger stays a true red, distinct from oxblood.
+- **Badges** are a step larger (24px, semibold) with a 15% hairline of their colour, so status reads at a
+  glance. **Stat** icon tiles take the status colour when the stat has a `tone`; figures sit a little
+  lower and tighter.
+- **Active states:** the sidebar's active item is a stronger fill and semibold; filter chips and the
+  Cards | List toggle use the oxblood fill.
+- **Dropdowns fixed.** Menu and select highlights used `bg-accent`, which the marketing `@theme` maps to
+  oxblood, so the highlighted item was dark with dark text. Menus, selects and popovers now share one
+  look (border-line hairline, `p-1.5`, 36px items, blush highlight, burgundy check), `Select` opens below
+  its trigger instead of over it, native selects get the same focus ring as inputs and a dark variant for
+  the sidebar's studio switcher. No new library was needed.
+- **Assistant button on phones** lifts above a sticky form footer (`FormActions` with `sticky`) so it never
+  covers the primary button.
+- **Leads page** reworked for triage: status chips with counts (All, Open, New, Contacted, Clients, Lost),
+  search and received / event date / source filters (client-side over the latest 500 leads; the API has
+  no filter parameters), an open-enquiry and overdue-follow-up summary, a fact box per lead (event date,
+  asked about, source), and icon + label actions with **Mark lost** set apart on the right. "Closed" is now
+  shown as **Lost**. Mark lost is undoable from the toast for 10 seconds; there is no lost reason because
+  the model has none. The funnel table moved below the list so leads come first. No pipeline board
+  (rejected scope), no quote value (leads carry no quote).
+
+## 2026-12-06 — Availability: functions per day, closed and limited dates (owner request)
+
+- **Settings, Availability** (`settings/availability`): a studio-wide "a day is full at N functions" (none
+  = no limit), plus closing a date or taking fewer functions on it, with a note. Before saving it lists
+  what is already booked on that date; those bookings stay. Closed and limited dates are listed from today
+  on, each with what is booked and a Remove.
+- **Only booked functions on a fixed date fill a day.** Queries and pencilled-in dates are holds, as with
+  clashes. A closed or full day **warns and never blocks**: the wizard's function card and review step
+  show it, and the date can still be picked and saved.
+- **Booking date calendar states** use existing semantic tokens, no new colours: Free (success), Hold
+  (warning), Booked (champagne-subtle/burgundy), "N left" when a limit leaves room (info), Full (danger),
+  Closed (surface-sunken/ink-soft). Every state has a text label, so colour is never the only signal.
+- **Booking surfaces back on the radius scale.** The booking-detail redesign moved `booking-surface.module.css`
+  to `rounded-2xl`/`rounded-xl` and `shadow-card`, so the 18px booking radius from the entry above no longer
+  exists.
+
+## 2026-12-06 — Invoice redesign (PDF and editor)
+
+- **One accent family with quotations.** The invoice PDF uses the studio's chosen `QUOTE_ACCENTS` colour
+  for the number, the rule under the header, the summary band tint and the filled Total bar. A pale
+  accent falls back to ink for text so it stays readable. Status tones reuse the app's semantic
+  success/warning/danger values; nothing new was added to the tokens.
+- **Read top to bottom like a bill.** Header with the logo (or the studio's initial on an accent tile)
+  and a large invoice number; a tinted summary band with the total, invoice date, event date(s), due date
+  and status; Billed by / Billed to cards (GSTINs, state and place of supply kept); a quieter items table
+  with SAC and GST rate under each description instead of extra columns; a strong Total bar, then Paid so
+  far and Balance due; a thank-you note with how to pay and a "View it online" link when the invoice
+  already has a share link.
+- **Status is written out.** "Paid in full", "Part paid", "Due", "Overdue", "Cancelled" appear as words
+  in a chip, so greyscale prints and colour-blind readers get the same meaning. Overdue is judged by the
+  studio's own timezone.
+- **Payments received, not a schedule.** The PDF lists payments already received (date, receipt, method,
+  reference, amount). There is no instalment schedule: that is rejected scope.
+- **Live preview without saving.** The editor's "Preview PDF" opens a side sheet with the real
+  server-rendered PDF shown from a `blob:` copy (the API's PDFs can't be framed), redrawn 600 ms after
+  each change through `POST /billing/invoices/preview`. Nothing is saved and no invoice number is used up.
+  It sits in a sheet rather than beside the form because the shell caps the workspace at `max-w-page`,
+  which leaves the form too narrow for a side-by-side preview.
+- **Money labels follow the region.** Built-in PDF fonts lack the ₹ glyph, so India prints "Rs." (as the
+  other PDFs do) and the totals end with "All amounts in Indian rupees (Rs.)"; US studios get dollars and
+  "Tax" instead of GST lines.
+
+## 2026-12-06 — Quotation templates (owner: "PDFs customisable, template-wise, different layouts and styles")
+
+- **Documents are studio content, like gallery themes.** A quotation's colours and fonts belong to the
+  studio's document, not to the app. The renderer (`billing/render/`, ADR 0016) has its own palette maths
+  and ten bundled OFL fonts; they never appear in app UI. The builder's swatches and thumbnails show those
+  document colours inline, the same exception the gallery themes already have. Every control around them
+  uses app tokens only.
+- **24 original templates in four groups** (wedding, modern, minimal, formal) over eight page layouts. A
+  template is only a preset of `DocumentDesign`; picking one never changes the content, sections or words,
+  and keeps the quote's cover photo and greeting. "Reset to template" puts the preset's look back.
+- **One brand colour makes five schemes** (light, tinted, deep header, ivory, high contrast). Every text
+  colour is nudged until it reaches 4.5:1 on its background, including colours the studio sets by hand, so
+  no template can print unreadable text.
+- **Thumbnails are the real thing.** `scripts/render_document_templates.py` renders page one of each
+  template with sample content into `frontend/public/document-templates/`, so the picker never drifts from
+  the PDF. The live preview beside the builder stays the real PDF.
+- **Classic look kept.** Quotes made before templates keep their accent, type and spacing controls until
+  the studio picks a template; the server maps them to the closest design when printing.
+- **The grid sizes by its panel** (container queries), not the window: two columns in the maker's side
+  panel, three when it is wider. The maker header's actions wrap on phones.
+- **Portfolio-style web quote** (a themed page instead of a PDF) is a later, paid feature behind an
+  entitlement flag; PDF quotes with these templates are for every studio.
+
+## 2026-12-06 — Photo shares and the in-app folder browser (owner request)
+
+- **Picking happens inside Studio Slate**, not in the Windows file dialog: "Open a folder" (or drop one)
+  shows every photo in it as a local preview, with sub-folder chips, "Ticked only", "Tick all" and
+  shift-click ranges. Only ticked photos upload. Recent folders are listed for one-click reopening.
+- **Separate from album selection.** Shares have their own nav item (Weddings group, needs media
+  permission) and a "Shared links" section on a booking's Photos tab; they never show in the album.
+- **The link card is the primary output**: read-only link, Copy link, WhatsApp, Open, with expiry and PIN
+  badges. The detail page has no oxblood button; the new-share page has one ("Upload N photos and make the
+  link").
+- **Public page** follows the guest pages: ivory, the studio name in `champagne-deep`, a Cormorant title,
+  a 2/3/4-column grid and a full-screen viewer with 44px controls and a Download button. Light for 4G.
+- **Drive first** (same day, owner decision): originals go straight to the studio's Drive, so the new-share
+  page shows a `warning-subtle` "Connect Google Drive first" notice with a link to Drive settings and
+  disables "Make the link" until Drive is connected. The share page has a ghost "Originals in Drive" link
+  and a per-photo progress panel (preparing, sending, failed with "Try again"/"Hide"); leaving the tab
+  mid-upload asks first.
+
+## 2026-12-06 — Payment plans, the family tracking page and the web quote (owner request)
+
+- **The booking link becomes the family's tracking page** once the booking is confirmed: a header with the
+  couple, a status badge and a countdown, then Next up, Payments, Schedule, Documents, deliverables and the
+  gallery, as stacked cards on the phone-first `max-w-lg` column the public quote page already used.
+- **"I've paid" is a report, not a payment.** The family's form records what they say they paid (amount,
+  date, method, UTR or a screenshot shrunk in the browser); nothing counts until the studio approves it on
+  the booking's Money tab, which creates the payment and receipt. The badges say "Waiting for the studio",
+  "Confirmed" or "Not matched", so status never rests on colour alone.
+- **Payment plan statuses reuse the badge set:** Paid (success), Part paid (warning), Due (neutral),
+  Overdue (danger).
+- **The web quote uses the quotation's own look.** Like client-gallery themes, its colours and fonts are
+  studio-chosen content: they arrive from the API as CSS variables and bundled fonts, never as app tokens.
+  The Accept and Ask for changes cards below it stay in the app's design. It widens the column to
+  `max-w-2xl` and keeps a "Read the PDF" link.

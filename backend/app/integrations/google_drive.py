@@ -184,19 +184,27 @@ class DriveClient:
             return False
         return not response.json().get("trashed", False)
 
-    async def upload(self, *, name: str, parent: str, content_type: str, data: bytes) -> str:
-        """Resumable upload: start a session, then send the bytes (Drive resumes on its side)."""
+    async def start_upload(
+        self, *, name: str, parent: str, content_type: str, size: int, origin: str | None = None
+    ) -> str:
+        """Opens a resumable upload session and returns its URL. With `origin`, Google accepts the
+        bytes straight from a browser on that origin (CORS), so the file never passes through us;
+        the session URL is the only thing the browser gets, never our access token."""
+        headers = {"X-Upload-Content-Type": content_type, "X-Upload-Content-Length": str(size)}
+        if origin:
+            headers["Origin"] = origin
         start = await self._request(
             "POST",
             UPLOAD,
-            params={"uploadType": "resumable", "fields": "id"},
-            headers={
-                "X-Upload-Content-Type": content_type,
-                "X-Upload-Content-Length": str(len(data)),
-            },
+            params={"uploadType": "resumable", "fields": "id,size,parents"},
+            headers=headers,
             json={"name": name, "parents": [parent]},
         )
-        session = start.headers["Location"]
+        return str(start.headers["Location"])
+
+    async def upload(self, *, name: str, parent: str, content_type: str, data: bytes) -> str:
+        """Resumable upload: start a session, then send the bytes (Drive resumes on its side)."""
+        session = await self.start_upload(name=name, parent=parent, content_type=content_type, size=len(data))
         try:
             response = await self._http.put(session, content=data, headers={"Content-Type": content_type})
         except httpx.HTTPError as exc:
@@ -228,7 +236,7 @@ class DriveClient:
 
     async def file_meta(self, file_id: str) -> dict[str, object]:
         response = await self._request(
-            "GET", f"{API}/files/{file_id}", params={"fields": "id,name,mimeType,size"}
+            "GET", f"{API}/files/{file_id}", params={"fields": "id,name,mimeType,size,parents,trashed"}
         )
         data: dict[str, object] = response.json()
         return data

@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     # Web
     frontend_url: str = "http://localhost:3000"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    # Plan codes whose studios get the portfolio-style web quote ("*" = every plan). A paid feature:
+    # which plans include it is decided by the owner, so it is configuration, never code.
+    web_quote_plans: list[str] = Field(default_factory=list)
     max_request_body_bytes: int = 1_048_576  # uploads go directly to storage, never through the API
 
     # Sessions and cookies (ADR 0004)
@@ -72,6 +75,7 @@ class Settings(BaseSettings):
     sarvam_api_key: SecretStr | None = None
     sarvam_assistant_model: Literal["sarvam-105b", "sarvam-105b-conversations"] = "sarvam-105b-conversations"
     ollama_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
+    search_embedding_url: AnyHttpUrl | None = None
     ollama_assistant_model: str = Field(default="qwen3.5:4b", min_length=1)
     whisper_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8088")
     whisper_translation_base_url: AnyHttpUrl | None = None
