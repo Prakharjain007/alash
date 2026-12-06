@@ -5,6 +5,7 @@ import Link from "next/link";
 import { use, useState, type ReactNode } from "react";
 
 import { PageContainer, PageHeader, Panel } from "@/components/layout/page";
+import { ClientStatusBadge, LostAction } from "@/features/clients/client-status";
 import { PhoneActions } from "@/components/shared/phone-actions";
 import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
@@ -171,6 +172,14 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
       <PageHeader
         back={{ href: "/clients", label: "Clients" }}
         title={c.full_name}
+        description={
+          <span className="flex flex-wrap items-center gap-2">
+            <ClientStatusBadge client={c} />
+            {c.status === "lost" && c.lost_reason ? (
+              <span className="text-ink-soft text-sm">{c.lost_reason}</span>
+            ) : null}
+          </span>
+        }
         meta={
           c.phone || c.email || c.city ? (
             <>
@@ -190,9 +199,12 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
         }
         actions={
           can("clients.write") ? (
-            <Button variant="outline" onClick={() => setEditing(true)}>
-              Edit client
-            </Button>
+            <>
+              <LostAction client={c} />
+              <Button variant="outline" onClick={() => setEditing(true)}>
+                Edit client
+              </Button>
+            </>
           ) : null
         }
       />

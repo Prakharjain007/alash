@@ -331,7 +331,7 @@ export function StudioPublicPage({ slug, channel }: { slug: string; channel?: st
 
   if (page.isPending)
     return (
-      <main id="main" className="bg-paper min-h-dvh px-4 py-10">
+      <main id="main" tabIndex={-1} className="bg-paper min-h-dvh px-4 py-10">
         <div className="mx-auto max-w-3xl">
           <RowsSkeleton rows={4} />
         </div>
@@ -339,7 +339,7 @@ export function StudioPublicPage({ slug, channel }: { slug: string; channel?: st
     );
   if (page.isError)
     return (
-      <main id="main" className="bg-paper min-h-dvh px-4 py-10">
+      <main id="main" tabIndex={-1} className="bg-paper min-h-dvh px-4 py-10">
         <div className="mx-auto max-w-lg">
           <ErrorState error={page.error} />
         </div>
@@ -347,7 +347,7 @@ export function StudioPublicPage({ slug, channel }: { slug: string; channel?: st
     );
   const p = page.data;
   return (
-    <main id="main" className="bg-paper text-ink min-h-dvh pb-16">
+    <main id="main" tabIndex={-1} className="bg-paper text-ink min-h-dvh pb-16">
       <div
         aria-hidden
         className="h-1 w-full"
@@ -505,7 +505,7 @@ export function EmbeddedEnquiry({ slug }: { slug: string }) {
     if (page.isSuccess) track(slug, "embed", "open");
   }, [page.isSuccess, slug]);
   return (
-    <main id="main" className="bg-surface text-ink min-h-dvh p-4">
+    <main id="main" tabIndex={-1} className="bg-surface text-ink min-h-dvh p-4">
       {page.isPending ? <RowsSkeleton rows={4} /> : null}
       {page.isError ? <ErrorState error={page.error} /> : null}
       {page.data ? (

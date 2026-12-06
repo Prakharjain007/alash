@@ -35,7 +35,7 @@ export function StudioEvents({ code }: { code: string }) {
     retry: false,
   });
   return (
-    <main id="main" className="bg-paper text-ink min-h-dvh px-4 py-10 sm:py-16">
+    <main id="main" tabIndex={-1} className="bg-paper text-ink min-h-dvh px-4 py-10 sm:py-16">
       <div className="mx-auto w-full max-w-lg space-y-6">
         {page.isPending ? <RowsSkeleton rows={3} /> : null}
         {page.isError ? <ErrorState error={page.error} /> : null}

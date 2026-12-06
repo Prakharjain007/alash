@@ -72,6 +72,11 @@ async def list_leads(studio: CurrentStudio, db: DbSession) -> list[crm.LeadOut]:
     return await crm.list_leads(db, studio)
 
 
+@router.post("/leads", response_model=crm.LeadOut, status_code=status.HTTP_201_CREATED)
+async def create_lead(body: crm.ManualEnquiryIn, studio: CurrentStudio, db: DbSession) -> crm.LeadOut:
+    return await crm.create_manual_lead(db, studio, body)
+
+
 @router.patch("/leads/{lead_id}", response_model=crm.LeadOut)
 async def update_lead(
     lead_id: uuid.UUID, body: crm.LeadUpdate, studio: CurrentStudio, db: DbSession

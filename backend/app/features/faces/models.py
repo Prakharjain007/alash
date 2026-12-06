@@ -76,6 +76,7 @@ class Guest(UUIDPrimaryKey, Base):
     consent_at: Mapped[datetime | None]
     consent_version: Mapped[str | None] = mapped_column(String(20))
     last_match_at: Mapped[datetime | None]
+    ready_email: Mapped[str | None] = mapped_column(String(254))
     delivered_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

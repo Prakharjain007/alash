@@ -42,11 +42,21 @@ export function useStudio() {
 
 export type ClientStage = "booked" | "query" | "cancelled" | "none";
 
-export function useClients(q: string, offset = 0, limit = 25, stage?: ClientStage) {
+export function useClients(
+  q: string,
+  offset = 0,
+  limit = 25,
+  stage?: ClientStage,
+  status?: S["ClientOut"]["status"],
+) {
   return useQuery({
-    queryKey: keys.clients(q, offset, stage),
+    queryKey: [...keys.clients(q, offset, stage), status ?? "any"],
     queryFn: () =>
-      call(api.GET("/api/v1/clients", { params: { query: { q: q || undefined, offset, limit, stage } } })),
+      call(
+        api.GET("/api/v1/clients", {
+          params: { query: { q: q || undefined, offset, limit, stage, status } },
+        }),
+      ),
     placeholderData: keepPreviousData,
   });
 }

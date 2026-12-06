@@ -31,7 +31,7 @@ from app.features.gallery.images import SCREEN_EDGE, SOCIAL_EDGE, image_url
 from app.features.gallery.models import Gallery
 from app.features.gallery.service import get_or_create
 from app.features.gallery.watermark import spec_for
-from app.features.media.models import Photo
+from app.features.media.models import Photo, PhotoStatus
 from app.features.notifications.service import send
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.links import social_links
@@ -514,3 +514,58 @@ async def qr_svg(db: AsyncSession, studio: StudioContext, order_id: uuid.UUID, t
     buffer = io.BytesIO()
     segno.make(link, error="m").save(buffer, kind="svg", scale=8, border=2, dark="#292421")
     return buffer.getvalue()
+
+
+def _indexing(order_id):
+    return (
+        (Photo.order_id == order_id)
+        & Photo.status.in_([PhotoStatus.PROCESSING, PhotoStatus.READY])
+        & Photo.faces_status.in_(["pending", "off"])
+    )
+
+
+async def indexing_pending(db: AsyncSession, gallery: Gallery) -> bool:
+    if not gallery.ai_enabled:
+        return False
+    pending = select(Photo.id).where(_indexing(gallery.order_id)).exists()
+    return bool(await db.scalar(select(pending)))
+
+
+async def send_ready_emails(db: AsyncSession) -> int:
+    pending = select(Photo.id).where(_indexing(Gallery.order_id)).correlate(Gallery).exists()
+    indexed = (
+        select(Photo.id)
+        .where(Photo.order_id == Gallery.order_id, Photo.faces_status == "done")
+        .correlate(Gallery)
+        .exists()
+    )
+    rows = (
+        await db.execute(
+            select(Guest, Gallery)
+            .join(Gallery, Guest.gallery_id == Gallery.id)
+            .where(
+                Guest.ready_email.is_not(None),
+                Gallery.published.is_(True),
+                Gallery.ai_enabled.is_(True),
+                Gallery.expires_at > _now(),
+                indexed,
+                ~pending,
+            )
+            .order_by(Guest.id)
+            .limit(200)
+            .with_for_update(of=Guest, skip_locked=True)
+        )
+    ).all()
+    for guest, gallery in rows:
+        assert guest.ready_email
+        await send(
+            "email",
+            guest.ready_email,
+            "Photos from this event are ready to search. Open your guest link to find yours: {}",
+            [f"{get_settings().frontend_url.rstrip('/')}/guest/{gallery.guest_code}"],
+            studio_id=gallery.studio_id,
+            subject="Your event photos are ready to search",
+        )
+        guest.ready_email = None
+    await db.commit()
+    return len(rows)

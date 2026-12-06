@@ -8,7 +8,7 @@ import { Stat, StatGroup } from "@/components/shared/stat";
 import { ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { buttonVariants } from "@/components/ui/button";
 import { QuickGallery } from "@/features/bookings/quick-gallery";
-import { useCan, useMe } from "@/features/auth/me-context";
+import { useCan } from "@/features/auth/me-context";
 import { useInvoices, useLockStatus, useSummary } from "@/features/billing/api";
 import { useNotifications, useTasks } from "@/features/crm/api";
 import { GetStarted } from "@/features/dashboard/get-started";
@@ -27,7 +27,6 @@ const WINDOW_DAYS = 45;
  * `clients.read`, crew gaps with `bookings.write`.
  */
 export default function DashboardPage() {
-  const me = useMe();
   const can = useCan();
   const now = new Date();
   const today = toIsoDate(now);
@@ -57,13 +56,12 @@ export default function DashboardPage() {
   const overdueTasks = openTasks.filter((t) => t.overdue).length;
   const unpaid = invoices.data ? unpaidInvoices(invoices.data.items, today) : [];
   const overdueInvoices = unpaid.filter((i) => i.overdue).length;
-  const firstName = (me.user.full_name ?? "").split(" ")[0];
 
   return (
     <PageContainer>
       <PageHeader
-        title={firstName ? `Hello, ${firstName}` : "Hello"}
-        description={`${formatLongToday(now)}. How the studio is doing.`}
+        title="Dashboard"
+        description={formatLongToday(now)}
         actions={
           canBook ? (
             <>
@@ -87,7 +85,6 @@ export default function DashboardPage() {
 
           <StatGroup>
             <Stat
-              featured
               icon={CalendarDays}
               label="Functions this week"
               value={thisWeek.length}
@@ -133,8 +130,6 @@ export default function DashboardPage() {
             ) : null}
           </StatGroup>
 
-          <DashboardTrends showMoney={billingOpen} />
-
           {canFinance || canClients ? (
             <div className="gap-section grid lg:grid-cols-2">
               {canFinance ? (
@@ -149,6 +144,7 @@ export default function DashboardPage() {
               {canClients ? <RecentActivity list={notifications} /> : null}
             </div>
           ) : null}
+          <DashboardTrends showMoney={billingOpen} />
         </>
       ) : null}
     </PageContainer>

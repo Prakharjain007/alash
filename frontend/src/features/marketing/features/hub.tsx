@@ -50,7 +50,7 @@ export function FeaturesHub() {
                     <span className="flex flex-1 flex-col p-6 sm:p-8">
                       <span className="flex items-center justify-between gap-4">
                         <span className="flex items-center gap-3">
-                          <span className="bg-accent text-canvas grid size-10 shrink-0 place-items-center rounded-xl">
+                          <span className="bg-site-accent text-canvas grid size-10 shrink-0 place-items-center rounded-xl">
                             <f.icon aria-hidden className="size-5" strokeWidth={1.8} />
                           </span>
                           <span className="font-display text-fg text-3xl leading-9 font-semibold">
@@ -59,7 +59,7 @@ export function FeaturesHub() {
                         </span>
                         <ArrowUpRight
                           aria-hidden
-                          className="text-fg-muted group-hover:text-accent size-5 shrink-0 transition-colors"
+                          className="text-fg-muted group-hover:text-site-accent size-5 shrink-0 transition-colors"
                         />
                       </span>
                       <span className="text-fg-soft mt-3 block text-base leading-7">{f.line}</span>
@@ -69,14 +69,14 @@ export function FeaturesHub() {
                           <span key={b.title} className="text-fg flex gap-3 text-sm leading-6">
                             <Check
                               aria-hidden
-                              className="text-accent mt-1 size-4 shrink-0"
+                              className="text-site-accent mt-1 size-4 shrink-0"
                               strokeWidth={2.2}
                             />
                             {b.title}
                           </span>
                         ))}
                       </span>
-                      <span className="text-accent mt-auto pt-7 text-sm font-semibold">See how it works</span>
+                      <span className="text-site-accent mt-auto pt-7 text-sm font-semibold">See how it works</span>
                     </span>
                   </Link>
                 </PointerTilt>
@@ -104,7 +104,7 @@ export function FeaturesHub() {
               <summary className="hover:bg-fg/[0.03] flex min-h-16 cursor-pointer list-none items-center gap-4 px-5 py-4 sm:px-6 [&::-webkit-details-marker]:hidden">
                 <span className="font-display text-fg flex-1 text-2xl font-semibold">{g.title}</span>
                 <span className="text-fg-soft text-sm tabular-nums">{g.rows.length} features</span>
-                <span className="bg-accent text-canvas grid size-8 shrink-0 place-items-center rounded-full transition-transform duration-300 ease-out group-open/acc:rotate-45">
+                <span className="bg-site-accent text-canvas grid size-8 shrink-0 place-items-center rounded-full transition-transform duration-300 ease-out group-open/acc:rotate-45">
                   <Plus aria-hidden className="size-4" strokeWidth={2.4} />
                 </span>
               </summary>

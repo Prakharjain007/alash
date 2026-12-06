@@ -32,8 +32,8 @@ export function AudienceRow({
       className="border-canvas-line grid items-center gap-10 border-t pt-16 first:border-t-0 first:pt-0 lg:grid-cols-2 lg:gap-16 lg:pt-20"
     >
       <div className={cn("max-w-xl", index % 2 === 1 && "lg:order-2")}>
-        <p className="text-accent flex items-center gap-2 text-sm font-semibold">
-          <span className="bg-accent text-canvas grid size-8 place-items-center rounded-lg">
+        <p className="text-site-accent flex items-center gap-2 text-sm font-semibold">
+          <span className="bg-site-accent text-canvas grid size-8 place-items-center rounded-lg">
             <Icon aria-hidden className="size-4" strokeWidth={1.8} />
           </span>
           {who}
@@ -45,7 +45,7 @@ export function AudienceRow({
         <ul className="mt-6 space-y-3">
           {points.map((p) => (
             <li key={p} className="text-fg flex gap-3 text-sm leading-6">
-              <span aria-hidden className="bg-accent mt-2 size-1.5 shrink-0 rounded-full" />
+              <span aria-hidden className="bg-site-accent mt-2 size-1.5 shrink-0 rounded-full" />
               {p}
             </li>
           ))}
@@ -65,7 +65,7 @@ const TONE = {
   success: "bg-success-subtle text-success",
   info: "bg-info-subtle text-info",
   warning: "bg-warning-subtle text-warning",
-  accent: "bg-accent text-canvas",
+  accent: "bg-site-accent text-canvas",
 } as const;
 
 /** A benefit tile with a coloured icon chip (colour marks the kind of gain; the title says it). */
@@ -101,7 +101,7 @@ export function StepLine({ steps }: { steps: { icon: LucideIcon; title: string; 
       />
       {steps.map((s, i) => (
         <li key={s.title} className="relative flex gap-4 lg:block lg:text-center">
-          <span className="bg-accent text-canvas relative grid size-14 shrink-0 place-items-center rounded-2xl lg:mx-auto">
+          <span className="bg-site-accent text-canvas relative grid size-14 shrink-0 place-items-center rounded-2xl lg:mx-auto">
             <s.icon aria-hidden className="size-6" strokeWidth={1.7} />
             <span className="bg-canvas text-fg border-canvas-line absolute -top-2 -right-2 grid size-6 place-items-center rounded-full border text-xs font-semibold tabular-nums">
               {i + 1}

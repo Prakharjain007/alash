@@ -10,10 +10,6 @@ export type Frame = {
   highlight?: boolean;
 };
 
-/**
- * A wedding's functions as frames on a strip of film: the product's signature element.
- * Dates are printed like film edge markings; the highlighted frame is the next one up.
- */
 export function FilmStrip({
   frames,
   size = "md",
@@ -21,7 +17,7 @@ export function FilmStrip({
   label,
 }: {
   frames: Frame[];
-  size?: "sm" | "md" | "lg" | "xl";
+  size?: "sm" | "md";
   className?: string;
   label?: string;
 }) {
@@ -54,17 +50,21 @@ export function FilmStrip({
             role="listitem"
             key={frame.key}
             className={cn("film-frame", frame.highlight && "film-frame--next")}
-            aria-label={`${frame.name}, ${date.weekday} ${date.day} ${date.month} ${date.year}${frame.tentative ? ", tentative" : ""}`}
+            aria-label={`${frame.name}, ${date.weekday} ${date.day} ${date.month} ${date.year}${frame.tentative ? ", tentative" : ""}${frame.highlight ? ", next up" : ""}`}
           >
-            <span className="film-frame__date">
+            <time className="film-frame__date" dateTime={frame.event_date}>
               <span className="film-frame__day">{date.day}</span>
               <span className="film-frame__month">{date.month}</span>
-            </span>
+            </time>
             <span className="film-frame__meta">
               {date.weekday} {date.year}
-              {frame.tentative ? ", tentative" : ""}
             </span>
             <span className="film-frame__name">{frame.name}</span>
+            {frame.highlight || frame.tentative ? (
+              <span className="film-frame__status">
+                {frame.highlight && frame.tentative ? "Next up · Tentative" : frame.highlight ? "Next up" : "Tentative"}
+              </span>
+            ) : null}
           </div>
         );
       })}

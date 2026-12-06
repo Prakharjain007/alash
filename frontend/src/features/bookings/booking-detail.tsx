@@ -9,6 +9,7 @@ import {
   MessageCircle,
   NotebookPen,
   Pencil,
+  PencilLine,
   PhoneCall,
   Plus,
   UserPlus,
@@ -38,6 +39,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useCan } from "@/features/auth/me-context";
+import { LetterheadBanner } from "@/features/billing/letterhead-banner";
 import { BookingMoney } from "@/features/billing/booking-money";
 import { BookingQuotation } from "@/features/billing/booking-quotation";
 import { displayPhone } from "@/features/clients/people";
@@ -47,10 +49,11 @@ import { PhotosPanel } from "@/features/media/photos-panel";
 import { useBooking, useRefreshBookings, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
-import { formatDate, formatPaise, formatTime, toIsoDate, whatsappLink } from "@/lib/format";
+import { formatDate, formatDateTime, formatPaise, formatTime, toIsoDate, whatsappLink } from "@/lib/format";
 
 import { BookingDetailsDialog, ContactsDialog } from "./booking-edit-dialogs";
 import { CrewPickerDialog } from "./crew-picker-dialog";
+import { CrewTermsDialog, type CrewTermsTarget } from "./crew-terms-dialog";
 import { FunctionDialog } from "./function-dialog";
 import { MarkBookedDialog } from "./mark-booked-dialog";
 import { ClashList, StatusBadge } from "./parts";
@@ -63,7 +66,7 @@ import { ShareConfirmationDialog, takeJustSaved } from "./share-confirmation-dia
 
 type Tab = "functions" | "quotation" | "photos" | "gallery" | "insights" | "money";
 
-function crewMessage(booking: S["OrderOut"], fn: S["FunctionOut"]): string {
+function crewMessage(booking: S["OrderOut"], fn: S["FunctionOut"], crew?: S["CrewRef"]): string {
   const when = [
     fn.event_date
       ? formatDate(fn.event_date) + (fn.date_tentative ? " (tentative)" : "")
@@ -72,7 +75,14 @@ function crewMessage(booking: S["OrderOut"], fn: S["FunctionOut"]): string {
   ]
     .filter(Boolean)
     .join(", ");
-  const lines = [`${booking.title}: ${fn.name}`, when, fn.venue ? `Venue: ${fn.venue}` : ""];
+  const lines = [
+    `${booking.title}: ${fn.name}`,
+    when,
+    fn.venue ? `Venue: ${fn.venue}` : "",
+    fn.map_url ? `Map: ${fn.map_url}` : "",
+    crew?.brief ? `Your brief: ${crew.brief}` : "",
+    crew?.fee_paise != null ? `Your fee: ${formatPaise(crew.fee_paise)}` : "",
+  ];
   const poc = booking.contacts[0];
   if (poc) lines.push(`Contact: ${poc.name}${poc.relation ? ` (${poc.relation})` : ""} ${poc.phone}`);
   return lines.filter(Boolean).join("\n");
@@ -129,6 +139,7 @@ function FunctionRow({
   onEdit,
   onRemove,
   onAddCrew,
+  onCrewTerms,
 }: {
   booking: S["OrderOut"];
   fn: S["FunctionOut"];
@@ -137,6 +148,7 @@ function FunctionRow({
   onEdit: () => void;
   onRemove: () => void;
   onAddCrew: () => void;
+  onCrewTerms: (crew: S["CrewRef"]) => void;
 }) {
   const time = [formatTime(fn.start_time), formatTime(fn.end_time)].filter(Boolean).join(" to ");
   return (
@@ -164,9 +176,22 @@ function FunctionRow({
               <span key={c.id}>
                 {i > 0 ? ", " : ""}
                 {c.name}
+                {c.fee_paise != null ? (
+                  <span className="text-ink-muted tabular-nums"> ({formatPaise(c.fee_paise)})</span>
+                ) : null}
+                {writable ? (
+                  <button
+                    type="button"
+                    onClick={() => onCrewTerms(c)}
+                    className="text-burgundy ml-1 inline-flex items-center rounded-sm align-middle hover:underline"
+                    aria-label={`Fee and brief for ${c.name} at ${fn.name}`}
+                  >
+                    <PencilLine className="size-3.5" aria-hidden />
+                  </button>
+                ) : null}
                 {c.phone ? (
                   <a
-                    href={whatsappLink(c.phone, crewMessage(booking, fn))}
+                    href={whatsappLink(c.phone, crewMessage(booking, fn, c))}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-success ml-1 inline-flex items-center rounded-sm align-middle hover:underline"
@@ -234,6 +259,7 @@ export function BookingDetail({ id }: { id: string }) {
   const [editing, setEditing] = useState<"details" | "contacts" | null>(null);
   const [fnDialog, setFnDialog] = useState<{ open: boolean; fn?: S["FunctionOut"] }>({ open: false });
   const [crewFor, setCrewFor] = useState<S["FunctionOut"] | null>(null);
+  const [crewTerms, setCrewTerms] = useState<CrewTermsTarget | null>(null);
   const [confirm, setConfirm] = useState<
     { kind: "cancel" } | { kind: "decline" } | { kind: "delete-fn"; fn: S["FunctionOut"] } | null
   >(null);
@@ -245,7 +271,11 @@ export function BookingDetail({ id }: { id: string }) {
   const booking = query.data;
   const writable = can("bookings.write");
   const today = toIsoDate(new Date());
-  const nextUp = booking.functions.find((f) => f.event_date && f.event_date >= today)?.id;
+  const eventDates = booking.functions.flatMap((fn) => (fn.event_date ? [fn.event_date] : [])).sort();
+  const firstDate = eventDates[0];
+  const lastDate = eventDates.at(-1);
+  const nextDate = eventDates.find((date) => date >= today);
+  const nextUp = nextDate && booking.functions.find((fn) => fn.event_date === nextDate)?.id;
   const hasMoney = booking.total_amount_paise !== null;
 
   const base = `/bookings/${id}`;
@@ -365,14 +395,7 @@ export function BookingDetail({ id }: { id: string }) {
           meta={
             <>
               <StatusBadge status={booking.status} />
-              <span className="text-ink">{booking.client.full_name}</span>
-              {booking.client.phone ? (
-                <PhoneActions
-                  phone={booking.client.phone}
-                  display={displayPhone(booking.client.phone)}
-                  name={booking.client.full_name}
-                />
-              ) : null}
+              <span className="tabular-nums">{booking.number}</span>
             </>
           }
           actions={
@@ -413,17 +436,31 @@ export function BookingDetail({ id }: { id: string }) {
             ) : null
           }
         />
-        <FilmStrip
-          size="md"
-          label={`Functions of ${booking.title}`}
-          frames={booking.functions.map((f) => ({
-            key: f.id,
-            name: f.name,
-            event_date: f.event_date,
-            tentative: f.date_tentative,
-            highlight: f.id === nextUp,
-          }))}
-        />
+        <dl className="border-line grid gap-x-6 gap-y-4 border-y py-4 sm:grid-cols-3">
+          <div className="min-w-0">
+            <dt className="text-ink-muted text-sm">Client</dt>
+            <dd className="text-ink flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold break-words">
+              <span className="min-w-0">{booking.client.full_name}</span>
+              {booking.client.phone ? (
+                <PhoneActions phone={booking.client.phone} display={displayPhone(booking.client.phone)} name={booking.client.full_name} />
+              ) : null}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-ink-muted text-sm">Booking created</dt>
+            <dd className="text-ink font-semibold"><time dateTime={booking.created_at}>{formatDateTime(booking.created_at)}</time></dd>
+          </div>
+          <div>
+            <dt className="text-ink-muted text-sm">Event dates</dt>
+            <dd className="text-ink font-semibold">
+              {firstDate ? formatDate(firstDate) : "To be decided"}
+              {lastDate && lastDate !== firstDate ? ` – ${formatDate(lastDate)}` : null}
+            </dd>
+            {booking.functions.some((fn) => !fn.event_date || fn.date_tentative) ? (
+              <dd className="text-ink-muted text-sm">Some dates are pending confirmation</dd>
+            ) : null}
+          </div>
+        </dl>
       </div>
 
       {hasMoney ? (
@@ -456,11 +493,21 @@ export function BookingDetail({ id }: { id: string }) {
         <SubNav
           prominent
           label="Booking sections"
-          items={tabs.map(({ href, label, match }) => ({ href, label, match }))}
+          items={tabs.map(({ href, label, match, tab: itemTab }) => ({ href, label, match, active: itemTab === tab }))}
         />
 
         {tab === "functions" ? (
           <>
+            <FilmStrip
+              label={`Schedule for ${booking.title}`}
+              frames={booking.functions.map((fn) => ({
+                key: fn.id,
+                name: fn.name,
+                event_date: fn.event_date,
+                tentative: fn.date_tentative,
+                highlight: fn.id === nextUp,
+              }))}
+            />
             <Section
               icon={CalendarDays}
               id="functions"
@@ -486,6 +533,7 @@ export function BookingDetail({ id }: { id: string }) {
                       onEdit={() => setFnDialog({ open: true, fn })}
                       onRemove={() => setConfirm({ kind: "delete-fn", fn })}
                       onAddCrew={() => setCrewFor(fn)}
+                      onCrewTerms={(crew) => setCrewTerms({ booking, fn, crew })}
                     />
                   ))}
                 </ol>
@@ -600,6 +648,7 @@ export function BookingDetail({ id }: { id: string }) {
           </section>
         ) : null}
 
+        {tab === "quotation" || tab === "money" ? <LetterheadBanner /> : null}
         {tab === "quotation" ? <BookingQuotation booking={booking} /> : null}
 
         {tab === "money" ? (
@@ -621,6 +670,11 @@ export function BookingDetail({ id }: { id: string }) {
         open={editing === "contacts"}
         onOpenChange={(o) => setEditing(o ? "contacts" : null)}
         booking={booking}
+      />
+      <CrewTermsDialog
+        target={crewTerms}
+        canSeeFees={can("finance.read")}
+        onClose={() => setCrewTerms(null)}
       />
       <CrewPickerDialog
         open={crewFor !== null}

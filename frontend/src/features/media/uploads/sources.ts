@@ -92,6 +92,20 @@ export async function pickFiles(): Promise<Picked[] | null> {
   }
 }
 
+export async function chooseUploadDirectory(): Promise<DirHandle | null> {
+  const w = picker();
+  if (!w?.showDirectoryPicker) return null;
+  try {
+    return await w.showDirectoryPicker({ mode: "read" });
+  } catch {
+    return null;
+  }
+}
+
+export function readUploadDirectory(root: DirHandle): Promise<Picked[]> {
+  return fromHandles([root]);
+}
+
 /** Opens the folder picker with its handle kept; null where unsupported. */
 export async function pickFolder(): Promise<Picked[] | null> {
   const w = picker();

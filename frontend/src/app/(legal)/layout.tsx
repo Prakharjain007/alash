@@ -14,13 +14,13 @@ export default function LegalLayout({ children }: { children: ReactNode }) {
           <BrandLockup size="sm" href="/" />
           <Link
             href="/login"
-            className="text-ink-soft hover:text-ink text-sm underline-offset-4 hover:underline"
+            className="text-ink-soft hover:text-ink inline-flex min-h-11 items-center text-sm underline underline-offset-4"
           >
             Sign in
           </Link>
         </div>
       </header>
-      <main id="main" className="max-w-form mx-auto w-full flex-1 px-4 py-10 sm:px-6 lg:py-14">
+      <main id="main" tabIndex={-1} className="max-w-form mx-auto w-full flex-1 px-4 py-10 sm:px-6 lg:py-14">
         {children}
       </main>
       <footer className="border-line border-t">

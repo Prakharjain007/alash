@@ -25,7 +25,7 @@ function FaceArt() {
   return (
     <div className="flex items-center gap-5">
       <div className="flex flex-col items-center gap-2">
-        <span className="border-accent text-accent grid size-20 place-items-center rounded-full border-2 border-dashed">
+        <span className="border-site-accent text-site-accent grid size-20 place-items-center rounded-full border-2 border-dashed">
           <ScanFace className="size-9" strokeWidth={1.4} />
         </span>
         <span className="text-fg-soft text-xs font-medium">Selfie</span>
@@ -36,10 +36,10 @@ function FaceArt() {
           {Array.from({ length: 8 }, (_, i) => (
             <span
               key={i}
-              className={cn(tile, "relative h-12 w-10", hits.includes(i) && "border-accent border-2")}
+              className={cn(tile, "relative h-12 w-10", hits.includes(i) && "border-site-accent border-2")}
             >
               {hits.includes(i) ? (
-                <span className="bg-accent text-canvas absolute -top-2 -right-2 grid size-5 place-items-center rounded-full">
+                <span className="bg-site-accent text-canvas absolute -top-2 -right-2 grid size-5 place-items-center rounded-full">
                   <Check className="size-3" strokeWidth={3} />
                 </span>
               ) : null}
@@ -47,7 +47,7 @@ function FaceArt() {
           ))}
         </div>
         <span className="flex gap-1.5 text-xs font-medium">
-          <span className="bg-accent text-canvas rounded-full px-2 py-0.5">3 photos found</span>
+          <span className="bg-site-accent text-canvas rounded-full px-2 py-0.5">3 photos found</span>
           <span className="bg-success-subtle text-success rounded-full px-2 py-0.5">Selfie deleted</span>
         </span>
       </div>
@@ -106,7 +106,7 @@ function QuoteArt() {
   const steps = [
     { label: "Version 1", note: "Draft", tone: "border-canvas-line text-fg-soft" },
     { label: "Version 2", note: "Sent", tone: "border-canvas-line text-fg-soft" },
-    { label: "Version 3", note: "Agreed", tone: "border-accent text-accent border-2" },
+    { label: "Version 3", note: "Agreed", tone: "border-site-accent text-site-accent border-2" },
   ];
   return (
     <div className="flex w-full max-w-md flex-col gap-4">
@@ -154,8 +154,8 @@ function DatesArt() {
             <span
               className={cn(
                 "mt-2 block truncate rounded px-1.5 py-1 text-[0.7rem] font-medium",
-                x.kind === "booked" && "bg-accent text-canvas",
-                x.kind === "tentative" && "border-accent text-accent border border-dashed",
+                x.kind === "booked" && "bg-site-accent text-canvas",
+                x.kind === "tentative" && "border-site-accent text-site-accent border border-dashed",
                 x.kind === "clash" && "bg-warning-subtle text-warning border-warning border",
               )}
             >
@@ -166,10 +166,10 @@ function DatesArt() {
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
         <span className="text-fg-soft inline-flex items-center gap-1.5">
-          <span className="bg-accent size-2.5 rounded-sm" /> Booked
+          <span className="bg-site-accent size-2.5 rounded-sm" /> Booked
         </span>
         <span className="text-fg-soft inline-flex items-center gap-1.5">
-          <span className="border-accent size-2.5 rounded-sm border border-dashed" /> Tentative
+          <span className="border-site-accent size-2.5 rounded-sm border border-dashed" /> Tentative
         </span>
         <span className="text-warning inline-flex items-center gap-1.5 font-medium">
           <TriangleAlert className="size-3.5" strokeWidth={2} /> Crew clash on 14 Feb

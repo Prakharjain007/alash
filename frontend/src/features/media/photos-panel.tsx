@@ -22,7 +22,10 @@ import { DriveChooser } from "./drive-chooser";
 import { DriveImportButton } from "./drive-picker";
 import { filesFromDrop, isPhotoFile, PHOTO_ACCEPT } from "./folder-files";
 import { uploads, useUploads } from "./uploads";
-import { dropHandles, pickFiles, pickFolder, withoutSource, type Picked } from "./uploads/sources";
+import {
+  canReopenFiles, chooseUploadDirectory, dropHandles, fingerprint, pickFiles, pickFolder,
+  readUploadDirectory, withoutSource, type DirHandle, type Picked,
+} from "./uploads/sources";
 
 const ACTIVE_STATES = new Set(["queued", "uploading", "offline"]);
 
@@ -47,6 +50,54 @@ function Uploader({
   const input = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [watch, setWatch] = useState<DirHandle | null>(null);
+  const [watchError, setWatchError] = useState("");
+  const [canWatch, setCanWatch] = useState(false);
+  useEffect(() => setCanWatch(canReopenFiles()), []);
+  const spaceRef = useRef(space);
+  useEffect(() => { spaceRef.current = space; }, [space]);
+
+  useEffect(() => {
+    if (!watch) return;
+    let stopped = false;
+    let timer: number;
+    let previous = new Map<string, string>();
+    const queued = new Map<string, string>();
+    async function scan(directory: DirHandle) {
+      try {
+        const observed = await readUploadDirectory(directory);
+        if (stopped) return;
+        const current = new Map<string, string>();
+        const fresh = observed.filter(({ file, source }) => {
+          const key = source?.kind === "dir" ? JSON.stringify(source.path) : file.name;
+          const stamp = fingerprint(file);
+          current.set(key, stamp);
+          return file.size > 0 && previous.get(key) === stamp && queued.get(key) !== stamp;
+        });
+        previous = current;
+        if (fresh.length > 0) {
+          if (wontFit(spaceRef.current, fresh.reduce((bytes, item) => bytes + item.file.size, 0))) {
+            setWatchError("Google Drive is low on space. Free some space to resume.");
+          } else {
+            uploads.add(folderId, orderId, fresh);
+            for (const { file, source } of fresh) {
+              const key = source?.kind === "dir" ? JSON.stringify(source.path) : file.name;
+              queued.set(key, fingerprint(file));
+            }
+            setWatchError("");
+          }
+        } else {
+          setWatchError("");
+        }
+      } catch {
+        if (!stopped) setWatchError("Cannot read the watched folder. Reconnect the drive or choose the folder again.");
+      } finally {
+        if (!stopped) timer = window.setTimeout(() => void scan(directory), 5000);
+      }
+    }
+    void scan(watch);
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [folderId, orderId, watch]);
   const items = useUploads().filter((u) => u.folderId === folderId);
   const done = items.filter((i) => i.state === "done").length;
   const failed = items.filter((i) => i.state === "failed");
@@ -192,6 +243,23 @@ function Uploader({
           </Button>
         </div>
       </div>
+      {canWatch ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" onClick={async () => {
+            if (watch) {
+              setWatch(null);
+              setWatchError("");
+            } else {
+              const directory = await chooseUploadDirectory();
+              if (directory) setWatch(directory);
+            }
+          }}>{watch ? "Stop watching" : "Watch a folder"}</Button>
+          <p className="text-ink-muted text-caption" role="status">
+            {watchError || (watch ? `Watching ${watch.name}. Keep this Photos panel open.` :
+              "Queue existing and new photos from a folder while this panel is open.")}
+          </p>
+        </div>
+      ) : null}
       {items.length > 0 ? (
         <div className="space-y-2 text-sm" aria-live="polite">
           <ProgressRow

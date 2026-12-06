@@ -31,7 +31,6 @@ export default function WhyStudioSlatePage() {
         label="Stage by stage"
         title="One wedding, run two ways"
         lede="Eight stages, from the first enquiry to the guests' photos. On the left, the tools most studios juggle today. On the right, the same stage in Studio Slate."
-        pattern="dots"
       >
         <StageComparison />
       </MarketingSection>
@@ -42,7 +41,6 @@ export default function WhyStudioSlatePage() {
         label="Side by side"
         title="Compared with the tools studios use today"
         lede="Guest photo-sharing apps, generic CRMs and spreadsheets each solve part of a wedding. Studio Slate covers the studio's whole job, from booking to delivery."
-        pattern="grid"
       >
         <ComparisonMatrix />
         <div className="mt-24 lg:mt-32">
@@ -55,7 +53,6 @@ export default function WhyStudioSlatePage() {
         label="Running costs"
         title="Built to keep your running costs low"
         lede="A wedding is thousands of large files. Studio Slate is designed so you don't pay twice to store them or to send them."
-        pattern="dots"
       >
         <CostPoints />
       </MarketingSection>

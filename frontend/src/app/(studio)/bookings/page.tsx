@@ -9,7 +9,6 @@ import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { QuickGallery } from "@/features/bookings/quick-gallery";
 import { useCan } from "@/features/auth/me-context";
 import { STATUS_LABEL, StatusBadge } from "@/features/bookings/parts";
@@ -55,7 +54,7 @@ export default function BookingsPage() {
       />
 
       <div className="space-y-4">
-        <div className="flex flex-wrap gap-2">
+        <div role="group" aria-label="Booking filters" className="border-line bg-surface flex flex-wrap items-center gap-2 rounded-xl border p-3">
           <Input
             type="search"
             aria-label="Search bookings"
@@ -148,50 +147,45 @@ export default function BookingsPage() {
         ) : null}
         {query.data && query.data.items.length > 0 ? (
           <>
-            <Panel flush>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Booking</TableHead>
-                    <TableHead>Dates</TableHead>
-                    <TableHead className="text-right">Functions</TableHead>
-                    {showMoney ? <TableHead className="text-right">Total</TableHead> : null}
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {query.data.items.map((b) => (
-                    <TableRow key={b.id} className="hover:bg-surface-sunken relative">
-                      <TableCell>
-                        <Link
-                          href={`/bookings/${b.id}`}
-                          className="text-ink font-medium after:absolute after:inset-0"
-                        >
-                          {b.title}
-                        </Link>
-                        <p className="text-ink-soft text-sm">
-                          <span className="tabular-nums">{b.number}</span>, {b.client_name}
-                        </p>
-                      </TableCell>
-                      <TableCell className="text-ink text-base whitespace-nowrap tabular-nums">
-                        {b.first_date === b.last_date
-                          ? formatDate(b.first_date)
-                          : `${formatDate(b.first_date)} to ${formatDate(b.last_date)}`}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{b.function_count}</TableCell>
+            <ul aria-label="Bookings" className="grid gap-3 xl:grid-cols-2">
+              {query.data.items.map((b) => (
+                <li key={b.id} className="min-w-0">
+                  <Panel className="flex h-full flex-col gap-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h2 className="text-ink text-base font-semibold wrap-anywhere">
+                          <Link href={`/bookings/${b.id}`} className="text-champagne-deep underline decoration-line-strong underline-offset-4 hover:decoration-current">
+                            {b.title}
+                          </Link>
+                        </h2>
+                        <p className="text-ink-soft mt-1 text-sm wrap-anywhere">{b.number} · {b.client_name}</p>
+                      </div>
+                      <StatusBadge status={b.status} />
+                    </div>
+                    <dl className="bg-surface-sunken mt-auto grid grid-cols-2 gap-3 rounded-lg p-3 text-sm">
+                      <div className="col-span-2 min-w-0">
+                        <dt className="text-ink-muted text-caption">Dates</dt>
+                        <dd className="font-medium tabular-nums">
+                          {b.first_date === b.last_date
+                            ? formatDate(b.first_date)
+                            : `${formatDate(b.first_date)} to ${formatDate(b.last_date)}`}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-ink-muted text-caption">Functions</dt>
+                        <dd className="font-medium tabular-nums">{b.function_count}</dd>
+                      </div>
                       {showMoney ? (
-                        <TableCell className="text-ink text-right text-base tabular-nums">
-                          {formatPaise(b.total_amount_paise)}
-                        </TableCell>
+                        <div className="min-w-0">
+                          <dt className="text-ink-muted text-caption">Total</dt>
+                          <dd className="font-medium wrap-anywhere tabular-nums">{formatPaise(b.total_amount_paise)}</dd>
+                        </div>
                       ) : null}
-                      <TableCell>
-                        <StatusBadge status={b.status} />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Panel>
+                    </dl>
+                  </Panel>
+                </li>
+              ))}
+            </ul>
             {query.data.total > PAGE ? (
               <nav aria-label="Pages" className="text-ink-soft flex items-center justify-between text-sm">
                 <span>

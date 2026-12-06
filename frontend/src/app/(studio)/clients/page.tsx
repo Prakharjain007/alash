@@ -21,7 +21,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/features/auth/me-context";
 import { ClientDialog } from "@/features/clients/client-dialog";
 import { ImportClientsDialog } from "@/features/clients/import-dialog";
@@ -45,8 +44,16 @@ export default function ClientsPage() {
   const [offset, setOffset] = useState(0);
   const [dialog, setDialog] = useState<{ open: boolean; client?: S["ClientOut"] }>({ open: false });
   const [deleting, setDeleting] = useState<S["ClientOut"] | null>(null);
-  const [stage, setStage] = useState<ClientStage | "all">("all");
-  const query = useClients(q, offset, PAGE, stage === "all" ? undefined : stage);
+  const [stage, setStage] = useState<ClientStage | "all" | "past" | "lost">("all");
+  // "past" and "lost" are client statuses (from their bookings, or marked by hand), the rest booking stages.
+  const byStatus = stage === "past" || stage === "lost" ? stage : undefined;
+  const query = useClients(
+    q,
+    offset,
+    PAGE,
+    stage === "all" || byStatus ? undefined : (stage as ClientStage),
+    byStatus,
+  );
   const remove = useDeleteClient();
   const summary = useClientSummary();
   const [importing, setImporting] = useState(false);
@@ -107,7 +114,7 @@ export default function ClientsPage() {
         </section>
       ) : null}
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Client filters" className="border-line bg-surface flex flex-wrap items-center gap-2 rounded-xl border p-3">
           <Input
             type="search"
             aria-label="Search clients"
@@ -122,7 +129,7 @@ export default function ClientsPage() {
           <Tabs
             value={stage}
             onValueChange={(v) => {
-              setStage(v as ClientStage | "all");
+              setStage(v as ClientStage | "all" | "past" | "lost");
               setOffset(0);
             }}
           >
@@ -132,6 +139,8 @@ export default function ClientsPage() {
               <TabsTrigger value="query">Queries</TabsTrigger>
               <TabsTrigger value="cancelled">Cancelled</TabsTrigger>
               <TabsTrigger value="none">No bookings</TabsTrigger>
+              <TabsTrigger value="past">Past clients</TabsTrigger>
+              <TabsTrigger value="lost">Lost</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
@@ -159,73 +168,46 @@ export default function ClientsPage() {
         ) : null}
         {query.data && query.data.items.length > 0 ? (
           <>
-            <Panel flush>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Mobile</TableHead>
-                    <TableHead className="hidden md:table-cell">Email</TableHead>
-                    <TableHead className="hidden sm:table-cell">City</TableHead>
-                    {writable ? (
-                      <TableHead className="w-0">
-                        <span className="sr-only">Actions</span>
-                      </TableHead>
-                    ) : null}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {query.data.items.map((c) => (
-                    <TableRow key={c.id}>
-                      <TableCell className="text-ink font-medium">
-                        <Link href={`/clients/${c.id}`} className="hover:underline">
-                          {c.full_name}
-                        </Link>
-                        <span className="mt-1 flex flex-wrap gap-1">
-                          {c.booked ? (
-                            <Badge variant="success">{c.booked > 1 ? `${c.booked} booked` : "Booked"}</Badge>
-                          ) : null}
-                          {c.queries ? (
-                            <Badge variant="warning">
-                              {c.queries > 1 ? `${c.queries} queries` : "Query"}
-                            </Badge>
-                          ) : null}
-                          {c.closed ? (
-                            <Badge variant="neutral">
-                              {c.closed > 1 ? `${c.closed} cancelled` : "Cancelled"}
-                            </Badge>
-                          ) : null}
-                        </span>
-                      </TableCell>
-                      <TableCell className="tabular-nums">
-                        {c.phone ? (
-                          <PhoneActions phone={c.phone} display={displayPhone(c.phone)} name={c.full_name} />
-                        ) : (
-                          <span className="text-ink-muted">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="hidden md:table-cell">
-                        {c.email ?? <span className="text-ink-muted">—</span>}
-                      </TableCell>
-                      <TableCell className="hidden sm:table-cell">
-                        {c.city ?? <span className="text-ink-muted">—</span>}
-                      </TableCell>
+            <ul aria-label="Clients" className="grid gap-3 xl:grid-cols-2">
+              {query.data.items.map((c) => (
+                <li key={c.id} className="min-w-0">
+                  <Panel className="flex h-full flex-col gap-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h2 className="text-ink text-base font-semibold wrap-anywhere">
+                          <Link href={`/clients/${c.id}`} className="text-champagne-deep underline decoration-line-strong underline-offset-4 hover:decoration-current">
+                            {c.full_name}
+                          </Link>
+                        </h2>
+                        {c.city ? <p className="text-ink-soft mt-1 text-sm wrap-anywhere">{c.city}</p> : null}
+                      </div>
                       {writable ? (
-                        <TableCell className="text-right">
-                          <RowActions
-                            label={`Actions for ${c.full_name}`}
-                            actions={[
-                              { label: "Edit", onSelect: () => setDialog({ open: true, client: c }) },
-                              { label: "Delete", destructive: true, onSelect: () => setDeleting(c) },
-                            ]}
-                          />
-                        </TableCell>
+                        <RowActions
+                          label={`Actions for ${c.full_name}`}
+                          actions={[
+                            { label: "Edit", onSelect: () => setDialog({ open: true, client: c }) },
+                            { label: "Delete", destructive: true, onSelect: () => setDeleting(c) },
+                          ]}
+                        />
                       ) : null}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Panel>
+                    </div>
+                    {c.phone || c.email ? (
+                      <div className="bg-surface-sunken flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg p-3 text-sm">
+                        {c.phone ? <PhoneActions phone={c.phone} display={displayPhone(c.phone)} name={c.full_name} /> : null}
+                        {c.email ? <a href={`mailto:${c.email}`} className="text-ink-soft wrap-anywhere underline underline-offset-4">{c.email}</a> : null}
+                      </div>
+                    ) : null}
+                    <div className="mt-auto flex flex-wrap gap-1">
+                      {c.status === "lost" ? <Badge variant="danger">Lost</Badge> : null}
+                      {c.status === "past" ? <Badge variant="neutral">Past client</Badge> : null}
+                      {c.booked ? <Badge variant="success">{c.booked > 1 ? `${c.booked} booked` : "Booked"}</Badge> : null}
+                      {c.queries ? <Badge variant="warning">{c.queries > 1 ? `${c.queries} queries` : "Query"}</Badge> : null}
+                      {c.closed ? <Badge variant="neutral">{c.closed > 1 ? `${c.closed} cancelled` : "Cancelled"}</Badge> : null}
+                    </div>
+                  </Panel>
+                </li>
+              ))}
+            </ul>
             {query.data.total > PAGE ? (
               <nav aria-label="Pages" className="text-ink-soft flex items-center justify-between text-sm">
                 <span className="tabular-nums">
