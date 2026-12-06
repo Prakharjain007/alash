@@ -849,5 +849,6 @@ async def test_drive_problems_reach_the_studio_once(make_client: ClientFactory) 
     assert len(emails) == 1
     async with session_factory()() as db:
         assert (await db.get_one(DriveConnection, first_id)).status == "error"
-        assert (await db.get_one(Photo, photo["id"])).drive_status == "waiting"
+        stored = await db.get_one(Photo, photo["id"])
+        assert stored.drive_status == "not_connected" and stored.staging_key
     assert booking["id"]
