@@ -72,6 +72,7 @@ class Settings(BaseSettings):
     sarvam_api_key: SecretStr | None = None
     sarvam_assistant_model: Literal["sarvam-105b", "sarvam-105b-conversations"] = "sarvam-105b-conversations"
     ollama_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
+    search_embedding_url: AnyHttpUrl | None = None
     ollama_assistant_model: str = Field(default="qwen3.5:4b", min_length=1)
     whisper_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8088")
     whisper_translation_base_url: AnyHttpUrl | None = None

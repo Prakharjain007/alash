@@ -18,3 +18,5 @@ Each ADR records one decision: context, alternatives, choice, trade-offs and whe
 | [0012](0012-face-embeddings-storage-and-search.md) | Face embeddings as float16 rows, per-event in-memory search; pgvector later | Accepted |
 | [0013](0013-image-delivery-through-api.md) | Images served by the API behind the CDN, no image Worker | Accepted |
 | [0014](0014-beta-hosting-oracle-free-tier.md) | Beta on Oracle Cloud Always Free (ARM), Postgres on the same server | Accepted (beta only) |
+| [0015](0015-antd-and-daisyui-for-booking-surfaces.md) | Ant Design (+ dayjs) and prefixed daisyUI alongside shadcn, scoped to booking surfaces | Accepted |
+| [0016](0016-html-to-pdf-documents.md) | Billing documents from HTML templates rendered by WeasyPrint, replacing ReportLab | Accepted |

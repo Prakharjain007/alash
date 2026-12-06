@@ -615,6 +615,38 @@ async def _load_invoice(db: AsyncSession, ctx: StudioContext, invoice_id: uuid.U
     return invoice
 
 
+async def draft_invoice(
+    db: AsyncSession, ctx: StudioContext, data: schemas.InvoiceIn, invoice_id: uuid.UUID | None = None
+) -> tuple[Invoice, BusinessProfile, Client, Invoice | None]:
+    """The editor's values as an unsaved invoice, checked and worked out exactly as saving would
+    (same letterhead, GST split and line amounts), for the live PDF preview. Nothing is written: the
+    invoice is never added to the session and no number is used up. Returns the draft, its
+    letterhead and client, and the invoice being revised (if any)."""
+    require_manage(ctx)
+    existing = await _load_invoice(db, ctx, invoice_id) if invoice_id else None
+    if existing is not None:
+        data = data.model_copy(update={"business_profile_id": existing.business_profile_id})
+    profile, client, place = await _validate_invoice_refs(db, ctx, data)
+    number = existing.number if existing else f"{profile.invoice_prefix}{profile.next_invoice_number:04d}"
+    draft = Invoice(
+        studio_id=ctx.studio_id,
+        business_profile_id=profile.id,
+        client_id=client.id,
+        order_id=data.order_id,
+        quotation_id=data.quotation_id,
+        number=number,
+        issue_date=data.issue_date,
+        due_date=data.due_date,
+        place_of_supply=place,
+        tax_mode=data.tax_mode,
+        status=existing.status if existing else InvoiceStatus.ISSUED,
+        notes=data.notes,
+        version=existing.version + 1 if existing else 1,
+    )
+    _apply_lines(draft, data, intra_state=intra_state(ctx, place, profile))
+    return draft, profile, client, existing
+
+
 async def get_invoice(db: AsyncSession, ctx: StudioContext, invoice_id: uuid.UUID) -> schemas.InvoiceOut:
     require_read(ctx)
     invoice = await _load_invoice(db, ctx, invoice_id)
@@ -1102,6 +1134,34 @@ async def paid_for_orders(db: AsyncSession, order_ids: list[uuid.UUID]) -> dict[
         .group_by(Payment.order_id)
     )
     return {oid: int(total) for oid, total in rows if oid is not None}
+
+
+async def overdue_for_order(
+    db: AsyncSession, studio_id: uuid.UUID, order_id: uuid.UUID, today: date
+) -> tuple[int, date | None]:
+    """Unpaid amount on the booking's issued invoices whose due date has passed, and the earliest
+    such due date. Same rule as the calendar's overdue payments."""
+    paid = (
+        select(Payment.invoice_id, func.coalesce(func.sum(Payment.amount_paise), 0).label("paid"))
+        .where(Payment.studio_id == studio_id, Payment.voided_at.is_(None))
+        .group_by(Payment.invoice_id)
+        .subquery()
+    )
+    balance = Invoice.total_paise - func.coalesce(paid.c.paid, 0)
+    row = (
+        await db.execute(
+            select(func.coalesce(func.sum(balance), 0), func.min(Invoice.due_date))
+            .outerjoin(paid, paid.c.invoice_id == Invoice.id)
+            .where(
+                Invoice.studio_id == studio_id,
+                Invoice.order_id == order_id,
+                Invoice.status == InvoiceStatus.ISSUED,
+                Invoice.due_date < today,
+                balance > 0,
+            )
+        )
+    ).one()
+    return int(row[0]), row[1]
 
 
 # --- expenses -------------------------------------------------------------------------------

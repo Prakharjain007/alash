@@ -36,6 +36,7 @@ import {
   useRefreshBilling,
   useStates,
 } from "./api";
+import { InvoicePreviewSheet } from "./invoice-preview";
 
 const RATES = [0, 5, 12, 18, 28] as const;
 const PHOTOGRAPHY_SAC = "998386"; // photography and videography services
@@ -330,374 +331,410 @@ export function InvoiceForm({
   const errors = form.formState.errors;
   const newLine = () =>
     lines.append({ description: "", sac_code: sac, quantity: 1, price: "", gst_rate: usualRate() });
-  return (
-    <form onSubmit={onSubmit} noValidate className="space-y-6">
-      {error ? (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
-      <FormSections>
-        <FormSection title="Client and dates" description="Who the invoice is for and when it is due.">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Bill to" required htmlFor="inv-client" error={errors.client_id?.message}>
-              <NativeSelect id="inv-client" {...form.register("client_id")}>
-                <option value="">Choose a client</option>
-                {(clients.data?.items ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.full_name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </Field>
-            <Field label="Booking (optional)" htmlFor="inv-order">
-              <NativeSelect id="inv-order" {...form.register("order_id")}>
-                <option value="">Not linked to a booking</option>
-                {(bookings.data?.items ?? []).map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.title}
-                  </option>
-                ))}
-              </NativeSelect>
-              {creating && booking.data ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="text-burgundy mt-1 -ml-2"
-                  onClick={() => booking.data && fillFromBooking(booking.data)}
-                >
-                  <Sparkles data-icon="inline-start" aria-hidden />
-                  Fill from booking
-                </Button>
-              ) : null}
-            </Field>
-            <Field label="Invoice date" required htmlFor="inv-date">
-              <Controller
-                control={form.control}
-                name={"issue_date"}
-                render={({ field, fieldState }) => (
-                  <DatePicker
-                    id="inv-date"
-                    value={field.value}
-                    onChange={field.onChange}
-                    onBlur={field.onBlur}
-                    invalid={!!fieldState.error}
-                  />
-                )}
-              />
-            </Field>
-            <Field label="Due date" htmlFor="inv-due" error={errors.due_date?.message}>
-              <Controller
-                control={form.control}
-                name={"due_date"}
-                render={({ field, fieldState }) => (
-                  <DatePicker
-                    id="inv-due"
-                    value={field.value}
-                    onChange={field.onChange}
-                    onBlur={field.onBlur}
-                    invalid={!!fieldState.error}
-                  />
-                )}
-              />
-            </Field>
-          </div>
-        </FormSection>
 
-        <FormSection
-          title={gst ? "Letterhead and GST" : "Letterhead and tax"}
-          description={
-            gst
-              ? "The business the invoice is from and how GST is worked out."
-              : "The business the invoice is from and whether sales tax is added."
-          }
-        >
-          <Field
-            label="Letterhead"
-            htmlFor="inv-profile"
-            hint={invoice ? "A revision keeps the original letterhead." : undefined}
-          >
-            <NativeSelect
-              id="inv-profile"
-              disabled={Boolean(invoice)}
-              {...form.register("business_profile_id")}
-            >
-              {(profiles.data ?? []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                  {p.gstin ? ` (GSTIN ${p.gstin})` : ""}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-          {needsLetterheadState && profile ? (
-            <LetterheadStateFix profile={profile} states={states.data ?? []} />
-          ) : null}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={gst ? "GST" : "Sales tax"} htmlFor="inv-tax">
-              <NativeSelect id="inv-tax" {...form.register("tax_mode")}>
-                <option value="exclusive">
-                  {gst ? "Add GST to these prices" : "Add tax to these prices"}
-                </option>
-                <option value="inclusive">
-                  {gst ? "Prices already include GST" : "Prices already include tax"}
-                </option>
-                <option value="none">{gst ? "No GST" : "No tax"}</option>
-              </NativeSelect>
-            </Field>
-            {gst ? (
-              <Field
-                label="Client's state (place of supply)"
-                htmlFor="inv-place"
-                hint={
-                  profile?.state_code
-                    ? `Your state is ${stateName(profile.state_code)}. Same state: CGST + SGST. Another state: IGST.`
-                    : "Compared with your state on the letterhead: same state CGST + SGST, another state IGST."
-                }
-              >
-                <NativeSelect id="inv-place" {...form.register("place_of_supply")}>
-                  <option value="">Same as my state</option>
-                  {(states.data ?? []).map((s) => (
-                    <option key={s.code} value={s.code}>
-                      {s.name}
+  // --- the live PDF preview (the server draws exactly what saving would) -----------------------
+  const previewBody: S["InvoiceIn"] = {
+    business_profile_id: values.business_profile_id || null,
+    client_id: values.client_id ?? "",
+    order_id: values.order_id || null,
+    quotation_id: invoice?.quotation_id ?? defaults?.quotationId ?? null,
+    issue_date: values.issue_date ?? "",
+    due_date:
+      values.due_date && values.issue_date && values.due_date >= values.issue_date ? values.due_date : null,
+    place_of_supply: values.place_of_supply || null,
+    tax_mode: values.tax_mode ?? "exclusive",
+    notes: values.notes?.trim() || null,
+    apply_payment_ids: invoice ? [] : (values.apply_payment_ids ?? []),
+    lines: (values.lines ?? []).map((l) => ({
+      description: l.description?.trim() || "Item",
+      sac_code: /^\d{4,8}$/.test(l.sac_code ?? "") ? l.sac_code : null,
+      quantity: Math.max(1, Math.trunc(Number(l.quantity) || 1)),
+      unit_price_paise: rupeesToPaise(String(l.price ?? "")) ?? 0,
+      gst_rate: (values.tax_mode === "none" ? 0 : Number(l.gst_rate) || 0) as S["LineIn"]["gst_rate"],
+    })),
+  };
+  const previewPaused = !values.client_id
+    ? "Choose a client to see the invoice."
+    : !values.issue_date
+      ? "Pick the invoice date to see the invoice."
+      : needsLetterheadState
+        ? "Save your studio's state on the letterhead to see the invoice with GST."
+        : (values.lines ?? []).some((l) => rupeesToPaise(String(l.price ?? "")) === null)
+          ? "Enter a price on every item to see the invoice."
+          : null;
+  const previewProps = { body: previewBody, invoiceId: invoice?.id, paused: previewPaused };
+
+  return (
+    <>
+      <form onSubmit={onSubmit} noValidate className="space-y-6">
+        {error ? (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
+        <FormSections>
+          <FormSection title="Client and dates" description="Who the invoice is for and when it is due.">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Bill to" required htmlFor="inv-client" error={errors.client_id?.message}>
+                <NativeSelect id="inv-client" {...form.register("client_id")}>
+                  <option value="">Choose a client</option>
+                  {(clients.data?.items ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.full_name}
                     </option>
                   ))}
                 </NativeSelect>
               </Field>
-            ) : null}
-          </div>
-        </FormSection>
-
-        <FormSection title="Line items" description="What you are billing for. Totals update as you type.">
-          <div className="space-y-3">
-            <div
-              aria-hidden
-              className={cn(
-                "text-ink-soft hidden gap-2 text-sm font-medium sm:grid",
-                gst ? LINE_GRID : LINE_GRID_PLAIN,
-              )}
-            >
-              <span>Description</span>
-              {gst ? <span>SAC</span> : null}
-              <span>Qty</span>
-              <span className="text-right">Price ({symbol})</span>
-              <span>{gst ? "GST rate" : "Tax %"}</span>
-              <span />
-            </div>
-            <ul className="divide-line divide-y sm:space-y-2 sm:divide-y-0">
-              {lines.fields.map((field, i) => (
-                <li
-                  key={field.id}
-                  className={cn(
-                    "grid grid-cols-2 items-start gap-2 py-3 first:pt-0 sm:py-0",
-                    gst ? LINE_GRID : LINE_GRID_PLAIN,
-                  )}
-                >
-                  <div className="col-span-2 space-y-1.5 sm:col-span-1 sm:space-y-0">
-                    <Label htmlFor={`line-${i}-desc`} className="sm:sr-only">
-                      Description
-                    </Label>
-                    <Input id={`line-${i}-desc`} {...form.register(`lines.${i}.description`)} />
-                    <FieldError message={errors.lines?.[i]?.description?.message} />
-                  </div>
-                  {gst ? (
-                    <div className="space-y-1.5 sm:space-y-0">
-                      <Label htmlFor={`line-${i}-sac`} className="sm:sr-only">
-                        SAC
-                      </Label>
-                      <Input
-                        id={`line-${i}-sac`}
-                        inputMode="numeric"
-                        {...form.register(`lines.${i}.sac_code`)}
-                      />
-                      <FieldError message={errors.lines?.[i]?.sac_code?.message} />
-                    </div>
-                  ) : null}
-                  <div className="space-y-1.5 sm:space-y-0">
-                    <Label htmlFor={`line-${i}-qty`} className="sm:sr-only">
-                      Qty
-                    </Label>
-                    <Input
-                      id={`line-${i}-qty`}
-                      type="number"
-                      min={1}
-                      className="tabular-nums"
-                      {...form.register(`lines.${i}.quantity`)}
-                    />
-                    <FieldError message={errors.lines?.[i]?.quantity?.message} />
-                  </div>
-                  <div className="space-y-1.5 sm:space-y-0">
-                    <Label htmlFor={`line-${i}-price`} className="sm:sr-only">
-                      Price ({symbol})
-                    </Label>
-                    <Input
-                      id={`line-${i}-price`}
-                      inputMode="decimal"
-                      className="text-right tabular-nums"
-                      {...form.register(`lines.${i}.price`)}
-                    />
-                    <FieldError message={errors.lines?.[i]?.price?.message} />
-                  </div>
-                  <div className="space-y-1.5 sm:space-y-0">
-                    <Label htmlFor={`line-${i}-gst`} className="sm:sr-only">
-                      {gst ? "GST rate" : "Tax %"}
-                    </Label>
-                    {gst ? (
-                      <NativeSelect
-                        id={`line-${i}-gst`}
-                        disabled={values.tax_mode === "none"}
-                        {...form.register(`lines.${i}.gst_rate`)}
-                      >
-                        {RATES.map((r) => (
-                          <option key={r} value={r}>
-                            {r}%
-                          </option>
-                        ))}
-                      </NativeSelect>
-                    ) : (
-                      <Input
-                        id={`line-${i}-gst`}
-                        type="number"
-                        inputMode="decimal"
-                        min={0}
-                        max={30}
-                        step={0.01}
-                        className="tabular-nums"
-                        disabled={values.tax_mode === "none"}
-                        {...form.register(`lines.${i}.gst_rate`)}
-                      />
-                    )}
-                    <FieldError message={errors.lines?.[i]?.gst_rate?.message} />
-                  </div>
+              <Field label="Booking (optional)" htmlFor="inv-order">
+                <NativeSelect id="inv-order" {...form.register("order_id")}>
+                  <option value="">Not linked to a booking</option>
+                  {(bookings.data?.items ?? []).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.title}
+                    </option>
+                  ))}
+                </NativeSelect>
+                {creating && booking.data ? (
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon"
-                    className="text-ink-soft self-end sm:self-start"
-                    aria-label={`Remove item ${i + 1}`}
-                    disabled={lines.fields.length === 1}
-                    onClick={() => lines.remove(i)}
+                    size="sm"
+                    className="text-burgundy mt-1 -ml-2"
+                    onClick={() => booking.data && fillFromBooking(booking.data)}
                   >
-                    <Trash2 className="size-4" />
+                    <Sparkles data-icon="inline-start" aria-hidden />
+                    Fill from booking
                   </Button>
-                </li>
-              ))}
-            </ul>
-            <Button type="button" variant="outline" size="sm" onClick={newLine}>
-              <Plus aria-hidden /> Add item
-            </Button>
-          </div>
-          <dl className="bg-surface-sunken ml-auto grid max-w-xs grid-cols-[1fr_auto] gap-x-8 gap-y-1 rounded-lg p-4 text-sm">
-            <dt className="text-ink-soft">Taxable value</dt>
-            <dd className="text-right tabular-nums">{formatPaise(totals.taxable)}</dd>
-            {totals.igst || !gst ? (
-              <>
-                <dt className="text-ink-soft">{gst ? "IGST" : "Tax"}</dt>
-                <dd className="text-right tabular-nums">{formatPaise(totals.igst)}</dd>
-              </>
-            ) : (
-              <>
-                <dt className="text-ink-soft">CGST + SGST</dt>
-                <dd className="text-right tabular-nums">{formatPaise(totals.tax)}</dd>
-              </>
-            )}
-            <dt className="text-ink border-line mt-1 self-end border-t pt-2 font-semibold">Total</dt>
-            <dd className="text-ink font-display border-line mt-1 border-t pt-1 text-right text-xl font-semibold">
-              {formatPaise(totals.total)}
-            </dd>
-          </dl>
-        </FormSection>
+                ) : null}
+              </Field>
+              <Field label="Invoice date" required htmlFor="inv-date">
+                <Controller
+                  control={form.control}
+                  name={"issue_date"}
+                  render={({ field, fieldState }) => (
+                    <DatePicker
+                      id="inv-date"
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      invalid={!!fieldState.error}
+                    />
+                  )}
+                />
+              </Field>
+              <Field label="Due date" htmlFor="inv-due" error={errors.due_date?.message}>
+                <Controller
+                  control={form.control}
+                  name={"due_date"}
+                  render={({ field, fieldState }) => (
+                    <DatePicker
+                      id="inv-due"
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      invalid={!!fieldState.error}
+                    />
+                  )}
+                />
+              </Field>
+            </div>
+          </FormSection>
 
-        {creating && values.client_id ? (
           <FormSection
-            title="Payments already received"
-            description="Advances and part payments not yet on an invoice. Ticked ones count towards this invoice."
+            title={gst ? "Letterhead and GST" : "Letterhead and tax"}
+            description={
+              gst
+                ? "The business the invoice is from and how GST is worked out."
+                : "The business the invoice is from and whether sales tax is added."
+            }
           >
-            {received.isPending ? <p className="text-ink-soft text-sm">Checking payments…</p> : null}
-            {received.data && eligible.length === 0 ? (
-              <p className="text-ink-soft text-sm">
-                Nothing received {values.order_id ? "for this booking" : "from this client"} that isn&apos;t
-                on an invoice yet. You can record a payment after saving.
-              </p>
+            <Field
+              label="Letterhead"
+              htmlFor="inv-profile"
+              hint={invoice ? "A revision keeps the original letterhead." : undefined}
+            >
+              <NativeSelect
+                id="inv-profile"
+                disabled={Boolean(invoice)}
+                {...form.register("business_profile_id")}
+              >
+                {(profiles.data ?? []).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                    {p.gstin ? ` (GSTIN ${p.gstin})` : ""}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+            {needsLetterheadState && profile ? (
+              <LetterheadStateFix profile={profile} states={states.data ?? []} />
             ) : null}
-            {eligible.length > 0 ? (
-              <>
-                <ul
-                  className="border-line divide-line divide-y rounded-xl border"
-                  aria-label="Payments received"
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label={gst ? "GST" : "Sales tax"} htmlFor="inv-tax">
+                <NativeSelect id="inv-tax" {...form.register("tax_mode")}>
+                  <option value="exclusive">
+                    {gst ? "Add GST to these prices" : "Add tax to these prices"}
+                  </option>
+                  <option value="inclusive">
+                    {gst ? "Prices already include GST" : "Prices already include tax"}
+                  </option>
+                  <option value="none">{gst ? "No GST" : "No tax"}</option>
+                </NativeSelect>
+              </Field>
+              {gst ? (
+                <Field
+                  label="Client's state (place of supply)"
+                  htmlFor="inv-place"
+                  hint={
+                    profile?.state_code
+                      ? `Your state is ${stateName(profile.state_code)}. Same state: CGST + SGST. Another state: IGST.`
+                      : "Compared with your state on the letterhead: same state CGST + SGST, another state IGST."
+                  }
                 >
-                  {eligible.map((p) => {
-                    const id = `apply-${p.id}`;
-                    const on = applied.has(p.id);
-                    return (
-                      <li key={p.id}>
-                        <label
-                          htmlFor={id}
-                          className={cn(
-                            "flex cursor-pointer items-center gap-3 px-4 py-3",
-                            on ? "bg-champagne-subtle" : "hover:bg-paper",
-                          )}
-                        >
-                          <Checkbox
-                            id={id}
-                            checked={on}
-                            onCheckedChange={(checked) => {
-                              const next = new Set(applied);
-                              if (checked === true) next.add(p.id);
-                              else next.delete(p.id);
-                              form.setValue("apply_payment_ids", [...next]);
-                            }}
-                          />
-                          <span className="min-w-0 flex-1 text-sm">
-                            <span className="text-ink font-medium">Receipt {p.receipt_number}</span>
-                            <span className="text-ink-soft">
-                              {" "}
-                              {formatDate(p.paid_on)}, {METHOD_LABELS[p.method]}
-                              {p.notes ? `, ${p.notes}` : ""}
-                            </span>
-                          </span>
-                          <span className="text-ink text-sm font-medium tabular-nums">
-                            {formatPaise(p.amount_paise)}
-                          </span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm">
-                  <dt className="text-ink-soft">Already received</dt>
-                  <dd className="text-ink text-right tabular-nums">{formatPaise(appliedPaise)}</dd>
-                  <dt className="text-ink font-medium">Balance due after saving</dt>
-                  <dd
+                  <NativeSelect id="inv-place" {...form.register("place_of_supply")}>
+                    <option value="">Same as my state</option>
+                    {(states.data ?? []).map((s) => (
+                      <option key={s.code} value={s.code}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+              ) : null}
+            </div>
+          </FormSection>
+
+          <FormSection title="Line items" description="What you are billing for. Totals update as you type.">
+            <div className="space-y-3">
+              <div
+                aria-hidden
+                className={cn(
+                  "text-ink-soft hidden gap-2 text-sm font-medium sm:grid",
+                  gst ? LINE_GRID : LINE_GRID_PLAIN,
+                )}
+              >
+                <span>Description</span>
+                {gst ? <span>SAC</span> : null}
+                <span>Qty</span>
+                <span className="text-right">Price ({symbol})</span>
+                <span>{gst ? "GST rate" : "Tax %"}</span>
+                <span />
+              </div>
+              <ul className="divide-line divide-y sm:space-y-2 sm:divide-y-0">
+                {lines.fields.map((field, i) => (
+                  <li
+                    key={field.id}
                     className={cn(
-                      "text-right font-medium tabular-nums",
-                      appliedPaise > totals.total ? "text-danger" : "text-ink",
+                      "grid grid-cols-2 items-start gap-2 py-3 first:pt-0 sm:py-0",
+                      gst ? LINE_GRID : LINE_GRID_PLAIN,
                     )}
                   >
-                    {formatPaise(totals.total - appliedPaise)}
-                  </dd>
-                </dl>
-              </>
-            ) : null}
+                    <div className="col-span-2 space-y-1.5 sm:col-span-1 sm:space-y-0">
+                      <Label htmlFor={`line-${i}-desc`} className="sm:sr-only">
+                        Description
+                      </Label>
+                      <Input id={`line-${i}-desc`} {...form.register(`lines.${i}.description`)} />
+                      <FieldError message={errors.lines?.[i]?.description?.message} />
+                    </div>
+                    {gst ? (
+                      <div className="space-y-1.5 sm:space-y-0">
+                        <Label htmlFor={`line-${i}-sac`} className="sm:sr-only">
+                          SAC
+                        </Label>
+                        <Input
+                          id={`line-${i}-sac`}
+                          inputMode="numeric"
+                          {...form.register(`lines.${i}.sac_code`)}
+                        />
+                        <FieldError message={errors.lines?.[i]?.sac_code?.message} />
+                      </div>
+                    ) : null}
+                    <div className="space-y-1.5 sm:space-y-0">
+                      <Label htmlFor={`line-${i}-qty`} className="sm:sr-only">
+                        Qty
+                      </Label>
+                      <Input
+                        id={`line-${i}-qty`}
+                        type="number"
+                        min={1}
+                        className="tabular-nums"
+                        {...form.register(`lines.${i}.quantity`)}
+                      />
+                      <FieldError message={errors.lines?.[i]?.quantity?.message} />
+                    </div>
+                    <div className="space-y-1.5 sm:space-y-0">
+                      <Label htmlFor={`line-${i}-price`} className="sm:sr-only">
+                        Price ({symbol})
+                      </Label>
+                      <Input
+                        id={`line-${i}-price`}
+                        inputMode="decimal"
+                        className="text-right tabular-nums"
+                        {...form.register(`lines.${i}.price`)}
+                      />
+                      <FieldError message={errors.lines?.[i]?.price?.message} />
+                    </div>
+                    <div className="space-y-1.5 sm:space-y-0">
+                      <Label htmlFor={`line-${i}-gst`} className="sm:sr-only">
+                        {gst ? "GST rate" : "Tax %"}
+                      </Label>
+                      {gst ? (
+                        <NativeSelect
+                          id={`line-${i}-gst`}
+                          disabled={values.tax_mode === "none"}
+                          {...form.register(`lines.${i}.gst_rate`)}
+                        >
+                          {RATES.map((r) => (
+                            <option key={r} value={r}>
+                              {r}%
+                            </option>
+                          ))}
+                        </NativeSelect>
+                      ) : (
+                        <Input
+                          id={`line-${i}-gst`}
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          max={30}
+                          step={0.01}
+                          className="tabular-nums"
+                          disabled={values.tax_mode === "none"}
+                          {...form.register(`lines.${i}.gst_rate`)}
+                        />
+                      )}
+                      <FieldError message={errors.lines?.[i]?.gst_rate?.message} />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="text-ink-soft self-end sm:self-start"
+                      aria-label={`Remove item ${i + 1}`}
+                      disabled={lines.fields.length === 1}
+                      onClick={() => lines.remove(i)}
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              <Button type="button" variant="outline" size="sm" onClick={newLine}>
+                <Plus aria-hidden /> Add item
+              </Button>
+            </div>
+            <dl className="bg-surface-sunken ml-auto grid max-w-xs grid-cols-[1fr_auto] gap-x-8 gap-y-1 rounded-lg p-4 text-sm">
+              <dt className="text-ink-soft">Taxable value</dt>
+              <dd className="text-right tabular-nums">{formatPaise(totals.taxable)}</dd>
+              {totals.igst || !gst ? (
+                <>
+                  <dt className="text-ink-soft">{gst ? "IGST" : "Tax"}</dt>
+                  <dd className="text-right tabular-nums">{formatPaise(totals.igst)}</dd>
+                </>
+              ) : (
+                <>
+                  <dt className="text-ink-soft">CGST + SGST</dt>
+                  <dd className="text-right tabular-nums">{formatPaise(totals.tax)}</dd>
+                </>
+              )}
+              <dt className="text-ink border-line mt-1 self-end border-t pt-2 font-semibold">Total</dt>
+              <dd className="text-ink font-display border-line mt-1 border-t pt-1 text-right text-xl font-semibold">
+                {formatPaise(totals.total)}
+              </dd>
+            </dl>
           </FormSection>
-        ) : null}
 
-        <FormSection title="Notes" description="Terms, bank details or a thank-you line.">
-          <Field label="Notes printed on the invoice" htmlFor="inv-notes" error={errors.notes?.message}>
-            <Textarea id="inv-notes" rows={3} {...form.register("notes")} />
-          </Field>
-        </FormSection>
-      </FormSections>
-      <FormActions className="mt-2">
-        <Button type="button" variant="outline" onClick={() => router.back()}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={form.formState.isSubmitting}>
-          {form.formState.isSubmitting ? "Saving…" : invoice ? "Save revision" : "Create invoice"}
-        </Button>
-      </FormActions>
-    </form>
+          {creating && values.client_id ? (
+            <FormSection
+              title="Payments already received"
+              description="Advances and part payments not yet on an invoice. Ticked ones count towards this invoice."
+            >
+              {received.isPending ? <p className="text-ink-soft text-sm">Checking payments…</p> : null}
+              {received.data && eligible.length === 0 ? (
+                <p className="text-ink-soft text-sm">
+                  Nothing received {values.order_id ? "for this booking" : "from this client"} that isn&apos;t
+                  on an invoice yet. You can record a payment after saving.
+                </p>
+              ) : null}
+              {eligible.length > 0 ? (
+                <>
+                  <ul
+                    className="border-line divide-line divide-y rounded-xl border"
+                    aria-label="Payments received"
+                  >
+                    {eligible.map((p) => {
+                      const id = `apply-${p.id}`;
+                      const on = applied.has(p.id);
+                      return (
+                        <li key={p.id}>
+                          <label
+                            htmlFor={id}
+                            className={cn(
+                              "flex cursor-pointer items-center gap-3 px-4 py-3",
+                              on ? "bg-champagne-subtle" : "hover:bg-paper",
+                            )}
+                          >
+                            <Checkbox
+                              id={id}
+                              checked={on}
+                              onCheckedChange={(checked) => {
+                                const next = new Set(applied);
+                                if (checked === true) next.add(p.id);
+                                else next.delete(p.id);
+                                form.setValue("apply_payment_ids", [...next]);
+                              }}
+                            />
+                            <span className="min-w-0 flex-1 text-sm">
+                              <span className="text-ink font-medium">Receipt {p.receipt_number}</span>
+                              <span className="text-ink-soft">
+                                {" "}
+                                {formatDate(p.paid_on)}, {METHOD_LABELS[p.method]}
+                                {p.notes ? `, ${p.notes}` : ""}
+                              </span>
+                            </span>
+                            <span className="text-ink text-sm font-medium tabular-nums">
+                              {formatPaise(p.amount_paise)}
+                            </span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm">
+                    <dt className="text-ink-soft">Already received</dt>
+                    <dd className="text-ink text-right tabular-nums">{formatPaise(appliedPaise)}</dd>
+                    <dt className="text-ink font-medium">Balance due after saving</dt>
+                    <dd
+                      className={cn(
+                        "text-right font-medium tabular-nums",
+                        appliedPaise > totals.total ? "text-danger" : "text-ink",
+                      )}
+                    >
+                      {formatPaise(totals.total - appliedPaise)}
+                    </dd>
+                  </dl>
+                </>
+              ) : null}
+            </FormSection>
+          ) : null}
+
+          <FormSection title="Notes" description="Terms, bank details or a thank-you line.">
+            <Field label="Notes printed on the invoice" htmlFor="inv-notes" error={errors.notes?.message}>
+              <Textarea id="inv-notes" rows={3} {...form.register("notes")} />
+            </Field>
+          </FormSection>
+        </FormSections>
+        <FormActions className="mt-2">
+          <InvoicePreviewSheet {...previewProps} />
+          <Button type="button" variant="outline" onClick={() => router.back()}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={form.formState.isSubmitting}>
+            {form.formState.isSubmitting ? "Saving…" : invoice ? "Save revision" : "Create invoice"}
+          </Button>
+        </FormActions>
+      </form>
+    </>
   );
 }
 

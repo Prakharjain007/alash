@@ -1,18 +1,6 @@
 "use client";
 
-import {
-  CalendarDays,
-  CircleCheck,
-  Gem,
-  Hourglass,
-  IndianRupee,
-  MessageCircle,
-  NotebookPen,
-  Pencil,
-  PhoneCall,
-  Plus,
-  UserPlus,
-} from "lucide-react";
+import { CalendarDays, MessageCircle, NotebookPen, Pencil, PhoneCall, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -20,10 +8,8 @@ import { toast } from "sonner";
 
 import { FilmStrip } from "@/components/film-strip";
 import { PageContainer, PageHeader, Panel, Section } from "@/components/layout/page";
+import styles from "@/features/bookings/booking-surface.module.css";
 import { SubNav, type SubNavItem } from "@/components/layout/sub-nav";
-import { PhoneActions } from "@/components/shared/phone-actions";
-import { RowActions } from "@/components/shared/row-actions";
-import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import {
   AlertDialog,
@@ -36,24 +22,25 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { useCan } from "@/features/auth/me-context";
 import { BookingMoney } from "@/features/billing/booking-money";
 import { BookingQuotation } from "@/features/billing/booking-quotation";
-import { displayPhone } from "@/features/clients/people";
 import { BookingLinks } from "@/features/gallery/booking-links";
 import { StudioGalleryPanel } from "@/features/gallery/studio-gallery-panel";
 import { PhotosPanel } from "@/features/media/photos-panel";
 import { useBooking, useRefreshBookings, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
-import { formatDate, formatPaise, formatTime, toIsoDate, whatsappLink } from "@/lib/format";
+import { formatDisplayName, toIsoDate } from "@/lib/format";
 
 import { BookingDetailsDialog, ContactsDialog } from "./booking-edit-dialogs";
 import { CrewPickerDialog } from "./crew-picker-dialog";
 import { FunctionDialog } from "./function-dialog";
 import { MarkBookedDialog } from "./mark-booked-dialog";
-import { ClashList, StatusBadge } from "./parts";
+import { BookingFacts, eventSpan } from "./detail/booking-facts";
+import { EventDays } from "./detail/event-days";
+import { PaymentBadge, PaymentSummary } from "./detail/payment-summary";
+import { StatusBadge } from "./parts";
 import { DeliverablesPanel } from "./deliverables";
 import { DeliveryPanel } from "./delivery-panel";
 import { EditorsPanel } from "./editors-panel";
@@ -62,21 +49,6 @@ import { RenewalsPanel } from "@/features/gallery/renewals-panel";
 import { ShareConfirmationDialog, takeJustSaved } from "./share-confirmation-dialog";
 
 type Tab = "functions" | "quotation" | "photos" | "gallery" | "insights" | "money";
-
-function crewMessage(booking: S["OrderOut"], fn: S["FunctionOut"]): string {
-  const when = [
-    fn.event_date
-      ? formatDate(fn.event_date) + (fn.date_tentative ? " (tentative)" : "")
-      : "Date to be decided",
-    formatTime(fn.start_time),
-  ]
-    .filter(Boolean)
-    .join(", ");
-  const lines = [`${booking.title}: ${fn.name}`, when, fn.venue ? `Venue: ${fn.venue}` : ""];
-  const poc = booking.contacts[0];
-  if (poc) lines.push(`Contact: ${poc.name}${poc.relation ? ` (${poc.relation})` : ""} ${poc.phone}`);
-  return lines.filter(Boolean).join("\n");
-}
 
 /**
  * Clashes with other bookings, re-checked on the saved booking, so a double-booking stays visible
@@ -121,105 +93,11 @@ function useSavedClashes(booking: S["OrderOut"] | undefined): Map<string, S["Cla
   return byFunction;
 }
 
-function FunctionRow({
-  booking,
-  fn,
-  clashes,
-  writable,
-  onEdit,
-  onRemove,
-  onAddCrew,
-}: {
-  booking: S["OrderOut"];
-  fn: S["FunctionOut"];
-  clashes?: S["Clash"][];
-  writable: boolean;
-  onEdit: () => void;
-  onRemove: () => void;
-  onAddCrew: () => void;
-}) {
-  const time = [formatTime(fn.start_time), formatTime(fn.end_time)].filter(Boolean).join(" to ");
-  return (
-    <li className="grid gap-x-6 gap-y-3 px-5 py-4 sm:grid-cols-[9rem_1fr_auto] sm:px-6">
-      <div>
-        {fn.event_date ? (
-          <p className="font-display text-ink text-2xl leading-7 font-semibold">
-            {formatDate(fn.event_date)}
-          </p>
-        ) : (
-          <p className="text-warning text-base leading-7 font-semibold">Date to be decided</p>
-        )}
-        {fn.date_tentative ? <Badge variant="warning">Tentative</Badge> : null}
-        <p className="text-ink-soft text-sm">{time || "Time not set"}</p>
-      </div>
-      <div className="min-w-0 space-y-1">
-        <p className="text-ink text-subsection font-semibold">{fn.name}</p>
-        {fn.venue ? <p className="text-ink-soft text-sm">{fn.venue}</p> : null}
-        {fn.notes ? <p className="text-ink-muted text-sm">{fn.notes}</p> : null}
-        <dl className="grid gap-x-6 gap-y-1 pt-1 text-sm sm:grid-cols-[auto_1fr]">
-          <dt className="text-ink-soft">Crew</dt>
-          <dd className="text-ink">
-            {fn.crew.length === 0 ? <span className="text-ink-muted">None yet</span> : null}
-            {fn.crew.map((c, i) => (
-              <span key={c.id}>
-                {i > 0 ? ", " : ""}
-                {c.name}
-                {c.phone ? (
-                  <a
-                    href={whatsappLink(c.phone, crewMessage(booking, fn))}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-success ml-1 inline-flex items-center rounded-sm align-middle hover:underline"
-                    aria-label={`Send ${fn.name} details to ${c.name} on WhatsApp`}
-                  >
-                    <MessageCircle className="size-3.5" aria-hidden />
-                  </a>
-                ) : null}
-              </span>
-            ))}
-          </dd>
-          <dt className="text-ink-soft">Team</dt>
-          <dd className="text-ink">
-            {fn.staff.length === 0 ? (
-              <span className="text-ink-muted">None yet</span>
-            ) : (
-              fn.staff.map((s) => s.full_name ?? "Team member").join(", ")
-            )}
-          </dd>
-        </dl>
-        {clashes ? <ClashList clashes={clashes} className="mt-2" /> : null}
-        {writable ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="mt-2"
-            onClick={onAddCrew}
-            aria-label={`Add crew to ${fn.name}`}
-          >
-            <UserPlus data-icon="inline-start" aria-hidden />
-            Add crew
-          </Button>
-        ) : null}
-      </div>
-      {writable ? (
-        <div className="sm:justify-self-end">
-          <RowActions
-            label={`Actions for ${fn.name}`}
-            actions={[
-              { label: "Edit", onSelect: onEdit },
-              {
-                label: "Remove",
-                onSelect: onRemove,
-                destructive: true,
-                hidden: booking.functions.length <= 1,
-              },
-            ]}
-          />
-        </div>
-      ) : null}
-    </li>
-  );
+function functionsSummary(booking: S["OrderOut"]): string {
+  const n = booking.functions.length;
+  const days = eventSpan(booking)?.days ?? 0;
+  const fns = `${n} ${n === 1 ? "function" : "functions"}`;
+  return days > 0 ? `${fns} over ${days} ${days === 1 ? "day" : "days"}.` : `${fns}, dates to be decided.`;
 }
 
 export function BookingDetail({ id }: { id: string }) {
@@ -245,7 +123,8 @@ export function BookingDetail({ id }: { id: string }) {
   const booking = query.data;
   const writable = can("bookings.write");
   const today = toIsoDate(new Date());
-  const nextUp = booking.functions.find((f) => f.event_date && f.event_date >= today)?.id;
+  const nextUp = booking.functions.find((f) => f.event_date && f.event_date >= today);
+  const span = eventSpan(booking);
   const hasMoney = booking.total_amount_paise !== null;
 
   const base = `/bookings/${id}`;
@@ -343,153 +222,134 @@ export function BookingDetail({ id }: { id: string }) {
         {justSaved && writable ? (
           <div
             role="status"
-            className="border-line bg-surface shadow-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3"
+            className="border-success/25 bg-success-subtle shadow-card flex flex-wrap items-center justify-between gap-3 rounded-xl border px-5 py-3"
           >
             <p className="text-ink text-sm">
-              <span className="font-medium">Booking saved.</span> Send the details to the family and the crew
-              on WhatsApp.
+              <span className="text-success font-semibold">Booking saved.</span> Send the details to the
+              family and the crew on WhatsApp.
             </p>
             <div className="flex gap-2">
               <Button variant="ghost" size="sm" onClick={() => setJustSaved(false)}>
                 Not now
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setSharing(true)}>
+              <Button size="sm" onClick={() => setSharing(true)}>
                 <MessageCircle className="size-4" aria-hidden /> Share now
               </Button>
             </div>
           </div>
         ) : null}
-        <PageHeader
-          back={{ href: "/bookings", label: "Bookings" }}
-          title={booking.title}
-          meta={
-            <>
-              <StatusBadge status={booking.status} />
-              <span className="text-ink">{booking.client.full_name}</span>
-              {booking.client.phone ? (
-                <PhoneActions
-                  phone={booking.client.phone}
-                  display={displayPhone(booking.client.phone)}
-                  name={booking.client.full_name}
-                />
-              ) : null}
-            </>
-          }
-          actions={
-            writable ? (
+        <div className={`daisyui daisy-card ${styles.hero} p-5 sm:p-7`}>
+          <PageHeader
+            back={{ href: "/bookings", label: "Bookings" }}
+            title={formatDisplayName(booking.title)}
+            meta={
               <>
-                <Button variant="outline" onClick={() => setEditing("details")}>
-                  <Pencil className="size-4" aria-hidden /> Edit booking
-                </Button>
-                {booking.status === "quoted" ? (
-                  <>
-                    <Button variant="outline" onClick={() => setConfirm({ kind: "decline" })}>
-                      Family declined
-                    </Button>
-                    <Button onClick={() => setMarkingBooked(true)}>Mark as booked</Button>
-                  </>
-                ) : booking.status === "declined" ? (
-                  <Button variant="outline" onClick={() => setStatus("quoted")}>
-                    Reopen as query
-                  </Button>
-                ) : booking.status === "confirmed" ? (
-                  <>
-                    <Button variant="outline" onClick={() => setSharing(true)}>
-                      <MessageCircle className="size-4" aria-hidden /> Share booking
-                    </Button>
-                    <Button variant="outline" onClick={() => setStatus("completed")}>
-                      Mark completed
-                    </Button>
-                    <Button variant="destructive" onClick={() => setConfirm({ kind: "cancel" })}>
-                      Cancel booking
-                    </Button>
-                  </>
+                <StatusBadge status={booking.status} />
+                {hasMoney ? <PaymentBadge booking={booking} /> : null}
+                <span className="tabular-nums">{booking.number}</span>
+                {span ? (
+                  <span className="text-ink tabular-nums">
+                    {span.text}, {span.days} {span.days === 1 ? "day" : "days"} held
+                  </span>
                 ) : (
-                  <Button variant="outline" onClick={() => setStatus("confirmed")}>
-                    Reopen booking
-                  </Button>
+                  <span className="text-warning font-medium">Dates to be decided</span>
                 )}
               </>
-            ) : null
-          }
+            }
+            actions={
+              writable ? (
+                <>
+                  <Button variant="outline" onClick={() => setEditing("details")}>
+                    <Pencil className="size-4" aria-hidden /> Edit booking
+                  </Button>
+                  {booking.status === "quoted" ? (
+                    <>
+                      <Button variant="outline" onClick={() => setConfirm({ kind: "decline" })}>
+                        Family declined
+                      </Button>
+                      <Button onClick={() => setMarkingBooked(true)}>Mark as booked</Button>
+                    </>
+                  ) : booking.status === "declined" ? (
+                    <Button variant="outline" onClick={() => setStatus("quoted")}>
+                      Reopen as query
+                    </Button>
+                  ) : booking.status === "confirmed" ? (
+                    <>
+                      <Button variant={justSaved ? "outline" : "default"} onClick={() => setSharing(true)}>
+                        <MessageCircle className="size-4" aria-hidden /> Share booking
+                      </Button>
+                      <Button variant="outline" onClick={() => setStatus("completed")}>
+                        Mark completed
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        className="text-danger hover:text-danger"
+                        onClick={() => setConfirm({ kind: "cancel" })}
+                      >
+                        Cancel booking
+                      </Button>
+                    </>
+                  ) : (
+                    <Button variant="outline" onClick={() => setStatus("confirmed")}>
+                      Reopen booking
+                    </Button>
+                  )}
+                </>
+              ) : null
+            }
+          />
+        </div>
+        <SubNav
+          prominent
+          className="[&_a]:min-h-11 [&_a]:text-sm [&_a]:font-medium [&>ul]:flex-wrap"
+          label="Booking sections"
+          items={tabs.map(({ href, label, match }) => ({ href, label, match }))}
         />
         <FilmStrip
-          size="md"
-          label={`Functions of ${booking.title}`}
+          size="sm"
+          className="w-full"
+          label={`Functions of ${formatDisplayName(booking.title)}`}
           frames={booking.functions.map((f) => ({
             key: f.id,
             name: f.name,
             event_date: f.event_date,
             tentative: f.date_tentative,
-            highlight: f.id === nextUp,
+            highlight: f.id === nextUp?.id,
           }))}
         />
       </div>
 
-      {hasMoney ? (
-        <section aria-labelledby="key-figures">
-          <h2 id="key-figures" className="sr-only">
-            Payment
-          </h2>
-          <StatGroup>
-            <Stat icon={Gem} label="Package" value={booking.package_name ?? "—"} />
-            <Stat featured icon={IndianRupee} label="Total" value={formatPaise(booking.total_amount_paise)} />
-            <Stat
-              icon={CircleCheck}
-              label="Received"
-              value={formatPaise(booking.paid_paise)}
-              tone="success"
-            />
-            <Stat
-              icon={Hourglass}
-              label="Balance"
-              value={formatPaise(booking.balance_paise)}
-              tone={(booking.balance_paise ?? 0) > 0 ? "warning" : "default"}
-            />
-          </StatGroup>
-        </section>
-      ) : null}
+      {hasMoney ? <PaymentSummary booking={booking} onMoneyTab={tab === "money"} /> : null}
 
       <BookingLinks orderId={booking.id} bookingUrl={base} />
 
       <div className="space-y-8">
-        <SubNav
-          prominent
-          label="Booking sections"
-          items={tabs.map(({ href, label, match }) => ({ href, label, match }))}
-        />
-
         {tab === "functions" ? (
           <>
+            <BookingFacts booking={booking} />
+
             <Section
               icon={CalendarDays}
               id="functions"
               title="Functions"
-              description="Each function with its date, venue and who is shooting it."
+              description={functionsSummary(booking)}
               actions={
                 writable ? (
-                  <Button onClick={() => setFnDialog({ open: true })}>
+                  <Button variant="outline" onClick={() => setFnDialog({ open: true })}>
                     <Plus className="size-4" aria-hidden /> Add function
                   </Button>
                 ) : null
               }
             >
-              <Panel flush>
-                <ol className="divide-line divide-y">
-                  {booking.functions.map((fn) => (
-                    <FunctionRow
-                      key={fn.id}
-                      booking={booking}
-                      fn={fn}
-                      clashes={clashes.get(fn.id)}
-                      writable={writable}
-                      onEdit={() => setFnDialog({ open: true, fn })}
-                      onRemove={() => setConfirm({ kind: "delete-fn", fn })}
-                      onAddCrew={() => setCrewFor(fn)}
-                    />
-                  ))}
-                </ol>
-              </Panel>
+              <EventDays
+                booking={booking}
+                nextDate={nextUp?.event_date ?? null}
+                clashes={clashes}
+                writable={writable}
+                onEdit={(fn) => setFnDialog({ open: true, fn })}
+                onRemove={(fn) => setConfirm({ kind: "delete-fn", fn })}
+                onAddCrew={(fn) => setCrewFor(fn)}
+              />
             </Section>
 
             <Section

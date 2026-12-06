@@ -59,6 +59,30 @@ def test_faceprints_are_512d_unit_vectors_and_mirror_invariant(engine: OnnxFaceE
     assert np.allclose((vectors * mirrored).sum(1), 1.0, atol=1e-3)
 
 
+def test_selfie_skips_tiles_only_for_large_confident_faces(
+    engine: OnnxFaceEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    image = np.full((640, 640, 3), 128, dtype=np.uint8)
+    face = np.array(
+        [[160, 140, 200, 240, 210, 210, 300, 210, 255, 250, 218, 300, 290, 300, 0.95]],
+        dtype=np.float32,
+    )
+    passes: list[bool] = []
+
+    def detect(_image: np.ndarray, *, tiled: bool = True) -> np.ndarray:
+        passes.append(tiled)
+        return face
+
+    monkeypatch.setattr(engine, "detect", detect)
+    assert len(engine.analyze_selfie(image)) == 1
+    assert passes == [False]
+
+    face[0, 14] = 0.7
+    passes.clear()
+    assert len(engine.analyze_selfie(image)) == 1
+    assert passes == [False, True]
+
+
 def test_box_fusion_merges_overlaps_and_keeps_separate_faces() -> None:
     def row(x: float, y: float, s: float, score: float) -> list[float]:
         return [x, y, s, s, *([0.0] * 10), score]

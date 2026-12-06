@@ -1,6 +1,6 @@
 import uuid
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class SearchHit(BaseModel):
@@ -19,3 +19,13 @@ class SearchResults(BaseModel):
     invoices: list[SearchHit]
     quotations: list[SearchHit]
     galleries: list[SearchHit]
+
+
+class SearchSource(BaseModel):
+    title: str
+    href: str
+
+
+class SearchAnswer(BaseModel):
+    answer: str
+    sources: list[SearchSource] = Field(default_factory=list)

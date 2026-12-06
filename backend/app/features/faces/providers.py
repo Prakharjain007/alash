@@ -54,6 +54,8 @@ class FaceEngine(Protocol):
 
     def analyze(self, image_bgr: np.ndarray) -> list[DetectedFace]: ...
 
+    def analyze_selfie(self, image_bgr: np.ndarray) -> list[DetectedFace]: ...
+
 
 # --- FaceFinder helpers ------------------------------------------------------------------------
 
@@ -190,7 +192,7 @@ class OnnxFaceEngine:
         rows[:, :14] /= scale
         return rows
 
-    def _passes(self, img: np.ndarray) -> np.ndarray:
+    def _passes(self, img: np.ndarray, *, tiled: bool = True) -> np.ndarray:
         """Full pass on the work copy + small-face tiles, in original pixels."""
         cv2 = self._cv2
         factor = min(1.0, self.cfg.work_side / max(img.shape[:2]))
@@ -201,15 +203,17 @@ class OnnxFaceEngine:
         )
         full = self._run(work).copy()
         full[:, :14] /= factor
+        if not tiled:
+            return full
         tiles = self._tiles(img, float(np.clip(2 * factor, 1.0, 2.0)))
         tiles = tiles[np.minimum(tiles[:, 2], tiles[:, 3]) * factor < self.cfg.small]
         return np.concatenate([full, tiles])
 
-    def detect(self, img: np.ndarray) -> np.ndarray:
-        parts = [self._passes(img)]
+    def detect(self, img: np.ndarray, *, tiled: bool = True) -> np.ndarray:
+        parts = [self._passes(img, tiled=tiled)]
         if self.cfg.mirror:
             width = img.shape[1]
-            mirrored = self._passes(np.ascontiguousarray(img[:, ::-1])).copy()
+            mirrored = self._passes(np.ascontiguousarray(img[:, ::-1]), tiled=tiled).copy()
             if len(mirrored):
                 mirrored[:, 0] = width - mirrored[:, 0] - mirrored[:, 2]
                 lm = mirrored[:, 4:14].reshape(-1, 5, 2)
@@ -261,7 +265,23 @@ class OnnxFaceEngine:
         return np.asarray(vectors / np.linalg.norm(vectors, axis=1, keepdims=True).clip(1e-9))
 
     def analyze(self, image_bgr: np.ndarray) -> list[DetectedFace]:
-        rows = [r for r in self.detect(image_bgr) if landmarks_plausible(r[4:14].reshape(5, 2), r[:4])]
+        return self._analyze_rows(image_bgr, self.detect(image_bgr))
+
+    def analyze_selfie(self, image_bgr: np.ndarray) -> list[DetectedFace]:
+        rows = self.detect(image_bgr, tiled=False)
+        rows = [r for r in rows if landmarks_plausible(r[4:14].reshape(5, 2), r[:4])]
+        if rows:
+            largest = max(rows, key=lambda row: row[2] * row[3])
+            work_scale = min(1.0, self.cfg.work_side / max(image_bgr.shape[:2]))
+            # A large, confident selfie face is outside the size range the tile pass adds.
+            if min(largest[2:4]) * work_scale >= 2 * self.cfg.small and largest[14] >= 0.85:
+                return self._analyze_rows(image_bgr, [largest])
+        return self.analyze(image_bgr)
+
+    def _analyze_rows(
+        self, image_bgr: np.ndarray, detections: np.ndarray | list[np.ndarray]
+    ) -> list[DetectedFace]:
+        rows = [r for r in detections if landmarks_plausible(r[4:14].reshape(5, 2), r[:4])]
         if not rows:
             return []
         crops, meta = [], []
@@ -293,6 +313,9 @@ class MockFaceEngine:
     uniform and not near-white counts as a face, embedded by its colour."""
 
     name = "mock-v1"
+
+    def analyze_selfie(self, image_bgr: np.ndarray) -> list[DetectedFace]:
+        return self.analyze(image_bgr)
 
     def analyze(self, image_bgr: np.ndarray) -> list[DetectedFace]:
         height, width = image_bgr.shape[:2]

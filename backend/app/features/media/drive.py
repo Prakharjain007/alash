@@ -261,7 +261,7 @@ async def forward_to_drive(photo_id: str) -> None:
         photo = await db.scalar(select(Photo).where(Photo.id == uuid.UUID(photo_id)).with_for_update())
         if photo is None or photo.drive_status == DriveSync.DONE or not photo.staging_key:
             return
-        if photo.status != PhotoStatus.READY:
+        if photo.status != PhotoStatus.READY or photo.order_id is None:  # share photos stay local
             return
         order = await db.get_one(Order, photo.order_id)
         folder = await db.get_one(Folder, photo.folder_id)
@@ -405,7 +405,7 @@ async def import_from_drive(studio_id: str, folder_id: str, drive_file_id: str, 
 
     async with session_factory()() as db:
         folder = await db.get(Folder, uuid.UUID(folder_id))
-        if folder is None:
+        if folder is None or folder.order_id is None:
             return
         order = await db.get(Order, folder.order_id)
         found = await resolve_connection(db, uuid.UUID(studio_id), order, folder)

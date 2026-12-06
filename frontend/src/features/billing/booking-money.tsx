@@ -8,6 +8,7 @@ import { Panel, Section } from "@/components/layout/page";
 import { EmptyState } from "@/components/shared/states";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useCan } from "@/features/auth/me-context";
+import { canRemind, RemindButton } from "@/features/bookings/detail/payment-summary";
 import type { S } from "@/features/studio-data";
 import { formatDate, formatPaise } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -62,6 +63,7 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
             {manage ? (
               <ShareButton type="order" id={booking.id} title={booking.title} phone={booking.client.phone} />
             ) : null}
+            {canRemind(booking) ? <RemindButton booking={booking} /> : null}
             {manage ? <Button onClick={() => setDialog("payment")}>Record payment</Button> : null}
           </>
         }

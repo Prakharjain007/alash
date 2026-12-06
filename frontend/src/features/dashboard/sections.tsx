@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BellRing, Hourglass, Sun } from "lucide-react";
+import { Activity, ArrowUpRight, BellRing, ClipboardList, Hourglass, Images, ListTodo, Sun, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -12,7 +12,7 @@ import type { useInvoices, useLockStatus } from "@/features/billing/api";
 import type { useNotifications } from "@/features/crm/api";
 import type { S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
-import { formatDateTime, formatPaise, formatShortDate, formatTime } from "@/lib/format";
+import { formatDateTime, formatDisplayName, formatPaise, formatShortDate, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { relativeDay, taskUrgency, type UnpaidInvoice } from "./derive";
@@ -56,14 +56,14 @@ export function TodayGlance({ todays, next }: { todays: S["CalendarEntry"][]; ne
               </span>{" "}
               {todays
                 .slice(0, 3)
-                .map((e) => `${e.function_name} (${e.order_title})`)
+                .map((e) => `${e.function_name} (${formatDisplayName(e.order_title)})`)
                 .join(", ")}
               {todays.length > 3 ? ` and ${todays.length - 3} more` : ""}.
             </>
           ) : next ? (
             <>
               <span className="font-semibold">No shoots today.</span> Next up: {next.function_name},{" "}
-              {next.order_title} on {dateLabel(next.event_date)}.
+              {formatDisplayName(next.order_title)} on {dateLabel(next.event_date)}.
             </>
           ) : (
             <span className="font-semibold">Nothing booked in the next 45 days.</span>
@@ -99,7 +99,7 @@ export function TodaySection({
               <>
                 Next up:{" "}
                 <Link href={`/bookings/${next.order_id}`} className="text-ink underline underline-offset-4">
-                  {next.function_name}, {next.order_title}
+                  {next.function_name}, {formatDisplayName(next.order_title)}
                 </Link>{" "}
                 on {dateLabel(next.event_date)} ({relativeDay(today, next.event_date).toLowerCase()}).
               </>
@@ -128,7 +128,7 @@ export function TodaySection({
                   </p>
                   <div className="min-w-0">
                     <Link href={`/bookings/${e.order_id}`} className={ROW_LINK}>
-                      {e.function_name}: {e.order_title}
+                      {e.function_name}: {formatDisplayName(e.order_title)}
                     </Link>{" "}
                     {e.tentative ? <Badge variant="warning">Tentative</Badge> : null}
                     <p className="text-ink-soft text-sm">
@@ -196,12 +196,13 @@ export function NeedsAttention({
   return (
     <Section id="attention" icon={BellRing} title="Needs attention">
       {nextSteps && nextSteps.length > 0 ? (
-        <AttentionGroup title="Next steps" count={nextSteps.length} action={null}>
+        <AttentionGroup icon={ClipboardList} title="Next steps" count={nextSteps.length} action={null}>
           <ul className="divide-line divide-y" aria-label="Next steps">
             {nextSteps.slice(0, SIDE_LIMIT).map((s) => (
-              <li key={s.order_id} className={cn(LIST_ROW, "hover:bg-paper")}>
-                <Link href={`/bookings/${s.order_id}?tab=${s.tab}`} className={ROW_LINK}>
+              <li key={s.order_id} className={cn(LIST_ROW, "group/action hover:bg-champagne-subtle/45 focus-within:bg-champagne-subtle/45 transition-colors")}>
+                <Link href={`/bookings/${s.order_id}?tab=${s.tab}`} className={cn(ROW_LINK, "inline-flex items-start gap-1.5 font-bold wrap-anywhere focus-visible:underline")}>
                   {s.label}
+                  <ArrowUpRight className="text-burgundy mt-0.5 size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/action:translate-x-0.5 motion-safe:group-hover/action:-translate-y-0.5 motion-safe:group-active/action:scale-90" aria-hidden />
                 </Link>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                   {s.late ? <Badge variant="warning">Late</Badge> : null}
@@ -219,6 +220,7 @@ export function NeedsAttention({
       ) : null}
       {showTasks ? (
         <AttentionGroup
+          icon={ListTodo}
           title="Open tasks"
           count={tasks?.length}
           action={
@@ -241,9 +243,10 @@ export function NeedsAttention({
           {shownTasks.length > 0 ? (
             <ul className="divide-line divide-y" aria-label="Open tasks">
               {shownTasks.map((t) => (
-                <li key={t.id} className={cn(LIST_ROW, "hover:bg-paper")}>
-                  <Link href={t.client_id ? `/clients/${t.client_id}` : "/tasks"} className={ROW_LINK}>
+                <li key={t.id} className={cn(LIST_ROW, "group/action hover:bg-champagne-subtle/45 focus-within:bg-champagne-subtle/45 transition-colors")}>
+                  <Link href={t.client_id ? `/clients/${t.client_id}` : "/tasks"} className={cn(ROW_LINK, "inline-flex items-start gap-1.5 font-bold wrap-anywhere focus-visible:underline")}>
                     {t.title}
+                  <ArrowUpRight className="text-burgundy mt-0.5 size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/action:translate-x-0.5 motion-safe:group-hover/action:-translate-y-0.5 motion-safe:group-active/action:scale-90" aria-hidden />
                   </Link>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                     <TaskUrgencyBadge task={t} />
@@ -265,6 +268,7 @@ export function NeedsAttention({
 
       {uncovered ? (
         <AttentionGroup
+          icon={Users}
           title="Functions without crew"
           count={uncovered.length}
           action={
@@ -280,9 +284,10 @@ export function NeedsAttention({
           ) : (
             <ul className="divide-line divide-y" aria-label="Functions without crew">
               {shownUncovered.map((e) => (
-                <li key={e.function_id} className={cn(LIST_ROW, "hover:bg-paper")}>
-                  <Link href={`/bookings/${e.order_id}`} className={ROW_LINK}>
-                    {e.function_name}: {e.order_title}
+                <li key={e.function_id} className={cn(LIST_ROW, "group/action hover:bg-champagne-subtle/45 focus-within:bg-champagne-subtle/45 transition-colors")}>
+                  <Link href={`/bookings/${e.order_id}`} className={cn(ROW_LINK, "inline-flex items-start gap-1.5 font-bold wrap-anywhere focus-visible:underline")}>
+                    {e.function_name}: {formatDisplayName(e.order_title)}
+                  <ArrowUpRight className="text-burgundy mt-0.5 size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/action:translate-x-0.5 motion-safe:group-hover/action:-translate-y-0.5 motion-safe:group-active/action:scale-90" aria-hidden />
                   </Link>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                     <Badge variant="warning">Nobody assigned yet</Badge>
@@ -302,12 +307,13 @@ export function NeedsAttention({
       ) : null}
 
       {stalled && stalled.length > 0 ? (
-        <AttentionGroup title="Selections gone quiet" count={stalled.length} action={null}>
+        <AttentionGroup icon={Images} title="Selections gone quiet" count={stalled.length} action={null}>
           <ul className="divide-line divide-y" aria-label="Selections gone quiet">
             {stalled.slice(0, SIDE_LIMIT).map((s) => (
-              <li key={`${s.order_id}-${s.selector_name}`} className={cn(LIST_ROW, "hover:bg-paper")}>
-                <Link href={`/bookings/${s.order_id}`} className={ROW_LINK}>
+              <li key={`${s.order_id}-${s.selector_name}`} className={cn(LIST_ROW, "group/action hover:bg-champagne-subtle/45 focus-within:bg-champagne-subtle/45 transition-colors")}>
+                <Link href={`/bookings/${s.order_id}`} className={cn(ROW_LINK, "inline-flex items-start gap-1.5 font-bold wrap-anywhere focus-visible:underline")}>
                   {s.selector_name}: {s.gallery_title}
+                  <ArrowUpRight className="text-burgundy mt-0.5 size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/action:translate-x-0.5 motion-safe:group-hover/action:-translate-y-0.5 motion-safe:group-active/action:scale-90" aria-hidden />
                 </Link>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                   <Badge variant="warning">Quiet for {daysSince(s.last_activity_at)} days</Badge>
@@ -327,11 +333,13 @@ export function NeedsAttention({
 
 /** One labelled group inside "Needs attention": heading with count, then its rows, in one card. */
 function AttentionGroup({
+  icon: Icon,
   title,
   count,
   action,
   children,
 }: {
+  icon: LucideIcon;
   title: string;
   count: number | undefined;
   action: ReactNode;
@@ -339,10 +347,17 @@ function AttentionGroup({
 }) {
   return (
     <Panel flush>
-      <div className="border-line bg-surface-sunken/60 flex items-center justify-between gap-3 border-b px-5 py-2.5 sm:px-6">
-        <h3 className="text-ink text-subsection font-semibold">
-          {title}
-          {count !== undefined ? <span className="text-ink-muted ml-1.5 font-normal">({count})</span> : null}
+      <div className="border-line bg-paper flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-2.5 sm:px-5">
+        <h3 className="text-ink text-subsection flex min-w-0 items-center gap-2 font-bold">
+          <span className="bg-champagne-subtle text-burgundy grid size-7 shrink-0 place-items-center rounded-lg">
+            <Icon className="size-4" aria-hidden />
+          </span>
+          <span>{title}</span>
+          {count !== undefined ? (
+            <span className="bg-surface-sunken text-burgundy rounded-full px-2 py-0.5 text-xs font-bold tabular-nums">
+              {count}
+            </span>
+          ) : null}
         </h3>
         {action}
       </div>

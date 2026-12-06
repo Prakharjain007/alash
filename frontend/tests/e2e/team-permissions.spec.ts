@@ -38,13 +38,13 @@ test("a photographer joins by invitation and sees only their assigned work", asy
   // Owner books two weddings; Pooja is assigned only to the second one's Wedding function.
   await fillBooking(page, "Kavya Nair", [{ name: "Wedding", date: "2027-02-01" }]);
   await page.getByRole("button", { name: "Save booking" }).click();
-  await expect(page.getByRole("heading", { name: "Kavya Nair wedding" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Kavya Nair Wedding" })).toBeVisible();
   await fillBooking(page, "Sana Khan", [
     { name: "Mehendi", date: "2027-02-10" },
     { name: "Wedding", date: "2027-02-11", team: ["Pooja Rao"] },
   ]);
   await page.getByRole("button", { name: "Save booking" }).click();
-  await expect(page.getByRole("heading", { name: "Sana Khan wedding" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sana Khan Wedding" })).toBeVisible();
 
   // Photographer's view: no client list, no money, only the assigned function.
   await staff.goto("/bookings");
@@ -56,13 +56,13 @@ test("a photographer joins by invitation and sees only their assigned work", asy
   await expect(staff.getByRole("link", { name: /^Data and privacy/ })).toBeVisible();
   await expect(staff.getByRole("link", { name: /^Studio profile/ })).toHaveCount(0);
   await staff.goto("/bookings");
-  await expect(staff.getByRole("link", { name: "Sana Khan wedding" })).toBeVisible();
-  await expect(staff.getByRole("link", { name: "Kavya Nair wedding" })).toHaveCount(0);
+  await expect(staff.getByRole("link", { name: "Sana Khan Wedding" })).toBeVisible();
+  await expect(staff.getByRole("link", { name: "Kavya Nair Wedding" })).toHaveCount(0);
   await expect(staff.getByRole("columnheader", { name: "Total" })).toHaveCount(0);
   await expect(staff.getByRole("link", { name: "New booking" })).toHaveCount(0);
 
-  await staff.getByRole("link", { name: "Sana Khan wedding" }).click();
-  const strip = staff.getByRole("list", { name: "Functions of Sana Khan wedding" });
+  await staff.getByRole("link", { name: "Sana Khan Wedding" }).click();
+  const strip = staff.getByRole("list", { name: "Functions of Sana Khan Wedding" });
   await expect(strip.getByRole("listitem")).toHaveCount(1);
   await expect(strip.getByRole("listitem")).toHaveAccessibleName(/Wedding/);
   await expect(staff.getByText("Balance")).toHaveCount(0);

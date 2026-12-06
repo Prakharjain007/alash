@@ -9,7 +9,6 @@ import { z } from "zod";
 import { FieldError } from "@/components/shared/states";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DatePicker } from "@/components/shared/date-picker";
 import { TimePicker } from "@/components/shared/time-picker";
@@ -28,7 +27,12 @@ import { ClashList, PeoplePicker } from "./parts";
 const schema = z
   .object({
     name: z.string().trim().min(1, "Name the function").max(80),
-    event_date: z.string(),
+    event_date: z
+      .string()
+      .refine(
+        (value) => value === "" || z.iso.date().safeParse(value).success,
+        "Enter a valid date in DD/MM/YYYY format",
+      ),
     date_tentative: z.boolean(),
     start_time: z.string(),
     end_time: z.string(),
@@ -171,6 +175,7 @@ function FunctionDialogBody({
                   id="fd-date"
                   value={field.value}
                   placeholder="To be decided"
+                  numeric
                   onChange={field.onChange}
                   onBlur={field.onBlur}
                   invalid={!!fieldState.error}
@@ -179,16 +184,11 @@ function FunctionDialogBody({
             />
             <FieldError message={errors.event_date?.message} />
             <label className="text-ink-soft mt-2 flex items-center gap-2 text-sm">
-              <Controller
-                control={form.control}
-                name="date_tentative"
-                render={({ field }) => (
-                  <Checkbox
-                    checked={field.value}
-                    disabled={!watchedDate}
-                    onCheckedChange={(v) => field.onChange(Boolean(v))}
-                  />
-                )}
+              <input
+                type="checkbox"
+                className="accent-oxblood size-4 shrink-0 disabled:opacity-50"
+                disabled={!z.iso.date().safeParse(watchedDate).success}
+                {...form.register("date_tentative")}
               />
               Date is tentative
             </label>

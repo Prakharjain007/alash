@@ -126,21 +126,7 @@ def validated_edit(edit: Edit) -> schemas.ClientUpdate:
         raise ConflictError("The proposed value is invalid.", code="assistant_invalid_value") from None
 
 
-async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession) -> ChatResponse:
-    settings = get_settings()
-    backend = settings.assistant_backend
-    if (
-        backend == "off"
-        or (backend == "anthropic" and not settings.anthropic_api_key)
-        or (backend == "sarvam" and not settings.sarvam_api_key)
-    ):
-        raise ConflictError(
-            "The studio assistant needs an enabled AI provider.", code="assistant_unavailable"
-        )
-    await rate_limit.hit(f"assistant:user:{ctx.user.id}", limit=15, window_seconds=60)
-    await rate_limit.hit(
-        f"assistant:studio:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86400
-    )
+async def deterministic_reply(body: ChatInput, ctx: StudioContext, db: AsyncSession) -> ChatResponse | None:
     message = body.message.strip()
     if not message:
         return ChatResponse(answer="Enter a question or describe the change you want.")
@@ -205,6 +191,28 @@ async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession) -> ChatRes
                 )
             )
 
+    return None
+
+
+async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession) -> ChatResponse:
+    settings = get_settings()
+    backend = settings.assistant_backend
+    await rate_limit.hit(f"assistant:user:{ctx.user.id}", limit=15, window_seconds=60)
+    await rate_limit.hit(
+        f"assistant:studio:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86400
+    )
+    message = body.message.strip()
+    if (reply := await deterministic_reply(body, ctx, db)) is not None:
+        return reply
+    english = body.language in ("auto", "en")
+    if (
+        backend == "off"
+        or (backend == "anthropic" and not settings.anthropic_api_key)
+        or (backend == "sarvam" and not settings.sarvam_api_key)
+    ):
+        raise ConflictError(
+            "The studio assistant needs an enabled AI provider.", code="assistant_unavailable"
+        )
     allow_edit = ctx.can(Capability.CLIENTS_READ) and ctx.can(Capability.CLIENTS_WRITE)
     context: dict[str, list[dict[str, str]]] = {}
     named = SIMPLE_CLIENT.fullmatch(message.rstrip(".")) if english and allow_edit else None
@@ -212,7 +220,7 @@ async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession) -> ChatRes
         draft = Draft(answer="Review the new client.", create=NewClient(kind="client", name=named[1]))
     else:
         context = await build_context(db, ctx, message)
-        # Return the read transaction and DB connection before waiting on the provider.
+        # Release the read connection before waiting on the provider.
         await db.commit()
         draft = await draft_response(message, context, allow_edit, body.language)
     if draft.create and draft.edit:

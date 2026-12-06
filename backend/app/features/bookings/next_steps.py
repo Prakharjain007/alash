@@ -90,6 +90,7 @@ async def next_steps(db: AsyncSession, ctx: StudioContext) -> list[schemas.NextS
             .where(Photo.order_id.in_(ids), Photo.status == PhotoStatus.READY)
             .group_by(Photo.order_id)
         )
+        if oid is not None
     }
     galleries = {g.order_id: g for g in await db.scalars(select(Gallery).where(Gallery.order_id.in_(ids)))}
     couple: dict[uuid.UUID, Selector] = {

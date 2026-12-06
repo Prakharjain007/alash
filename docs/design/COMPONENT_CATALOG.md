@@ -54,7 +54,8 @@ component only when two or more features need it, and list it here.
 | `PeoplePicker` (`features/bookings/parts.tsx`) | Crew/team toggle chips; `busy` marks people already on another booking that day (warning tint + icon + a Busy line) before anyone picks them |
 | `DatePicker` (`date-picker.tsx`) | Every date field. Type ("12/12/2026", "2026-12-12", "12 Dec 2026") or pick from the calendar; value is an ISO date. Use through RHF `<Controller>`. Public phone pages keep the native date input |
 | `Calendar`, `Popover` (`ui/`) | From the shadcn/ReUI registry (react-day-picker). Use for any inline calendar |
-| Dropdowns | `NativeSelect` (styled with a chevron; native picker on phones) for choices; `DropdownMenu` for actions |
+| antd `Select`, `Calendar` (booking form only, ADR 0015) | Searchable pickers and the inline function-date calendar in the booking wizard, inside its `ConfigProvider` token theme; popups mount beside the trigger. Not for use outside booking surfaces: use `NativeSelect`/`Calendar` above |
+| Dropdowns | `NativeSelect` (40px, chevron, burgundy hover/focus ring, danger when invalid; native picker on phones; add `native-select--dark` on oxblood, e.g. the studio switcher) for choices; `DropdownMenu` for actions; `Select` (Base UI) when a styled list is needed. All popups share one look: surface, `rounded-xl`, 1px `line` border, `shadow-overlay`, `p-1.5`, 36px items with a blush (`champagne-subtle`) highlight, burgundy check for the selected item, portalled at `z-50` so dialogs and sheets never clip them. `Select` drops below its trigger at least as wide as it (not over it) |
 | Primitives | `Input`, `Textarea`, `Checkbox`, `Select` (`ui/`). React Hook Form + Zod where validated |
 | `SettingSwitch` (`setting-row.tsx`) + `Switch` (`ui/switch.tsx`) | A setting that saves the moment it changes: name, one line of help, switch on the right (oxblood when on). Clicking the name flips it; the switch's accessible name is the setting's name. Use checkboxes for choices inside a form that has a Save button |
 | `MarksChoice` (`features/gallery/marks-choice.tsx`) | Which choice buttons the family gets, as four radio cards that show the buttons themselves |
@@ -68,7 +69,7 @@ component only when two or more features need it, and list it here.
 | `Sheet` | Side panels (notifications, phone nav, a gallery's settings). A settings sheet holds an `Accordion` of groups and saves as you go; full width on phones |
 | `AlertDialog` | Confirm destructive or irreversible actions; name the thing being changed |
 | `DropdownMenu` | Menus; `shadow-overlay` |
-| `EmptyState`, `ErrorState`, `RowsSkeleton`, `FieldError` (`states.tsx`) | Every list/section has loading, empty and error states. Empty states say what to do next |
+| `EmptyState`, `ErrorState`, `RowsSkeleton`, `FieldError` (`states.tsx`) | Every list/section has loading, empty and error states. Empty states say what to do next; `icon` adds a blush tile above the title |
 | Toasts (`sonner`) | Confirm a completed action in the same words as its button ("Payment recorded") |
 
 ## Buttons
@@ -88,9 +89,24 @@ component only when two or more features need it, and list it here.
 | `WhatsAppNumber` (`features/studio/whatsapp-number.tsx`) | Connect the studio's WhatsApp Business number; lists the templates to create |
 | `EnquiryForm`, `StudioPublicPage`, `EmbeddedEnquiry` (`features/profile/public-page.tsx`) | The public studio page and its framable form; consent checkbox required |
 
+## Navigation and records
+
+| Component | Use |
+|---|---|
+| `SearchDialog` + `useSearchShortcut` (`features/search/search-dialog.tsx`) | Ctrl K / ⌘K search over records and app destinations (`destinations.ts`), filtered by capability. Opened from the sidebar's Search button |
+| `ViewToggle` + `RecordList` (`shared/record-view.tsx`) | Cards \| List switch for record lists (Bookings, Clients, Leads); the toggle is a labelled group. `wide` gives ~28rem cards for records with many details (Leads) |
+| `FilterChips` (`shared/filter-chips.tsx`) | One-of-many quick filters as pill toggles with counts (`aria-pressed`, labelled group; selected = oxblood). Leads status filter. 44px tall on phones |
+| `LeadCard`, `LeadFilterBar` (`features/crm/leads.tsx`) | A lead with its status badge, Call/WhatsApp, an event date · asked about · source fact box, the message as a quote, and icon + label actions (Reply on WhatsApp, Turn into booking, Follow up, Add as client/Open client; Mark lost set apart on the right, undoable from the toast; Reopen when lost). Filter bar: search, received, event date, source (client-side) |
+| `StudioLoading` (`app/(studio)/loading.tsx`) | Route-level skeleton (title + `RowsSkeleton`) with a screen-reader status |
+| `AssistantReply` (`features/assistant/assistant-reply.tsx`) | Markdown answer in the assistant chat (lists, GFM tables); headings render as bold text so no extra h1/h2 lands on the page |
+| `AvailabilityCalendar` (`features/bookings/availability-calendar.tsx`) | The booking wizard's function-date picker: each day labelled Free, Hold, Booked, "N left", Full or Closed from `/availability/days`; busy days stay selectable (booking surfaces only, antd) |
+| `DayWarnings` (`features/bookings/booking-review.tsx`) | Closed or full dates for a booking's functions, as a warning list; used on function cards and the review step |
+| `BookingReminders` (`features/studio/booking-reminders.tsx`) | Settings, Studio: weekly/daily switches and which missing details to remind about |
+| Booking surfaces (`features/bookings/booking-surface.module.css`) | `hero`, `card`, `dateTile` for the booking detail and wizard, inside `.daisyui` + `daisy-card` (ADR 0015) |
+
 ## Not provided (on purpose)
 
-No global search box (no search endpoint), no dark theme in V1.
+No dark theme in V1.
 
 ## Adding more components (ReUI)
 

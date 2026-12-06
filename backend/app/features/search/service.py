@@ -75,6 +75,10 @@ async def search(db: AsyncSession, ctx: StudioContext, q: str, *, show_billing: 
             _match(Order.bride_name, pattern),
             _match(Order.groom_name, pattern),
         ]
+        if sees_clients:
+            conditions.extend([_match(Client.full_name, pattern), _match(Client.email, pattern)])
+            if len(digits) >= 4:
+                conditions.append(_match(Client.phone, _like(digits)))
         number = getattr(Order, "number", None)  # booking numbers arrive in a later change
         if number is not None:
             conditions.append(_match(number, pattern))

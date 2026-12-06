@@ -12,8 +12,14 @@ test("a query gets a quotation from the maker, survives closing midway, is sent 
     { name: "Haldi", date: "2027-01-14" },
     { name: "Wedding", date: "2027-01-15" },
   ]);
+  await page.getByRole("button", { name: "Payment", exact: true }).click();
   await page.getByLabel("Advance paid (₹)").fill("");
+  await page.getByRole("button", { name: "Booking", exact: true }).click();
   await page.getByRole("radio", { name: /Query/ }).check();
+  await page.getByRole("button", { name: "Continue to functions" }).click();
+  await page.getByRole("button", { name: "Continue to payment" }).click();
+  await page.getByRole("button", { name: "Continue to contacts" }).click();
+  await page.getByRole("button", { name: "Continue to review" }).click();
   await page.getByRole("button", { name: "Save booking" }).click();
   await expect(page).toHaveURL(/\/bookings\/[0-9a-f-]{36}\?tab=quotation$/);
 

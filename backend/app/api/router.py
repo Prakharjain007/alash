@@ -9,6 +9,7 @@ from app.features.auth.mfa import router as mfa_router
 from app.features.auth.router import router as auth_router
 from app.features.billing.router import public_router as share_router
 from app.features.billing.router import router as billing_router
+from app.features.bookings.capacity import router as capacity_router
 from app.features.bookings.router import router as bookings_router
 from app.features.calendar.router import router as calendar_router
 from app.features.clients.router import router as clients_router
@@ -33,6 +34,8 @@ from app.features.profile.router import public_router as profile_public_router
 from app.features.profile.router import router as profile_router
 from app.features.reports.router import router as reports_router
 from app.features.search.router import router as search_router
+from app.features.shares.router import public_router as shares_public_router
+from app.features.shares.router import router as shares_router
 from app.features.storage_local.router import router as local_storage_router
 from app.features.studios.router import router as studios_router
 from app.features.subscriptions.router import public_router as plans_public_router
@@ -56,6 +59,7 @@ def build_api_router(settings: Settings) -> APIRouter:
         clients_router,
         crew_router,
         bookings_router,
+        capacity_router,
         calendar_router,
         packages_router,
         services_router,
@@ -69,6 +73,8 @@ def build_api_router(settings: Settings) -> APIRouter:
         studio_qr_router,
         studio_qr_public_router,
         images_router,
+        shares_router,
+        shares_public_router,
         notifications_router,
         guest_router,
         people_router,

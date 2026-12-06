@@ -1,0 +1,218 @@
+"use client";
+
+import { MessageCircle, UserPlus } from "lucide-react";
+
+import { RowActions } from "@/components/shared/row-actions";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import styles from "@/features/bookings/booking-surface.module.css";
+import type { S } from "@/features/studio-data";
+import { formatDate, formatShortDate, formatTime, whatsappLink } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+import { ClashList } from "../parts";
+
+function crewMessage(booking: S["OrderOut"], fn: S["FunctionOut"]): string {
+  const when = [
+    fn.event_date
+      ? formatDate(fn.event_date) + (fn.date_tentative ? " (tentative)" : "")
+      : "Date to be decided",
+    formatTime(fn.start_time),
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const lines = [`${booking.title}: ${fn.name}`, when, fn.venue ? `Venue: ${fn.venue}` : ""];
+  const poc = booking.contacts[0];
+  if (poc) lines.push(`Contact: ${poc.name}${poc.relation ? ` (${poc.relation})` : ""} ${poc.phone}`);
+  return lines.filter(Boolean).join("\n");
+}
+
+type Day = { date: string | null; functions: S["FunctionOut"][] };
+
+/** Functions grouped by day, in date order; undated ones last under "Date to be decided". */
+export function groupByDay(functions: S["FunctionOut"][]): Day[] {
+  const days = new Map<string | null, S["FunctionOut"][]>();
+  for (const f of functions) days.set(f.event_date, [...(days.get(f.event_date) ?? []), f]);
+  return [...days.entries()]
+    .map(([date, fns]) => ({ date, functions: fns }))
+    .sort((a, b) => (a.date === null ? 1 : b.date === null ? -1 : a.date.localeCompare(b.date)));
+}
+
+function DateTile({ date, next }: { date: string | null; next: boolean }) {
+  if (!date)
+    return (
+      <div className={cn(styles.dateTile, "px-4 py-2 sm:self-start sm:px-3 sm:py-3 sm:text-center")}>
+        <p className="text-warning text-sm leading-5 font-semibold">Date to be decided</p>
+      </div>
+    );
+  const d = formatShortDate(date);
+  return (
+    <div
+      data-next={next}
+      className={cn(
+        styles.dateTile,
+        "flex flex-wrap items-baseline gap-x-2 px-4 py-2 sm:flex-col sm:flex-nowrap sm:items-center sm:justify-center sm:gap-0 sm:self-start sm:px-3 sm:py-3 sm:text-center",
+      )}
+    >
+      <time dateTime={date} className="contents">
+        <span className={cn("text-sm font-semibold", next ? "text-champagne-light" : "text-burgundy")}>
+          {d.month} {d.year}
+        </span>
+        <span
+          className={cn(
+            "font-display order-first text-3xl leading-9 font-semibold sm:order-none sm:text-4xl sm:leading-11",
+            next ? "text-paper" : "text-oxblood",
+          )}
+        >
+          {d.day}
+        </span>
+        <span className={cn("text-sm", next ? "text-champagne-light" : "text-ink-soft")}>{d.weekday}</span>
+      </time>
+      {next ? <span className="text-paper text-caption font-medium sm:mt-1">Next up</span> : null}
+    </div>
+  );
+}
+
+function FunctionItem({
+  booking,
+  fn,
+  clashes,
+  writable,
+  onEdit,
+  onRemove,
+  onAddCrew,
+}: {
+  booking: S["OrderOut"];
+  fn: S["FunctionOut"];
+  clashes?: S["Clash"][];
+  writable: boolean;
+  onEdit: () => void;
+  onRemove: () => void;
+  onAddCrew: () => void;
+}) {
+  const time = [formatTime(fn.start_time), formatTime(fn.end_time)].filter(Boolean).join(" to ");
+  return (
+    <li className="grid gap-x-4 gap-y-2 py-4 first:pt-0 last:pb-0 lg:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h3 className="text-ink text-subsection font-semibold wrap-anywhere">{fn.name}</h3>
+          <span className="text-ink-soft text-sm tabular-nums">{time || "Time not set"}</span>
+          {fn.date_tentative ? <Badge variant="warning">Tentative</Badge> : null}
+        </div>
+        {fn.notes ? <p className="text-ink-muted text-sm">{fn.notes}</p> : null}
+        <dl className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+          <dt className="text-ink-soft">Venue</dt>
+          <dd className={fn.venue?.trim() ? "text-ink wrap-anywhere" : "text-ink-muted"}>
+            {fn.venue?.trim() || "Not set"}
+          </dd>
+          <dt className="text-ink-soft">Crew</dt>
+          <dd className="text-ink">
+            {fn.crew.length === 0 ? <span className="text-warning font-medium">Unassigned</span> : null}
+            {fn.crew.map((c, i) => (
+              <span key={c.id}>
+                {i > 0 ? ", " : ""}
+                {c.name}
+                {c.phone ? (
+                  <a
+                    href={whatsappLink(c.phone, crewMessage(booking, fn))}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-success ml-1 inline-flex items-center rounded-sm align-middle hover:underline"
+                    aria-label={`Send ${fn.name} details to ${c.name} on WhatsApp`}
+                  >
+                    <MessageCircle className="size-3.5" aria-hidden />
+                  </a>
+                ) : null}
+              </span>
+            ))}
+          </dd>
+          <dt className="text-ink-soft">Team</dt>
+          <dd className="text-ink">
+            {fn.staff.length === 0 ? (
+              <span className="text-ink-muted">None yet</span>
+            ) : (
+              fn.staff.map((s) => s.full_name ?? "Team member").join(", ")
+            )}
+          </dd>
+        </dl>
+        {clashes ? <ClashList clashes={clashes} className="mt-2" /> : null}
+      </div>
+      {writable ? (
+        <div className="flex items-start gap-2 lg:justify-self-end">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onAddCrew}
+            aria-label={`Add crew to ${fn.name}`}
+          >
+            <UserPlus data-icon="inline-start" aria-hidden />
+            Add crew
+          </Button>
+          <RowActions
+            label={`Actions for ${fn.name}`}
+            actions={[
+              { label: "Edit", onSelect: onEdit },
+              {
+                label: "Remove",
+                onSelect: onRemove,
+                destructive: true,
+                hidden: booking.functions.length <= 1,
+              },
+            ]}
+          />
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** One card per day: a date tile beside that day's functions. */
+export function EventDays({
+  booking,
+  nextDate,
+  clashes,
+  writable,
+  onEdit,
+  onRemove,
+  onAddCrew,
+}: {
+  booking: S["OrderOut"];
+  nextDate: string | null;
+  clashes: Map<string, S["Clash"][]>;
+  writable: boolean;
+  onEdit: (fn: S["FunctionOut"]) => void;
+  onRemove: (fn: S["FunctionOut"]) => void;
+  onAddCrew: (fn: S["FunctionOut"]) => void;
+}) {
+  return (
+    <ol className="space-y-3">
+      {groupByDay(booking.functions).map((day) => (
+        <li
+          key={day.date ?? "undated"}
+          aria-label={day.date ? formatDate(day.date) : "Date to be decided"}
+          className={cn(
+            "daisyui daisy-card grid items-stretch gap-4 p-4 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:gap-6 sm:p-5",
+            styles.card,
+          )}
+        >
+          <DateTile date={day.date} next={day.date !== null && day.date === nextDate} />
+          <ol className="divide-line min-w-0 divide-y">
+            {day.functions.map((fn) => (
+              <FunctionItem
+                key={fn.id}
+                booking={booking}
+                fn={fn}
+                clashes={clashes.get(fn.id)}
+                writable={writable}
+                onEdit={() => onEdit(fn)}
+                onRemove={() => onRemove(fn)}
+                onAddCrew={() => onAddCrew(fn)}
+              />
+            ))}
+          </ol>
+        </li>
+      ))}
+    </ol>
+  );
+}

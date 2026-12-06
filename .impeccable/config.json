@@ -29,6 +29,15 @@
         ],
         "createdAt": "2026-11-29T14:39:33.900Z",
         "reason": "Claude triage: the 2px bottom border is the phone tab underline and only shows below lg; the radius applies only at lg, where the border is 0, so they never combine. Pre-existing code."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "backend/app/features/billing/render/templates/document.css"
+        ],
+        "createdAt": "2026-12-05T22:10:45.004Z",
+        "reason": "Claude: lines 161-162 draw the left and right edges of a full outline box around the PDF total row (with top and bottom borders on line 160), not a one-sided accent tab"
       }
     ]
   }

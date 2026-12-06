@@ -1,10 +1,12 @@
 "use client";
 
+import { Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { PageContainer, PageHeader, Panel } from "@/components/layout/page";
+import { PageContainer, PageHeader } from "@/components/layout/page";
+import { RecordList, ViewToggle, type RecordView } from "@/components/shared/record-view";
 import { PhoneActions } from "@/components/shared/phone-actions";
 import { RowActions } from "@/components/shared/row-actions";
 import { Stat, StatGroup } from "@/components/shared/stat";
@@ -21,7 +23,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { formatDisplayName } from "@/lib/format";
 import { useCan } from "@/features/auth/me-context";
 import { ClientDialog } from "@/features/clients/client-dialog";
 import { ImportClientsDialog } from "@/features/clients/import-dialog";
@@ -41,6 +43,7 @@ const PAGE = 25;
 
 export default function ClientsPage() {
   const can = useCan();
+  const [view, setView] = useState<RecordView>("cards");
   const [q, setQ] = useState("");
   const [offset, setOffset] = useState(0);
   const [dialog, setDialog] = useState<{ open: boolean; client?: S["ClientOut"] }>({ open: false });
@@ -107,18 +110,24 @@ export default function ClientsPage() {
         </section>
       ) : null}
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            type="search"
-            aria-label="Search clients"
-            placeholder="Search by name, mobile or email"
-            className="max-w-sm"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setOffset(0);
-            }}
-          />
+        <div role="group" aria-label="Client filters" className="border-line bg-surface shadow-card space-y-3 rounded-xl border p-3 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative w-full max-w-md">
+              <Search className="text-burgundy pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" aria-hidden />
+              <Input
+                type="search"
+                aria-label="Search clients"
+                placeholder="Search by name, mobile or email"
+                className="h-11 pl-10"
+                value={q}
+                onChange={(e) => {
+                  setQ(e.target.value);
+                  setOffset(0);
+                }}
+              />
+            </div>
+            <ViewToggle label="Clients view" view={view} onChange={setView} />
+          </div>
           <Tabs
             value={stage}
             onValueChange={(v) => {
@@ -126,12 +135,12 @@ export default function ClientsPage() {
               setOffset(0);
             }}
           >
-            <TabsList aria-label="Clients by booking stage">
-              <TabsTrigger value="all">All</TabsTrigger>
-              <TabsTrigger value="booked">Booked</TabsTrigger>
-              <TabsTrigger value="query">Queries</TabsTrigger>
-              <TabsTrigger value="cancelled">Cancelled</TabsTrigger>
-              <TabsTrigger value="none">No bookings</TabsTrigger>
+            <TabsList aria-label="Clients by booking stage" className="group-data-horizontal/tabs:h-auto max-w-full flex-wrap justify-start gap-1.5 bg-transparent p-0">
+              <TabsTrigger className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper data-active:font-bold h-auto min-h-11 flex-none rounded-full px-3 sm:min-h-9" value="all">All</TabsTrigger>
+              <TabsTrigger className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper data-active:font-bold h-auto min-h-11 flex-none rounded-full px-3 sm:min-h-9" value="booked">Booked</TabsTrigger>
+              <TabsTrigger className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper data-active:font-bold h-auto min-h-11 flex-none rounded-full px-3 sm:min-h-9" value="query">Queries</TabsTrigger>
+              <TabsTrigger className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper data-active:font-bold h-auto min-h-11 flex-none rounded-full px-3 sm:min-h-9" value="cancelled">Cancelled</TabsTrigger>
+              <TabsTrigger className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper data-active:font-bold h-auto min-h-11 flex-none rounded-full px-3 sm:min-h-9" value="none">No bookings</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
@@ -159,73 +168,55 @@ export default function ClientsPage() {
         ) : null}
         {query.data && query.data.items.length > 0 ? (
           <>
-            <Panel flush>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Mobile</TableHead>
-                    <TableHead className="hidden md:table-cell">Email</TableHead>
-                    <TableHead className="hidden sm:table-cell">City</TableHead>
+            <RecordList label="Clients" view={view}>
+              {query.data.items.map((c) => (
+                <li
+                  key={c.id}
+                  className="min-w-0 group-data-[view=list]/records:grid group-data-[view=list]/records:gap-3 group-data-[view=list]/records:md:grid-cols-[1fr_1fr_1.5fr] group-data-[view=list]/records:md:items-center"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <h2 className="text-ink min-w-0 text-lg font-bold wrap-anywhere">
+                      <Link href={`/clients/${c.id}`} className="hover:underline">
+                        {formatDisplayName(c.full_name)}
+                      </Link>
+                    </h2>
                     {writable ? (
-                      <TableHead className="w-0">
-                        <span className="sr-only">Actions</span>
-                      </TableHead>
+                      <RowActions
+                        label={`Actions for ${c.full_name}`}
+                        actions={[
+                          { label: "Edit", onSelect: () => setDialog({ open: true, client: c }) },
+                          { label: "Delete", destructive: true, onSelect: () => setDeleting(c) },
+                        ]}
+                      />
                     ) : null}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {query.data.items.map((c) => (
-                    <TableRow key={c.id}>
-                      <TableCell className="text-ink font-medium">
-                        <Link href={`/clients/${c.id}`} className="hover:underline">
-                          {c.full_name}
-                        </Link>
-                        <span className="mt-1 flex flex-wrap gap-1">
-                          {c.booked ? (
-                            <Badge variant="success">{c.booked > 1 ? `${c.booked} booked` : "Booked"}</Badge>
-                          ) : null}
-                          {c.queries ? (
-                            <Badge variant="warning">
-                              {c.queries > 1 ? `${c.queries} queries` : "Query"}
-                            </Badge>
-                          ) : null}
-                          {c.closed ? (
-                            <Badge variant="neutral">
-                              {c.closed > 1 ? `${c.closed} cancelled` : "Cancelled"}
-                            </Badge>
-                          ) : null}
-                        </span>
-                      </TableCell>
-                      <TableCell className="tabular-nums">
-                        {c.phone ? (
-                          <PhoneActions phone={c.phone} display={displayPhone(c.phone)} name={c.full_name} />
-                        ) : (
-                          <span className="text-ink-muted">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="hidden md:table-cell">
-                        {c.email ?? <span className="text-ink-muted">—</span>}
-                      </TableCell>
-                      <TableCell className="hidden sm:table-cell">
-                        {c.city ?? <span className="text-ink-muted">—</span>}
-                      </TableCell>
-                      {writable ? (
-                        <TableCell className="text-right">
-                          <RowActions
-                            label={`Actions for ${c.full_name}`}
-                            actions={[
-                              { label: "Edit", onSelect: () => setDialog({ open: true, client: c }) },
-                              { label: "Delete", destructive: true, onSelect: () => setDeleting(c) },
-                            ]}
-                          />
-                        </TableCell>
-                      ) : null}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Panel>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5 group-data-[view=list]/records:mt-0">
+                    {c.booked ? <Badge variant="success">{c.booked} booked</Badge> : null}
+                    {c.queries ? (
+                      <Badge variant="warning">
+                        {c.queries} {c.queries === 1 ? "query" : "queries"}
+                      </Badge>
+                    ) : null}
+                    {c.closed ? <Badge variant="neutral">{c.closed} cancelled</Badge> : null}
+                    {!c.booked && !c.queries && !c.closed ? (
+                      <Badge variant="neutral">No bookings</Badge>
+                    ) : null}
+                  </div>
+                  <div className="border-line text-ink-soft mt-4 space-y-1.5 border-t pt-3 text-sm wrap-anywhere group-data-[view=list]/records:mt-0 group-data-[view=list]/records:md:border-0 group-data-[view=list]/records:md:pt-0">
+                    {c.phone ? (
+                      <PhoneActions phone={c.phone} display={displayPhone(c.phone)} name={c.full_name} />
+                    ) : null}
+                    {c.email ? (
+                      <a className="block hover:underline" href={`mailto:${c.email}`}>
+                        {c.email}
+                      </a>
+                    ) : null}
+                    {c.city ? <p>{c.city}</p> : null}
+                    {!c.phone && !c.email && !c.city ? <p>No contact details</p> : null}
+                  </div>
+                </li>
+              ))}
+            </RecordList>
             {query.data.total > PAGE ? (
               <nav aria-label="Pages" className="text-ink-soft flex items-center justify-between text-sm">
                 <span className="tabular-nums">

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   formatDate,
+  formatDisplayName,
   formatPaise,
   formatShortDate,
   formatTime,
@@ -51,4 +52,10 @@ it("builds a WhatsApp link from an E.164 number", () => {
   expect(whatsappLink("+919812345678", "Haldi at 10 am")).toBe(
     "https://wa.me/919812345678?text=Haldi%20at%2010%20am",
   );
+});
+
+it("normalizes display names across casing and spacing without stripping punctuation", () => {
+  expect(formatDisplayName("  SHUBHI   wedding  ")).toBe("Shubhi Wedding");
+  expect(formatDisplayName("éLodie o’NEIL-kHAN")).toBe("Élodie O’Neil-Khan");
+  expect(formatDisplayName("अंजलि & ROHAN")).toBe("अंजलि & Rohan");
 });

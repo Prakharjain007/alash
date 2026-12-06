@@ -1,0 +1,32 @@
+/* Booking surfaces (ADR 0015): daisyUI cards dressed in Studio Slate tokens only. */
+.hero,
+.card {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--shadow-card);
+}
+
+/* The booking hero is the one place DESIGN_SYSTEM allows a light gradient. */
+.hero {
+  background: linear-gradient(142deg in oklch, var(--color-surface) 55%, var(--color-champagne-subtle));
+}
+
+.hero h1 {
+  color: var(--color-oxblood);
+  overflow-wrap: anywhere;
+}
+
+.card {
+  background: var(--color-surface);
+}
+
+/* A day of the wedding: month, big day number, weekday. */
+.dateTile {
+  background: var(--color-champagne-subtle);
+  border-radius: var(--radius-xl);
+}
+
+.dateTile[data-next="true"] {
+  background: var(--color-oxblood);
+  color: var(--color-paper);
+}

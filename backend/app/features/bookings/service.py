@@ -36,6 +36,7 @@ from app.features.bookings.models import (
     OrderStatus,
 )
 from app.features.clients.models import Client
+from app.features.clients.service import studio_today
 from app.features.crew.models import CrewMember
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.models import Membership, MembershipStatus, Studio
@@ -314,9 +315,11 @@ def _to_out(
     warnings: list[schemas.Clash] | None = None,
     visible_function_ids: set[uuid.UUID] | None = None,
     paid_paise: int = 0,
+    overdue: tuple[int, date | None] = (0, None),
 ) -> schemas.OrderOut:
     finance = ctx.can(Capability.FINANCE_READ)
     contact_details = ctx.can(Capability.CLIENTS_READ)
+    overdue_paise = _overdue_amount(order, paid_paise, overdue[0])
     functions = [
         schemas.FunctionOut(
             id=f.id,
@@ -362,6 +365,8 @@ def _to_out(
             full_name=order.client.full_name,
             phone=order.client.phone if contact_details else None,
             email=order.client.email if contact_details else None,
+            city=order.client.city if contact_details else None,
+            address=order.client.address if contact_details else None,
         ),
         package_name=order.package_name,
         couple_phone=order.couple_phone if contact_details else None,
@@ -370,6 +375,8 @@ def _to_out(
         total_amount_paise=order.total_amount_paise if finance else None,
         paid_paise=paid_paise if finance else None,
         balance_paise=order.total_amount_paise - paid_paise if finance else None,
+        overdue_paise=overdue_paise if finance else None,
+        overdue_since=overdue[1] if finance and overdue_paise else None,
         status=OrderStatus(order.status),
         notes=order.notes,
         dispatch_on=order.dispatch_on,
@@ -383,8 +390,15 @@ def _to_out(
         created_at=order.created_at,
         warnings=warnings or [],
         # Staff who see only their own functions get no hints about the rest of the booking.
-        missing=missing_details(ctx, order) if visible_function_ids is None else [],
+        missing=missing_details(order, solo_mode=ctx.studio.solo_mode) if visible_function_ids is None else [],
     )
+
+
+def _overdue_amount(order: Order, paid_paise: int, overdue_paise: int) -> int:
+    # A payment recorded on the booking but not on an invoice still lowers what is owed.
+    if order.status in (OrderStatus.CANCELLED, OrderStatus.DECLINED):
+        return 0
+    return max(0, min(overdue_paise, order.total_amount_paise - paid_paise))
 
 
 def _names(functions: list[EventFunction]) -> str:
@@ -392,13 +406,16 @@ def _names(functions: list[EventFunction]) -> str:
     return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
 
-def missing_details(ctx: StudioContext, order: Order) -> list[schemas.MissingDetail]:
+def missing_details(
+    order: Order, *, solo_mode: bool, functions: list[EventFunction] | None = None
+) -> list[schemas.MissingDetail]:
     """Gaps in an open booking worth a gentle reminder after a save. They never block a save:
     a query is often saved before its dates, venue or crew are known."""
     if order.status not in (OrderStatus.QUOTED, OrderStatus.CONFIRMED):
         return []
     hints: list[schemas.MissingDetail] = []
-    undated = [f for f in order.functions if f.event_date is None]
+    functions = order.functions if functions is None else functions
+    undated = [f for f in functions if f.event_date is None]
     if undated:
         n = len(undated)
         hints.append(
@@ -408,7 +425,7 @@ def missing_details(ctx: StudioContext, order: Order) -> list[schemas.MissingDet
                 function_ids=[f.id for f in undated],
             )
         )
-    no_venue = [f for f in order.functions if not f.venue]
+    no_venue = [f for f in functions if not f.venue]
     if no_venue:
         hints.append(
             schemas.MissingDetail(
@@ -418,8 +435,8 @@ def missing_details(ctx: StudioContext, order: Order) -> list[schemas.MissingDet
             )
         )
     # A one-person studio shoots everything itself, so an empty crew is expected there.
-    if not ctx.studio.solo_mode:
-        no_crew = [f for f in order.functions if not f.crew_links and not f.staff_links]
+    if not solo_mode:
+        no_crew = [f for f in functions if not f.crew_links and not f.staff_links]
         if no_crew:
             hints.append(
                 schemas.MissingDetail(
@@ -472,7 +489,10 @@ async def get_order(
 ) -> schemas.OrderOut:
     order, visible = await _load(db, ctx, order_id)
     paid = (await billing.paid_for_orders(db, [order.id])).get(order.id, 0)
-    return _to_out(ctx, order, warnings, visible, paid)
+    overdue: tuple[int, date | None] = (0, None)
+    if ctx.can(Capability.FINANCE_READ):
+        overdue = await billing.overdue_for_order(db, ctx.studio_id, order.id, studio_today(ctx))
+    return _to_out(ctx, order, warnings, visible, paid, overdue)
 
 
 def _escape_like(term: str) -> str:

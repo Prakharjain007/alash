@@ -147,3 +147,11 @@ export function utcToIstLocal(iso: string | null | undefined, timeZone = current
   const shifted = new Date(at.getTime() + zoneOffsetMinutes(timeZone, at) * 60_000);
   return shifted.toISOString().slice(0, 16);
 }
+
+/** Normalizes user-entered record names and titles for display. */
+export function formatDisplayName(value: string): string {
+  return value.trim().replace(/\s+/gu, " ").toLocaleLowerCase("en-IN").replace(
+    /(^|[^\p{L}\p{M}\p{N}])(\p{L})/gu,
+    (_, boundary: string, firstLetter: string) => boundary + firstLetter.toLocaleUpperCase("en-IN"),
+  );
+}

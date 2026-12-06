@@ -5,7 +5,7 @@ to *use* them, with examples.
 
 ## The feel
 
-An editorial wedding album bound in oxblood leather: warm ivory pages, espresso type, a serif that feels
+An editorial wedding album bound in oxblood leather: rose-ivory pages, espresso type, a serif that feels
 printed, and a thin champagne foil used sparingly. Calm, structured, generous with space, never ornamental.
 The memorable moments are typographic (Cormorant titles and figures) and the film strip of a wedding's
 functions. Everything else stays quiet.
@@ -18,7 +18,7 @@ functions. Everything else stays quiet.
 | Secondary actions | `variant="outline"` | A second oxblood button |
 | Selected chip / segmented choice | `border-oxblood bg-oxblood text-paper` | Brand colour for unselected states |
 | Text that should feel "golden" | `text-champagne-deep` | `text-champagne` on ivory (2.4:1) |
-| Accent on the sidebar / oxblood | `text-champagne`, `before:bg-champagne` marker | White glows, gradients |
+| Accent on the sidebar / oxblood | `text-champagne-light` for text, `text-champagne` icons, `before:bg-champagne` marker; the gradient comes from `bg-oxblood` itself | White glows, new gradients, `text-champagne` on text (4.1:1 on the light end) |
 | Status | `Badge variant="warning"` + words | Coloured text alone |
 | Quiet fills | `bg-surface-sunken` (parchment), `bg-champagne-subtle` | New tints |
 | Hover on light rows | `hover:bg-paper` (built into TableRow) | Shadows on hover |
@@ -70,6 +70,7 @@ decorative images in the app.
 - [ ] Champagne only as accent; text uses `champagne-deep`
 - [ ] Tables in `Panel flush`, figures right-aligned `tabular-nums`, row actions in `RowActions`
 - [ ] Loading, empty and error states present and worded as next steps
-- [ ] No gradients, glass, coloured cards, icon grids, all-caps labels, entrance animations
+- [ ] No gradients beyond the listed ones (brand gradient via `bg-oxblood`/`bg-primary`, booking hero/date tile, photo scrim); no glass, coloured cards, icon grids, all-caps labels, entrance animations
+- [ ] antd/daisyUI only on booking surfaces (ADR 0015); shadcn/ReUI everywhere else
 - [ ] Works at 375px without horizontal scroll; touch targets ≥ 40px (44px public)
 - [ ] Contrast ≥ 4.5:1; focus ring visible; labels on all controls

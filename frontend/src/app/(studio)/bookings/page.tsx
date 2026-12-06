@@ -1,28 +1,28 @@
 "use client";
 
+import { ArrowUpRight, CalendarDays, Layers } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
-import { PageContainer, PageHeader, Panel } from "@/components/layout/page";
+import { PageContainer, PageHeader } from "@/components/layout/page";
+import { RecordList, ViewToggle, type RecordView } from "@/components/shared/record-view";
 import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { QuickGallery } from "@/features/bookings/quick-gallery";
 import { useCan } from "@/features/auth/me-context";
 import { STATUS_LABEL, StatusBadge } from "@/features/bookings/parts";
 import { useBookingList, useBookingTotals } from "@/features/bookings/api";
 import { useCrew, type S } from "@/features/studio-data";
-import { formatDate, formatPaise } from "@/lib/format";
+import { formatDate, formatDisplayName, formatPaise } from "@/lib/format";
 
 const PAGE = 25;
 
-/** Lines the first and last columns up with the panel's padding. */
-
 export default function BookingsPage() {
   const can = useCan();
+  const [view, setView] = useState<RecordView>("cards");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<S["OrderStatus"] | "">("");
   const [crewId, setCrewId] = useState("");
@@ -51,7 +51,12 @@ export default function BookingsPage() {
             ? "Every wedding and event, with its dates and status."
             : "Bookings you're assigned to."
         }
-        actions={newBooking}
+        actions={
+          <>
+            <ViewToggle label="Bookings view" view={view} onChange={setView} />
+            {newBooking}
+          </>
+        }
       />
 
       <div className="space-y-4">
@@ -148,50 +153,60 @@ export default function BookingsPage() {
         ) : null}
         {query.data && query.data.items.length > 0 ? (
           <>
-            <Panel flush>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Booking</TableHead>
-                    <TableHead>Dates</TableHead>
-                    <TableHead className="text-right">Functions</TableHead>
-                    {showMoney ? <TableHead className="text-right">Total</TableHead> : null}
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {query.data.items.map((b) => (
-                    <TableRow key={b.id} className="hover:bg-surface-sunken relative">
-                      <TableCell>
+            <RecordList label="Bookings" view={view}>
+              {query.data.items.map((b) => (
+                <li
+                  key={b.id}
+                  className="hover:bg-surface-sunken/30 relative min-w-0 group-data-[view=list]/records:grid group-data-[view=list]/records:gap-3 group-data-[view=list]/records:md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] group-data-[view=list]/records:md:items-center"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                    <div className="min-w-0">
+                      <h2 className="text-ink font-sans text-base font-bold wrap-anywhere">
                         <Link
                           href={`/bookings/${b.id}`}
-                          className="text-ink font-medium after:absolute after:inset-0"
+                          className="focus-visible:text-burgundy inline-flex items-start gap-1.5 after:absolute after:inset-0 hover:underline underline-offset-4"
                         >
-                          {b.title}
+                          <span>{formatDisplayName(b.title)}</span>
+                          <ArrowUpRight className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />
                         </Link>
-                        <p className="text-ink-soft text-sm">
-                          <span className="tabular-nums">{b.number}</span>, {b.client_name}
-                        </p>
-                      </TableCell>
-                      <TableCell className="text-ink text-base whitespace-nowrap tabular-nums">
-                        {b.first_date === b.last_date
-                          ? formatDate(b.first_date)
-                          : `${formatDate(b.first_date)} to ${formatDate(b.last_date)}`}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{b.function_count}</TableCell>
-                      {showMoney ? (
-                        <TableCell className="text-ink text-right text-base tabular-nums">
+                      </h2>
+                      <p className="text-ink-soft mt-1 text-sm wrap-anywhere">
+                        {b.number} · {formatDisplayName(b.client_name)}
+                      </p>
+                    </div>
+                    <StatusBadge status={b.status} />
+                  </div>
+                  <dl className="bg-paper mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg p-3 text-sm group-data-[view=list]/records:mt-0 group-data-[view=list]/records:md:grid-cols-[minmax(0,1.7fr)_minmax(0,.7fr)_minmax(0,1fr)] group-data-[view=list]/records:md:bg-transparent group-data-[view=list]/records:md:py-0">
+                    <div className="col-span-2 min-w-0 group-data-[view=list]/records:md:col-span-1">
+                      <dt className="text-ink-soft text-caption flex items-center gap-1.5">
+                        <CalendarDays className="text-burgundy size-3.5" aria-hidden /> Event dates
+                      </dt>
+                      <dd className="text-ink font-bold wrap-anywhere tabular-nums">
+                        {!b.first_date
+                          ? "No date yet"
+                          : !b.last_date || b.first_date === b.last_date
+                            ? formatDate(b.first_date)
+                            : `${formatDate(b.first_date)} to ${formatDate(b.last_date)}`}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-soft text-caption flex items-center gap-1.5">
+                        <Layers className="text-burgundy size-3.5" aria-hidden /> Functions
+                      </dt>
+                      <dd className="text-ink font-bold wrap-anywhere tabular-nums">{b.function_count}</dd>
+                    </div>
+                    {showMoney ? (
+                      <div>
+                        <dt className="text-ink-soft text-caption">Total</dt>
+                        <dd className="text-ink font-bold wrap-anywhere tabular-nums">
                           {formatPaise(b.total_amount_paise)}
-                        </TableCell>
-                      ) : null}
-                      <TableCell>
-                        <StatusBadge status={b.status} />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Panel>
+                        </dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                </li>
+              ))}
+            </RecordList>
             {query.data.total > PAGE ? (
               <nav aria-label="Pages" className="text-ink-soft flex items-center justify-between text-sm">
                 <span>

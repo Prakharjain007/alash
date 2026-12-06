@@ -108,6 +108,40 @@ async def invoice_design_preview(body: schemas.InvoiceDesign, ctx: Billing, db: 
     return _pdf_response(await documents.invoice_design_preview(db, ctx, body), inline=True)
 
 
+@router.post(
+    "/invoices/preview",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def invoice_preview(
+    body: schemas.InvoiceIn,
+    ctx: Billing,
+    db: DbSession,
+    invoice_id: Annotated[
+        uuid.UUID | None, Query(description="The invoice being revised; leave out for a new one")
+    ] = None,
+) -> Response:
+    """The PDF of the invoice editor's unsaved values (the live preview). Nothing is saved and no
+    invoice number is used up."""
+    return _pdf_response(await documents.invoice_draft_preview(db, ctx, body, invoice_id), inline=True)
+
+
+@router.get("/document-templates", response_model=list[schemas.DocumentTemplate])
+async def document_templates(ctx: Billing) -> list[schemas.DocumentTemplate]:
+    """The designs a quotation can start from (thumbnails: /document-templates/<id>.png on the web)."""
+    from app.features.billing.render.design import TEMPLATES
+
+    return TEMPLATES
+
+
+@router.post("/document-palettes", response_model=list[schemas.DocumentPalette])
+async def document_palettes(body: schemas.DocumentPaletteIn, ctx: Billing) -> list[schemas.DocumentPalette]:
+    """The colour schemes made from one brand colour, every text colour checked to 4.5:1."""
+    from app.features.billing.render.design import palettes
+
+    return palettes(body.brand)
+
+
 @router.get("/quotations/default-layout", response_model=schemas.QuoteLayoutDefault)
 async def quote_layout_default(ctx: Billing) -> schemas.QuoteLayoutDefault:
     return await billing.quote_layout_default(ctx)

@@ -123,8 +123,18 @@ async def _folder(db: AsyncSession, ctx: StudioContext, folder_id: uuid.UUID, *,
     folder = await db.scalar(select(Folder).where(Folder.id == folder_id, Folder.studio_id == ctx.studio_id))
     if folder is None:
         raise NotFoundError("Folder not found.")
-    await order_for_media(db, ctx, folder.order_id, write=write)
+    await _folder_access(db, ctx, folder, write=write)
     return folder
+
+
+async def _folder_access(db: AsyncSession, ctx: StudioContext, folder: Folder, *, write: bool) -> None:
+    if folder.share_id is not None:
+        from app.features.shares.service import share_for_media
+
+        await share_for_media(db, ctx, folder.share_id)
+        return
+    assert folder.order_id is not None
+    await order_for_media(db, ctx, folder.order_id, write=write)
 
 
 # --- folders -------------------------------------------------------------------------------
@@ -290,9 +300,13 @@ async def start_uploads(
             rejected.append(f"{file.filename}: larger than {settings.upload_max_bytes // (1024 * 1024)} MB")
             continue
         is_raw, content_type = kind
+        if is_raw and folder.share_id is not None:
+            rejected.append(f"{file.filename}: a share link shows JPEG, PNG or WebP photos, not RAW files")
+            continue
         photo = Photo(
             studio_id=ctx.studio_id,
             order_id=folder.order_id,
+            share_id=folder.share_id,
             folder_id=folder.id,
             original_filename=_SAFE_NAME.sub("_", file.filename)[:255],
             content_type=content_type,
@@ -390,7 +404,14 @@ async def _uploading_photo(db: AsyncSession, ctx: StudioContext, photo_id: uuid.
     photo = await db.scalar(query.with_for_update() if lock else query)
     if photo is None:
         raise NotFoundError("Photo not found.")
-    await order_for_media(db, ctx, photo.order_id, write=False)  # an upload already started may finish
+    # An upload already started may finish.
+    if photo.share_id is not None:
+        from app.features.shares.service import share_for_media
+
+        await share_for_media(db, ctx, photo.share_id)
+    else:
+        assert photo.order_id is not None
+        await order_for_media(db, ctx, photo.order_id, write=False)
     return photo
 
 
@@ -687,7 +708,7 @@ async def drive_space(db: AsyncSession, ctx: StudioContext, folder_id: uuid.UUID
     from app.features.media import drive
 
     folder = await _folder(db, ctx, folder_id, write=False)
-    order = await db.get_one(Order, folder.order_id)
+    order = await db.get_one(Order, folder.order_id) if folder.order_id else None
     found = await drive.resolve_connection(db, ctx.studio_id, order, folder)
     conn = found[0] if found else None
     stale = conn is not None and (

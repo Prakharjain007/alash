@@ -57,7 +57,10 @@ async def analyze_off_loop(data: bytes) -> list[DetectedFace] | None:
 
     def run() -> list[DetectedFace] | None:
         image = decode(data)
-        return None if image is None else _analyze_locked(get_engine(), image)
+        if image is None:
+            return None
+        with _ANALYZE_LOCK:
+            return get_engine().analyze_selfie(image)
 
     return await asyncio.to_thread(run)
 

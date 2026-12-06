@@ -142,3 +142,30 @@ export async function reopen(source: Source, expected: string, ask: boolean): Pr
     return null; // moved, deleted, or the drive is gone
   }
 }
+
+/** The folder picker's handle itself (to remember the folder); undefined where unsupported, null if cancelled. */
+export async function chooseFolder(): Promise<DirHandle | null | undefined> {
+  const w = picker();
+  if (!w?.showDirectoryPicker) return undefined;
+  try {
+    return await w.showDirectoryPicker({ mode: "read", id: "studio-slate-share" });
+  } catch {
+    return null;
+  }
+}
+
+/** Every photo file inside a folder (and its sub-folders), each with a handle to reopen it later. */
+export async function readFolderHandle(root: DirHandle): Promise<Picked[]> {
+  return fromHandles([root]);
+}
+
+/** Read access to a remembered folder: asks only inside a click (`ask`). */
+export async function canRead(handle: DirHandle, ask: boolean): Promise<boolean> {
+  try {
+    let state = (await handle.queryPermission?.({ mode: "read" })) ?? "granted";
+    if (state === "prompt" && ask) state = (await handle.requestPermission?.({ mode: "read" })) ?? "denied";
+    return state === "granted";
+  } catch {
+    return false;
+  }
+}

@@ -14,7 +14,7 @@ export function StudioMark({ name, className }: { name: string; className?: stri
     <span
       className={cn(
         "flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl",
-        logo ? "bg-paper p-1" : "text-champagne font-display bg-white/10 text-xl font-semibold",
+        logo ? "bg-paper p-1" : "text-champagne-light font-display bg-white/10 text-xl font-semibold",
         className,
       )}
     >

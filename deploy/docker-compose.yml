@@ -37,7 +37,7 @@ services:
   db:
     # Postgres for the beta, on the same server. Data lives in the `pgdata` volume; backup.sh dumps
     # it to R2 every night. Never published: only containers on this network reach it.
-    image: postgres:18
+    image: pgvector/pgvector:pg18
     profiles: ["db"]
     environment:
       POSTGRES_USER: studio

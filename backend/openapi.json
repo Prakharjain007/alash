@@ -366,6 +366,35 @@
         "title": "AvailabilityCheck",
         "type": "object"
       },
+      "AvailabilityDays": {
+        "properties": {
+          "days": {
+            "description": "Only days with bookings or their own limit",
+            "items": {
+              "$ref": "#/components/schemas/DayCount"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "functions_per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Functions Per Day"
+          }
+        },
+        "required": [
+          "functions_per_day",
+          "days"
+        ],
+        "title": "AvailabilityDays",
+        "type": "object"
+      },
       "AvailabilityItem": {
         "properties": {
           "crew_ids": {
@@ -440,12 +469,48 @@
             },
             "title": "Clashes",
             "type": "array"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DayWarning"
+            },
+            "title": "Days",
+            "type": "array"
           }
         },
         "required": [
           "clashes"
         ],
         "title": "AvailabilityOut",
+        "type": "object"
+      },
+      "AvailabilitySettingsOut": {
+        "properties": {
+          "functions_per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Functions Per Day"
+          },
+          "limits": {
+            "description": "Closed and limited dates from today on",
+            "items": {
+              "$ref": "#/components/schemas/DayLimitOut"
+            },
+            "title": "Limits",
+            "type": "array"
+          }
+        },
+        "required": [
+          "functions_per_day",
+          "limits"
+        ],
+        "title": "AvailabilitySettingsOut",
         "type": "object"
       },
       "BillingSettings": {
@@ -534,6 +599,36 @@
           "liveness"
         ],
         "title": "Body_guest_match",
+        "type": "object"
+      },
+      "BookingReminderSettings": {
+        "properties": {
+          "daily_before_event": {
+            "default": false,
+            "title": "Daily Before Event",
+            "type": "boolean"
+          },
+          "details": {
+            "items": {
+              "enum": [
+                "no_date",
+                "no_venue",
+                "no_crew",
+                "no_contact"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Details",
+            "type": "array"
+          },
+          "weekly": {
+            "default": false,
+            "title": "Weekly",
+            "type": "boolean"
+          }
+        },
+        "title": "BookingReminderSettings",
         "type": "object"
       },
       "BookingRow": {
@@ -937,6 +1032,26 @@
         ],
         "title": "Capability",
         "type": "string"
+      },
+      "CapacitySettings": {
+        "properties": {
+          "functions_per_day": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Booked functions that make a day full; null for no limit",
+            "title": "Functions Per Day"
+          }
+        },
+        "title": "CapacitySettings",
+        "type": "object"
       },
       "CatalogueOut": {
         "description": "The public plan catalogue for the marketing site's pricing page (no studio needed).",
@@ -1740,6 +1855,30 @@
       },
       "ClientRef": {
         "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the caller can't see contacts",
+            "title": "Address"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the caller can't see contacts",
+            "title": "City"
+          },
           "email": {
             "anyOf": [
               {
@@ -2464,6 +2603,172 @@
         "title": "CrewUpdate",
         "type": "object"
       },
+      "DayCount": {
+        "properties": {
+          "booked": {
+            "description": "Functions of booked bookings on a fixed date",
+            "title": "Booked",
+            "type": "integer"
+          },
+          "closed": {
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "held": {
+            "description": "Functions of queries, or on a pencilled-in date",
+            "title": "Held",
+            "type": "integer"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Functions this day takes: its own limit or the studio's",
+            "title": "Limit"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "day",
+          "booked",
+          "held",
+          "limit",
+          "closed"
+        ],
+        "title": "DayCount",
+        "type": "object"
+      },
+      "DayLimitIn": {
+        "properties": {
+          "max_functions": {
+            "description": "0 closes the date",
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Max Functions",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "max_functions"
+        ],
+        "title": "DayLimitIn",
+        "type": "object"
+      },
+      "DayLimitOut": {
+        "properties": {
+          "booked": {
+            "description": "Booked functions already on this date",
+            "title": "Booked",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "max_functions": {
+            "title": "Max Functions",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "day",
+          "max_functions",
+          "note",
+          "booked"
+        ],
+        "title": "DayLimitOut",
+        "type": "object"
+      },
+      "DayWarning": {
+        "description": "A date the studio closed, or already full against its functions-per-day limit. Warns only.",
+        "properties": {
+          "booked": {
+            "description": "Booked functions already on that date, not counting this booking",
+            "title": "Booked",
+            "type": "integer"
+          },
+          "event_date": {
+            "format": "date",
+            "title": "Event Date",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "closed",
+              "full"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "event_date",
+          "kind",
+          "limit",
+          "booked"
+        ],
+        "title": "DayWarning",
+        "type": "object"
+      },
       "DeleteStudioIn": {
         "properties": {
           "confirm_name": {
@@ -2722,6 +3027,333 @@
           "updated_at"
         ],
         "title": "DeliverableOut",
+        "type": "object"
+      },
+      "DocumentDesign": {
+        "description": "The look of a document: a page layout, colours made from one brand colour, fonts and shapes.\n\nA template is a preset of these values. The sections, words and switches stay on QuoteLayout, so\npicking a template never changes the content. Colours given in `colours` replace the generated ones;\nevery text colour is checked against its background (4.5:1) when the document is drawn.",
+        "properties": {
+          "body_font": {
+            "default": "inter",
+            "enum": [
+              "inter",
+              "manrope",
+              "jost",
+              "cormorant",
+              "playfair",
+              "marcellus",
+              "cinzel",
+              "dm_serif"
+            ],
+            "title": "Body Font",
+            "type": "string"
+          },
+          "brand": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one colour the palette is made from",
+            "title": "Brand"
+          },
+          "colours": {
+            "additionalProperties": {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            },
+            "description": "The studio's own colour for single tokens",
+            "propertyNames": {
+              "enum": [
+                "paper",
+                "ink",
+                "ink_soft",
+                "accent",
+                "accent_ink",
+                "head",
+                "head_ink",
+                "tint",
+                "line"
+              ]
+            },
+            "title": "Colours",
+            "type": "object"
+          },
+          "corners": {
+            "default": "soft",
+            "enum": [
+              "square",
+              "soft",
+              "round"
+            ],
+            "title": "Corners",
+            "type": "string"
+          },
+          "cover_image_key": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cover photo for the cover and crest layouts (a quotation image key)",
+            "title": "Cover Image Key"
+          },
+          "greeting": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The letter layout's opening, e.g. \"Dear Priya and Arjun,\"",
+            "title": "Greeting"
+          },
+          "heading_case": {
+            "default": "as_typed",
+            "enum": [
+              "as_typed",
+              "capitals"
+            ],
+            "title": "Heading Case",
+            "type": "string"
+          },
+          "heading_font": {
+            "default": "cormorant",
+            "enum": [
+              "inter",
+              "manrope",
+              "jost",
+              "cormorant",
+              "playfair",
+              "marcellus",
+              "cinzel",
+              "dm_serif"
+            ],
+            "title": "Heading Font",
+            "type": "string"
+          },
+          "layout": {
+            "default": "desk",
+            "enum": [
+              "desk",
+              "crest",
+              "cover",
+              "band",
+              "margin",
+              "letter",
+              "summary",
+              "compact"
+            ],
+            "title": "Layout",
+            "type": "string"
+          },
+          "ornament": {
+            "default": "none",
+            "enum": [
+              "none",
+              "divider",
+              "monogram"
+            ],
+            "title": "Ornament",
+            "type": "string"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9_]{1,30}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The template this design started from (for the picker only)",
+            "title": "Preset"
+          },
+          "rules": {
+            "default": "thin",
+            "enum": [
+              "none",
+              "thin",
+              "double"
+            ],
+            "title": "Rules",
+            "type": "string"
+          },
+          "scale": {
+            "default": "regular",
+            "enum": [
+              "small",
+              "regular",
+              "large"
+            ],
+            "title": "Scale",
+            "type": "string"
+          },
+          "scheme": {
+            "default": "light",
+            "enum": [
+              "light",
+              "tinted",
+              "deep",
+              "ivory",
+              "contrast"
+            ],
+            "title": "Scheme",
+            "type": "string"
+          },
+          "script_font": {
+            "default": "none",
+            "description": "The couple's names in a script face",
+            "enum": [
+              "none",
+              "great_vibes",
+              "alex_brush"
+            ],
+            "title": "Script Font",
+            "type": "string"
+          },
+          "spacing": {
+            "default": "regular",
+            "enum": [
+              "compact",
+              "regular",
+              "airy"
+            ],
+            "title": "Spacing",
+            "type": "string"
+          },
+          "table": {
+            "default": "lines",
+            "enum": [
+              "lines",
+              "boxed",
+              "striped",
+              "open"
+            ],
+            "title": "Table",
+            "type": "string"
+          },
+          "total": {
+            "default": "bar",
+            "enum": [
+              "solid",
+              "outline",
+              "bar"
+            ],
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "title": "DocumentDesign",
+        "type": "object"
+      },
+      "DocumentPalette": {
+        "properties": {
+          "colours": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "paper",
+                "ink",
+                "ink_soft",
+                "accent",
+                "accent_ink",
+                "head",
+                "head_ink",
+                "tint",
+                "line"
+              ]
+            },
+            "title": "Colours",
+            "type": "object"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "scheme": {
+            "enum": [
+              "light",
+              "tinted",
+              "deep",
+              "ivory",
+              "contrast"
+            ],
+            "title": "Scheme",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scheme",
+          "label",
+          "colours"
+        ],
+        "title": "DocumentPalette",
+        "type": "object"
+      },
+      "DocumentPaletteIn": {
+        "properties": {
+          "brand": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Brand",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand"
+        ],
+        "title": "DocumentPaletteIn",
+        "type": "object"
+      },
+      "DocumentTemplate": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "design": {
+            "$ref": "#/components/schemas/DocumentDesign"
+          },
+          "group": {
+            "enum": [
+              "wedding",
+              "modern",
+              "minimal",
+              "formal"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "group",
+          "description",
+          "design"
+        ],
+        "title": "DocumentTemplate",
         "type": "object"
       },
       "DownloadOut": {
@@ -3137,7 +3769,8 @@
           "waiting",
           "done",
           "failed",
-          "not_connected"
+          "not_connected",
+          "skipped"
         ],
         "title": "DriveSync",
         "type": "string"
@@ -8493,6 +9126,20 @@
         "title": "NumberingOut",
         "type": "object"
       },
+      "OpenShareIn": {
+        "properties": {
+          "pin": {
+            "maxLength": 8,
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pin"
+        ],
+        "title": "OpenShareIn",
+        "type": "object"
+      },
       "OrderCreate": {
         "properties": {
           "acknowledge_clashes": {
@@ -8841,6 +9488,31 @@
           "number": {
             "title": "Number",
             "type": "string"
+          },
+          "overdue_paise": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unpaid on issued invoices past their due date, at most the balance. Null when the caller can't see finances",
+            "title": "Overdue Paise"
+          },
+          "overdue_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Earliest due date among the overdue invoices",
+            "title": "Overdue Since"
           },
           "package_id": {
             "anyOf": [
@@ -12477,6 +13149,129 @@
         "title": "PublicPhotoPage",
         "type": "object"
       },
+      "PublicShare": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "needs_pin": {
+            "description": "Ask for the PIN, then call open",
+            "title": "Needs Pin",
+            "type": "boolean"
+          },
+          "photos": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PublicSharePhoto"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the PIN is given",
+            "title": "Photos"
+          },
+          "studio_logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio Logo Url"
+          },
+          "studio_name": {
+            "title": "Studio Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "message",
+          "studio_name",
+          "studio_logo_url",
+          "expires_at",
+          "needs_pin",
+          "photos"
+        ],
+        "title": "PublicShare",
+        "type": "object"
+      },
+      "PublicSharePhoto": {
+        "properties": {
+          "download_url": {
+            "title": "Download Url",
+            "type": "string"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "thumb_url": {
+            "title": "Thumb Url",
+            "type": "string"
+          },
+          "view_url": {
+            "title": "View Url",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "id",
+          "width",
+          "height",
+          "thumb_url",
+          "view_url",
+          "download_url"
+        ],
+        "title": "PublicSharePhoto",
+        "type": "object"
+      },
       "PublicStudioPage": {
         "properties": {
           "about": {
@@ -13723,6 +14518,16 @@
             ],
             "title": "Closing Note"
           },
+          "design": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentDesign"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "font": {
             "default": "sans",
             "enum": [
@@ -14522,6 +15327,26 @@
         "title": "Role",
         "type": "string"
       },
+      "SearchAnswer": {
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SearchSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "SearchAnswer",
+        "type": "object"
+      },
       "SearchHit": {
         "properties": {
           "client_id": {
@@ -14623,6 +15448,24 @@
           "galleries"
         ],
         "title": "SearchResults",
+        "type": "object"
+      },
+      "SearchSource": {
+        "properties": {
+          "href": {
+            "title": "Href",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "href"
+        ],
+        "title": "SearchSource",
         "type": "object"
       },
       "SelectionMarks": {
@@ -15000,6 +15843,127 @@
         "title": "ShareAcceptIn",
         "type": "object"
       },
+      "ShareDetail": {
+        "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expired": {
+            "title": "Expired",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "folder_id": {
+            "description": "Upload the share's photos to this folder",
+            "format": "uuid",
+            "title": "Folder Id",
+            "type": "string"
+          },
+          "has_pin": {
+            "title": "Has Pin",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "order_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Title"
+          },
+          "photo_count": {
+            "description": "Uploaded photos, ready or still being prepared",
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/SharePhotoOut"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "ready_count": {
+            "title": "Ready Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "message",
+          "order_id",
+          "order_title",
+          "folder_id",
+          "link",
+          "has_pin",
+          "expires_at",
+          "expired",
+          "photo_count",
+          "ready_count",
+          "cover_url",
+          "created_at",
+          "photos"
+        ],
+        "title": "ShareDetail",
+        "type": "object"
+      },
       "ShareDocument": {
         "enum": [
           "quotation",
@@ -15009,24 +15973,6 @@
         ],
         "title": "ShareDocument",
         "type": "string"
-      },
-      "ShareIn": {
-        "properties": {
-          "document_id": {
-            "format": "uuid",
-            "title": "Document Id",
-            "type": "string"
-          },
-          "document_type": {
-            "$ref": "#/components/schemas/ShareDocument"
-          }
-        },
-        "required": [
-          "document_type",
-          "document_id"
-        ],
-        "title": "ShareIn",
-        "type": "object"
       },
       "ShareInfo": {
         "description": "What a share link opens, for the public page around the document.",
@@ -15164,24 +16110,10 @@
         "title": "ShareInfo",
         "type": "object"
       },
-      "ShareOut": {
+      "SharePhotoOut": {
         "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "document_id": {
-            "format": "uuid",
-            "title": "Document Id",
-            "type": "string"
-          },
-          "document_type": {
-            "$ref": "#/components/schemas/ShareDocument"
-          },
-          "expires_at": {
-            "format": "date-time",
-            "title": "Expires At",
+          "filename": {
+            "title": "Filename",
             "type": "string"
           },
           "id": {
@@ -15189,43 +16121,94 @@
             "title": "Id",
             "type": "string"
           },
-          "last_opened_at": {
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PhotoStatus"
+          },
+          "thumb_url": {
             "anyOf": [
               {
-                "format": "date-time",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Last Opened At"
-          },
-          "open_count": {
-            "title": "Open Count",
-            "type": "integer"
-          },
-          "pdf_url": {
-            "title": "Pdf Url",
-            "type": "string"
-          },
-          "url": {
-            "title": "Url",
-            "type": "string"
+            "title": "Thumb Url"
           }
         },
         "required": [
           "id",
-          "document_type",
-          "document_id",
-          "url",
-          "pdf_url",
-          "created_at",
-          "expires_at",
-          "open_count",
-          "last_opened_at"
+          "filename",
+          "status",
+          "size_bytes",
+          "thumb_url"
         ],
-        "title": "ShareOut",
+        "title": "SharePhotoOut",
+        "type": "object"
+      },
+      "ShareUpdate": {
+        "properties": {
+          "expires_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires On"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4,8}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set a new PIN",
+            "title": "Pin"
+          },
+          "remove_pin": {
+            "default": false,
+            "title": "Remove Pin",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "ShareUpdate",
         "type": "object"
       },
       "SignInMethods": {
@@ -15572,6 +16555,9 @@
               }
             ],
             "title": "Address"
+          },
+          "booking_reminders": {
+            "$ref": "#/components/schemas/BookingReminderSettings"
           },
           "brand_color": {
             "anyOf": [
@@ -16268,6 +17254,16 @@
               }
             ],
             "title": "Address"
+          },
+          "booking_reminders": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BookingReminderSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "brand_color": {
             "anyOf": [
@@ -17861,6 +18857,88 @@
         "title": "ZipOut",
         "type": "object"
       },
+      "app__features__billing__schemas__ShareIn": {
+        "properties": {
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "document_type": {
+            "$ref": "#/components/schemas/ShareDocument"
+          }
+        },
+        "required": [
+          "document_type",
+          "document_id"
+        ],
+        "title": "ShareIn",
+        "type": "object"
+      },
+      "app__features__billing__schemas__ShareOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "document_type": {
+            "$ref": "#/components/schemas/ShareDocument"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_opened_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Opened At"
+          },
+          "open_count": {
+            "title": "Open Count",
+            "type": "integer"
+          },
+          "pdf_url": {
+            "title": "Pdf Url",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "document_type",
+          "document_id",
+          "url",
+          "pdf_url",
+          "created_at",
+          "expires_at",
+          "open_count",
+          "last_opened_at"
+        ],
+        "title": "ShareOut",
+        "type": "object"
+      },
       "app__features__billing__schemas__UploadTicket": {
         "properties": {
           "expires_in": {
@@ -18017,6 +19095,179 @@
           "parts"
         ],
         "title": "UploadTicket",
+        "type": "object"
+      },
+      "app__features__shares__schemas__ShareIn": {
+        "properties": {
+          "expires_on": {
+            "description": "Last day the link works, in the studio's time zone",
+            "format": "date",
+            "title": "Expires On",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The booking it's made from; none: standalone",
+            "title": "Order Id"
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4,8}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "4 to 8 digits; none: anyone with the link",
+            "title": "Pin"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "expires_on"
+        ],
+        "title": "ShareIn",
+        "type": "object"
+      },
+      "app__features__shares__schemas__ShareOut": {
+        "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expired": {
+            "title": "Expired",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "folder_id": {
+            "description": "Upload the share's photos to this folder",
+            "format": "uuid",
+            "title": "Folder Id",
+            "type": "string"
+          },
+          "has_pin": {
+            "title": "Has Pin",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "order_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Title"
+          },
+          "photo_count": {
+            "description": "Uploaded photos, ready or still being prepared",
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "ready_count": {
+            "title": "Ready Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "message",
+          "order_id",
+          "order_title",
+          "folder_id",
+          "link",
+          "has_pin",
+          "expires_at",
+          "expired",
+          "photo_count",
+          "ready_count",
+          "cover_url",
+          "created_at"
+        ],
+        "title": "ShareOut",
         "type": "object"
       },
       "app__features__subscriptions__schemas__VerifyIn": {
@@ -22109,6 +23360,519 @@
         ]
       }
     },
+    "/api/v1/availability/days": {
+      "get": {
+        "description": "How busy each day is, for date pickers: booked and held functions against the day's limit.",
+        "operationId": "bookings_availability_days",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailabilityDays"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Availability Days",
+        "tags": [
+          "bookings"
+        ]
+      }
+    },
+    "/api/v1/availability/limits/{day}": {
+      "delete": {
+        "operationId": "bookings_remove_day_limit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Remove Day Limit",
+        "tags": [
+          "bookings"
+        ]
+      },
+      "put": {
+        "description": "Close a date (0) or take fewer functions on it. Existing bookings stay.",
+        "operationId": "bookings_set_day_limit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DayLimitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailabilitySettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Set Day Limit",
+        "tags": [
+          "bookings"
+        ]
+      }
+    },
+    "/api/v1/availability/settings": {
+      "get": {
+        "operationId": "bookings_availability_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailabilitySettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Availability Settings",
+        "tags": [
+          "bookings"
+        ]
+      },
+      "put": {
+        "description": "Functions per day that mark a day full (null for no limit).",
+        "operationId": "bookings_update_availability_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CapacitySettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailabilitySettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Update Availability Settings",
+        "tags": [
+          "bookings"
+        ]
+      }
+    },
     "/api/v1/billing/clients/{client_id}/ledger": {
       "get": {
         "operationId": "billing_client_ledger",
@@ -22207,6 +23971,208 @@
           }
         },
         "summary": "Client Ledger",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/document-palettes": {
+      "post": {
+        "description": "The colour schemes made from one brand colour, every text colour checked to 4.5:1.",
+        "operationId": "billing_document_palettes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentPaletteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentPalette"
+                  },
+                  "title": "Response Billing Document Palettes",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Document Palettes",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/document-templates": {
+      "get": {
+        "description": "The designs a quotation can start from (thumbnails: /document-templates/<id>.png on the web).",
+        "operationId": "billing_document_templates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentTemplate"
+                  },
+                  "title": "Response Billing Document Templates",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Document Templates",
         "tags": [
           "billing"
         ]
@@ -23418,6 +25384,125 @@
           }
         },
         "summary": "Invoice Design Preview",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/invoices/preview": {
+      "post": {
+        "description": "The PDF of the invoice editor's unsaved values (the live preview). Nothing is saved and no\ninvoice number is used up.",
+        "operationId": "billing_invoice_preview",
+        "parameters": [
+          {
+            "description": "The invoice being revised; leave out for a new one",
+            "in": "query",
+            "name": "invoice_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The invoice being revised; leave out for a new one",
+              "title": "Invoice Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Invoice Preview",
         "tags": [
           "billing"
         ]
@@ -28140,7 +30225,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ShareOut"
+                    "$ref": "#/components/schemas/app__features__billing__schemas__ShareOut"
                   },
                   "title": "Response Billing List Shares",
                   "type": "array"
@@ -28231,7 +30316,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ShareIn"
+                "$ref": "#/components/schemas/app__features__billing__schemas__ShareIn"
               }
             }
           },
@@ -28242,7 +30327,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ShareOut"
+                  "$ref": "#/components/schemas/app__features__billing__schemas__ShareOut"
                 }
               }
             },
@@ -46101,6 +48186,222 @@
         ]
       }
     },
+    "/api/v1/public/shares/{code}": {
+      "get": {
+        "description": "The share's title and studio; its photos too unless it has a PIN.",
+        "operationId": "shares_public_share",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShare"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Public Share",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/v1/public/shares/{code}/open": {
+      "post": {
+        "description": "Check the PIN and return the photos.",
+        "operationId": "shares_open_share",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenShareIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShare"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Open Share",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
     "/api/v1/reports/bookings": {
       "get": {
         "description": "Bookings and queries whose first function falls in the period.",
@@ -47292,6 +49593,107 @@
         ]
       }
     },
+    "/api/v1/search/answer": {
+      "post": {
+        "operationId": "search_answer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Answer",
+        "tags": [
+          "search"
+        ]
+      }
+    },
     "/api/v1/services": {
       "get": {
         "description": "The studio's price list: services, deliverables and add-ons with cost and usual price.",
@@ -48241,6 +50643,636 @@
         "summary": "Report Payment",
         "tags": [
           "share"
+        ]
+      }
+    },
+    "/api/v1/shares": {
+      "get": {
+        "description": "The studio's shares, newest first; `order_id` narrows to those made from one booking.",
+        "operationId": "shares_list_shares",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/app__features__shares__schemas__ShareOut"
+                  },
+                  "title": "Response Shares List Shares",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "List Shares",
+        "tags": [
+          "shares"
+        ]
+      },
+      "post": {
+        "description": "A new share link; upload its photos to the returned `folder_id`.",
+        "operationId": "shares_create_share",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__features__shares__schemas__ShareIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__features__shares__schemas__ShareOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Create Share",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/v1/shares/{share_id}": {
+      "delete": {
+        "description": "The link stops working at once and its web copies are deleted.",
+        "operationId": "shares_delete_share",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Share Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Delete Share",
+        "tags": [
+          "shares"
+        ]
+      },
+      "get": {
+        "operationId": "shares_get_share",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Share Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Get Share",
+        "tags": [
+          "shares"
+        ]
+      },
+      "patch": {
+        "operationId": "shares_update_share",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Share Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__features__shares__schemas__ShareOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Update Share",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/v1/shares/{share_id}/photos/{photo_id}": {
+      "delete": {
+        "operationId": "shares_remove_photo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Share Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Remove Photo",
+        "tags": [
+          "shares"
         ]
       }
     },

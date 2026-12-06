@@ -1,32 +1,32 @@
 "use client";
 
-import Link from "next/link";
+import { Inbox } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { PageContainer, PageHeader, Panel } from "@/components/layout/page";
+import { RecordList, ViewToggle, type RecordView } from "@/components/shared/record-view";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
-import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
+import { FilterChips } from "@/components/shared/filter-chips";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/features/auth/me-context";
-import { displayPhone } from "@/features/clients/people";
 import { useConvertLead, useLeads, useUpdateLead } from "@/features/crm/api";
 import { FollowUpDialog } from "@/features/crm/follow-up-dialog";
+import {
+  LeadCard,
+  LeadFilterBar,
+  NO_FILTERS,
+  StudioPageLink,
+  matchesFilters,
+  matchesStatus,
+  type Lead,
+  type LeadFilters,
+  type LeadStatus,
+  type StatusFilter,
+} from "@/features/crm/leads";
 import { VIA_LABEL, useEnquiryFunnel, type Via } from "@/features/profile/api";
-import type { S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
-import { formatDate, formatDateTime, whatsappLink } from "@/lib/format";
-
-type Status = S["LeadUpdate"]["status"];
-const SOURCE: Record<string, string> = {
-  gallery: "Gallery",
-  portfolio: "Portfolio page",
-  guest: "Guest selfie page",
-  profile: "Studio page",
-};
 
 /** Which channel links bring enquiries, and how many become clients and bookings (last 90 days). */
 function Funnel() {
@@ -36,7 +36,7 @@ function Funnel() {
   return (
     <Panel flush>
       <div className="border-line border-b px-5 py-4">
-        <h2 className="text-subsection text-ink font-semibold">Where enquiries come from</h2>
+        <h2 className="text-subsection text-ink font-sans font-semibold">Where enquiries come from</h2>
         <p className="text-ink-soft text-caption">Your studio page, last 90 days, by the link people used</p>
       </div>
       <Table>
@@ -66,32 +66,60 @@ function Funnel() {
     </Panel>
   );
 }
-const STATUS: Record<string, { label: string; variant: "info" | "warning" | "success" | "neutral" }> = {
-  new: { label: "New", variant: "info" },
-  contacted: { label: "Contacted", variant: "warning" },
-  converted: { label: "Client", variant: "success" },
-  closed: { label: "Closed", variant: "neutral" },
-};
+const STATUS_CHIPS: { value: StatusFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "open", label: "Open" },
+  { value: "new", label: "New" },
+  { value: "contacted", label: "Contacted" },
+  { value: "converted", label: "Clients" },
+  { value: "closed", label: "Lost" },
+];
 
 export default function LeadsPage() {
   const can = useCan();
+  const [view, setView] = useState<RecordView>("cards");
+  const [status, setStatusFilter] = useState<StatusFilter>("all");
+  const [filters, setFilters] = useState<LeadFilters>(NO_FILTERS);
   const writable = can("clients.write");
   const leads = useLeads();
   const update = useUpdateLead();
   const convert = useConvertLead();
   const router = useRouter();
   const canBook = can("bookings.write");
-  const [followUp, setFollowUp] = useState<S["LeadOut"] | null>(null);
+  const [followUp, setFollowUp] = useState<Lead | null>(null);
 
-  async function setStatus(lead: S["LeadOut"], status: Status) {
+  const all = useMemo(() => leads.data ?? [], [leads.data]);
+  // Status counts follow the other filters, so each chip says how many it would show.
+  const filtered = useMemo(() => all.filter((l) => matchesFilters(l, filters)), [all, filters]);
+  const shown = filtered.filter((l) => matchesStatus(l, status));
+  const sources = useMemo(() => [...new Set(all.map((l) => l.source))].sort(), [all]);
+  const openCount = all.filter((l) => matchesStatus(l, "open")).length;
+  const overdue = all.filter(
+    (l) => matchesStatus(l, "open") && l.next_follow_up && new Date(l.next_follow_up) < new Date(),
+  ).length;
+
+  async function setStatus(lead: Lead, next: LeadStatus) {
     try {
-      await update.mutateAsync({ id: lead.id, status });
+      await update.mutateAsync({ id: lead.id, status: next });
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't update the lead.");
+    }
+  }
+  /** Lost is one click with an Undo in the toast (no reason is stored for lost leads yet). */
+  async function markLost(lead: Lead) {
+    const before = lead.status as LeadStatus;
+    try {
+      await update.mutateAsync({ id: lead.id, status: "closed" });
+      toast.success(`${lead.name} marked as lost`, {
+        duration: 10_000,
+        action: { label: "Undo", onClick: () => void setStatus(lead, before) },
+      });
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't update the lead.");
     }
   }
   /** Makes the client (if needed) and opens a new Query booking for them. */
-  async function toBooking(lead: S["LeadOut"]) {
+  async function toBooking(lead: Lead) {
     try {
       const done = lead.client_id ? lead : await convert.mutateAsync(lead.id);
       router.push(`/bookings/new?client=${done.client_id}&stage=query&lead=${lead.id}`);
@@ -99,7 +127,7 @@ export default function LeadsPage() {
       toast.error(e instanceof ApiError ? e.message : "Couldn't add the client.");
     }
   }
-  async function makeClient(lead: S["LeadOut"]) {
+  async function makeClient(lead: Lead) {
     try {
       await convert.mutateAsync(lead.id);
       toast.success(`${lead.name} added to clients`);
@@ -113,151 +141,76 @@ export default function LeadsPage() {
       <PageHeader
         title="Leads"
         description="People who enquired on your studio page, in a gallery or on the guest page. Turn one into a booking: their date and message carry over, and the quotation opens once you save."
+        meta={
+          leads.data ? (
+            <>
+              <span>
+                <strong className="text-ink font-semibold tabular-nums">{openCount}</strong> open{" "}
+                {openCount === 1 ? "enquiry" : "enquiries"}
+              </span>
+              {overdue ? (
+                <span className="text-danger font-medium">
+                  {overdue} overdue {overdue === 1 ? "follow-up" : "follow-ups"}
+                </span>
+              ) : null}
+            </>
+          ) : null
+        }
         actions={
-          <Link href="/settings/page" className={buttonVariants({ variant: "outline" })}>
-            Studio page and links
-          </Link>
+          <>
+            <ViewToggle label="Leads view" view={view} onChange={setView} />
+            <StudioPageLink />
+          </>
         }
       />
-      <Funnel />
       {leads.isPending ? <RowsSkeleton /> : null}
       {leads.isError ? <ErrorState error={leads.error} onRetry={() => leads.refetch()} /> : null}
       {leads.data?.length === 0 ? (
         <EmptyState
+          icon={Inbox}
           title="No leads yet"
           body="Share your studio page, or wait for the Enquire button in galleries and guest pages. New enquiries also show in the bell."
         />
       ) : null}
-      {leads.data?.length ? (
-        <Panel flush>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Contact</TableHead>
-                <TableHead>Message</TableHead>
-                <TableHead>From</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="w-0">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {leads.data.map((l) => {
-                const status = STATUS[l.status] ?? { label: l.status, variant: "neutral" as const };
-                return (
-                  <TableRow key={l.id} className="align-top">
-                    <TableCell className="align-top">
-                      <p className="text-ink font-medium">{l.name}</p>
-                      <p className="text-ink-muted text-caption">Received {formatDateTime(l.created_at)}</p>
-                      {l.next_follow_up ? (
-                        <p
-                          className={
-                            new Date(l.next_follow_up) < new Date()
-                              ? "text-danger text-caption"
-                              : "text-champagne-deep text-caption"
-                          }
-                        >
-                          Follow up {formatDateTime(l.next_follow_up)}
-                        </p>
-                      ) : null}
-                    </TableCell>
-                    <TableCell className="align-top text-sm">
-                      {l.phone ? (
-                        <a
-                          className="text-ink block tabular-nums hover:underline"
-                          href={whatsappLink(l.phone, `Hi ${l.name}, thanks for your enquiry.`)}
-                          target="_blank"
-                          rel="noopener"
-                        >
-                          {displayPhone(l.phone)}
-                        </a>
-                      ) : null}
-                      {l.email ? (
-                        <a className="text-ink-soft block hover:underline" href={`mailto:${l.email}`}>
-                          {l.email}
-                        </a>
-                      ) : null}
-                      {!l.phone && !l.email ? <span className="text-ink-muted">—</span> : null}
-                    </TableCell>
-                    <TableCell className="max-w-xs align-top text-sm whitespace-normal">
-                      {l.service ? <p className="text-ink-soft">Asked about {l.service}</p> : null}
-                      {l.slot ? <p className="text-ink-soft">Time: {l.slot}</p> : null}
-                      {l.event_date ? (
-                        <p className="text-ink-soft">
-                          Event{" "}
-                          <span className="text-ink text-base tabular-nums">{formatDate(l.event_date)}</span>
-                        </p>
-                      ) : null}
-                      {l.message ? (
-                        <p className="text-ink line-clamp-3 whitespace-pre-line">{l.message}</p>
-                      ) : (
-                        <p className="text-ink-muted">—</p>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-ink-soft align-top text-sm">
-                      {SOURCE[l.source] ?? l.source}
-                      {l.source_ref ? (
-                        <span className="text-ink-muted text-caption block">
-                          {VIA_LABEL[l.source_ref as Via] ?? l.source_ref}
-                        </span>
-                      ) : null}
-                    </TableCell>
-                    <TableCell className="align-top">
-                      {writable && l.status !== "converted" ? (
-                        <NativeSelect
-                          aria-label={`Status for ${l.name}`}
-                          className="w-36"
-                          value={l.status}
-                          onChange={(e) => setStatus(l, e.target.value as Status)}
-                        >
-                          <option value="new">New</option>
-                          <option value="contacted">Contacted</option>
-                          <option value="closed">Closed</option>
-                        </NativeSelect>
-                      ) : (
-                        <Badge variant={status.variant}>{status.label}</Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right align-top">
-                      <div className="flex flex-wrap justify-end gap-1.5">
-                        {writable && l.status !== "closed" ? (
-                          <Button size="sm" variant="ghost" onClick={() => setFollowUp(l)}>
-                            Follow up
-                          </Button>
-                        ) : null}
-                        {writable && canBook ? (
-                          <Button size="sm" disabled={convert.isPending} onClick={() => toBooking(l)}>
-                            Turn into booking
-                          </Button>
-                        ) : null}
-                        {l.client_id ? (
-                          <Link
-                            className={buttonVariants({ variant: "ghost", size: "sm" })}
-                            href={`/clients/${l.client_id}`}
-                          >
-                            Open client
-                          </Link>
-                        ) : writable ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={convert.isPending}
-                            onClick={() => makeClient(l)}
-                          >
-                            Add as client
-                          </Button>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </Panel>
+      {all.length ? (
+        <section aria-label="Lead list" className="space-y-4">
+          <FilterChips
+            label="Lead status"
+            value={status}
+            onChange={setStatusFilter}
+            chips={STATUS_CHIPS.map((c) => ({
+              ...c,
+              count: filtered.filter((l) => matchesStatus(l, c.value)).length,
+            }))}
+          />
+          <LeadFilterBar value={filters} onChange={setFilters} sources={sources} />
+          {shown.length ? (
+            <RecordList label="Leads" view={view} wide>
+              {shown.map((l) => (
+                <li key={l.id} className="min-w-0">
+                  <LeadCard
+                    lead={l}
+                    writable={writable}
+                    canBook={canBook}
+                    busy={convert.isPending}
+                    onStatus={(next) => setStatus(l, next)}
+                    onFollowUp={() => setFollowUp(l)}
+                    onBook={() => toBooking(l)}
+                    onMakeClient={() => makeClient(l)}
+                    onMarkLost={() => markLost(l)}
+                  />
+                </li>
+              ))}
+            </RecordList>
+          ) : (
+            <EmptyState
+              title="No leads match"
+              body="Try another status or clear the filters to see every enquiry."
+            />
+          )}
+        </section>
       ) : null}
+      <Funnel />
       {followUp ? (
         <FollowUpDialog
           key={followUp.id}

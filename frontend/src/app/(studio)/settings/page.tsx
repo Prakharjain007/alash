@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BellRing,
+  CalendarCheck2,
   ChevronRight,
   CreditCard,
   Droplet,
@@ -83,6 +84,12 @@ export default function SettingsHome() {
             summary={
               s ? [s.name, s.city].filter(Boolean).join(", ") : "Name, logo, contacts, region, studio QR"
             }
+          />
+          <PageRow
+            href="/settings/availability"
+            icon={CalendarCheck2}
+            title="Availability"
+            summary="Functions per day, closed dates and days you take fewer bookings"
           />
           <PageRow
             href="/settings/plan"
@@ -242,13 +249,18 @@ function MobileSignInSettings() {
         <AccordionTrigger
           icon={Smartphone}
           title="Mobile sign-in"
-          summary={user.has_mpin ? `Change your MPIN for ${user.phone}` : "Link your mobile and set a 6-digit MPIN"}
+          summary={
+            user.has_mpin ? `Change your MPIN for ${user.phone}` : "Link your mobile and set a 6-digit MPIN"
+          }
         />
         <AccordionPanel>
-          <MobilePinSetup linkedPhone={user.phone} onComplete={() => {
-            toast.success("MPIN saved");
-            router.refresh();
-          }} />
+          <MobilePinSetup
+            linkedPhone={user.phone}
+            onComplete={() => {
+              toast.success("MPIN saved");
+              router.refresh();
+            }}
+          />
         </AccordionPanel>
       </AccordionItem>
     </Group>

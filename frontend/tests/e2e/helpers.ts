@@ -81,13 +81,12 @@ export async function fillBooking(page: Page, client: string, functions: Functio
   await dialog.getByLabel("Mobile").fill("9812345678");
   await dialog.getByRole("button", { name: "Add client" }).click();
   await expect(page.getByLabel("Booking name")).toHaveValue(`${client} wedding`);
-  await page.getByLabel("Total (₹)").fill("250000");
-  await page.getByLabel("Advance paid (₹)").fill("50000");
+  await page.getByRole("button", { name: "Continue to functions" }).click();
   for (const [i, fn] of functions.entries()) {
     if (i > 0) await page.getByRole("button", { name: "Add function" }).click();
     await page.getByLabel("Function name", { exact: true }).nth(i).selectOption({ label: fn.name });
     await page.getByLabel("Date", { exact: true }).nth(i).fill(fn.date);
-    const item = page.locator("ol > li").nth(i);
+    const item = page.locator("#bf-functions ol > li").nth(i);
     for (const person of fn.crew ?? []) {
       await item
         .getByRole("group", { name: "Crew" })
@@ -101,6 +100,11 @@ export async function fillBooking(page: Page, client: string, functions: Functio
         .click();
     }
   }
+  await page.getByRole("button", { name: "Continue to payment" }).click();
+  await page.getByLabel("Total (₹)").fill("250000");
+  await page.getByLabel("Advance paid (₹)").fill("50000");
+  await page.getByRole("button", { name: "Continue to contacts" }).click();
+  await page.getByRole("button", { name: "Continue to review" }).click();
 }
 
 /** A month offset from today's month, for paging the calendar to a fixed date. */

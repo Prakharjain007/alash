@@ -16,7 +16,7 @@ export const metadata: Metadata = { robots: { index: true, follow: true } };
 export default function MarketingLayout({ children }: { children: ReactNode }) {
   return (
     <MotionRoot>
-      <div className="bg-canvas text-fg flex min-h-dvh flex-col">
+      <div data-marketing className="bg-canvas text-fg flex min-h-dvh flex-col">
         <SiteHeader />
         <main id="main" className="flex-1">
           {children}

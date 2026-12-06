@@ -636,6 +636,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/availability/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Availability Days
+         * @description How busy each day is, for date pickers: booked and held functions against the day's limit.
+         */
+        get: operations["bookings_availability_days"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/availability/limits/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Day Limit
+         * @description Close a date (0) or take fewer functions on it. Existing bookings stay.
+         */
+        put: operations["bookings_set_day_limit"];
+        post?: never;
+        /** Remove Day Limit */
+        delete: operations["bookings_remove_day_limit"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/availability/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Availability Settings */
+        get: operations["bookings_availability_settings"];
+        /**
+         * Update Availability Settings
+         * @description Functions per day that mark a day full (null for no limit).
+         */
+        put: operations["bookings_update_availability_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/billing/clients/{client_id}/ledger": {
         parameters: {
             query?: never;
@@ -645,6 +707,46 @@ export interface paths {
         };
         /** Client Ledger */
         get: operations["billing_client_ledger"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/document-palettes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Document Palettes
+         * @description The colour schemes made from one brand colour, every text colour checked to 4.5:1.
+         */
+        post: operations["billing_document_palettes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/document-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Document Templates
+         * @description The designs a quotation can start from (thumbnails: /document-templates/<id>.png on the web).
+         */
+        get: operations["billing_document_templates"];
         put?: never;
         post?: never;
         delete?: never;
@@ -756,6 +858,27 @@ export interface paths {
          * @description Your latest invoice (or a sample) drawn with this design, before you save it.
          */
         post: operations["billing_invoice_design_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/invoices/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invoice Preview
+         * @description The PDF of the invoice editor's unsaved values (the live preview). Nothing is saved and no
+         *     invoice number is used up.
+         */
+        post: operations["billing_invoice_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3889,6 +4012,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/shares/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public Share
+         * @description The share's title and studio; its photos too unless it has a PIN.
+         */
+        get: operations["shares_public_share"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/shares/{code}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Share
+         * @description Check the PIN and return the photos.
+         */
+        post: operations["shares_open_share"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/bookings": {
         parameters: {
             query?: never;
@@ -4100,6 +4263,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/search/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer */
+        post: operations["search_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/services": {
         parameters: {
             query?: never;
@@ -4232,6 +4412,69 @@ export interface paths {
         /** Report Payment */
         post: operations["share_report_payment"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Shares
+         * @description The studio's shares, newest first; `order_id` narrows to those made from one booking.
+         */
+        get: operations["shares_list_shares"];
+        put?: never;
+        /**
+         * Create Share
+         * @description A new share link; upload its photos to the returned `folder_id`.
+         */
+        post: operations["shares_create_share"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/{share_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Share */
+        get: operations["shares_get_share"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Share
+         * @description The link stops working at once and its web copies are deleted.
+         */
+        delete: operations["shares_delete_share"];
+        options?: never;
+        head?: never;
+        /** Update Share */
+        patch: operations["shares_update_share"];
+        trace?: never;
+    };
+    "/api/v1/shares/{share_id}/photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Photo */
+        delete: operations["shares_remove_photo"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4869,6 +5112,16 @@ export interface components {
             /** Functions */
             functions: components["schemas"]["AvailabilityItem"][];
         };
+        /** AvailabilityDays */
+        AvailabilityDays: {
+            /**
+             * Days
+             * @description Only days with bookings or their own limit
+             */
+            days: components["schemas"]["DayCount"][];
+            /** Functions Per Day */
+            functions_per_day: number | null;
+        };
         /** AvailabilityItem */
         AvailabilityItem: {
             /** Crew Ids */
@@ -4891,6 +5144,18 @@ export interface components {
         AvailabilityOut: {
             /** Clashes */
             clashes: components["schemas"]["Clash"][];
+            /** Days */
+            days?: components["schemas"]["DayWarning"][];
+        };
+        /** AvailabilitySettingsOut */
+        AvailabilitySettingsOut: {
+            /** Functions Per Day */
+            functions_per_day: number | null;
+            /**
+             * Limits
+             * @description Closed and limited dates from today on
+             */
+            limits: components["schemas"]["DayLimitOut"][];
         };
         /** BillingSettings */
         BillingSettings: {
@@ -4924,6 +5189,21 @@ export interface components {
             selfie_front: string;
             /** Selfie Turn */
             selfie_turn?: string | null;
+        };
+        /** BookingReminderSettings */
+        BookingReminderSettings: {
+            /**
+             * Daily Before Event
+             * @default false
+             */
+            daily_before_event: boolean;
+            /** Details */
+            details?: ("no_date" | "no_venue" | "no_crew" | "no_contact")[];
+            /**
+             * Weekly
+             * @default false
+             */
+            weekly: boolean;
         };
         /** BookingRow */
         BookingRow: {
@@ -5071,6 +5351,14 @@ export interface components {
          * @enum {string}
          */
         Capability: "studio.manage" | "team.manage" | "clients.read" | "clients.write" | "crew.read" | "crew.write" | "bookings.read_all" | "bookings.read_assigned" | "bookings.write" | "media.manage" | "media.upload" | "billing.manage" | "finance.read";
+        /** CapacitySettings */
+        CapacitySettings: {
+            /**
+             * Functions Per Day
+             * @description Booked functions that make a day full; null for no limit
+             */
+            functions_per_day?: number | null;
+        };
         /**
          * CatalogueOut
          * @description The public plan catalogue for the marketing site's pricing page (no studio needed).
@@ -5339,6 +5627,16 @@ export interface components {
         };
         /** ClientRef */
         ClientRef: {
+            /**
+             * Address
+             * @description Null when the caller can't see contacts
+             */
+            address?: string | null;
+            /**
+             * City
+             * @description Null when the caller can't see contacts
+             */
+            city?: string | null;
             /** Email */
             email: string | null;
             /** Full Name */
@@ -5567,6 +5865,85 @@ export interface components {
             /** Role */
             role?: string | null;
         };
+        /** DayCount */
+        DayCount: {
+            /**
+             * Booked
+             * @description Functions of booked bookings on a fixed date
+             */
+            booked: number;
+            /** Closed */
+            closed: boolean;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Held
+             * @description Functions of queries, or on a pencilled-in date
+             */
+            held: number;
+            /**
+             * Limit
+             * @description Functions this day takes: its own limit or the studio's
+             */
+            limit: number | null;
+            /** Note */
+            note?: string | null;
+        };
+        /** DayLimitIn */
+        DayLimitIn: {
+            /**
+             * Max Functions
+             * @description 0 closes the date
+             */
+            max_functions: number;
+            /** Note */
+            note?: string | null;
+        };
+        /** DayLimitOut */
+        DayLimitOut: {
+            /**
+             * Booked
+             * @description Booked functions already on this date
+             */
+            booked: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Max Functions */
+            max_functions: number;
+            /** Note */
+            note: string | null;
+        };
+        /**
+         * DayWarning
+         * @description A date the studio closed, or already full against its functions-per-day limit. Warns only.
+         */
+        DayWarning: {
+            /**
+             * Booked
+             * @description Booked functions already on that date, not counting this booking
+             */
+            booked: number;
+            /**
+             * Event Date
+             * Format: date
+             */
+            event_date: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "closed" | "full";
+            /** Limit */
+            limit: number;
+            /** Note */
+            note?: string | null;
+        };
         /** DeleteStudioIn */
         DeleteStudioIn: {
             /** Confirm Name */
@@ -5647,6 +6024,156 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * DocumentDesign
+         * @description The look of a document: a page layout, colours made from one brand colour, fonts and shapes.
+         *
+         *     A template is a preset of these values. The sections, words and switches stay on QuoteLayout, so
+         *     picking a template never changes the content. Colours given in `colours` replace the generated ones;
+         *     every text colour is checked against its background (4.5:1) when the document is drawn.
+         */
+        DocumentDesign: {
+            /**
+             * Body Font
+             * @default inter
+             * @enum {string}
+             */
+            body_font: "inter" | "manrope" | "jost" | "cormorant" | "playfair" | "marcellus" | "cinzel" | "dm_serif";
+            /**
+             * Brand
+             * @description The one colour the palette is made from
+             */
+            brand?: string | null;
+            /**
+             * Colours
+             * @description The studio's own colour for single tokens
+             */
+            colours?: {
+                [key: string]: string;
+            };
+            /**
+             * Corners
+             * @default soft
+             * @enum {string}
+             */
+            corners: "square" | "soft" | "round";
+            /**
+             * Cover Image Key
+             * @description Cover photo for the cover and crest layouts (a quotation image key)
+             */
+            cover_image_key?: string | null;
+            /**
+             * Greeting
+             * @description The letter layout's opening, e.g. "Dear Priya and Arjun,"
+             */
+            greeting?: string | null;
+            /**
+             * Heading Case
+             * @default as_typed
+             * @enum {string}
+             */
+            heading_case: "as_typed" | "capitals";
+            /**
+             * Heading Font
+             * @default cormorant
+             * @enum {string}
+             */
+            heading_font: "inter" | "manrope" | "jost" | "cormorant" | "playfair" | "marcellus" | "cinzel" | "dm_serif";
+            /**
+             * Layout
+             * @default desk
+             * @enum {string}
+             */
+            layout: "desk" | "crest" | "cover" | "band" | "margin" | "letter" | "summary" | "compact";
+            /**
+             * Ornament
+             * @default none
+             * @enum {string}
+             */
+            ornament: "none" | "divider" | "monogram";
+            /**
+             * Preset
+             * @description The template this design started from (for the picker only)
+             */
+            preset?: string | null;
+            /**
+             * Rules
+             * @default thin
+             * @enum {string}
+             */
+            rules: "none" | "thin" | "double";
+            /**
+             * Scale
+             * @default regular
+             * @enum {string}
+             */
+            scale: "small" | "regular" | "large";
+            /**
+             * Scheme
+             * @default light
+             * @enum {string}
+             */
+            scheme: "light" | "tinted" | "deep" | "ivory" | "contrast";
+            /**
+             * Script Font
+             * @description The couple's names in a script face
+             * @default none
+             * @enum {string}
+             */
+            script_font: "none" | "great_vibes" | "alex_brush";
+            /**
+             * Spacing
+             * @default regular
+             * @enum {string}
+             */
+            spacing: "compact" | "regular" | "airy";
+            /**
+             * Table
+             * @default lines
+             * @enum {string}
+             */
+            table: "lines" | "boxed" | "striped" | "open";
+            /**
+             * Total
+             * @default bar
+             * @enum {string}
+             */
+            total: "solid" | "outline" | "bar";
+        };
+        /** DocumentPalette */
+        DocumentPalette: {
+            /** Colours */
+            colours: {
+                [key: string]: string;
+            };
+            /** Label */
+            label: string;
+            /**
+             * Scheme
+             * @enum {string}
+             */
+            scheme: "light" | "tinted" | "deep" | "ivory" | "contrast";
+        };
+        /** DocumentPaletteIn */
+        DocumentPaletteIn: {
+            /** Brand */
+            brand: string;
+        };
+        /** DocumentTemplate */
+        DocumentTemplate: {
+            /** Description */
+            description: string;
+            design: components["schemas"]["DocumentDesign"];
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "wedding" | "modern" | "minimal" | "formal";
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** DownloadOut */
         DownloadOut: {
@@ -5801,7 +6328,7 @@ export interface components {
          * DriveSync
          * @enum {string}
          */
-        DriveSync: "pending" | "waiting" | "done" | "failed" | "not_connected";
+        DriveSync: "pending" | "waiting" | "done" | "failed" | "not_connected" | "skipped";
         /** DueRow */
         DueRow: {
             /** Balance Paise */
@@ -7819,6 +8346,11 @@ export interface components {
              */
             preview: string;
         };
+        /** OpenShareIn */
+        OpenShareIn: {
+            /** Pin */
+            pin: string;
+        };
         /** OrderCreate */
         OrderCreate: {
             /**
@@ -7940,6 +8472,16 @@ export interface components {
             notes: string | null;
             /** Number */
             number: string;
+            /**
+             * Overdue Paise
+             * @description Unpaid on issued invoices past their due date, at most the balance. Null when the caller can't see finances
+             */
+            overdue_paise?: number | null;
+            /**
+             * Overdue Since
+             * @description Earliest due date among the overdue invoices
+             */
+            overdue_since?: string | null;
             /** Package Id */
             package_id?: string | null;
             /** Package Name */
@@ -9148,6 +9690,50 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** PublicShare */
+        PublicShare: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Message */
+            message: string | null;
+            /**
+             * Needs Pin
+             * @description Ask for the PIN, then call open
+             */
+            needs_pin: boolean;
+            /**
+             * Photos
+             * @description Null until the PIN is given
+             */
+            photos: components["schemas"]["PublicSharePhoto"][] | null;
+            /** Studio Logo Url */
+            studio_logo_url: string | null;
+            /** Studio Name */
+            studio_name: string;
+            /** Title */
+            title: string;
+        };
+        /** PublicSharePhoto */
+        PublicSharePhoto: {
+            /** Download Url */
+            download_url: string;
+            /** Height */
+            height: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Thumb Url */
+            thumb_url: string;
+            /** View Url */
+            view_url: string;
+            /** Width */
+            width: number | null;
+        };
         /** PublicStudioPage */
         PublicStudioPage: {
             /** About */
@@ -9588,6 +10174,7 @@ export interface components {
             blocks?: components["schemas"]["QuoteBlock"][];
             /** Closing Note */
             closing_note?: string | null;
+            design?: components["schemas"]["DocumentDesign"] | null;
             /**
              * Font
              * @default sans
@@ -9918,6 +10505,13 @@ export interface components {
          * @enum {string}
          */
         Role: "owner" | "manager" | "photographer" | "editor" | "sales" | "accountant" | "viewer";
+        /** SearchAnswer */
+        SearchAnswer: {
+            /** Answer */
+            answer: string;
+            /** Sources */
+            sources?: components["schemas"]["SearchSource"][];
+        };
         /** SearchHit */
         SearchHit: {
             /** Client Id */
@@ -9949,6 +10543,13 @@ export interface components {
             invoices: components["schemas"]["SearchHit"][];
             /** Quotations */
             quotations: components["schemas"]["SearchHit"][];
+        };
+        /** SearchSource */
+        SearchSource: {
+            /** Href */
+            href: string;
+            /** Title */
+            title: string;
         };
         /**
          * SelectionMarks
@@ -10085,20 +10686,60 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ShareDetail */
+        ShareDetail: {
+            /** Cover Url */
+            cover_url: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Expired */
+            expired: boolean;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Folder Id
+             * Format: uuid
+             * @description Upload the share's photos to this folder
+             */
+            folder_id: string;
+            /** Has Pin */
+            has_pin: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Link */
+            link: string;
+            /** Message */
+            message: string | null;
+            /** Order Id */
+            order_id: string | null;
+            /** Order Title */
+            order_title: string | null;
+            /**
+             * Photo Count
+             * @description Uploaded photos, ready or still being prepared
+             */
+            photo_count: number;
+            /** Photos */
+            photos: components["schemas"]["SharePhotoOut"][];
+            /** Ready Count */
+            ready_count: number;
+            /** Title */
+            title: string;
+        };
         /**
          * ShareDocument
          * @enum {string}
          */
         ShareDocument: "quotation" | "invoice" | "receipt" | "order";
-        /** ShareIn */
-        ShareIn: {
-            /**
-             * Document Id
-             * Format: uuid
-             */
-            document_id: string;
-            document_type: components["schemas"]["ShareDocument"];
-        };
         /**
          * ShareInfo
          * @description What a share link opens, for the public page around the document.
@@ -10144,37 +10785,39 @@ export interface components {
              */
             white_label: boolean;
         };
-        /** ShareOut */
-        ShareOut: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Document Id
-             * Format: uuid
-             */
-            document_id: string;
-            document_type: components["schemas"]["ShareDocument"];
-            /**
-             * Expires At
-             * Format: date-time
-             */
-            expires_at: string;
+        /** SharePhotoOut */
+        SharePhotoOut: {
+            /** Filename */
+            filename: string;
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Last Opened At */
-            last_opened_at: string | null;
-            /** Open Count */
-            open_count: number;
-            /** Pdf Url */
-            pdf_url: string;
-            /** Url */
-            url: string;
+            /** Size Bytes */
+            size_bytes: number;
+            status: components["schemas"]["PhotoStatus"];
+            /** Thumb Url */
+            thumb_url: string | null;
+        };
+        /** ShareUpdate */
+        ShareUpdate: {
+            /** Expires On */
+            expires_on?: string | null;
+            /** Message */
+            message?: string | null;
+            /**
+             * Pin
+             * @description Set a new PIN
+             */
+            pin?: string | null;
+            /**
+             * Remove Pin
+             * @default false
+             */
+            remove_pin: boolean;
+            /** Title */
+            title?: string | null;
         };
         /**
          * SignInMethods
@@ -10302,6 +10945,7 @@ export interface components {
         StudioOut: {
             /** Address */
             address: string | null;
+            booking_reminders?: components["schemas"]["BookingReminderSettings"];
             /** Brand Color */
             brand_color: string | null;
             /** City */
@@ -10520,6 +11164,7 @@ export interface components {
         StudioUpdate: {
             /** Address */
             address?: string | null;
+            booking_reminders?: components["schemas"]["BookingReminderSettings"] | null;
             /** Brand Color */
             brand_color?: string | null;
             /** City */
@@ -11068,6 +11713,47 @@ export interface components {
             /** Url */
             url?: string | null;
         };
+        /** ShareIn */
+        app__features__billing__schemas__ShareIn: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            document_type: components["schemas"]["ShareDocument"];
+        };
+        /** ShareOut */
+        app__features__billing__schemas__ShareOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            document_type: components["schemas"]["ShareDocument"];
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Opened At */
+            last_opened_at: string | null;
+            /** Open Count */
+            open_count: number;
+            /** Pdf Url */
+            pdf_url: string;
+            /** Url */
+            url: string;
+        };
         /** UploadTicket */
         app__features__billing__schemas__UploadTicket: {
             /** Expires In */
@@ -11148,6 +11834,76 @@ export interface components {
             photo_id: string;
             /** Upload Token */
             upload_token: string;
+        };
+        /** ShareIn */
+        app__features__shares__schemas__ShareIn: {
+            /**
+             * Expires On
+             * Format: date
+             * @description Last day the link works, in the studio's time zone
+             */
+            expires_on: string;
+            /** Message */
+            message?: string | null;
+            /**
+             * Order Id
+             * @description The booking it's made from; none: standalone
+             */
+            order_id?: string | null;
+            /**
+             * Pin
+             * @description 4 to 8 digits; none: anyone with the link
+             */
+            pin?: string | null;
+            /** Title */
+            title: string;
+        };
+        /** ShareOut */
+        app__features__shares__schemas__ShareOut: {
+            /** Cover Url */
+            cover_url: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Expired */
+            expired: boolean;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Folder Id
+             * Format: uuid
+             * @description Upload the share's photos to this folder
+             */
+            folder_id: string;
+            /** Has Pin */
+            has_pin: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Link */
+            link: string;
+            /** Message */
+            message: string | null;
+            /** Order Id */
+            order_id: string | null;
+            /** Order Title */
+            order_title: string | null;
+            /**
+             * Photo Count
+             * @description Uploaded photos, ready or still being prepared
+             */
+            photo_count: number;
+            /** Ready Count */
+            ready_count: number;
+            /** Title */
+            title: string;
         };
         /** VerifyIn */
         app__features__subscriptions__schemas__VerifyIn: {
@@ -14590,6 +15346,434 @@ export interface operations {
             };
         };
     };
+    bookings_availability_days: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilityDays"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bookings_set_day_limit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DayLimitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilitySettingsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bookings_remove_day_limit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bookings_availability_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilitySettingsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bookings_update_availability_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapacitySettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilitySettingsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     billing_client_ledger: {
         parameters: {
             query?: never;
@@ -14608,6 +15792,176 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LedgerOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_document_palettes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentPaletteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPalette"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_document_templates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentTemplate"][];
                 };
             };
             /** @description Bad Request */
@@ -15472,6 +16826,96 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["InvoiceDesign"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_invoice_preview: {
+        parameters: {
+            query?: {
+                /** @description The invoice being revised; leave out for a new one */
+                invoice_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceIn"];
             };
         };
         responses: {
@@ -19368,7 +20812,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ShareOut"][];
+                    "application/json": components["schemas"]["app__features__billing__schemas__ShareOut"][];
                 };
             };
             /** @description Bad Request */
@@ -19445,7 +20889,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ShareIn"];
+                "application/json": components["schemas"]["app__features__billing__schemas__ShareIn"];
             };
         };
         responses: {
@@ -19455,7 +20899,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ShareOut"];
+                    "application/json": components["schemas"]["app__features__billing__schemas__ShareOut"];
                 };
             };
             /** @description Bad Request */
@@ -33719,6 +35163,180 @@ export interface operations {
             };
         };
     };
+    shares_public_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicShare"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    shares_open_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenShareIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicShare"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     reports_bookings: {
         parameters: {
             query: {
@@ -34663,6 +36281,93 @@ export interface operations {
             };
         };
     };
+    search_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchAnswer"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     packages_list_services: {
         parameters: {
             query?: never;
@@ -35369,6 +37074,519 @@ export interface operations {
                 "application/json": components["schemas"]["ProofIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    shares_list_shares: {
+        parameters: {
+            query?: {
+                order_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__features__shares__schemas__ShareOut"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    shares_create_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__features__shares__schemas__ShareIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__features__shares__schemas__ShareOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    shares_get_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    shares_delete_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    shares_update_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__features__shares__schemas__ShareOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    shares_remove_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                share_id: string;
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             204: {

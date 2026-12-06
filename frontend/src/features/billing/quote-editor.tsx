@@ -633,7 +633,7 @@ export function QuoteMaker({
               draft for {quotation.client_name}. It saves by itself.
             </DialogDescription>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className="text-caption text-ink-soft" role="status">
               {state.kind === "saving"
                 ? "Saving…"

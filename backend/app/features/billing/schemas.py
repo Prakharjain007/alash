@@ -514,6 +514,74 @@ class QuoteBlock(BaseModel):
     size: Literal["small", "normal", "large"] = "normal"
 
 
+HexColour = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
+DocLayout = Literal["desk", "crest", "cover", "band", "margin", "letter", "summary", "compact"]
+DocScheme = Literal["light", "tinted", "deep", "ivory", "contrast"]
+DocFont = Literal[
+    "inter", "manrope", "jost", "cormorant", "playfair", "marcellus", "cinzel", "dm_serif"
+]
+DocScript = Literal["none", "great_vibes", "alex_brush"]
+DOC_TOKENS: tuple[str, ...] = (
+    "paper", "ink", "ink_soft", "accent", "accent_ink", "head", "head_ink", "tint", "line"
+)
+DocToken = Literal[
+    "paper", "ink", "ink_soft", "accent", "accent_ink", "head", "head_ink", "tint", "line"
+]
+
+
+class DocumentDesign(BaseModel):
+    """The look of a document: a page layout, colours made from one brand colour, fonts and shapes.
+
+    A template is a preset of these values. The sections, words and switches stay on QuoteLayout, so
+    picking a template never changes the content. Colours given in `colours` replace the generated ones;
+    every text colour is checked against its background (4.5:1) when the document is drawn."""
+
+    preset: Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,30}$")] | None = Field(
+        default=None, description="The template this design started from (for the picker only)"
+    )
+    layout: DocLayout = "desk"
+    brand: HexColour | None = Field(default=None, description="The one colour the palette is made from")
+    scheme: DocScheme = "light"
+    colours: dict[DocToken, HexColour] = Field(
+        default_factory=dict, description="The studio's own colour for single tokens"
+    )
+    heading_font: DocFont = "cormorant"
+    body_font: DocFont = "inter"
+    script_font: DocScript = Field(default="none", description="The couple's names in a script face")
+    heading_case: Literal["as_typed", "capitals"] = "as_typed"
+    scale: Literal["small", "regular", "large"] = "regular"
+    table: Literal["lines", "boxed", "striped", "open"] = "lines"
+    total: Literal["solid", "outline", "bar"] = "bar"
+    corners: Literal["square", "soft", "round"] = "soft"
+    spacing: Literal["compact", "regular", "airy"] = "regular"
+    rules: Literal["none", "thin", "double"] = "thin"
+    ornament: Literal["none", "divider", "monogram"] = "none"
+    cover_image_key: Annotated[str, StringConstraints(max_length=300)] | None = Field(
+        default=None, description="Cover photo for the cover and crest layouts (a quotation image key)"
+    )
+    greeting: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = Field(
+        default=None, description='The letter layout\'s opening, e.g. "Dear Priya and Arjun,"'
+    )
+
+
+class DocumentTemplate(BaseModel):
+    id: str
+    name: str
+    group: Literal["wedding", "modern", "minimal", "formal"]
+    description: str
+    design: DocumentDesign
+
+
+class DocumentPaletteIn(BaseModel):
+    brand: HexColour
+
+
+class DocumentPalette(BaseModel):
+    scheme: DocScheme
+    label: str
+    colours: dict[DocToken, str]
+
+
 class QuoteLayout(BaseModel):
     """How the quotation prints: the studio's design choices, kept with each version so a sent one
     keeps them."""
@@ -557,6 +625,8 @@ class QuoteLayout(BaseModel):
     show_footer: bool = Field(
         default=True, description='"This is a quotation, not a tax invoice" and validity'
     )
+    # The template look. None: older quotations, drawn from accent / font / style above.
+    design: DocumentDesign | None = None
 
     @model_validator(mode="after")
     def _complete_order(self) -> QuoteLayout:

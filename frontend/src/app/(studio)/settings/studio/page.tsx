@@ -1,6 +1,6 @@
 "use client";
 
-import { AtSign, Building2, Globe, Image, Plus, QrCode, Stamp, X } from "lucide-react";
+import { AtSign, Bell, Building2, Globe, Image, Plus, QrCode, Stamp, X } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -17,6 +17,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { SocialIcon } from "@/components/shared/social-icon";
 import { StudioQrCard } from "@/features/gallery/studio-qr-card";
+import { BookingReminders } from "@/features/studio/booking-reminders";
 import { LogoUpload } from "@/features/studio/logo-upload";
 import { RegionSettings } from "@/features/studio/region-settings";
 import { WhiteLabelSetting } from "@/features/studio/white-label";
@@ -238,6 +239,15 @@ export default function StudioSettingsPage() {
         description="Where your studio works: it sets the currency, phone code, tax and time zone."
       >
         <RegionSettings key={`${studio.data.country}:${studio.data.timezone}`} studio={studio.data} />
+      </Section>
+
+      <Section
+        icon={Bell}
+        id="booking-reminders"
+        title="Booking reminders"
+        description="Choose what your studio tracks. Reminders appear in the notification bell and stop once the detail is filled in."
+      >
+        <BookingReminders key={studio.data.id} studio={studio.data} />
       </Section>
 
       <Section

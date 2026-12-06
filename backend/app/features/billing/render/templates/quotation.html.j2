@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+{% import "parts.html.j2" as p with context %}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ d.title }}</title>
+<style>
+{% for f in faces %}
+@font-face { font-family: "{{ f.family }}"; font-weight: {{ f.weight }}; font-style: {{ f.style }}; src: url("{{ f.url }}"); }
+{% endfor %}
+:root {
+  --paper: {{ c.paper }}; --ink: {{ c.ink }}; --ink-soft: {{ c.ink_soft }};
+  --accent: {{ c.accent }}; --accent-ink: {{ c.accent_ink }};
+  --head: {{ c.head }}; --head-ink: {{ c.head_ink }};
+  --tint: {{ c.tint }}; --line: {{ c.line }};
+  --gap: {{ gap_mm }}mm; --radius: {{ radius_mm }}mm; --margin: {{ margin_mm }}mm;
+}
+@page {
+  size: {{ page }};
+  margin: {{ margin_mm }}mm {{ margin_mm }}mm {{ margin_mm + 4 }}mm;
+  background: {{ c.paper }};
+  @bottom-right { content: counter(page) " / " counter(pages); font-family: {{ body_stack }}; font-size: 7.5pt; color: {{ c.ink_soft }}; }
+}
+@page cover { margin: 0; background: {{ c.head if design.scheme == "deep" else c.paper }}; @bottom-right { content: none; } }
+{% include "document.css" %}
+</style>
+</head>
+<body class="layout-{{ design.layout }} scheme-{{ design.scheme }} table-{{ design.table }} total-{{ design.total }} rules-{{ design.rules }} ornament-{{ design.ornament }}{% if design.heading_case == 'capitals' %} caps{% endif %}"
+      style="font-family: {{ body_stack }}; font-weight: {{ body_weight }}; font-size: {{ base_pt }}pt;">
+<style>
+  h1, h2, h3, .display { font-family: {{ heading_stack }}; font-weight: {{ heading_weight }}; }
+  strong, b, th { font-weight: {{ bold_weight }}; }
+  .script { font-family: {{ script_stack or heading_stack }}; font-weight: 400; }
+</style>
+
+{% if design.layout == "cover" %}{{ p.cover() }}{% endif %}
+
+{% if design.layout in ("desk", "compact") %}{{ p.desk_header() }}{{ p.title_block() }}
+{% elif design.layout == "crest" %}{{ p.crest_header() }}
+{% elif design.layout == "cover" %}{{ p.running_header() }}{{ p.title_block() }}
+{% elif design.layout == "band" %}{{ p.band_header() }}{{ p.title_block() }}
+{% elif design.layout == "margin" %}{{ p.margin_header() }}
+{% elif design.layout == "letter" %}{{ p.letter_header() }}
+{% elif design.layout == "summary" %}{{ p.desk_header() }}{{ p.title_block() }}{{ p.figures() }}
+{% endif %}
+
+{% if d.intro and design.layout not in ("letter", "margin") %}<p class="intro">{{ d.intro }}</p>{% endif %}
+
+{% for item in flow %}
+  {% if item.section %}{{ p.section(item.section) }}{% else %}{{ p.block(item.block, item.image) }}{% endif %}
+{% endfor %}
+
+{% if lay.show_bank and d.letterhead.bank_details %}
+<div class="bank keep"><h3>Payment details</h3><p class="pre">{{ d.letterhead.bank_details }}</p></div>
+{% endif %}
+{% if lay.closing_note %}<p class="closing">{{ lay.closing_note }}</p>{% endif %}
+{% if signature %}
+<div class="signature keep">
+  <img src="{{ signature }}" alt="">
+  <p>For {{ d.letterhead.name }}<br>Authorised signatory</p>
+</div>
+{% elif design.layout == "letter" %}
+<p class="sign-off">Warm regards,<br><span class="display">{{ d.letterhead.name }}</span></p>
+{% endif %}
+{% if footer %}<p class="footer">{{ footer }}</p>{% endif %}
+</body>
+</html>

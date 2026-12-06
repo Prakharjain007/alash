@@ -136,6 +136,7 @@ def notify(
 # owner/manager only, so a new alert never leaks to assigned-only staff by default.
 KIND_CAPABILITY: dict[str, Capability] = {
     "task_due": Capability.CLIENTS_READ,
+    "booking_details_missing": Capability.BOOKINGS_READ_ALL,
     "new_lead": Capability.CLIENTS_READ,
     "selection_submitted": Capability.MEDIA_MANAGE,
     "selector_added": Capability.MEDIA_MANAGE,

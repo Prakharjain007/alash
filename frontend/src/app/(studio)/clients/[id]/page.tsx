@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Building2, Mail, MapPin, Pencil, Phone, Tag } from "lucide-react";
 import Link from "next/link";
 import { use, useState, type ReactNode } from "react";
 
@@ -20,7 +21,7 @@ import { displayPhone } from "@/features/clients/people";
 import { TaskList } from "@/features/crm/tasks";
 import { api } from "@/lib/api/client";
 import { call } from "@/lib/api/errors";
-import { formatDate, formatPaise } from "@/lib/format";
+import { formatDate, formatDisplayName, formatPaise } from "@/lib/format";
 
 /** A page section with an h2 whose id other code (and tests) target via aria-labelledby. */
 function ClientSection({
@@ -37,7 +38,7 @@ function ClientSection({
   return (
     <section aria-labelledby={id} className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h2 id={id} className="text-ink text-section font-semibold">
+        <h2 id={id} className="text-ink text-section font-bold">
           {title}
         </h2>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -170,32 +171,51 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
     <PageContainer width="detail">
       <PageHeader
         back={{ href: "/clients", label: "Clients" }}
-        title={c.full_name}
-        meta={
-          c.phone || c.email || c.city ? (
-            <>
-              {c.phone ? (
-                <PhoneActions phone={c.phone} display={displayPhone(c.phone)} name={c.full_name} />
-              ) : null}
-              {c.email ? (
-                <a href={`mailto:${c.email}`} className="hover:underline">
-                  {c.email}
-                </a>
-              ) : null}
-              {c.city ? <span>{c.city}</span> : null}
-              {c.source ? <span>Found you via {c.source}</span> : null}
-              {c.company ? <span>{c.company}</span> : null}
-            </>
-          ) : undefined
-        }
+        title={formatDisplayName(c.full_name)}
         actions={
           can("clients.write") ? (
-            <Button variant="outline" onClick={() => setEditing(true)}>
+            <Button onClick={() => setEditing(true)}>
+              <Pencil aria-hidden />
               Edit client
             </Button>
           ) : null
         }
       />
+
+      {c.phone || c.email || c.city || c.company || c.source ? (
+        <ClientSection id="c-details" title="Contact details">
+          <Panel>
+            <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {c.phone ? (
+                <div className="min-w-0">
+                  <dt className="text-burgundy flex items-center gap-2 text-sm font-semibold"><Phone className="size-4" aria-hidden /> Mobile</dt>
+                  <dd className="mt-1 text-sm font-medium">
+                    <PhoneActions phone={c.phone} display={displayPhone(c.phone)} name={c.full_name} className="[&_a]:size-11" />
+                  </dd>
+                </div>
+              ) : null}
+              {c.email ? (
+                <div className="min-w-0">
+                  <dt className="text-burgundy flex items-center gap-2 text-sm font-semibold"><Mail className="size-4" aria-hidden /> Email</dt>
+                  <dd className="mt-1 text-sm wrap-anywhere">
+                    <a href={`mailto:${c.email}`} className="font-medium underline underline-offset-4">{c.email}</a>
+                  </dd>
+                </div>
+              ) : null}
+              {[
+                { label: "City", value: c.city, icon: MapPin },
+                { label: "Company", value: c.company, icon: Building2 },
+                { label: "Source", value: c.source, icon: Tag },
+              ].map(({ label, value, icon: Icon }) => value ? (
+                <div key={label} className="min-w-0">
+                  <dt className="text-burgundy flex items-center gap-2 text-sm font-semibold"><Icon className="size-4" aria-hidden /> {label}</dt>
+                  <dd className="mt-1 text-sm font-medium wrap-anywhere">{value}</dd>
+                </div>
+              ) : null)}
+            </dl>
+          </Panel>
+        </ClientSection>
+      ) : null}
 
       {(c.contacts ?? []).length > 0 ? (
         <ClientSection id="c-contacts" title="Family contacts">
@@ -249,7 +269,7 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
       </ClientSection>
 
       <section aria-labelledby="c-tasks" className="space-y-4">
-        <h2 id="c-tasks" className="text-ink text-section font-semibold">
+        <h2 id="c-tasks" className="text-ink text-section font-bold">
           Tasks and reminders
         </h2>
         <TaskList filter={{ client_id: id, include_done: true }} clientId={id} compact />

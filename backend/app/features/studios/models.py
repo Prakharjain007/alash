@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, SmallInteger, String, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -78,6 +78,11 @@ class Studio(UUIDPrimaryKey, Timestamps, Base):
     # Booking numbers: each new booking takes "<prefix><next number>" (BK-0042), then the counter moves on.
     booking_prefix: Mapped[str] = mapped_column(String(12), default="BK-", server_default="BK-")
     booking_next_number: Mapped[int] = mapped_column(default=1, server_default=text("1"))
+    # Booked functions that make a day full (Settings, Availability); None: no limit. Only warns.
+    functions_per_day: Mapped[int | None] = mapped_column(SmallInteger)
+    booking_reminders: Mapped[dict[str, object]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
     suspended_at: Mapped[datetime | None]
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 

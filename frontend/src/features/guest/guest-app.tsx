@@ -94,7 +94,7 @@ function Shell({ event, step, children }: { event?: Event; step?: number; childr
         // Text boxes stay light with dark text on every theme, so typing is always readable.
         "[&_input[data-slot=input]]:text-ink",
         // Main actions take the event's accent; outline buttons sit on the theme.
-        "[&_[data-slot=button][data-variant=default]]:bg-[var(--g-accent)] [&_[data-slot=button][data-variant=default]]:text-[var(--g-on-accent)]",
+        "[&_[data-slot=button][data-variant=default]]:bg-[var(--g-accent)] [&_[data-slot=button][data-variant=default]]:bg-none [&_[data-slot=button][data-variant=default]]:text-[var(--g-on-accent)]",
         "[&_[data-slot=button][data-variant=outline]]:border-[var(--g-line)] [&_[data-slot=button][data-variant=outline]]:bg-transparent [&_[data-slot=button][data-variant=outline]]:text-current",
       )}
       style={themeStyle(event?.theme)}
