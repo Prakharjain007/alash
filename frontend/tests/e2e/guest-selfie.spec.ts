@@ -51,7 +51,8 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await page.getByRole("button", { name: "Share the gallery" }).click();
   await expect(gallery.getByRole("button", { name: "Stop sharing the gallery" })).toBeVisible();
 
-  // The share strip is the single place to open the venue poster.
+  // Open the sharing panel to reach the venue poster.
+  await page.getByText("Share gallery links", { exact: true }).click();
   await expect(page.getByRole("link", { name: "QR poster", exact: true })).toHaveCount(1);
   await page.getByRole("link", { name: "QR poster", exact: true }).click();
   // The poster has other large lines too; the event code is the one that is six digits.
