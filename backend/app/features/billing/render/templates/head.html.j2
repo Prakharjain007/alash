@@ -1,0 +1,45 @@
+{# The letterhead and document title, shared by invoices, receipts and booking sheets.
+   Needs: design, lh, contact, logo, doc_word, doc_number, doc_lines (small lines), doc_alert. #}
+{% macro doc_side() %}
+<div class="inv-right">
+  <p class="doc-word">{{ doc_word }}</p>
+  {% if doc_number %}<p class="inv-number display">{{ doc_number }}</p>{% endif %}
+  {% for line in doc_lines %}<p class="small">{{ line }}</p>{% endfor %}
+  {% if doc_alert %}<p class="draft">{{ doc_alert }}</p>{% endif %}
+</div>
+{% endmacro %}
+
+{% if design.layout == "band" %}
+<header class="band">
+  <div class="band-studio">
+    {% if logo %}<img class="logo" src="{{ logo }}" alt="">{% endif %}
+    <h1 class="studio-name">{{ lh.name }}</h1>
+    <div class="small">{% for line in contact %}<p class="pre">{{ line }}</p>{% endfor %}</div>
+  </div>
+  <div class="band-doc">
+    <h2 class="doc-word">{{ doc_word }}</h2>
+    {% if doc_number %}<p class="band-number">{{ doc_number }}</p>{% endif %}
+    {% if doc_alert %}<p class="band-number">{{ doc_alert }}</p>{% endif %}
+  </div>
+</header>
+<div style="height: var(--gap)"></div>
+{% elif design.layout in ("crest", "letter", "cover", "margin") %}
+<header class="letterhead">
+  {% if logo %}<img class="logo centre" src="{{ logo }}" alt="">{% endif %}
+  <h1 class="studio-name display">{{ lh.name }}</h1>
+  <p class="small">{% for line in contact %}{% if not loop.first %} · {% endif %}{{ line }}{% endfor %}</p>
+</header>
+{% if design.rules != "none" %}<div class="rule"></div>{% endif %}
+<div class="inv-centre">{{ doc_side() }}</div>
+<div style="height: 3mm"></div>
+{% else %}
+<header class="inv-head">
+  <div>
+    {% if logo %}<img class="logo" src="{{ logo }}" alt="">{% endif %}
+    <h1 class="studio-name">{{ lh.name }}</h1>
+    <div class="small">{% for line in contact %}<p class="pre">{{ line }}</p>{% endfor %}</div>
+  </div>
+  {{ doc_side() }}
+</header>
+{% if design.rules != "none" %}<div class="rule"></div>{% endif %}
+{% endif %}

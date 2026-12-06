@@ -129,6 +129,11 @@ def invoice_layout_of(studio: Studio) -> schemas.InvoiceLayout:
         return schemas.InvoiceLayout()
 
 
+def invoice_look_now(studio: Studio) -> dict[str, Any]:
+    """The look a newly issued invoice keeps (Invoice.look)."""
+    return {"layout": invoice_layout_of(studio).model_dump(mode="json"), "brand": studio.brand_color}
+
+
 async def invoice_design(ctx: StudioContext) -> schemas.InvoiceDesign:
     require_read(ctx)
     return schemas.InvoiceDesign(layout=invoice_layout_of(ctx.studio))
@@ -642,6 +647,7 @@ async def draft_invoice(
         status=existing.status if existing else InvoiceStatus.ISSUED,
         notes=data.notes,
         version=existing.version + 1 if existing else 1,
+        look=existing.look if existing else None,
     )
     _apply_lines(draft, data, intra_state=intra_state(ctx, place, profile))
     return draft, profile, client, existing
@@ -678,6 +684,7 @@ async def create_invoice(db: AsyncSession, ctx: StudioContext, data: schemas.Inv
         notes=data.notes,
         version=1,
         source_total_paise=await _order_total(db, data.order_id),
+        look=invoice_look_now(ctx.studio),
     )
     _apply_lines(invoice, data, intra_state=intra_state(ctx, place, profile))
     db.add(invoice)

@@ -22,6 +22,39 @@ def _qr(uri: str) -> str:
     return f"data:image/png;base64,{base64.b64encode(upi.qr_png(uri)).decode()}"
 
 
+def contact_lines(lh: pdf.Letterhead) -> list[str]:
+    """The studio's address, phone and email, and GSTIN, as the header prints them."""
+    contact: list[str] = []
+    if lh.address:
+        contact.append(lh.address)
+    line = " · ".join(x for x in (lh.phone, lh.email) if x)
+    if line:
+        contact.append(line)
+    if lh.gstin:
+        state = gst.STATES.get(lh.state_code or "", "")
+        contact.append(f"GSTIN {lh.gstin}" + (f" ({state})" if state else ""))
+    return contact
+
+
+def letterhead_context(
+    lh: pdf.Letterhead, design: schemas.DocumentDesign, accent: str, page_size: str, margins: str
+) -> dict[str, Any]:
+    """What every templated working document shares: the look, letterhead and footer links."""
+    accent = accent if accent.startswith("#") else "#292421"
+    styles = look(design, accent, page_size, margins)
+    # A working document is a practical page: the design's airier spacing is capped.
+    styles["gap_mm"] = min(styles["gap_mm"], 4.5)
+    return {
+        **styles,
+        "lh": lh,
+        "contact": contact_lines(lh),
+        "links": [(label, pdf._readable(url), url) for label, url in lh.links],
+        "logo": image_uri(lh.logo),
+        "logo_pos": "left",
+        "signature": image_uri(lh.signature),
+    }
+
+
 def context(d: pdf.InvoiceData, design: schemas.DocumentDesign) -> dict[str, Any]:
     pdf._COUNTRY.set(d.letterhead.country)
     lay, lh = d.layout, d.letterhead
@@ -72,16 +105,6 @@ def context(d: pdf.InvoiceData, design: schemas.DocumentDesign) -> dict[str, Any
         meta.append(("Revision", str(d.version)))
     dates = pdf.date_span(d.event_dates) if d.event_dates else ""
 
-    contact: list[str] = []
-    if lh.address:
-        contact.append(lh.address)
-    line = " · ".join(x for x in (lh.phone, lh.email) if x)
-    if line:
-        contact.append(line)
-    if lh.gstin:
-        state = gst.STATES.get(lh.state_code or "", "")
-        contact.append(f"GSTIN {lh.gstin}" + (f" ({state})" if state else ""))
-
     pay_by = (["scan the UPI QR"] if show_upi else []) + (["use the bank details"] if show_bank else [])
     if d.cancelled:
         closing = "This invoice has been cancelled; nothing is due on it."
@@ -100,20 +123,14 @@ def context(d: pdf.InvoiceData, design: schemas.DocumentDesign) -> dict[str, Any
         upi_card = {"qr": _qr(uri), "amount": pdf.rupees(balance), "id": lh.upi_id}
     words = {"INR": "Indian rupees (Rs.)", "USD": "US dollars ($)"}.get(region_of(lh.country).currency)
 
-    accent = lay.accent if lay.accent.startswith("#") else "#292421"
-    styles = look(design, accent, lay.page_size, lay.margins)
-    # An invoice is a working page: the design's airier spacing is capped so it fits on one sheet.
-    styles["gap_mm"] = min(styles["gap_mm"], 4.5)
     return {
-        **styles,
+        **letterhead_context(lh, design, lay.accent, lay.page_size, lay.margins),
         "d": d,
-        "lh": lh,
-        "title_word": title,
+        "doc_word": title,
+        "doc_number": d.number,
+        "doc_lines": [f"Revision {d.version}"] if d.version > 1 else [],
+        "doc_alert": "Draft preview, not issued" if d.draft else None,
         "meta": meta,
-        "contact": contact,
-        "links": [(label, pdf._readable(url), url) for label, url in lh.links],
-        "logo": image_uri(lh.logo),
-        "logo_pos": "left",
         "dates": dates,
         "date_label": "Event dates" if len(set(d.event_dates)) > 1 else "Event date",
         "place": (
@@ -154,7 +171,6 @@ def context(d: pdf.InvoiceData, design: schemas.DocumentDesign) -> dict[str, Any
         "show_upi": show_upi,
         "show_bank": show_bank,
         "upi": upi_card,
-        "signature": image_uri(lh.signature),
         "footer": lay.footer_text or "This is a computer-generated invoice.",
     }
 

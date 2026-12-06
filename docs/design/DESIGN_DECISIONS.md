@@ -524,3 +524,7 @@ product's look, and kept Oxblood Editorial Luxury.
   studio-chosen content: they arrive from the API as CSS variables and bundled fonts, never as app tokens.
   The Accept and Ask for changes cards below it stay in the app's design. It widens the column to
   `max-w-2xl` and keeps a "Read the PDF" link.
+- **An invoice keeps its look.** Picking a template changes invoices issued from then on; an issued
+  invoice keeps the look it went out with, through revisions, so the family's copy and the studio's
+  reprint always match. Receipts follow their invoice; booking sheets use the current look. The invoice
+  design page and its save message say so.

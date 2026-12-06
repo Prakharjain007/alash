@@ -122,7 +122,7 @@ function Editor({ initial }: { initial: Layout }) {
     try {
       const saved = await call(api.PUT("/api/v1/billing/invoices/design", { body: { layout } }));
       qc.setQueryData(["billing", "invoice-design"], saved);
-      toast.success("Invoice design saved. Every invoice prints this way now.");
+      toast.success("Invoice design saved. New invoices, receipts and booking sheets use it.");
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't save the design.");
     } finally {
@@ -137,7 +137,8 @@ function Editor({ initial }: { initial: Layout }) {
           <legend className="text-ink text-sm font-medium">Template</legend>
           <p className="text-ink-soft text-caption">
             Use the same templates as your quotations, or keep the classic invoice. Only the look changes;
-            every figure stays.
+            every figure stays. Invoices you issue from now on use it, and so do receipts and booking sheets.
+            Invoices already issued keep the look they went out with.
           </p>
           <TemplatePicker design={layout.design} onPick={(d) => set("design", d)} />
           {layout.design ? (

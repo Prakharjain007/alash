@@ -207,3 +207,119 @@ async def test_web_quote_shows_only_on_plans_that_include_it(
     got = await anon.get(f"/api/v1{font}")
     assert got.status_code == 200 and got.headers["content-type"] == "font/woff2"
     assert (await anon.get("/api/v1/document-fonts/..%2f..%2fconfig.py")).status_code == 404
+
+
+# --- each invoice keeps its look; receipts and booking sheets follow it ---------------------------
+
+
+def _text(content: bytes) -> str:
+    import pypdfium2
+
+    doc = pypdfium2.PdfDocument(content)
+    return "\n".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
+
+
+def _classic(content: bytes) -> bool:
+    assert content.startswith(b"%PDF-")
+    return b"ReportLab" in content
+
+
+async def test_invoices_keep_the_look_they_were_issued_with(make_client: ClientFactory) -> None:
+    from tests.integration.test_invoice_pdf import _gst_studio
+
+    owner = await owner_with_studio(make_client)
+    client_id = await _gst_studio(owner)
+    booking = (await owner.post("/api/v1/bookings", json=booking_payload(client_id))).json()
+    advance = (
+        await owner.get("/api/v1/billing/payments", params={"client_id": client_id, "unlinked": True})
+    ).json()["items"][0]
+    body = {
+        "client_id": client_id,
+        "order_id": booking["id"],
+        "issue_date": "2026-11-10",
+        "lines": [{"description": "Wedding photography", "unit_price_paise": 20000000, "gst_rate": 18}],
+    }
+    first = (await owner.post("/api/v1/billing/invoices", json=body)).json()
+
+    # The studio picks a template after the first invoice went out.
+    design = (await owner.get("/api/v1/billing/invoices/design")).json()
+    design["layout"]["design"] = designs.TEMPLATES_BY_ID["monsoon"].design.model_dump(mode="json")
+    assert (await owner.put("/api/v1/billing/invoices/design", json=design)).status_code == 200
+
+    pdf_of = lambda inv: owner.get(f"/api/v1/billing/invoices/{inv['id']}/pdf")  # noqa: E731
+    assert _classic((await pdf_of(first)).content)
+    second = (await owner.post("/api/v1/billing/invoices", json=body)).json()
+    assert not _classic((await pdf_of(second)).content)
+
+    # A revision keeps the invoice's own look.
+    revised = await owner.put(f"/api/v1/billing/invoices/{first['id']}", json=body)
+    assert revised.status_code == 200 and revised.json()["version"] == 2
+    assert _classic((await pdf_of(first)).content)
+
+    # A receipt follows its invoice's look; one not against an invoice, the studio's current look.
+    on_first = (
+        await owner.post(
+            "/api/v1/billing/payments",
+            json={
+                "invoice_id": first["id"],
+                "amount_paise": 1000000,
+                "method": "upi",
+                "paid_on": "2026-11-11",
+            },
+        )
+    ).json()
+    receipt = lambda p: owner.get(f"/api/v1/billing/payments/{p['id']}/receipt")  # noqa: E731
+    assert _classic((await receipt(on_first)).content)
+    templated = (await receipt(advance)).content
+    assert not _classic(templated)
+    text = _text(templated)
+    assert "payment receipt" in text.lower() and advance["receipt_number"] in text and "Rs. 50,000.00" in text
+
+    sheet = await owner.get(f"/api/v1/billing/orders/{booking['id']}/pdf")
+    assert sheet.status_code == 200 and not _classic(sheet.content)
+    text = _text(sheet.content)
+    for words in ("Priya & Arjun wedding", "Haldi", "Taj Palace", "Contacts on the day", "Balance"):
+        assert words in text, words
+
+
+@pytest.mark.parametrize("template", designs.TEMPLATES, ids=lambda t: t.id)
+def test_templated_receipt_and_sheet_render_in_every_template(template: schemas.DocumentTemplate) -> None:
+    from datetime import date
+
+    from app.features.billing.render import sheets
+    from tests.integration.test_invoice_pdf import _invoice
+
+    lh = _invoice().letterhead
+    receipt = pdf.ReceiptData(
+        letterhead=lh,
+        number="RCPT-0007",
+        paid_on=date(2026, 11, 11),
+        client_name="Priya Sharma",
+        amount_paise=5_000_000,
+        method="bank_transfer",
+        reference="UTR12345",
+        invoice_number="INV-0003",
+        booking_title="Priya & Arjun wedding",
+        notes=None,
+        voided=True,
+    )
+    text = _text(sheets.receipt_pdf(receipt, template.design, "#713f49", "a4", "normal")).lower()
+    for words in ("void receipt", "rcpt-0007", "utr12345", "inv-0003", "voided"):
+        assert words in text, (template.id, words)
+    sheet = pdf.OrderData(
+        letterhead=lh,
+        title="Priya & Arjun wedding",
+        client_name="Priya Sharma",
+        client_phone="+91 98111 11111",
+        package_name="Gold",
+        total_paise=25_000_000,
+        paid_paise=5_000_000,
+        status="confirmed",
+        functions=[pdf.OrderFunctionData("Haldi", "10 Dec 2026 10:00 AM", "Sharma residence", "Aman Candid")],
+        contacts=["Rahul Sharma (Bride's brother): +919811111111"],
+        notes="Bring the drone.",
+        created_on=date(2026, 11, 1),
+    )
+    text = _text(sheets.booking_pdf(sheet, template.design, "#713f49", "a4", "normal")).lower()
+    for words in ("priya & arjun wedding", "haldi", "aman candid", "rahul sharma", "rs. 2,00,000.00"):
+        assert words in text, (template.id, words)

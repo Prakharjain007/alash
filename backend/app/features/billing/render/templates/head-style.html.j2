@@ -1,0 +1,34 @@
+{# Styles for head.html.j2 and the shared document pieces (summary band, cards, chips). #}
+<style>
+.inv-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8mm; }
+.inv-head .doc-word { font-size: 1em; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-soft); margin: 0 0 1mm; }
+.inv-number { font-size: 2.1em; color: var(--accent); margin: 0; }
+.inv-right { text-align: right; flex: 0 0 40%; }
+.inv-centre { text-align: center; }
+.inv-centre .inv-right { text-align: center; }
+.draft { color: #b42318; font-size: 0.86em; }
+table.summary { width: 100%; border-collapse: separate; border-spacing: 0; margin: 0 0 var(--gap); background: var(--tint); border-radius: var(--radius); }
+table.summary td { padding: 2.6mm 3.5mm; vertical-align: middle; }
+table.summary td span { display: block; font-size: 0.78em; color: var(--ink-soft); margin-bottom: 0.6mm; }
+table.summary .big { font-size: 1.7em; }
+.chip { display: inline-block; padding: 0.6mm 2.6mm; border-radius: 4mm; font-size: 0.86em; font-weight: 600; }
+.chip.ok { color: #166c3b; background: #e4f5ea; }
+.chip.warn { color: #8f5a00; background: #fff1d6; }
+.chip.bad { color: #b42318; background: #fde9e6; }
+.parties { display: flex; gap: 5mm; margin-bottom: var(--gap); }
+.party { flex: 1; border: 0.6pt solid var(--line); border-radius: var(--radius); padding: 3mm 3.5mm; }
+.party .label { margin-top: 0; }
+.party .name { font-weight: 600; font-size: 1.08em; margin-bottom: 1mm; }
+.party p, .card p { margin-bottom: 0.6mm; }
+table.items { width: 100%; border-collapse: collapse; margin-bottom: var(--gap); }
+table.items th { text-align: left; font-size: 0.86em; color: var(--ink-soft); padding: 1.6mm 2mm; border-bottom: 1pt solid var(--accent); }
+table.items td { padding: 2.2mm 2mm; vertical-align: top; border-bottom: 0.5pt solid var(--line); }
+table.items .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.items .detail { display: block; font-size: 0.84em; color: var(--ink-soft); }
+.table-boxed table.items td, .table-boxed table.items th { border: 0.6pt solid var(--line); }
+.table-striped table.items tbody tr:nth-child(odd) td { background: var(--tint); border-bottom: 0; }
+.table-open table.items td { border-bottom: 0; }
+.cards { display: flex; gap: 5mm; margin-bottom: var(--gap); }
+.card { flex: 1; border: 0.6pt solid var(--line); background: var(--tint); border-radius: var(--radius); padding: 3mm 3.5mm; }
+.card h3 { font-size: 1.05em; margin-bottom: 1.5mm; }
+</style>

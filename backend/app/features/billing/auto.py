@@ -117,6 +117,7 @@ async def on_order_booked(db: AsyncSession, ctx: StudioContext, order: Order) ->
         version=1,
         auto_managed=True,
         source_total_paise=order.total_amount_paise,
+        look=billing.invoice_look_now(ctx.studio),
     )
     billing._apply_lines(invoice, data, intra_state=billing.intra_state(ctx, place, profile))
     db.add(invoice)

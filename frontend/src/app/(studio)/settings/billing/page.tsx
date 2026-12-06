@@ -241,7 +241,7 @@ export default function BillingSettingsPage() {
             icon={Palette}
             id="invoice-design"
             title="Invoice design"
-            description="Colour, column names and what prints after the total. The preview shows your latest invoice."
+            description="Template, colour, column names and what prints after the total, for invoices, receipts and booking sheets. The preview shows your latest invoice."
           >
             <Panel>
               <InvoiceDesigner />

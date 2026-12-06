@@ -121,6 +121,10 @@ class Invoice(UUIDPrimaryKey, Timestamps, Base):
     # The booking total this invoice was last made from; a different total now means the booking
     # changed after invoicing.
     source_total_paise: Mapped[int | None] = mapped_column(BigInteger)
+    # The studio's invoice look when this invoice was first issued ({"layout": InvoiceLayout,
+    # "brand": "#RRGGBB" | None}), kept through revisions, so a later template change never
+    # reprints invoices the family already has. None: the studio's current look.
+    look: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
     lines: Mapped[list[InvoiceLine]] = relationship(
         lazy="raise",
