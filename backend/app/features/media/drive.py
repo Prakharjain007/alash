@@ -331,10 +331,16 @@ async def forward_to_drive(photo_id: str) -> None:
             photo.drive_status = DriveSync.NOT_CONNECTED
             await db.commit()
             return
+        settings = get_settings()
+        if not (settings.google_client_id and settings.google_client_secret):
+            # The app has no Google client yet: keep the original staged and try again later.
+            photo.drive_status = DriveSync.WAITING
+            await db.commit()
+            return
         conn, token = found
         photo.drive_attempts += 1
         try:
-            async with google_drive.DriveClient(get_settings(), token) as client:
+            async with google_drive.DriveClient(settings, token) as client:
                 parent = await ensure_folder(db, client, conn, order, folder)
                 data = await get_storage().get(photo.staging_key)
                 photo.drive_file_id = await client.upload(

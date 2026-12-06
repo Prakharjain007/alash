@@ -851,7 +851,10 @@ async def test_drive_problems_reach_the_studio_once(make_client: ClientFactory) 
     from app.integrations import google_drive, messaging
 
     owner = await owner_with_studio(make_client)
-    booking, folder, first_id, _ = await _two_drives(owner, spillover=False)
+    booking, folder, first_id, second_id = await _two_drives(owner, spillover=False)
+    async with session_factory()() as db:  # one Drive, so a revoked one has nowhere to fall back to
+        await db.delete(await db.get_one(DriveConnection, second_id))
+        await db.commit()
     photo = await upload(owner, folder["id"], jpeg())
     settings = get_settings()
     settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
