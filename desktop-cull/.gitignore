@@ -3,4 +3,10 @@
 /dist/
 *.spec
 __pycache__/
-!/models/yunet.onnx
+.pytest_cache/
+/.venv-export/
+/models/dinov2_small.onnx
+/models/siglip2_vision.onnx
+/models/clip_aesthetic.onnx
+/models/auraface_ft.onnx
+/models/*.onnx.data

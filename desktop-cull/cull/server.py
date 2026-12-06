@@ -1,0 +1,915 @@
+"""The review app's local server. Listens on 127.0.0.1 only and needs a per-launch token, so other
+programs or web pages on the computer can't read the photos or change decisions."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import secrets
+import sqlite3
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import cv2
+from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from PIL import Image
+from pydantic import BaseModel, Field
+
+from cull import develop, exporter, final_selection, ingest, people, pipeline, scoring, story, timeline
+from cull.catalog import Catalog
+from cull.media import discover
+
+STATIC = Path(__file__).resolve().parent / "ui"
+RECENT = Path.home() / ".studioslate-cull" / "recent.json"
+TOKEN = os.environ.get("CULL_TOKEN") or secrets.token_urlsafe(24)  # env: fixed token for development
+
+
+class State:
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.cat: Catalog | None = None
+        self.progress = pipeline.Progress()
+        self.cancel = threading.Event()
+        self.worker: threading.Thread | None = None
+        self.export_job: dict = {"running": False}
+        self.ingest_progress: dict = {"done": 0, "total": 0, "running": False, "report": None}
+
+
+state = State()
+app = FastAPI(title="Studio Slate Cull", docs_url=None, redoc_url=None)
+app.mount("/ui", StaticFiles(directory=STATIC), name="ui")
+
+
+def cat() -> Catalog:
+    if state.cat is None:
+        raise HTTPException(409, "Open an event folder first.")
+    return state.cat
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api") or path.startswith("/img"):
+        given = request.headers.get("x-cull-token") or request.query_params.get("t") or ""
+        if not secrets.compare_digest(given, TOKEN):  # exceptions don't become responses in middleware
+            return JSONResponse({"detail": "This app only answers itself."}, status_code=403)
+    response = await call_next(request)
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    if path.startswith(("/api", "/img")):
+        response.headers["Cache-Control"] = "no-store"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+    )
+    return response
+
+
+@app.get("/", response_class=HTMLResponse)
+def index() -> str:
+    # Version the app files by their change time so a browser never runs a stale copy.
+    v = int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js")))
+    from cull.engines import current
+
+    page = (STATIC / "index.html").read_text(encoding="utf-8").replace("{{v}}", str(v))
+    return page.replace("{{engine}}", current().label)
+
+
+# --- projects --------------------------------------------------------------------------------
+
+
+def _recent() -> list[str]:
+    try:
+        return json.loads(RECENT.read_text())
+    except (OSError, ValueError):
+        return []
+
+
+class OpenIn(BaseModel):
+    path: str
+
+
+@app.get("/api/recent")
+def recent() -> list[str]:
+    return [p for p in _recent() if Path(p).is_dir()]
+
+
+@app.post("/api/pick-folder")
+def pick_folder() -> dict:
+    """A native folder dialog (run in a helper process: Tk needs its own main thread)."""
+    command = [sys.executable]
+    if not getattr(sys, "frozen", False):
+        command.append(str(Path(__file__).resolve().parents[1] / "run.py"))
+    try:
+        out = subprocess.run([*command, "--pick-folder"], capture_output=True, text=True,
+                             encoding="utf-8", timeout=600, check=True,
+                             env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(408, "The folder picker timed out.") from exc
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise HTTPException(503, "The folder picker is unavailable. Enter the folder path instead.") from exc
+    return {"path": out.stdout.strip()}
+
+
+@app.post("/api/open")
+def open_event(body: OpenIn) -> dict:
+    folder = Path(body.path).expanduser()
+    if not folder.is_dir():
+        raise HTTPException(404, "That folder doesn't exist.")
+    with state.lock:
+        if state.worker and state.worker.is_alive():
+            raise HTTPException(409, "Wait for the current analysis to finish or stop it.")
+        state.cat = Catalog(folder)
+        state.cat.sync_sources(discover(folder))  # count new photos straight away; analysis comes later
+        scoring.upgrade_exposure_buckets(state.cat)
+        scoring.refresh_review_categories(state.cat)
+        final_selection.upgrade(state.cat)
+        c = state.cat
+        if not c.get("similarity_rules_v3", False) and c.q(
+            "SELECT 1 FROM photos WHERE score IS NOT NULL AND features IS NOT NULL LIMIT 1"
+        ):
+            people.cluster(c)
+            scoring.score(c, c.get("profile", "balanced"))
+            maximum = final_selection.limit(c)
+            if maximum is not None and not c.get("final_people_first", False):
+                final_selection.configure(c, maximum, regenerate=True)
+            c.put("similarity_rules_v3", True)
+        if not c.get("blur_duplicate_rules_v3", False) and c.q(
+            "SELECT 1 FROM photos WHERE score IS NOT NULL AND features IS NOT NULL LIMIT 1"
+        ):
+            scoring.score(c, c.get("profile", "balanced"))
+        items = [str(folder)] + [p for p in _recent() if p != str(folder)]
+        RECENT.parent.mkdir(parents=True, exist_ok=True)
+        RECENT.write_text(json.dumps(items[:10]))
+        return summary()
+
+
+@app.get("/api/summary")
+def summary() -> dict:
+    return _summary(cat())
+
+
+UNCATEGORIZED = f"""p.label IS NULL
+    AND NOT COALESCE({final_selection.SELECTED}, 0)
+    AND COALESCE(json_array_length(p.buckets), 0) = 0"""
+
+
+def _summary(c: Catalog) -> dict:
+    with c.lock:
+        counts: dict[str, int] = {}
+        rows = c.q(f"""SELECT p.id, p.buckets, p.label, ({UNCATEGORIZED}) AS uncategorized
+                      FROM photos p WHERE {final_selection.READY}""")
+        hidden = {(r["photo_id"], r["bucket"]) for r in c.q("SELECT * FROM photo_category_hides")}
+        for row in rows:
+            memberships = set(json.loads(row["buckets"] or "[]"))
+            if row["label"]:
+                memberships.add(f"my_{row['label']}")
+            if row["uncategorized"]:
+                memberships.add("undecided")
+            for bucket in memberships:
+                if (row["id"], bucket) in hidden:
+                    continue
+                if bucket in ("overexposure", "underexposure") and (row["id"], "exposure") in hidden:
+                    continue
+                counts[bucket] = counts.get(bucket, 0) + 1
+        total = c.q("SELECT COUNT(*) AS n, SUM(error IS NOT NULL) AS e, SUM(analysed = 0) AS todo FROM photos")[0]
+        selected = len(final_selection.selected_rows(c))
+        counts.update(final=selected, all=total["n"])
+        counts.setdefault("undecided", 0)
+        counts["exposure"] = sum(counts.get(bucket, 0) for bucket in ("exposure", "overexposure", "underexposure"))
+        return {
+            "folder": str(c.folder),
+            "name": c.folder.name,
+            "booking_link": c.get("booking_link"),
+            "photos": total["n"],
+            "errors": total["e"] or 0,
+            "pending": total["todo"] or 0,
+            "analysed": len(rows),
+            "counts": counts,
+            "profile": c.get("profile", "balanced"),
+            "taste_blend": c.get("taste_blend", 0.0),
+            "keepers": selected,
+            "final_count": selected,
+            "final_limit": final_selection.limit(c),
+            "final_people_first": bool(c.get("final_people_first", False)),
+        }
+
+
+class BookingLinkIn(BaseModel):
+    url: str = Field(max_length=2048)
+
+
+@app.put("/api/booking-link")
+def booking_link(body: BookingLinkIn) -> dict:
+    url = body.url.strip()
+    normalized = None
+    if url:
+        try:
+            parsed = urlsplit(url)
+            host, port = parsed.hostname, parsed.port
+            parts = parsed.path.strip("/").split("/")
+            local = host in {"localhost", "127.0.0.1"}
+            supported = (local and parsed.scheme in {"http", "https"}) or (
+                host in {"app.studioslate.in", "studioslate.in"} and parsed.scheme == "https" and port in {None, 443}
+            )
+            if parsed.username or parsed.password or not supported or len(parts) != 2 or parts[0] != "bookings":
+                raise ValueError
+            booking = UUID(parts[1])
+            origin = f"{parsed.scheme}://{host}" + (f":{port}" if port else "")
+            normalized = f"{origin}/bookings/{booking}?tab=photos"
+        except ValueError as exc:
+            raise HTTPException(422, "Paste the Photos link from a Studio Slate booking.") from exc
+    cat().put("booking_link", normalized)
+    return {"url": normalized}
+
+
+class CatalogBackupIn(BaseModel):
+    folder: str = Field(min_length=1)
+
+
+@app.post("/api/catalog-backup")
+def catalog_backup(body: CatalogBackupIn) -> dict:
+    c = cat()
+    try:
+        output = c.backup_to(Path(body.folder).expanduser())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (OSError, sqlite3.Error) as exc:
+        raise HTTPException(409, f"Catalog backup failed: {exc}") from exc
+    return {"path": str(output)}
+
+
+@app.get("/api/export-preflight")
+def export_preflight() -> dict:
+    c = cat()
+    root = c.folder.resolve()
+    missing = []
+    for row in exporter.keepers(c, use_ai=False):
+        for rel in filter(None, (row["rel"], row["raw_rel"])):
+            path = (root / rel).resolve()
+            if not path.is_relative_to(root) or not path.is_file():
+                missing.append(rel)
+    return {"missing": missing}
+
+
+class FinalSelectionIn(BaseModel):
+    limit: int = Field(ge=1, strict=True)
+    populate: bool = True
+    people_first: bool = False
+
+
+class FinalDecisionIn(BaseModel):
+    selected: bool
+    bucket: str | None = None
+
+
+class HideCategoryIn(BaseModel):
+    bucket: str
+
+
+def _check_review_bucket(bucket: str) -> None:
+    if bucket not in final_selection.REVIEW_BUCKETS:
+        raise HTTPException(422, "Choose a review category. All Photos stays intact.")
+
+
+@app.post("/api/final-selection")
+def configure_final(body: FinalSelectionIn) -> dict:
+    with state.lock:
+        c = cat()
+        busy = bool(state.worker and state.worker.is_alive())
+        if busy:
+            raise HTTPException(409, "Wait for analysis to finish before changing the selection limit.")
+        try:
+            final_selection.configure(c, body.limit, body.populate, people_first=body.people_first)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return _summary(c)
+
+
+@app.post("/api/final-selection/{pid}")
+def final_decision(pid: int, body: FinalDecisionIn) -> dict:
+    if body.bucket is not None:
+        _check_review_bucket(body.bucket)
+    with state.lock:
+        c = cat()
+        with c.lock:
+            if final_selection.limit(c) is None:
+                raise HTTPException(409, "Set a limit for Final Selection first.")
+            _decide(c, [pid], label="pick" if body.selected else None,
+                    hide_bucket=body.bucket if body.selected else None)
+            return _summary(c)
+
+
+@app.post("/api/categories/{pid}/hide")
+def hide_category(pid: int, body: HideCategoryIn) -> dict:
+    _check_review_bucket(body.bucket)
+    with state.lock:
+        c = cat()
+        try:
+            final_selection.hide(c, pid, body.bucket)
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        return _summary(c)
+
+
+# --- analysis --------------------------------------------------------------------------------
+
+
+class AnalyseIn(BaseModel):
+    profile: str = Field("balanced", pattern="^(conservative|balanced|aggressive)$")
+    eco: bool = False
+    retry_failed: bool = False
+
+
+@app.post("/api/analyse")
+def analyse(body: AnalyseIn) -> dict:
+    with state.lock:
+        c = cat()
+        if state.worker and state.worker.is_alive():
+            raise HTTPException(409, "Already analysing.")
+        state.cancel.clear()
+        progress = state.progress = pipeline.Progress()
+
+        def work() -> None:
+            try:
+                pipeline.run(c, progress, state.cancel, body.profile, body.eco, retry_failed=body.retry_failed)
+            except Exception as exc:
+                progress.stage = "error"
+                progress.message = f"Analysis stopped: {exc}"
+
+        state.worker = threading.Thread(target=work, daemon=True)
+        state.worker.start()
+    return {"started": True}
+
+
+@app.post("/api/stop")
+def stop() -> dict:
+    state.cancel.set()
+    return {"stopping": True}
+
+
+@app.get("/api/progress")
+def progress() -> dict:
+    p = state.progress
+    return {k: getattr(p, k) for k in ("stage", "done", "total", "errors", "workers", "message", "per_second", "timings")} | {
+        "running": bool(state.worker and state.worker.is_alive())}
+
+
+@app.post("/api/rescore")
+def rescore(body: AnalyseIn) -> dict:
+    pipeline.finish(cat(), pipeline.Progress(), body.profile)
+    return summary()
+
+
+@app.post("/api/learn")
+def learn() -> dict:
+    """Teaches the photographer's taste from this event's picks and rejects, then rescores."""
+    c = cat()
+    result = scoring.learn(c)
+    scoring.score(c, c.get("profile", "balanced"))
+    return result
+
+
+# --- photos ----------------------------------------------------------------------------------
+
+ROW = f"""SELECT p.id, p.rel, p.raw_rel, p.camera, p.captured, p.burst, p.moment, p.chapter, p.duplicate_of,
+         CASE WHEN {final_selection.READY} THEN p.score END AS score,
+         CASE WHEN {final_selection.READY} THEN p.ai_label END AS ai_label,
+         p.label, p.rating, p.color,
+         CASE WHEN {final_selection.READY} THEN p.buckets END AS buckets,
+         CASE WHEN {final_selection.READY} THEN p.reason END AS reason,
+         p.width, p.height, p.error, p.analysed,
+         ({final_selection.READY} AND {final_selection.SELECTED}) AS final_selected,
+         (SELECT COUNT(*) FROM faces f WHERE f.photo_id = p.id) AS faces
+         FROM photos p WHERE {final_selection.READY}"""
+ALL_ROWS = ROW.removesuffix(final_selection.READY) + "1 = 1"
+
+
+def _rows(sql: str, args: list) -> list[dict]:
+    c = cat()
+    times = timeline.corrected_times(c)
+    out = []
+    for r in c.q(sql, args):
+        d = dict(r)
+        d["buckets"] = json.loads(d["buckets"] or "[]")
+        d["final_selected"] = bool(d["final_selected"])
+        d["time"] = times.get(d["id"], d["captured"])
+        d["name"] = Path(d["rel"]).name
+        out.append(d)
+    out.sort(key=lambda d: (d["time"] is None, d["time"] or 0, d["rel"]))
+    return out
+
+
+@app.get("/api/photos")
+def photos(bucket: str | None = None, person: int | None = None, chapter: int | None = None,
+           camera: str | None = None) -> list[dict]:
+    sql, args = (ALL_ROWS if bucket in (None, "all") else ROW), []
+    if bucket == "final":
+        sql += f" AND {final_selection.SELECTED}"
+    elif bucket == "my_pick":
+        sql += " AND p.label = 'pick'"
+    elif bucket == "my_reject":
+        sql += " AND p.label = 'reject'"
+    elif bucket == "undecided":
+        sql += f" AND ({UNCATEGORIZED})"
+    elif bucket == "exposure":
+        sql += """ AND EXISTS (SELECT 1 FROM json_each(p.buckets) AS flag
+                   WHERE flag.value IN ('exposure', 'overexposure', 'underexposure')
+                   AND NOT EXISTS (SELECT 1 FROM photo_category_hides h
+                                   WHERE h.photo_id = p.id AND h.bucket = flag.value))"""
+    elif bucket not in (None, "all"):
+        _check_review_bucket(bucket)
+        sql += " AND EXISTS (SELECT 1 FROM json_each(p.buckets) WHERE value = ?)"
+        args.append(bucket)
+    if bucket not in (None, "all", "final"):
+        sql += """ AND NOT EXISTS (
+            SELECT 1 FROM photo_category_hides h WHERE h.photo_id = p.id AND h.bucket IN (?, ?)
+        )"""
+        args.extend((bucket, "exposure" if bucket in ("overexposure", "underexposure") else bucket))
+    if person is not None:
+        sql += " AND p.id IN (SELECT photo_id FROM faces WHERE person_id = ?)"
+        args.append(person)
+    if chapter is not None:
+        sql += " AND p.chapter = ?"
+        args.append(chapter)
+    if camera:
+        sql += " AND p.camera = ?"
+        args.append(camera)
+    return _rows(sql, args)
+
+
+@app.get("/api/photo/{pid}")
+def photo(pid: int) -> dict:
+    c = cat()
+    rows = c.q(
+        f"SELECT p.*, ({final_selection.READY} AND {final_selection.SELECTED}) AS final_selected FROM photos p WHERE id=?",
+        (pid,),
+    )
+    if not rows:
+        raise HTTPException(404, "Photo not found.")
+    r = dict(rows[0])
+    faces = [dict(f) | {"box": json.loads(f["box"])} for f in c.q(
+        """SELECT f.id, f.box, f.size, f.blink, f.speech, f.smile, f.gaze_away, f.sharpness, f.person_id,
+           pe.name AS person, pe.vip FROM faces f LEFT JOIN people pe ON pe.id = f.person_id
+           WHERE f.photo_id=? ORDER BY f.size DESC""", (pid,))]
+    burst = [d["id"] for d in _rows(ROW + " AND p.burst = ?", [r["burst"]])] if r["burst"] else [pid]
+    moment = [d["id"] for d in _rows(ROW + " AND p.moment = ?", [r["moment"]])] if r["moment"] else [pid]
+    reference = r["duplicate_of"] or pid
+    similar = [d["id"] for d in _rows(ROW + " AND (p.id=? OR p.duplicate_of=?)", [reference, reference])]
+    ready = bool(r["analysed"] and r["error"] is None)
+    return {
+        "id": pid, "rel": r["rel"], "raw_rel": r["raw_rel"], "camera": r["camera"], "lens": r["lens"],
+        "iso": r["iso"], "exposure": r["exposure"], "features": json.loads(r["features"] or "{}"),
+        "faces": faces, "burst": burst, "moment": moment, "similar": similar, "reason": r["reason"],
+        "buckets": json.loads(r["buckets"] or "[]") if ready else [],
+        "ai_label": r["ai_label"] if ready else None, "score": r["score"] if ready else None,
+        "final_selected": bool(r["final_selected"]), "analysed": r["analysed"], "error": r["error"],
+    }
+
+
+@app.get("/img/face/{face_id}")
+def face_crop(face_id: int, eyes: bool = Query(False)) -> Response:
+    """A face (or just its eyes) cropped from the preview, for checking focus and blinks at 100%."""
+    c = cat()
+    rows = c.q("SELECT photo_id, box FROM faces WHERE id=?", (face_id,))
+    if not rows:
+        raise HTTPException(404)
+    img = cv2.imread(str(c.cache_path(rows[0]["photo_id"], "preview")))
+    if img is None:
+        raise HTTPException(404)
+    x, y, w, h = json.loads(rows[0]["box"])
+    if eyes:
+        y0, y1, x0, x1 = y + int(h * 0.15), y + int(h * 0.55), x - int(w * 0.05), x + int(w * 1.05)
+    else:
+        pad = int(max(w, h) * 0.25)
+        y0, y1, x0, x1 = y - pad, y + h + pad, x - pad, x + w + pad
+    crop = img[max(0, y0): max(1, y1), max(0, x0): max(1, x1)]
+    if crop.size == 0:
+        raise HTTPException(404)
+    scale = 320 / max(crop.shape[:2])
+    crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".webp", crop, [cv2.IMWRITE_WEBP_QUALITY, 85])
+    return Response(buf.tobytes(), media_type="image/webp")
+
+
+@app.get("/img/{pid}/{kind}")
+def image(pid: int, kind: str) -> FileResponse:
+    if kind not in ("thumb", "preview"):
+        raise HTTPException(404)
+    path = cat().cache_path(pid, kind)
+    if not path.exists():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+class DevelopIn(BaseModel):
+    exposure: float = Field(0, ge=-2, le=2)
+    warmth: int = Field(0, ge=-30, le=30)
+    skin: int = Field(0, ge=0, le=100)
+
+
+def _develop_source(c: Catalog, pid: int) -> Path:
+    rows = c.q("SELECT rel FROM photos WHERE id = ?", (pid,))
+    if not rows:
+        raise HTTPException(404, "Photo not found.")
+    folder = c.folder.resolve()
+    source = (folder / rows[0]["rel"]).resolve()
+    if not source.is_relative_to(folder) or not source.is_file():
+        raise HTTPException(404, "The original photo is unavailable.")
+    return source
+
+
+@app.get("/api/develop/{pid}")
+def develop_options(pid: int) -> dict:
+    c = cat()
+    source = _develop_source(c, pid)
+    try:
+        with Image.open(c.cache_path(pid, "preview")) as preview:
+            exposure, warmth = develop.suggest(preview.convert("RGB"))
+    except OSError as exc:
+        raise HTTPException(409, "Analyse this photo before editing.") from exc
+    edits = c.q("SELECT exposure, warmth, skin FROM photo_edits WHERE photo_id=?", (pid,))
+    return {"name": source.name, "exposure": exposure, "warmth": warmth,
+            "retouch": develop.MASK.is_file(), "saved": dict(edits[0]) if edits else None}
+
+
+@app.put("/api/develop/{pid}/recipe")
+def save_edit(pid: int, body: DevelopIn) -> dict:
+    c = cat()
+    _develop_source(c, pid)
+    if body.skin and not develop.MASK.is_file():
+        raise HTTPException(503, "The skin segmentation model is missing.")
+    c.x("""INSERT INTO photo_edits VALUES (?, ?, ?, ?) ON CONFLICT(photo_id)
+           DO UPDATE SET exposure=excluded.exposure, warmth=excluded.warmth, skin=excluded.skin""",
+        (pid, body.exposure, body.warmth, body.skin))
+    return {"saved": True}
+
+
+@app.delete("/api/develop/{pid}/recipe")
+def clear_edit(pid: int) -> dict:
+    c = cat()
+    _develop_source(c, pid)
+    c.x("DELETE FROM photo_edits WHERE photo_id=?", (pid,))
+    return {"saved": False}
+
+
+@app.post("/api/develop/{pid}")
+def develop_photo(pid: int, body: DevelopIn, full_size: bool = False) -> Response:
+    c = cat()
+    source = _develop_source(c, pid)
+    if body.skin and not develop.MASK.is_file():
+        raise HTTPException(503, "The skin segmentation model is missing.")
+    try:
+        if full_size:
+            photo = develop.load_original(source)
+        else:
+            with Image.open(c.cache_path(pid, "preview")) as preview:
+                photo = preview.convert("RGB")
+                photo.thumbnail((1400, 1400))
+        profile = photo.info.get("icc_profile")
+        result = develop.develop(photo, body.exposure, body.warmth, body.skin)
+        out = io.BytesIO()
+        result.save(out, format="JPEG", quality=95 if full_size else 88, icc_profile=profile)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise HTTPException(422, "Could not render this photo. Check that the source and model are readable.") from exc
+    return Response(out.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+class DecideIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=20000)
+    label: str | None = Field("keep", pattern="^(pick|reject|keep)$")
+    rating: int | None = Field(None, ge=0, le=5)
+    color: str | None = Field("keep", pattern="^(red|yellow|green|blue|purple|none|keep)$")
+    clear: bool = False
+
+
+def _decide(c: Catalog, ids: list[int], **changes) -> None:
+    try:
+        c.decide(ids, **changes)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/decide")
+def decide(body: DecideIn) -> dict:
+    label = None if body.clear else body.label
+    color = None if body.color == "none" else body.color
+    _decide(cat(), body.ids, label=label, rating=body.rating, color=color)
+    return {"ok": True}
+
+
+class BattleIn(BaseModel):
+    ids: set[int] = Field(min_length=1, max_length=6)
+    compared: set[int] = Field(default_factory=set, max_length=6)
+
+
+@app.post("/api/battle/{pid}")
+def battle(pid: int, body: BattleIn) -> dict:
+    with state.lock:
+        c = cat()
+        with c.lock:
+            if final_selection.limit(c) is None:
+                raise HTTPException(409, "Set a limit for Final Selection first.")
+            anchors = c.q("SELECT burst, moment, duplicate_of FROM photos WHERE id=?", (pid,))
+            if not anchors:
+                raise HTTPException(404, "Photo not found.")
+            anchor = anchors[0]
+            group = c.q(f"""SELECT p.id, p.label, m.omitted FROM photos p
+                LEFT JOIN final_members m ON m.photo_id=p.id
+                WHERE {final_selection.READY} AND (p.id=? OR p.moment=? OR p.burst=?
+                      OR p.id=? OR p.duplicate_of=?)""",
+                (pid, anchor["moment"], anchor["burst"], anchor["duplicate_of"], anchor["duplicate_of"] or pid))
+            group_ids = {row["id"] for row in group}
+            if len(group) < 2 or not (body.ids | body.compared) <= group_ids:
+                raise HTTPException(422, "Choose frames from the same Battle Mode group.")
+            automatic = [row["id"] for row in group if row["label"] is None and row["omitted"] == 0]
+            _decide(c, sorted(body.ids), label="pick", replace_automatic=automatic, compared=sorted(body.compared))
+            return _summary(c)
+
+
+@app.post("/api/accept-burst/{pid}")
+def accept_burst(pid: int) -> dict:
+    """Accept clean suggestions and leave every other frame and existing decision alone."""
+    c = cat()
+    rows = c.q("SELECT burst FROM photos WHERE id=?", (pid,))
+    if not rows:
+        raise HTTPException(404, "Photo not found.")
+    burst = rows[0]["burst"]
+    keep = [r["id"] for r in c.q(
+        """SELECT id FROM photos WHERE (burst = ? OR (? IS NULL AND id = ?))
+           AND ai_label = 'pick' AND label IS NULL""", (burst, burst, pid))]
+    if keep:
+        _decide(c, keep, label="pick")
+    return {"picked": keep, "rejected": []}
+
+
+@app.post("/api/undo")
+def undo() -> dict:
+    c = cat()
+    last = c.q("SELECT action FROM history ORDER BY id DESC LIMIT 1")
+    if last and last[0]["action"] == "export":
+        return {"undone": "export", "moved": exporter.undo_last_export(c)}
+    try:
+        done = c.undo()
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"undone": done["action"] if done else None}
+
+
+# --- people, cameras, chapters ----------------------------------------------------------------
+
+
+@app.get("/api/people")
+def people_list() -> list[dict]:
+    return [dict(row) for row in cat().q("""
+        SELECT pe.*, COALESCE(totals.photo_count, 0) AS photo_count
+        FROM people pe
+        LEFT JOIN (
+            SELECT person_id, COUNT(DISTINCT photo_id) AS photo_count
+            FROM faces WHERE person_id IS NOT NULL GROUP BY person_id
+        ) totals ON totals.person_id = pe.id
+        ORDER BY pe.vip DESC, photo_count DESC, pe.id
+    """)]
+
+
+class PersonIn(BaseModel):
+    name: str | None = Field(None, max_length=60)
+    vip: bool | None = None
+
+
+@app.put("/api/people/{person_id}")
+def person_update(person_id: int, body: PersonIn) -> dict:
+    c = cat()
+    if body.name is not None:
+        c.x("UPDATE people SET name=? WHERE id=?", (body.name.strip() or None, person_id))
+    if body.vip is not None:
+        c.x("UPDATE people SET vip=? WHERE id=?", (1 if body.vip else 0, person_id))
+        scoring.score(c, c.get("profile", "balanced"))  # VIPs count for more
+    return {"ok": True}
+
+
+class PriorityPeopleIn(BaseModel):
+    ids: set[int]
+
+
+@app.put("/api/priority-people")
+def priority_people(body: PriorityPeopleIn) -> dict:
+    with state.lock:
+        if state.worker and state.worker.is_alive():
+            raise HTTPException(409, "Wait for analysis to finish before choosing important people.")
+        c = cat()
+        rows = c.q("SELECT id, vip FROM people")
+        if body.ids - {row["id"] for row in rows}:
+            raise HTTPException(409, "The people list changed. Reopen the picker and try again.")
+        changes = [(int(row["id"] in body.ids), row["id"]) for row in rows
+                   if bool(row["vip"]) != (row["id"] in body.ids)]
+        if changes:
+            c.many("UPDATE people SET vip=? WHERE id=?", changes)
+            scoring.score(c, c.get("profile", "balanced"))
+        maximum = final_selection.limit(c)
+        if maximum is not None:
+            final_selection.configure(c, maximum, regenerate=True)
+        return summary()
+
+
+@app.get("/api/cameras")
+def cameras() -> list[dict]:
+    c = cat()
+    counts = {r["camera"]: r["n"] for r in c.q("SELECT camera, COUNT(*) AS n FROM photos GROUP BY camera")}
+    return [dict(r) | {"photos": counts.get(r["camera"], 0)} for r in c.q("SELECT * FROM cameras ORDER BY camera")]
+
+
+class AnchorIn(BaseModel):
+    main_photo: int
+    other_photo: int
+
+
+@app.post("/api/cameras/anchor")
+def camera_anchor(body: AnchorIn) -> dict:
+    c = cat()
+    offset = timeline.anchor(c, body.main_photo, body.other_photo)
+    pipeline.finish(c, pipeline.Progress(), c.get("profile", "balanced"))
+    return {"offset": offset}
+
+
+@app.get("/api/function-coverage")
+def function_coverage() -> list[dict]:
+    c = cat()
+    with c.lock:
+        rows = [dict(row) for row in c.q(f"""
+            SELECT p.id, p.rel, p.chapter, d.scene, ({final_selection.READY} AND {final_selection.SELECTED}) AS selected
+            FROM photos p LEFT JOIN deep d ON d.photo_id = p.id
+        """)]
+        functions = final_selection.wedding_functions(c, rows)
+    counts = {}
+    for row in rows:
+        name = functions[row["id"]]
+        if name:
+            item = counts.setdefault(name, {"name": name, "photos": 0, "selected": 0})
+            item["photos"] += 1
+            item["selected"] += bool(row["selected"])
+    return [counts[name] for name, _ in final_selection.FUNCTIONS if name in counts]
+
+
+@app.get("/api/chapters")
+def chapters() -> list[dict]:
+    c = cat()
+    counts = {r["chapter"]: r["n"] for r in c.q("SELECT chapter, COUNT(*) AS n FROM photos GROUP BY chapter")}
+    return [dict(r) | {"photos": counts.get(r["id"], 0)} for r in c.q("SELECT * FROM chapters ORDER BY start")]
+
+
+class ChapterIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+@app.put("/api/chapters/{chapter_id}")
+def chapter_name(chapter_id: int, body: ChapterIn) -> dict:
+    cat().x("UPDATE chapters SET name=?, user_named=1 WHERE id=?", (body.name.strip(), chapter_id))
+    return {"ok": True}
+
+
+class HighlightsIn(BaseModel):
+    count: int = Field(60, ge=5, le=300)
+
+
+@app.post("/api/highlights")
+def highlights(body: HighlightsIn) -> dict:
+    return {"ids": story.highlights(cat(), body.count)}
+
+
+class HighlightsExportIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=1000)
+    per_chapter: bool = False
+
+
+@app.post("/api/highlights/export")
+def highlights_export(body: HighlightsExportIn) -> dict:
+    try:
+        return exporter.export_highlights(cat(), body.ids, body.per_chapter)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+# --- export and ingest ------------------------------------------------------------------------
+
+
+class ExportIn(BaseModel):
+    files: str = Field("both", pattern="^(both|raw|jpeg|edited|gallery)$")
+    use_ai: bool = False
+    sidecars: bool = True
+    folder: str | None = None
+    auto_tone: bool = True
+    skin: int = Field(0, ge=0, le=100)
+
+
+def _run_export(c: Catalog, body: ExportIn, progress=None) -> dict:
+    destination = Path(body.folder) if body.folder else None
+    if body.files in {"edited", "gallery"}:
+        return exporter.export_edited(c, destination, auto_tone=body.auto_tone, skin=body.skin,
+                                      sidecars=body.sidecars and body.files != "gallery", progress=progress,
+                                      group_functions=body.files == "gallery")
+    return exporter.export(c, destination, body.files, body.use_ai, body.sidecars, progress)
+
+
+@app.post("/api/export")
+def export(body: ExportIn) -> dict:
+    try:
+        return _run_export(cat(), body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/export-job")
+def export_job() -> dict:
+    with state.lock:
+        job = state.export_job
+        if job.get("event") != str(cat().folder.resolve()):
+            return {"running": job["running"]}
+        return dict(job)
+
+
+@app.post("/api/export-job")
+def start_export_job(body: ExportIn) -> dict:
+    with state.lock:
+        if state.export_job["running"]:
+            raise HTTPException(409, "An export is already running.")
+        c = cat()
+        if state.worker and state.worker.is_alive():
+            raise HTTPException(409, "Wait for analysis to finish before exporting.")
+        job = state.export_job = {"event": str(c.folder.resolve()), "running": True, "done": 0, "total": 0, "result": None, "error": None}
+
+        def progress(done, total):
+            with state.lock:
+                job.update(done=done, total=total)
+
+        def work():
+            try:
+                result = _run_export(c, body, progress)
+                with state.lock:
+                    job["result"] = result
+            except (OSError, ValueError, RuntimeError) as exc:
+                with state.lock:
+                    job["error"] = str(exc)
+            finally:
+                with state.lock:
+                    job["running"] = False
+
+        threading.Thread(target=work, daemon=True).start()
+        return dict(job)
+
+
+class IngestIn(BaseModel):
+    card: str
+    event: str
+    backup: str | None = None
+    subfolder: str | None = None
+
+
+@app.post("/api/ingest")
+def start_ingest(body: IngestIn) -> dict:
+    card, event = Path(body.card), Path(body.event)
+    if not card.is_dir():
+        raise HTTPException(404, "Card folder not found.")
+    backup = Path(body.backup) if body.backup else None
+    try:
+        ingest.import_roots(card, event, backup, body.subfolder)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    def work() -> None:
+        def tick(done: int, total: int) -> None:
+            state.ingest_progress.update(done=done, total=total)
+
+        try:
+            rep = ingest.ingest(card, event, backup, body.subfolder or None, tick)
+            state.ingest_progress["report"] = rep.__dict__
+        except (ValueError, OSError) as exc:
+            state.ingest_progress["report"] = {"copied": 0, "skipped": 0, "failed": [str(exc)]}
+        finally:
+            state.ingest_progress["running"] = False
+
+    with state.lock:
+        if state.ingest_progress["running"]:
+            raise HTTPException(409, "A card is already being copied.")
+        state.ingest_progress.update(running=True, done=0, total=0, report=None)
+        threading.Thread(target=work, daemon=True).start()
+    return {"started": True}
+
+
+@app.get("/api/ingest")
+def ingest_status() -> dict:
+    return state.ingest_progress
+

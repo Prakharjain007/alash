@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio Slate Cull · {{engine}}</title>
+<link rel="stylesheet" href="/ui/app.css?v={{v}}">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Studio Slate <span>Cull</span></div>
+  <button id="open-btn" class="ghost">Open event</button>
+  <button id="ingest-btn" class="ghost">Import card</button>
+  <button id="workflow-btn" type="button" class="outline" hidden>Event workflow</button>
+  <div class="spacer"></div>
+  <button id="filters-btn" class="outline" aria-controls="side" aria-expanded="false" hidden>Filters</button>
+  <button id="undo-btn" hidden class="ghost" title="Undo (Ctrl+Z)">Undo</button>
+  <button id="help-btn" class="ghost" title="Keyboard shortcuts (?)">Shortcuts</button>
+  <button id="export-btn" class="primary" hidden disabled>Export final selection</button>
+</header>
+
+<div class="layout" id="layout">
+  <nav class="side" id="side" aria-label="Review filters" hidden>
+    <section id="workspace-nav" aria-label="Cull workspaces">
+      <h2>Workspace</h2>
+      <ul>
+        <li><button type="button" data-workspace="overview">Project overview</button></li>
+        <li><button type="button" data-workspace="inbox">Smart review</button></li>
+        <li><button type="button" data-workspace="coverage">Coverage</button></li>
+        <li><button type="button" data-workspace="storyboard">Storyboard</button></li>
+      </ul>
+    </section>
+    <section id="bucket-nav" aria-label="Photo categories">
+      <h2>Photo library</h2>
+      <ul id="buckets"></ul>
+    </section>
+    <section>
+      <h2>Analysis settings</h2>
+      <div class="analysis-settings">
+        <label class="field-inline">Sensitivity
+          <select id="profile">
+            <option value="conservative">Conservative</option>
+            <option value="balanced" selected>Balanced</option>
+            <option value="aggressive">Aggressive</option>
+          </select>
+        </label>
+        <label class="field-inline check"><input type="checkbox" id="eco"> Battery saver</label>
+      </div>
+      <button id="learn-btn" class="link" title="Use this event's picks and rejects to learn your taste">Learn my taste</button>
+      <p class="hint" id="taste"></p>
+    </section>
+    <section>
+      <h2>People <button class="link small" id="people-help" title="Mark the couple and family as VIP: their photos count for more">VIP?</button></h2>
+      <ul id="people" class="people"></ul>
+    </section>
+    <section>
+      <h2>Chapters</h2>
+      <ul id="chapters"></ul>
+      <button id="story-btn" class="link">Wedding story…</button>
+    </section>
+    <section>
+      <h2>Cameras</h2>
+      <ul id="cameras"></ul>
+      <button id="sync-btn" class="link" title="Pin two photos of the same moment from two cameras">Sync clocks by hand…</button>
+    </section>
+  </nav>
+
+  <main id="main">
+    <div class="empty" id="empty">
+      <h1>Open an event to start</h1>
+      <p>Choose a folder of JPEG or RAW photos to find keepers, compare bursts, and review potential issues. Your photos stay on this computer.</p>
+      <button class="primary" id="empty-open">Open event</button>
+      <div class="recent-events" id="recent-events" hidden>
+        <h2>Recent events</h2>
+        <ul id="recent" class="recent"></ul>
+      </div>
+    </div>
+    <div class="event-header" id="event-header" hidden>
+      <div class="event-title">
+        <h1 id="project">No event open</h1>
+        <p><span id="project-count"></span><span class="engine" title="Culling engine">{{engine}}</span></p>
+      </div>
+      <div class="selection-control">
+        <span id="selection-progress" aria-live="polite">No selection limit</span>
+        <button id="selection-limit-btn" type="button" class="outline">Set photo limit</button>
+        <button id="analyse-btn" type="button" class="primary" disabled>Analyse</button>
+      </div>
+    </div>
+    <div class="progress" id="progress" role="status" hidden>
+      <progress id="bar" max="100" aria-label="Analysis progress"></progress>
+      <span id="progress-text"></span>
+    </div>
+    <section class="workspace-view" id="workspace-view" hidden></section>
+    <div id="grid-view" hidden>
+      <div class="toolbar">
+        <div class="view-heading"><h2 id="view-title"></h2><span class="muted" id="view-count"></span><p class="hint view-purpose" id="view-purpose"></p></div>
+        <div class="toolbar-actions">
+          <label class="field-inline thumbnail-size">Thumbnail size <input type="range" id="zoom" min="120" max="320" value="180"></label>
+          <button class="outline" id="cluster-btn" type="button" aria-pressed="false" hidden>Visual groups</button>
+          <button class="outline" id="preview-btn" type="button" disabled>Preview</button>
+        </div>
+      </div>
+      <div class="shortlist-toolbar" id="shortlist-toolbar" hidden>
+        <label class="field-inline">Chapter <select id="final-chapter"><option value="">All chapters</option></select></label>
+        <label class="field-inline">Group by
+          <select id="final-group"><option value="chapter">Chapter</option><option value="none">None</option></select>
+        </label>
+        <button class="outline" id="priority-people" type="button">Choose important people</button>
+        <button class="outline" id="rebuild-final" type="button">Rebuild automatic picks</button>
+      </div>
+      <div class="shortlist-notice" id="shortlist-notice" hidden>
+        <span id="shortlist-notice-text"></span>
+        <button type="button" class="link" id="shortlist-review">Review flagged photos</button>
+      </div>
+      <div class="grid" id="grid" tabindex="0" aria-label="Photos"></div>
+    </div>
+    <div id="loupe-view" hidden>
+      <div class="toolbar viewer-toolbar">
+        <button class="outline" type="button" id="loupe-back">Back to grid</button>
+        <span class="muted frame-position" id="frame-position"></span>
+        <div class="toolbar-actions">
+          <button class="outline" type="button" id="prev-photo" aria-label="Previous photo">Previous</button>
+          <button class="outline" type="button" id="next-photo" aria-label="Next photo">Next</button>
+          <button class="outline" type="button" id="develop-btn">Edit photo</button>
+          <button class="outline" type="button" id="compare-btn">Battle Mode</button>
+        </div>
+      </div>
+      <div class="loupe">
+        <div class="stage" id="stage"><div id="boxes"></div></div>
+        <aside class="info" id="info"></aside>
+      </div>
+      <div class="swipe-actions" id="swipe-actions" hidden>
+        <button class="outline" type="button" id="swipe-reject">Reject</button>
+        <button class="outline" type="button" id="swipe-next">Skip</button>
+        <button class="primary" type="button" id="swipe-keep">Keep</button>
+      </div>
+      <div class="strip" id="eyes" hidden aria-label="Eyes at full size"></div>
+    </div>
+    <div id="compare-view" hidden>
+      <div class="toolbar viewer-toolbar">
+        <button class="outline" type="button" id="compare-back">Back</button>
+        <h2 id="compare-title"></h2>
+        <div class="toolbar-actions">
+          <button class="outline" type="button" id="prev-frame" aria-label="Previous frame">Previous</button>
+          <button class="outline" type="button" id="next-frame" aria-label="Next frame">Next</button>
+        </div>
+      </div>
+      <div class="battle-toolbar viewer-toolbar">
+        <span id="battle-picks" aria-live="polite">Choose frames to keep</span>
+        <div class="toolbar-actions">
+          <button class="outline" type="button" id="battle-zoom" aria-pressed="false">Zoom faces</button>
+          <button class="outline" type="button" id="battle-skip">Next group</button>
+          <button class="primary" type="button" id="battle-save" disabled>Keep selected</button>
+        </div>
+      </div>
+      <div class="compare" id="compare"></div>
+    </div>
+    <footer class="review-status" id="review-status" hidden>
+      <span id="active-photo"></span>
+      <div class="key-hints" aria-label="Review shortcuts">
+        <span class="key-hint"><kbd>←</kbd><kbd>→</kbd><span>Navigate</span></span>
+        <span class="key-hint" id="pick-shortcut"><kbd>P</kbd><span id="pick-shortcut-text">Add to Final</span></span>
+        <span class="key-hint" id="battle-shortcut"><kbd>C</kbd><span>Battle Mode</span></span>
+        <span class="key-hint" id="next-group-shortcut" hidden><kbd>N</kbd><span>Next group</span></span>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<dialog id="dialog" aria-labelledby="dialog-title"><form method="dialog" id="dialog-body"></form></dialog>
+<dialog id="develop-dialog" aria-labelledby="develop-title">
+  <header class="develop-header">
+    <div><h2 id="develop-title">Edit photo</h2><p class="muted" id="develop-name"></p></div>
+    <form method="dialog"><button class="outline">Close</button></form>
+  </header>
+  <div class="develop-body">
+    <div class="develop-preview"><img id="develop-preview" alt="Photo being edited"></div>
+    <div class="develop-tools">
+      <h3>AI Edit</h3>
+      <button class="outline" id="develop-auto" type="button">Auto-adjust tone</button>
+      <label for="develop-exposure">Exposure <output id="develop-exposure-value" for="develop-exposure"></output>
+        <input id="develop-exposure" type="range" min="-2" max="2" step="0.05" value="0">
+      </label>
+      <label for="develop-warmth">Warmth <output id="develop-warmth-value" for="develop-warmth"></output>
+        <input id="develop-warmth" type="range" min="-30" max="30" value="0">
+      </label>
+      <h3>AI Retouch</h3>
+      <label for="develop-skin">Skin smoothing <output id="develop-skin-value" for="develop-skin"></output>
+        <input id="develop-skin" type="range" min="0" max="100" value="0">
+      </label>
+      <p class="muted" id="develop-model" hidden>Skin smoothing requires the MediaPipe model.</p>
+      <button class="outline" id="develop-before" type="button" aria-pressed="false">Show original</button>
+      <button class="outline" id="develop-recipe" type="button">Save settings for export</button>
+      <button class="ghost" id="develop-reset" type="button" hidden>Clear saved settings</button>
+      <button class="primary" id="develop-save" type="button">Download edited JPEG</button>
+      <p class="muted" id="develop-status" role="status"></p>
+    </div>
+  </div>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/ui/app.js?v={{v}}"></script>
+</body>
+</html>

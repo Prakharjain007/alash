@@ -19,6 +19,11 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
     buffer: solidPng(64, 48, rgb),
   }));
   await openBookingTab(page, "Photos");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy booking link for Slate Cull" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    new URL(`${bookingUrl}?tab=photos`, page.url()).href,
+  );
   await page.locator('section[aria-labelledby="photos"] input[id^="files-"]').setInputFiles(files);
   await expect(page.getByText("3 of 3 uploaded")).toBeVisible({ timeout: 30_000 });
 
