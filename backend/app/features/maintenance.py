@@ -12,7 +12,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.database.session import session_factory
 from app.features.gallery.models import Gallery, Mark, Pick, Selector
-from app.features.notifications.service import send
+from app.features.notifications.service import alert_once, send
 from app.features.studios.models import Studio
 
 log = structlog.get_logger(__name__)
@@ -65,13 +65,26 @@ async def selection_reminders(now: datetime | None = None) -> int:
                 continue
             assert selector.phone
             link = f"{get_settings().frontend_url}/g/{gallery.code}?s={selector.token}"
-            await send(
+            queued = await send(
                 "whatsapp",
                 selector.phone,
                 "selection_reminder",
                 [selector.name, studio.name, link],
                 studio_id=studio.id,
             )
+            if not queued:
+                # WhatsApp is switched off: keep the reminder for later instead of using it up, and
+                # tell the studio (once a day per gallery) so it can share the link itself.
+                await alert_once(
+                    db,
+                    studio.id,
+                    "reminders_off",
+                    f"Selection reminders for {gallery.title} aren't going out",
+                    "WhatsApp messages are switched off, so families who haven't finished choosing "
+                    "weren't reminded. Share the selection link yourself from the gallery's Sharing step.",
+                    link=f"/bookings/{gallery.order_id}?tab=photos",
+                )
+                continue
             selector.last_reminded_at = now
             selector.reminders_sent += 1
             sent += 1

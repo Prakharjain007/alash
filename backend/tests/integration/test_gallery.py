@@ -432,3 +432,36 @@ async def test_gallery_offers_only_the_chosen_buttons(make_client: ClientFactory
     assert (
         await client.put(f"/api/v1/g/{code}/picks/{photos[0]['id']}", json={"mark": None})
     ).status_code == 200
+
+
+async def test_reminders_are_kept_when_whatsapp_is_off(
+    make_client: ClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With WhatsApp switched off nothing is sent, so no reminder is used up; the studio is told once."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from app.core.config import get_settings
+    from app.database.session import session_factory
+    from app.features import maintenance
+    from app.features.gallery.models import Selector
+
+    owner = await owner_with_studio(make_client)
+    gallery, _photos = await _gallery_with_photos(owner)
+    morning = datetime(2026, 11, 10, 5, 0, tzinfo=UTC)  # 10:30 IST
+    monkeypatch.setattr(get_settings(), "whatsapp_provider", "off")
+    assert await maintenance.selection_reminders(morning) == 0
+    assert await maintenance.selection_reminders(morning + timedelta(hours=1)) == 0
+    async with session_factory()() as db:
+        counts = list(
+            await db.scalars(select(Selector.reminders_sent).where(Selector.gallery_id == gallery["id"]))
+        )
+    assert counts and all(c == 0 for c in counts)
+    alerts = [
+        a for a in (await owner.get("/api/v1/notifications")).json()["items"] if a["kind"] == "reminders_off"
+    ]
+    assert len(alerts) == 1 and alerts[0]["link"] == f"/bookings/{gallery['order_id']}?tab=photos"
+
+    monkeypatch.setattr(get_settings(), "whatsapp_provider", "console")
+    assert await maintenance.selection_reminders(morning + timedelta(hours=2)) == 1
