@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Camera,
   Check,
@@ -1082,6 +1082,37 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
   );
 }
 
+function SearchReadyEmail({ code, requested }: { code: string; requested: boolean }) {
+  const qc = useQueryClient();
+  const [email, setEmail] = useState("");
+  const save = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/guest/{guest_code}/ready-email", {
+      params: { path: { guest_code: code } }, body: { email },
+    })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["guest", code] }),
+  });
+  return (
+    <div className="mb-5 rounded-lg border border-[var(--g-line)] p-4 text-sm">
+      <p>More photos are being prepared for face search. You can search now or come back when the batch is ready.</p>
+      {requested || save.isSuccess ? (
+        <p className="mt-2" role="status">We’ll email you when the photos are ready to search.</p>
+      ) : (
+        <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          save.mutate(undefined, { onError: (error) => toast.error(message(error, "Couldn't save your email.")) });
+        }}>
+          <label className="min-w-0 flex-1">
+            <span className="mb-1 block">Your email</span>
+            <Input type="email" autoComplete="email" maxLength={254} required
+              value={email} onChange={(event) => setEmail(event.target.value)} />
+          </label>
+          <Button type="submit" disabled={save.isPending}>{save.isPending ? "Saving…" : "Email me when ready"}</Button>
+        </form>
+      )}
+    </div>
+  );
+}
+
 export function GuestApp({ code }: { code: string }) {
   const qc = useQueryClient();
   const [retake, setRetake] = useState(false);
@@ -1139,6 +1170,7 @@ export function GuestApp({ code }: { code: string }) {
   return (
     <RegionProvider country={e.studio_country}>
       <Shell event={e} step={step}>
+        {e.consented && e.indexing_pending ? <SearchReadyEmail code={code} requested={e.ready_email_requested} /> : null}
         {body}
       </Shell>
     </RegionProvider>

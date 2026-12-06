@@ -4,14 +4,13 @@ import type { ReactNode } from "react";
 import { CTA } from "@/features/marketing/site";
 import { cn } from "@/lib/utils";
 
-import { PatternBackdrop } from "./patterns";
 
 /** Sand pill button classes for marketing calls to action (one primary per view). */
 export const ctaPrimary =
-  "bg-accent text-canvas hover:bg-accent-hover inline-flex h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold transition-colors";
+  "press-motion bg-site-accent text-canvas hover:bg-site-accent-hover inline-flex h-12 items-center justify-center gap-2 rounded-lg px-6 text-sm font-semibold transition-colors";
 /** Glass pill for the secondary action next to it. */
 export const ctaSecondary =
-  "border-fg/25 text-fg hover:bg-fg/[0.06] inline-flex border h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-medium transition-colors";
+  "press-motion border-fg/25 text-fg hover:bg-fg/[0.06] inline-flex border h-12 items-center justify-center gap-2 rounded-lg px-6 text-sm font-medium transition-colors";
 
 /** A small sentence-case pill that names a section (never all caps). */
 export function SectionLabel({ children, className }: { children: ReactNode; className?: string }) {
@@ -22,13 +21,13 @@ export function SectionLabel({ children, className }: { children: ReactNode; cla
         className,
       )}
     >
-      <span aria-hidden className="bg-accent size-1.5 rounded-full" />
+      <span aria-hidden className="bg-site-accent size-1.5 rounded-full" />
       {children}
     </span>
   );
 }
 
-/** Marketing gutters and width on the canvas background, with an optional pattern behind. */
+/** Marketing gutters and width on the canvas background, with consistent spacing. */
 export function MarketingSection({
   id,
   label,
@@ -36,7 +35,6 @@ export function MarketingSection({
   lede,
   children,
   align = "start",
-  pattern,
   tone = "canvas",
   width = "page",
   className,
@@ -50,7 +48,6 @@ export function MarketingSection({
   lede?: ReactNode;
   children?: ReactNode;
   align?: "start" | "center";
-  pattern?: "dots" | "grid";
   tone?: "canvas" | "raised";
   width?: "page" | "detail" | "form";
   className?: string;
@@ -61,12 +58,11 @@ export function MarketingSection({
       id={id}
       aria-labelledby={title || srTitle ? titleId : undefined}
       className={cn(
-        "relative isolate scroll-mt-24 overflow-x-clip py-24 lg:py-32",
+        "relative isolate scroll-mt-24 overflow-x-clip py-14 lg:py-20",
         tone === "raised" ? "bg-canvas-raised" : "bg-canvas",
         className,
       )}
     >
-      {pattern ? <PatternBackdrop kind={pattern} /> : null}
       <div
         className={cn(
           "mx-auto px-4 sm:px-6 lg:px-10",
@@ -94,13 +90,13 @@ export function MarketingSection({
             ) : null}
           </div>
         ) : null}
-        {children ? <div className={title ? "mt-14 lg:mt-20" : undefined}>{children}</div> : null}
+        {children ? <div className={title ? "mt-8 lg:mt-12" : undefined}>{children}</div> : null}
       </div>
     </section>
   );
 }
 
-/** The top of every marketing page: the one h1, a lede, the trial CTA and a faint grid. */
+/** The top of every marketing page: the one h1, a lede, the trial CTA and optional secondary action. */
 export function PageHero({
   label,
   title,
@@ -122,9 +118,8 @@ export function PageHero({
   return (
     <section
       aria-labelledby="page-title"
-      className={cn("tone-dark relative isolate overflow-x-clip pt-36 pb-16 lg:pt-44 lg:pb-24", className)}
+      className={cn("tone-dark relative isolate overflow-x-clip pt-28 pb-12 lg:pt-32 lg:pb-16", className)}
     >
-      <PatternBackdrop kind="grid" />
       <div
         className={cn(
           "max-w-page mx-auto px-4 sm:px-6 lg:px-10",

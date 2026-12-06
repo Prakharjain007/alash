@@ -268,7 +268,9 @@ async def _starting_content(db: AsyncSession, ctx: StudioContext, booking: _Book
         if not rate:
             mode = TaxMode.NONE
     order = booking.order
-    bride, groom = _couple(order.title)
+    # The couple's names from the booking when the studio entered them; else guessed from the title.
+    guessed = _couple(order.title)
+    bride, groom = order.bride_name or guessed[0], order.groom_name or guessed[1]
     package = None
     if order.package_id:
         from app.features.packages.models import StudioPackage
@@ -1125,6 +1127,7 @@ async def _render_invoice(
             client_name=client.full_name,
             client_address=client.address,
             client_phone=client.phone,
+            client_company=client.company,
             place_of_supply=inv.place_of_supply,
             tax_mode=inv.tax_mode,
             lines=[

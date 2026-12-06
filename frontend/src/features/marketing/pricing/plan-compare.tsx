@@ -8,7 +8,7 @@ import { aiLimit, featuredIndex, galleryLength, liveLimit, priceView, type Plan 
 
 const yes = (
   <span className="inline-flex items-center gap-1.5">
-    <Check aria-hidden className="text-accent size-5" />
+    <Check aria-hidden className="text-site-accent size-5" />
     <span className="sr-only">Included</span>
   </span>
 );
@@ -43,7 +43,7 @@ function rows(): { label: string; cell: (p: Plan) => ReactNode }[] {
 /** A side-by-side table of the plans' limits; scrolls inside its own frame on phones. */
 export function PlanCompare({ plans }: { plans: Plan[] }) {
   const featured = featuredIndex(plans.length);
-  const hot = (i: number) => i === featured && "bg-accent/10";
+  const hot = (i: number) => i === featured && "bg-site-accent/10";
 
   return (
     <GlassPanel className="overflow-hidden p-0">
@@ -66,7 +66,7 @@ export function PlanCompare({ plans }: { plans: Plan[] }) {
                   scope="col"
                   className={cn("px-4 py-5 text-left align-bottom font-semibold", hot(i))}
                 >
-                  <span className={cn("block text-base", i === featured ? "text-accent" : "text-fg")}>
+                  <span className={cn("block text-base", i === featured ? "text-site-accent" : "text-fg")}>
                     {p.name}
                   </span>
                   {i === featured ? (

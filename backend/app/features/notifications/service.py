@@ -1,7 +1,7 @@
 """Outbound messages (WhatsApp, SMS, email) via the job queue, and in-app studio alerts."""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 import structlog
 from pydantic import BaseModel
@@ -36,11 +36,12 @@ async def send(
     *,
     studio_id: uuid.UUID | None = None,
     subject: str | None = None,
-) -> None:
-    """Queues a message. Never pass secrets here: job arguments are stored."""
+) -> bool:
+    """Queues a message and says whether it was queued (False when its channel is switched off).
+    Never pass secrets here: job arguments are stored."""
     if channel == "whatsapp" and not get_settings().whatsapp_enabled:
         log.info("whatsapp_off_skipped", template=template)
-        return
+        return False
     await enqueue(
         "notifications.deliver",
         channel=channel,
@@ -50,6 +51,7 @@ async def send(
         studio_id=str(studio_id) if studio_id else None,
         subject=subject,
     )
+    return True
 
 
 async def deliver(
@@ -132,6 +134,35 @@ def notify(
     )
 
 
+async def alert_once(
+    db: AsyncSession,
+    studio_id: uuid.UUID,
+    kind: str,
+    title: str,
+    body: str | None = None,
+    link: str | None = None,
+    *,
+    within: timedelta = timedelta(hours=20),
+) -> bool:
+    """Like notify(), but skips it when the same alert (kind and link) was raised recently, so a
+    problem that repeats every hour shows once a day. Returns whether a new alert was added."""
+    since = datetime.now(UTC) - within
+    recent = await db.scalar(
+        select(Notification.id)
+        .where(
+            Notification.studio_id == studio_id,
+            Notification.kind == kind,
+            Notification.link.is_(None) if link is None else Notification.link == link,
+            Notification.created_at >= since,
+        )
+        .limit(1)
+    )
+    if recent is not None:
+        return False
+    notify(db, studio_id, kind, title, body, link)
+    return True
+
+
 # Who may see each alert: the capability needed to act on what it links to. Unknown kinds are
 # owner/manager only, so a new alert never leaks to assigned-only staff by default.
 KIND_CAPABILITY: dict[str, Capability] = {
@@ -143,6 +174,10 @@ KIND_CAPABILITY: dict[str, Capability] = {
     "export_done": Capability.MEDIA_MANAGE,
     "drive_full": Capability.MEDIA_MANAGE,
     "drive_switched": Capability.MEDIA_MANAGE,
+    "drive_error": Capability.MEDIA_MANAGE,
+    "drive_paused": Capability.MEDIA_MANAGE,
+    "drive_failed": Capability.MEDIA_MANAGE,
+    "reminders_off": Capability.MEDIA_MANAGE,
 }
 
 

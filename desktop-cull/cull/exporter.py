@@ -1,0 +1,257 @@
+"""Approve and export: keepers copied into a "Culled" folder (JPEG, RAW or both), XMP sidecars that
+Lightroom Classic, Capture One and Photo Mechanic read (stars, colour label, reject, keywords), a
+highlights folder in story order, and a CSV of every decision.
+
+Exports are copies checked by checksum; originals are never moved. Undo moves an export into the
+project bin instead of deleting it.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import re
+import shutil
+import tempfile
+import time
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+from cull import develop, final_selection
+from cull.catalog import Catalog
+
+LABELS = {"red": "Red", "yellow": "Yellow", "green": "Green", "blue": "Blue", "purple": "Purple"}
+
+
+def _digest(path: Path) -> str:
+    h = hashlib.blake2b(digest_size=20)
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(4 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _new_export_dir(folder: Path, project: Path, default: bool) -> Path:
+    project = project.resolve()
+    resolved = folder.resolve()
+    allowed_inside = default and resolved.parent == project and resolved.name == folder.name
+    if resolved == project or (resolved.is_relative_to(project) and not allowed_inside):
+        raise ValueError("Choose an export folder outside the event.")
+    if default and not allowed_inside:
+        raise ValueError("The default export directory must be inside this event.")
+    try:
+        resolved.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        if not resolved.is_dir():
+            raise
+        return Path(tempfile.mkdtemp(prefix="Export-", dir=resolved))
+    return resolved
+
+
+def _chapter_folder(name: str) -> str:
+    safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "-", name).strip(" .")
+    if not safe or re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", safe, re.I):
+        return "Story"
+    return safe
+
+
+def _copy(src: Path, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".partial")
+    shutil.copy2(src, tmp)
+    if _digest(tmp) != _digest(src):
+        tmp.unlink(missing_ok=True)
+        raise OSError(f"Copy of {src.name} didn't verify")
+    tmp.replace(dest)
+
+
+def xmp(rating: int, label: str | None, keywords: list[str]) -> str:
+    """A minimal XMP sidecar. Rating -1 is a reject in Lightroom; 0-5 are stars."""
+    subjects = "".join(f"<rdf:li>{escape(k)}</rdf:li>" for k in keywords)
+    label_attr = f' xmp:Label="{LABELS[label]}"' if label in LABELS else ""
+    return f"""<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+   xmp:Rating="{rating}"{label_attr}>
+   <dc:subject><rdf:Bag>{subjects}</rdf:Bag></dc:subject>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>
+"""
+
+
+def _keywords(cat: Catalog) -> dict[int, list[str]]:
+    out: dict[int, list[str]] = {}
+    for r in cat.q("""SELECT f.photo_id, pe.name, pe.vip FROM faces f JOIN people pe ON pe.id = f.person_id
+                      WHERE pe.name IS NOT NULL"""):
+        out.setdefault(r["photo_id"], []).append(r["name"])
+    for r in cat.q("SELECT p.id, c.name FROM photos p JOIN chapters c ON c.id = p.chapter"):
+        out.setdefault(r["id"], []).append(r["name"])
+    return {k: sorted(set(v)) for k, v in out.items()}
+
+
+def keepers(cat: Catalog, use_ai: bool = True) -> list[dict]:
+    """Use the capped final list when configured, with legacy picks for older catalogs."""
+    with cat.lock:
+        if final_selection.limit(cat) is not None:
+            return [dict(row) for row in final_selection.selected_rows(cat)]
+    rows = [dict(r) for r in cat.q("SELECT * FROM photos WHERE error IS NULL AND analysed > 0 ORDER BY captured")]
+    return [r for r in rows if r["label"] == "pick" or (use_ai and r["label"] is None and r["ai_label"] == "pick")]
+
+
+def export(cat: Catalog, dest: Path | None = None, files: str = "both", use_ai: bool = True,
+           sidecars: bool = True, progress=None) -> dict:
+    """Copies the keepers. `files`: 'both' (RAW and JPEG), 'raw' (RAW, or the JPEG when there's no
+    RAW) or 'jpeg'."""
+    dest = _new_export_dir(dest or cat.folder / "Culled", cat.folder, dest is None)
+    chosen = keepers(cat, use_ai)
+    chosen_ids = {row["id"] for row in chosen}
+    words = _keywords(cat)
+    written: list[str] = []
+    failed: list[str] = []
+    for i, r in enumerate(chosen):
+        sources = []
+        if files in ("both", "jpeg") or not r["raw_rel"]:
+            sources.append(r["rel"])
+        if files in ("both", "raw") and r["raw_rel"]:
+            sources.append(r["raw_rel"])
+        for rel in sources:
+            try:
+                target = dest / rel
+                _copy(cat.folder / rel, target)
+                written.append(str(target))
+                if sidecars:
+                    side = target.with_suffix(".xmp")
+                    side.write_text(xmp(max(1, r["rating"] or 0), r["color"], words.get(r["id"], [])), encoding="utf-8")
+                    written.append(str(side))
+            except OSError as exc:
+                failed.append(f"{rel}: {exc}")
+        if progress:
+            progress(i + 1, len(chosen))
+    report = dest / "cull-report.csv"
+    dest.mkdir(parents=True, exist_ok=True)
+    with report.open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["file", "raw", "decision", "ai", "stars", "colour", "score", "why", "burst", "chapter"])
+        for r in cat.q("SELECT * FROM photos WHERE error IS NULL ORDER BY captured"):
+            decision = "selected for export" if r["id"] in chosen_ids else "not selected"
+            w.writerow([r["rel"], r["raw_rel"] or "", decision, r["ai_label"], r["rating"], r["color"] or "",
+                        f"{r['score'] or 0:.3f}", r["reason"] or "", r["burst"], r["chapter"]])
+    written.append(str(report))
+    cat.record("export", {"files": written, "dest": str(dest)})
+    return {"photos": len(chosen), "files": len(written), "failed": failed, "folder": str(dest)}
+
+
+def export_edited(cat: Catalog, dest: Path | None = None, *, auto_tone: bool = True,
+                  skin: int = 0, sidecars: bool = True, progress=None, group_functions: bool = False) -> dict:
+    """Render the approved selection to separate, full-size JPEGs."""
+    if skin and not develop.MASK.is_file():
+        raise ValueError("Skin smoothing requires the MediaPipe skin segmentation model.")
+    chosen = keepers(cat, use_ai=False)
+    if not chosen:
+        raise ValueError("Add photos to Final Selection before exporting.")
+    output = _new_export_dir(dest or cat.folder / "Culled", cat.folder, dest is None)
+    root = cat.folder.resolve()
+    words = _keywords(cat) if sidecars else {}
+    recipes = {row["photo_id"]: (row["exposure"], row["warmth"], row["skin"])
+               for row in cat.q("SELECT photo_id, exposure, warmth, skin FROM photo_edits")}
+    functions = {}
+    folders: dict[str, int] = {}
+    if group_functions:
+        scenes = dict((row["photo_id"], row["scene"]) for row in cat.q("SELECT photo_id, scene FROM deep"))
+        functions = final_selection.wedding_functions(cat, [row | {"scene": scenes.get(row["id"])} for row in chosen])
+    written = []
+    failed = []
+    rendered = 0
+    with develop.SkinRetoucher() as retoucher:
+        for index, row in enumerate(chosen, 1):
+            relative = Path(row["rel"])
+            source = (root / relative).resolve()
+            target = output / relative.parent / f"{relative.name}-edited.jpg"
+            if group_functions:
+                function = functions[row["id"]]
+                section = {"jaimala": "Jaimala", "couple": "Couple portraits"}.get(function, function.title() if function else "Other photos")
+                target = output / section / f"{row['id']}-{relative.stem}.jpg"
+
+            partial = target.with_suffix(".jpg.partial")
+            try:
+                if not source.is_relative_to(root):
+                    raise ValueError("The photo is outside the event folder.")
+                photo = develop.load_original(source)
+                profile = photo.info.get("icc_profile")
+                if row["id"] in recipes:
+                    exposure, warmth, smoothing = recipes[row["id"]]
+                else:
+                    exposure, warmth = develop.suggest(photo) if auto_tone else (0, 0)
+                    smoothing = skin
+                if smoothing and not develop.MASK.is_file():
+                    raise ValueError("The saved retouch needs the skin segmentation model.")
+                result = develop.develop(photo, exposure, warmth, smoothing, retoucher=retoucher)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                result.save(partial, format="JPEG", quality=95, icc_profile=profile)
+                partial.replace(target)
+                written.append(str(target))
+                rendered += 1
+                if group_functions:
+                    folders[section] = folders.get(section, 0) + 1
+                if sidecars:
+                    side = target.with_suffix(".xmp")
+                    side.write_text(xmp(max(1, row["rating"] or 0), row["color"], words.get(row["id"], [])), encoding="utf-8")
+                    written.append(str(side))
+            except (OSError, RuntimeError, ValueError) as exc:
+                failed.append(f"{relative}: {exc}")
+                if partial.exists():
+                    try:
+                        partial.unlink()
+                    except OSError:
+                        pass
+            if progress:
+                progress(index, len(chosen))
+    cat.record("export", {"files": written, "dest": str(output)})
+    return {"photos": rendered, "files": len(written), "failed": failed, "folder": str(output),
+            "function_folders": [{"name": name, "photos": count, "path": str(output / name)}
+                                 for name, count in sorted(folders.items())]}
+
+
+def export_highlights(cat: Catalog, ids: list[int], per_chapter: bool = False) -> dict:
+    """Copies the story in time order (001-, 002-...), optionally one folder per chapter."""
+    dest = _new_export_dir(cat.folder / "Highlights", cat.folder, True)
+    names = {r["id"]: r["name"] for r in cat.q("SELECT id, name FROM chapters")}
+    rows = {r["id"]: dict(r) for r in cat.q(
+        f"SELECT id, rel, chapter FROM photos WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else {}
+    if len(rows) != len(ids):
+        raise ValueError("Select distinct photos from this event.")
+    written = []
+    for n, pid in enumerate(ids, 1):
+        r = rows[pid]
+        folder = dest / (_chapter_folder(names.get(r["chapter"], "Story")) if per_chapter else "")
+        target = folder / f"{n:03d}-{Path(r['rel']).name}"
+        _copy(cat.folder / r["rel"], target)
+        written.append(str(target))
+    cat.record("export", {"files": written, "dest": str(dest)})
+    return {"photos": len(written), "folder": str(dest)}
+
+
+def undo_last_export(cat: Catalog) -> int:
+    """Moves the last export's files into the project bin (never deletes)."""
+    rows = cat.q("SELECT * FROM history WHERE action='export' ORDER BY id DESC LIMIT 1")
+    if not rows:
+        return 0
+    payload = json.loads(rows[0]["payload"])
+    bin_dir = cat.dir / "bin" / time.strftime("%Y%m%d-%H%M%S")
+    moved = 0
+    for name in payload["files"]:
+        path = Path(name)
+        if path.exists():
+            try:
+                target = bin_dir / path.relative_to(payload["dest"])
+            except ValueError:
+                target = bin_dir / path.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(path), str(target))
+            moved += 1
+    cat.x("DELETE FROM history WHERE id=?", (rows[0]["id"],))
+    return moved

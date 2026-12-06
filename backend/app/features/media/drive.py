@@ -26,7 +26,7 @@ from app.features.media.models import (
     Photo,
     PhotoStatus,
 )
-from app.features.notifications.service import notify, send
+from app.features.notifications.service import alert_once, notify, send
 from app.features.studios.models import Studio
 from app.integrations import google_drive
 from app.integrations.storage import get_storage
@@ -76,6 +76,31 @@ async def next_with_room(
         .order_by(*DRIVE_ORDER)
     )
     return next((c for c in rows if has_room(c) and _token(c)), None)
+
+
+async def _drive_revoked(db: AsyncSession, conn: DriveConnection, studio_id: uuid.UUID) -> None:
+    """Drive access was just revoked: an in-app alert and an email to the owner, once per break."""
+    studio = await db.get_one(Studio, studio_id)
+    account = conn.google_email or "your Google Drive"
+    notify(
+        db,
+        studio.id,
+        "drive_error",
+        f"Reconnect Google Drive {conn.google_email or ''}".replace("  ", " ").strip(),
+        f"Studio Slate can no longer save originals to {account} because access was removed. New "
+        "originals are kept safely and saved as soon as you reconnect.",
+        link="/settings/drive",
+    )
+    owner_email = await db.scalar(select(User.email).where(User.id == studio.created_by))
+    if owner_email:
+        await send(
+            "email",
+            owner_email,
+            "drive_reconnect",
+            [studio.name, account, f"{get_settings().frontend_url.rstrip('/')}/settings/drive"],
+            studio_id=studio.id,
+            subject="Reconnect your Google Drive",
+        )
 
 
 async def _drive_full(
@@ -319,11 +344,14 @@ async def forward_to_drive(photo_id: str) -> None:
                     data=data,
                 )
         except google_drive.DriveAuthError:
+            newly_broken = conn.status != DriveStatus.ERROR
             conn.status, conn.last_error = (
                 DriveStatus.ERROR,
                 "Google Drive access was revoked. Reconnect Drive.",
             )
             photo.drive_status = DriveSync.WAITING
+            if newly_broken:
+                await _drive_revoked(db, conn, photo.studio_id)
             await db.commit()
             return
         except google_drive.DriveStorageFullError:
@@ -336,10 +364,30 @@ async def forward_to_drive(photo_id: str) -> None:
             # The daily 750 GB limit or a rate limit: not "full". Retried by the periodic requeue.
             photo.drive_status = DriveSync.WAITING
             log.info("drive_quota_wait", photo_id=photo_id, reason=str(exc))
+            await alert_once(
+                db,
+                photo.studio_id,
+                "drive_paused",
+                f"Saving to Google Drive {conn.google_email or ''} is paused".replace("  ", " "),
+                "Google limits how much can be uploaded to one Drive each day. New originals are kept "
+                "safely and saving resumes on its own, usually within a day. Gallery, face search and "
+                "selection are not affected.",
+                link="/settings/drive",
+            )
             await db.commit()
             return
         except google_drive.DriveTransientError:
             photo.drive_status = DriveSync.WAITING if photo.drive_attempts < 10 else DriveSync.FAILED
+            if photo.drive_status == DriveSync.FAILED:
+                await alert_once(
+                    db,
+                    photo.studio_id,
+                    "drive_failed",
+                    f"Some originals for {order.title} couldn't be saved to Google Drive",
+                    "Google Drive kept refusing these photos after 10 tries. They are kept safely in "
+                    "Studio Slate. Open the booking's photos to retry them.",
+                    link=f"/bookings/{order.id}?tab=photos",
+                )
             await db.commit()
             raise  # let the worker retry with backoff
         photo.drive_status = DriveSync.DONE

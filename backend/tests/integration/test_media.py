@@ -839,3 +839,60 @@ async def test_studio_arranges_its_drives_in_order(make_client: ClientFactory) -
     member, _ = await add_member(owner, make_client, "p@example.com", "photographer", "P")
     denied = await member.put("/api/v1/media/drive/order", json={"ids": order})
     assert denied.status_code == 403
+
+
+async def test_drive_problems_reach_the_studio_once(make_client: ClientFactory) -> None:
+    """Revoked access, the daily upload limit and photos that keep failing each raise one alert."""
+    import pytest
+    from pydantic import SecretStr
+
+    from app.core.config import get_settings
+    from app.features.media.drive import forward_to_drive
+    from app.integrations import google_drive, messaging
+
+    owner = await owner_with_studio(make_client)
+    booking, folder, first_id, _ = await _two_drives(owner, spillover=False)
+    photo = await upload(owner, folder["id"], jpeg())
+    settings = get_settings()
+    settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
+    limit = httpx.Response(
+        429, json={"error": {"errors": [{"reason": "userRateLimitExceeded"}], "code": 429}}
+    )
+    try:
+        with respx.mock(assert_all_called=False) as mock:
+            _google(mock, [limit, limit])
+            await forward_to_drive(photo["id"])
+            await forward_to_drive(photo["id"])  # an hour later: still paused, no second alert
+            async with session_factory()() as db:
+                stored = await db.get_one(Photo, photo["id"])
+                stored.drive_attempts = 9
+                await db.commit()
+            mock.put("https://upload.example/session").mock(return_value=httpx.Response(503))
+            with pytest.raises(google_drive.DriveTransientError):
+                await forward_to_drive(photo["id"])  # the 10th failure: FAILED, worker retries later
+            mock.put("https://upload.example/session").mock(return_value=httpx.Response(401))
+            async with session_factory()() as db:
+                stored = await db.get_one(Photo, photo["id"])
+                stored.drive_status, stored.drive_attempts = "waiting", 0
+                await db.commit()
+            await forward_to_drive(photo["id"])
+            await forward_to_drive(photo["id"])  # still revoked: no second alert or email
+    finally:
+        settings.google_client_id, settings.google_client_secret = "", None
+
+    alerts = (await owner.get("/api/v1/notifications")).json()["items"]
+    kinds = [a["kind"] for a in alerts]
+    assert kinds.count("drive_paused") == 1
+    assert kinds.count("drive_failed") == 1
+    # One alert per Drive account that lost access, however often its uploads are retried.
+    revoked = [a["title"] for a in alerts if a["kind"] == "drive_error"]
+    assert len(revoked) == len(set(revoked)) and any("a@x.com" in t for t in revoked)
+    emails = [
+        m for m in messaging.OUTBOX if m.subject == "Reconnect your Google Drive" and "a@x.com" in m.body
+    ]
+    assert len(emails) == 1
+    async with session_factory()() as db:
+        assert (await db.get_one(DriveConnection, first_id)).status == "error"
+        stored = await db.get_one(Photo, photo["id"])
+        assert stored.drive_status == "not_connected" and stored.staging_key
+    assert booking["id"]

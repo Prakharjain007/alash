@@ -270,6 +270,7 @@ class InvoiceData:
     cancelled: bool
     version: int
     layout: InvoiceLayoutData = field(default_factory=InvoiceLayoutData)
+    client_company: str | None = None
     client_gstin: str | None = None
     booking_title: str | None = None
     event_dates: list[date] = field(default_factory=list)  # the booking's function dates
@@ -553,6 +554,8 @@ def _invoice_parties(d: InvoiceData, width: float) -> list[object]:
         to.append(Paragraph(_esc(d.client_address), BODY))
     if d.client_phone:
         to.append(Paragraph(_esc(d.client_phone), BODY))
+    if d.client_company:
+        to.append(Paragraph(_esc(d.client_company), BODY))
     if d.client_gstin:
         to.append(Paragraph(f"GSTIN <b>{_esc(d.client_gstin)}</b>", BODY))
     if _gst():

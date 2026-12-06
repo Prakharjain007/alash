@@ -24,6 +24,10 @@ TEMPLATES: dict[str, str] = {
         "saved to Drive as soon as there is room. Free up space, buy more Google storage, or connect "
         "another Google account: {3}"
     ),
+    "drive_reconnect": (
+        "{0}: Studio Slate can no longer save originals to {1} because access was removed. New photos "
+        "are kept safely until you reconnect Drive: {2}"
+    ),
     "selection_reminder": "Hi {0}, a reminder to finish choosing your album photos from {1}: {2}",
     "guest_photos": "Hi {0}, here are your photos from {1}: {2}",
     "guest_code": "Your {0} sign-in code is {1}",

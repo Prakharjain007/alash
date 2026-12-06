@@ -191,7 +191,7 @@ async def test_public_studio_page_and_enquiry_funnel(make_client: ClientFactory)
     assert qr.status_code == 200 and qr.content.startswith(b"<?xml")
     funnel = (await owner.get("/api/v1/profile/funnel")).json()["rows"]
     assert funnel == [
-        {"via": "instagram", "opens": 2, "starts": 1, "enquiries": 1, "clients": 1, "booked": 0}
+        {"via": "instagram", "opens": 2, "starts": 1, "enquiries": 1, "clients": 1, "quoted": 0, "booked": 0}
     ]
 
     # Slugs are unique across studios; a hidden page is gone again.

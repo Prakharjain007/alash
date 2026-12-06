@@ -4009,6 +4009,11 @@
             "title": "Opens",
             "type": "integer"
           },
+          "quoted": {
+            "default": 0,
+            "title": "Quoted",
+            "type": "integer"
+          },
           "starts": {
             "title": "Starts",
             "type": "integer"
@@ -6859,6 +6864,11 @@
             "title": "Google Enabled",
             "type": "boolean"
           },
+          "indexing_pending": {
+            "default": false,
+            "title": "Indexing Pending",
+            "type": "boolean"
+          },
           "instagram_step": {
             "anyOf": [
               {
@@ -6900,6 +6910,11 @@
             "default": false,
             "description": "This guest's mobile was checked by WhatsApp code",
             "title": "Phone Verified",
+            "type": "boolean"
+          },
+          "ready_email_requested": {
+            "default": false,
+            "title": "Ready Email Requested",
             "type": "boolean"
           },
           "review_url": {
@@ -8500,6 +8515,82 @@
           "downloads"
         ],
         "title": "LovedPhoto",
+        "type": "object"
+      },
+      "ManualEnquiryIn": {
+        "properties": {
+          "channel": {
+            "enum": [
+              "phone",
+              "whatsapp",
+              "instagram",
+              "referral",
+              "walk_in",
+              "other"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "event_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The event the visitor is asking about",
+            "title": "Event Date"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "required": [
+          "name",
+          "channel"
+        ],
+        "title": "ManualEnquiryIn",
         "type": "object"
       },
       "Mark": {
@@ -15715,6 +15806,20 @@
           "total_paise"
         ],
         "title": "QuoteTotals",
+        "type": "object"
+      },
+      "ReadyEmail": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "ReadyEmail",
         "type": "object"
       },
       "RefundIn": {
@@ -45252,6 +45357,111 @@
         ]
       }
     },
+    "/api/v1/guest/{guest_code}/ready-email": {
+      "post": {
+        "operationId": "guest_ready_email",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "guest_code",
+            "required": true,
+            "schema": {
+              "title": "Guest Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadyEmail"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Ready Email",
+        "tags": [
+          "guest"
+        ]
+      }
+    },
     "/api/v1/guest/{guest_code}/verify": {
       "post": {
         "operationId": "guest_verify_code",
@@ -45751,6 +45961,105 @@
           }
         },
         "summary": "List Leads",
+        "tags": [
+          "crm and growth"
+        ]
+      },
+      "post": {
+        "operationId": "crm_and_growth_create_lead",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualEnquiryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Create Lead",
         "tags": [
           "crm and growth"
         ]

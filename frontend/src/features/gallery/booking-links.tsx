@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, Heart, MessageCircle, QrCode, Eye, Users } from "lucide-react";
+import { ChevronDown, Copy, Eye, Heart, Link2, MessageCircle, QrCode, Users } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -8,116 +8,160 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useCan } from "@/features/auth/me-context";
-import { cn } from "@/lib/utils";
 
 import { useGallery } from "./api";
 import { ShareLinkDialog, type ShareKind } from "./share-link-dialog";
 
-function copy(text: string, what: string) {
-  void navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`));
-}
-
-/**
- * The booking's links in one place, always visible above the tabs: the couple's selection link
- * (the one that lets them choose), the view-only link, the guest selfie link with its event code,
- * and the QR poster. "Message" opens a ready WhatsApp message with a summary of what the link
- * allows. Settings for them stay on the Gallery tab.
- */
 export function BookingLinks({ orderId, bookingUrl }: { orderId: string; bookingUrl: string }) {
   const can = useCan();
-  const gallery = useGallery(orderId);
-  const [sharing, setSharing] = useState<ShareKind | null>(null);
-  if (!can("media.manage") || !gallery.data) return null;
-  const g = gallery.data;
-  const couple = g.selectors.find((s) => s.is_primary);
-  const others = g.selectors.length - (couple ? 1 : 0);
-  const links: Record<ShareKind, string> = {
-    selection: couple?.link ?? "",
-    view: g.view_link,
-    guests: g.guest_link,
-  };
-  const messageButton = (kind: ShareKind, label: string) => (
-    <Button size="sm" variant="outline" onClick={() => setSharing(kind)} aria-label={label}>
-      <MessageCircle data-icon="inline-start" aria-hidden /> Message
-    </Button>
-  );
+  const [open, setOpen] = useState(false);
+  if (!can("media.manage")) return null;
 
   return (
-    <section
-      aria-label="Links to share"
-      className="bg-surface border-line shadow-card grid gap-px overflow-hidden rounded-2xl border lg:grid-cols-[1.4fr_1fr_1fr_auto]"
+    <details
+      className="group border-line bg-surface rounded-xl border"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <div className="space-y-2 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Heart className="text-burgundy size-4" aria-hidden />
-          <p className="text-ink text-sm font-semibold">Couple&apos;s selection link</p>
-          <Badge variant={g.published ? "success" : "neutral"}>
-            {g.published ? "Shared" : "Not shared yet"}
-          </Badge>
-        </div>
-        <p className="text-ink-soft text-caption">
-          The only link that lets them choose photos.
-          {others > 0 ? ` ${others} family ${others === 1 ? "link" : "links"} on the Gallery tab.` : ""}
-        </p>
-        {couple ? (
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => copy(couple.link, "Selection link")}>
-              <Copy data-icon="inline-start" aria-hidden /> Copy
-            </Button>
-            {messageButton("selection", "Message with the selection link")}
-            {couple.phone ? null : (
-              <span className="text-ink-muted text-caption self-center">
-                Add the couple&apos;s mobile in Edit booking to send it straight to them.
-              </span>
-            )}
-          </div>
-        ) : null}
-      </div>
+      <summary className="text-ink flex min-h-12 cursor-pointer list-none items-center gap-2.5 rounded-xl px-4 py-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        <Link2 className="size-4" aria-hidden />
+        Share gallery links
+        <ChevronDown className="text-ink-muted ml-auto size-4 group-open:rotate-180" aria-hidden />
+      </summary>
+      {open ? <SharingOptions orderId={orderId} bookingUrl={bookingUrl} /> : null}
+    </details>
+  );
+}
 
-      <div className="border-line space-y-2 p-4 lg:border-l">
-        <div className="flex items-center gap-2">
-          <Eye className="text-burgundy size-4" aria-hidden />
-          <p className="text-ink text-sm font-semibold">View-only link</p>
-        </div>
-        <p className="text-ink-soft text-caption">Shows the photos. Nobody can choose with it.</p>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => copy(g.view_link, "View-only link")}>
-            <Copy data-icon="inline-start" aria-hidden /> Copy
-          </Button>
-          {messageButton("view", "Message with the view-only link")}
-        </div>
-      </div>
+function SharingOptions({ orderId, bookingUrl }: { orderId: string; bookingUrl: string }) {
+  const gallery = useGallery(orderId);
+  const [sharing, setSharing] = useState<ShareKind | null>(null);
 
-      <div className="border-line space-y-2 p-4 lg:border-l">
-        <div className="flex items-center gap-2">
-          <Users className="text-burgundy size-4" aria-hidden />
-          <p className="text-ink text-sm font-semibold">Guest selfie link</p>
-        </div>
-        <p className="text-ink-soft text-caption">
-          Event code <span className="text-ink font-medium tracking-wider tabular-nums">{g.guest_code}</span>
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => copy(g.guest_link, "Guest link")}>
-            <Copy data-icon="inline-start" aria-hidden /> Copy
-          </Button>
-          {messageButton("guests", "Message with the guest selfie link")}
-        </div>
+  if (gallery.isPending)
+    return (
+      <p role="status" className="text-ink-soft px-4 pb-4 text-sm">
+        Loading gallery links…
+      </p>
+    );
+  if (gallery.isError) {
+    return (
+      <div className="flex flex-wrap items-center gap-3 px-4 pb-4 text-sm">
+        <p role="alert">Couldn&apos;t load gallery links.</p>
+        <Button variant="outline" size="sm" onClick={() => void gallery.refetch()}>
+          Try again
+        </Button>
       </div>
+    );
+  }
 
-      <div className={cn("border-line flex items-center p-4 lg:border-l")}>
-        <Link href={`${bookingUrl}/poster`} className={buttonVariants({ size: "sm", variant: "outline" })}>
-          <QrCode data-icon="inline-start" aria-hidden /> QR poster
-        </Link>
-      </div>
+  const g = gallery.data;
+  const couple = g.selectors.find((selector) => selector.is_primary);
+  const options = [
+    {
+      kind: "selection",
+      title: "Couple’s selection",
+      icon: Heart,
+      link: couple?.link,
+      description: "Lets the couple choose photos for their album.",
+    },
+    {
+      kind: "view",
+      title: "View-only gallery",
+      icon: Eye,
+      link: g.view_link,
+      description: "Lets recipients view the gallery.",
+    },
+    {
+      kind: "guests",
+      title: "Guest selfie search",
+      icon: Users,
+      link: g.guest_link,
+      description: "Lets guests find their photos with a selfie.",
+    },
+  ] as const;
 
+  async function copyLink(link: string, title: string) {
+    try {
+      await navigator.clipboard.writeText(link);
+      toast.success(`${title} link copied`);
+    } catch {
+      toast.error("Couldn’t copy the link. Open Message to share it.");
+    }
+  }
+
+  return (
+    <>
+      <ul className="border-line divide-line divide-y border-t">
+        {options.map(({ kind, title, icon: Icon, link, description }) => (
+          <li key={kind} className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-4 py-3">
+            <div className="flex min-w-0 items-start gap-2.5">
+              <Icon className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-ink text-sm font-semibold">{title}</h3>
+                  {kind === "selection" ? (
+                    <Badge variant={g.published ? "success" : "neutral"}>
+                      {g.published ? "Published" : "Unpublished"}
+                    </Badge>
+                  ) : null}
+                </div>
+                <p className="text-ink-soft text-sm">{description}</p>
+                {kind === "guests" ? (
+                  <p className="text-ink-soft text-sm">
+                    Event code{" "}
+                    <strong className="text-ink tracking-wider tabular-nums">{g.guest_code}</strong>
+                  </p>
+                ) : null}
+                {kind === "selection" && !link ? (
+                  <Link
+                    className="text-burgundy text-sm underline"
+                    href={`${bookingUrl}?tab=gallery&step=selection`}
+                  >
+                    Set up album selection
+                  </Link>
+                ) : null}
+              </div>
+            </div>
+            {link ? (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  className="min-h-11"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void copyLink(link, title)}
+                  aria-label={`Copy ${title} link`}
+                >
+                  <Copy data-icon="inline-start" aria-hidden /> Copy link
+                </Button>
+                <Button
+                  className="min-h-11"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSharing(kind)}
+                  aria-label={`Message with ${title} link`}
+                >
+                  <MessageCircle data-icon="inline-start" aria-hidden /> Message
+                </Button>
+                {kind === "guests" ? (
+                  <Link
+                    href={`${bookingUrl}/poster`}
+                    className={buttonVariants({ size: "sm", variant: "outline", className: "min-h-11" })}
+                  >
+                    <QrCode data-icon="inline-start" aria-hidden /> QR poster
+                  </Link>
+                ) : null}
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
       <ShareLinkDialog
         gallery={g}
         kind={sharing}
-        link={sharing ? links[sharing] : ""}
+        link={options.find((option) => option.kind === sharing)?.link ?? ""}
         phone={sharing === "selection" ? couple?.phone : null}
         recipientName={sharing === "guests" ? null : couple?.name}
-        onOpenChange={(open) => !open && setSharing(null)}
+        onOpenChange={(isOpen) => !isOpen && setSharing(null)}
       />
-    </section>
+    </>
   );
 }

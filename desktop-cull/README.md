@@ -1,25 +1,130 @@
 # Studio Slate Cull
 
-Open a wedding folder, choose culling sensitivity, and review the suggested keeper in each burst. Select a photo and press P to keep it or X to reject it. Export copies to a new folder with a CSV log. The app requires no login, network connection or hosted inference at runtime.
+Offline culling for wedding and event photographers. Open the day's folder (JPEG, RAW or both) and
+it suggests the best frame of every burst, flags soft focus, closed eyes, mid-speech frames,
+duplicates and exposure problems, lines up every camera's clock, groups people, and exports the
+keepers with XMP sidecars for Lightroom, Capture One or Photo Mechanic. Nothing is uploaded; source
+photos are only ever read.
 
-## Run from source
+## Run
 
-Use Python 3.12 with Tk. On macOS use the python.org installer for the appropriate machine architecture. From this directory, create a virtual environment, install requirements, and run the app.
-
-Windows PowerShell
+Python 3.12. From this folder:
 
 ```powershell
-py -3.12 -m venv .venv
-.venv/Scripts/python.exe -m pip install -r requirements.txt
-.venv/Scripts/python.exe app.py
+uv venv --python 3.12 .venv
+uv pip install --python .venv/Scripts/python.exe -r requirements.txt
+.venv/Scripts/python.exe -m cull.release_check --fetch-sface
+.venv/Scripts/python.exe run.py            # or: run.py "D:\Weddings\Priya and Arjun"
 ```
 
-macOS Terminal
+On macOS use `.venv/bin/python` for the same commands. The review app opens in your browser at a private `127.0.0.1` address. Analyse an event without the
+app: `.venv/Scripts/python.exe -m cull.pipeline <folder> [conservative|balanced|aggressive]`.
 
-```sh
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python app.py
+## Enhanced local models
+
+Run `tools/export_models.py` once from a separate model export environment. Then launch
+`.venv/Scripts/python.exe run.py --engine hybrid` on Windows or
+`.venv/bin/python run.py --engine hybrid` on macOS. Hybrid uses DINOv2 Small for matching moments and
+SigLIP 2 Base for scene names and additional quality cues. YuNet, MediaPipe, and SFace continue to
+handle focused face tasks. The model export downloads public weights. Inference runs offline.
+
+To compare the studio's Indian-wedding fine-tune for People matching, place the approved local
+checkpoint at `models/auraface_ft.onnx` and launch `run.py --engine hybrid --face-model auraface`.
+Its People data is kept in a separate catalog. The standard package excludes this studio checkpoint.
+`package_app.py --include-enhanced` bundles the public DINOv2 and SigLIP 2 assets.
+
+The desktop launcher defaults to Hybrid when the local DINOv2 and SigLIP 2 files are present. Use `--engine classic` for lower memory machines. Review data lives in a separate catalog for each
+engine. Existing enhanced catalogs reanalyse once to regenerate descriptors and face embeddings.
+Photo picks and ratings stay in the catalog. Review People labels and VIPs after reanalysis.
+
+## What it does
+
+Set an upper limit when opening an event. After analysis, suggested keepers appear in **Final
+Selection** up to that limit. Review the other categories in their own tabs. A category action
+changes that view only. **All Photos** always lists the source photos. Export uses the final list.
+
+- **Import card**: copies a card into the event (and a backup drive at the same time), checks every copy by checksum, resumes after an interruption; the card is never changed.
+- **AI select**: per-burst keeper, sensitivity presets, review buckets (AI selected, Needs review, Duplicates, Blurred, Closed eyes, Mid-speech, Exposure), eye-first sharpness, compare view with eyes at full size.
+- **Learns your taste**: your picks and rejects train a small local model that shifts future suggestions.
+- **Multi-camera**: finds each body's clock offset by matching moments; pin it by hand when unsure.
+- **People and VIPs**: faces grouped on this computer; VIP photos count for more.
+- **Wedding story**: 30 to 150 highlights across named chapters, never two of the same moment.
+- **Export**: verified copies (RAW + JPEG, RAW only or JPEG only), XMP stars/labels/rejects/keywords, CSV report; undo moves an export to the project bin.
+- **Resumable**: results live in `<event>/.studioslate-cull/catalog.db`; a crash or closed lid loses only photos in flight.
+
+Keyboard: arrows, Space (big view), P pick, X reject, U clear, 1–5 stars, 6–9 colour, C compare, A take the suggestion, Tab next burst, Ctrl+Z undo, ? help.
+
+## Finish an event
+
+After analysis, check **Coverage** and mark important people. Rebuild automatic picks when you
+change the event’s priorities. Use **Edit photo** in the viewer and **Save settings for export**
+to keep a per-photo adjustment in the local catalog.
+
+Open **Export final selection** to see missing function coverage, unreadable files and pending
+analysis before exporting. Choose originals for an XMP handoff or **Finished JPEG copies** for
+local batch tone and optional skin smoothing. Saved photo settings take priority over batch
+defaults. The export job runs in the background while Slate is open. Reopen the export screen
+to check progress and file failures. Source files remain untouched.
+
+If a file was unreadable and the event drive is available again, use **Smart review → Retry
+unreadable photos**. Use **Project overview → Back up catalog** to save a verified SQLite copy
+to another folder. Keep the event's original photos and its preview cache in your separate
+backup. The desktop workflow does not currently include an automatic catalog restore screen.
+
+For a client delivery, choose **Client gallery JPEGs by function** in Review and export.
+Slate groups the JPEGs by recognized function and puts unclassified frames in **Other photos**.
+In Slate web, open the booking’s **Photos** tab and use **Copy booking link for Slate Cull**.
+Paste it into the export handoff once to save it for that local event. Open the saved Photos link
+and upload the matching folder using each function’s copy-path button. Review access in
+**Gallery** before sharing.
+
+## Tests and speed
+
+```powershell
+.venv/Scripts/python.exe -m pytest tests -q
+.venv/Scripts/python.exe benchmark.py --count 120 --size 6000x4000 --workers 1,4,auto
 ```
 
-To package, install PyInstaller in the same environment and run package_app.py with that Python. Build on the destination platform and architecture. The Windows executable and macOS app bundle are produced under dist. Initial dependency installation requires internet access. See the [research and validation report](../docs/research/offline-photo-culling.md).
+Tests and the benchmark use generated images only. Design and research: [offline culling research](../docs/research/offline-photo-culling.md).
+
+## Package and verify
+
+Create a fresh Python 3.12 environment on the target OS. If you have an older Cull environment, create a new one before building. The release uses one OpenCV distribution and a NumPy version compatible with MediaPipe.
+
+```powershell
+uv venv --python 3.12 .venv
+uv pip install --python .venv/Scripts/python.exe -r requirements.txt pyinstaller==6.22.3
+.venv/Scripts/python.exe package_app.py --fetch-sface
+.venv/Scripts/python.exe tools/smoke_package.py "dist/Studio Slate Cull/Studio Slate Cull.exe"
+```
+
+On Apple Silicon, use `.venv/bin/python` and pass `dist/Studio Slate Cull/Studio Slate Cull` to the smoke script. The packaging command verifies the three bundled model hashes and runs the compiled app’s `--self-check`. Only setup fetches missing SFace weights. The app performs analysis offline. Distribute the full `dist/Studio Slate Cull` directory, including its runtime files.
+
+The Cull desktop GitHub Actions workflow builds Windows x64 and Apple Silicon artifacts and runs a synthetic event through the compiled app. Keep artifacts internal until release signing and Apple notarization are configured, and validate camera RAW support and keeper accuracy on eligible datasets. See the validation section below.
+
+Successive exports use a fresh directory. Import collisions are reported and existing files are preserved.
+
+## Production accuracy validation
+
+Run the accuracy evaluator against an independently annotated event catalog.
+
+```powershell
+.venv/Scripts/python.exe evaluate_accuracy.py <event-folder> <labels.csv> --engine hybrid
+```
+
+The CSV has four columns: path, group, preferred, essential. Use event-relative paths, reviewer-defined group IDs, and 0 or 1 for both flags. Annotate groups before viewing suggestions. Include every frame in each measured group, including unreadable files. Mark all legitimate ties as preferred. Add an optional duplicate_group column when the comparison groups contain legitimate alternative angles. For quality precision and recall, add a flags column containing pipe-separated flags or an empty value for a clean frame. To measure face clustering, pass --faces with a CSV containing face_id and person labels from the catalog being evaluated. The evaluator reports scoring coverage, top-rank agreement, duplicate pair precision and recall, and how many must-keep frames made Final Selection or were sent to review. It opens the catalog read-only and prints counts.
+
+Add an optional `scenario` column such as `baraat`, `jaimala`, `stage`, `portraits`, `haldi`,
+`mehendi`, `mandir`, or `lagun` to see accuracy by function. Each report distinguishes essential
+frames selected for delivery, sent to review, suggested only, scored but missed, or unscored.
+This also separates preferred frames shown in AI Suggestions from those in Final Selection.
+
+Compare Classic and Hybrid at the same photo limit using independently labelled weddings.
+Split training, calibration, and final evaluation by whole wedding. Do not use frames from the
+same wedding in more than one split. Start with a small ranking head trained on photographers'
+preferred burst pairs and a separate duplicate verifier trained on genuine repeats versus
+distinct camera angles. Review low-confidence labels before using them to remove picks.
+Keep the existing models as baselines and make adoption depend on essential-frame retention,
+false merges, review time and processing time on the supported hardware.
+
+Compare against Wedza and at least one other shipping culler on the same held-out events. Use fresh catalogs and a clean local preference profile so feedback from the evaluation events cannot leak into the result. Record the profile and model checksum for every run. Track false merges and missed bursts separately, audit all missed essential frames, and time manual review through export. Publish per-event and per-camera results for Windows and Apple Silicon before making comparative accuracy claims.

@@ -1,0 +1,44 @@
+name: Cull desktop
+
+on:
+  pull_request:
+    paths: ["desktop-cull/**", ".github/workflows/cull-desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      matrix:
+        include:
+          - runner: windows-2022
+            package: windows-x64
+            executable: Studio Slate Cull.exe
+          - runner: macos-15
+            package: macos-arm64
+            executable: Studio Slate Cull
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: desktop-cull
+    env:
+      CULL_WORKERS: "2"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: desktop-cull/requirements.txt
+      - run: python -m pip install -r requirements.txt pyinstaller==6.22.3
+      - run: python package_app.py --fetch-sface --fetch-skin-model
+      - run: python -m pytest -q
+      - run: python tools/smoke_package.py "dist/Studio Slate Cull/${{ matrix.executable }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-slate-cull-${{ matrix.package }}-unsigned
+          path: desktop-cull/dist/
+          if-no-files-found: error

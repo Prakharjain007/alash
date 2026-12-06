@@ -22,7 +22,7 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   browser,
 }) => {
   await registerOwner(page);
-  const bookingUrl = await createBooking(page, "Kavya Rao");
+  await createBooking(page, "Kavya Rao");
   const gallery = page.locator('section[aria-labelledby="gallery"]');
   const access = gallerySettings(page);
   await openBookingTab(page, "Access");
@@ -51,8 +51,10 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await page.getByRole("button", { name: "Share the gallery" }).click();
   await expect(gallery.getByRole("button", { name: "Stop sharing the gallery" })).toBeVisible();
 
-  // The venue poster shows the event code guests type in.
-  await page.goto(`${bookingUrl}/poster`);
+  // Open the sharing panel to reach the venue poster.
+  await page.getByText("Share gallery links", { exact: true }).click();
+  await expect(page.getByRole("link", { name: "QR poster", exact: true })).toHaveCount(1);
+  await page.getByRole("link", { name: "QR poster", exact: true }).click();
   // The poster has other large lines too; the event code is the one that is six digits.
   const eventCode = (
     await page

@@ -75,6 +75,11 @@ class EnquiryIn(BaseModel):
     message: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
 
 
+class ManualEnquiryIn(EnquiryIn):
+    channel: Literal["phone", "whatsapp", "instagram", "referral", "walk_in", "other"]
+
+
+
 class LeadOut(BaseModel):
     id: uuid.UUID
     name: str
@@ -367,6 +372,27 @@ async def create_assistant_lead(db: AsyncSession, ctx: StudioContext, data: Enqu
     await db.flush()
     await db.commit()
     return _lead_out(lead)
+
+
+async def create_manual_lead(db: AsyncSession, ctx: StudioContext, data: ManualEnquiryIn) -> LeadOut:
+    ctx.require(Capability.CLIENTS_WRITE)
+    if not (data.phone or data.email):
+        raise UnprocessableError("Add a mobile number or email.", code="contact_required")
+    lead = Lead(
+        studio_id=ctx.studio_id,
+        name=data.name,
+        phone=data.phone,
+        email=data.email,
+        event_date=data.event_date.isoformat() if data.event_date else None,
+        message=data.message,
+        source="manual",
+        source_ref=data.channel,
+    )
+    db.add(lead)
+    await db.commit()
+    await db.refresh(lead)
+    return _lead_out(lead)
+
 
 
 async def record_enquiry(

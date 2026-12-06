@@ -62,7 +62,7 @@ function Switch({
           onClick={() => onChange(o.id)}
           className={cn(
             "inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors",
-            mode === o.id ? "bg-accent text-canvas" : "text-fg-soft hover:text-fg",
+            mode === o.id ? "bg-site-accent text-canvas" : "text-fg-soft hover:text-fg",
           )}
         >
           <o.icon aria-hidden className="size-4" />
@@ -89,7 +89,7 @@ function FeatureBand({ slug }: { slug: FeatureSlug }) {
     >
       <div className="max-w-page mx-auto grid gap-12 px-4 sm:px-6 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16 lg:px-10">
         <div className="lg:pt-6">
-          <span className="bg-accent text-canvas grid size-12 place-items-center rounded-xl">
+          <span className="bg-site-accent text-canvas grid size-12 place-items-center rounded-xl">
             <f.icon aria-hidden className="size-5" strokeWidth={1.8} />
           </span>
           <h2
@@ -102,14 +102,14 @@ function FeatureBand({ slug }: { slug: FeatureSlug }) {
           <ul className="mt-7 space-y-3">
             {page.blocks.map((b) => (
               <li key={b.title} className="text-fg flex gap-3 text-sm leading-6">
-                <Check aria-hidden className="text-accent mt-1 size-4 shrink-0" strokeWidth={2.2} />
+                <Check aria-hidden className="text-site-accent mt-1 size-4 shrink-0" strokeWidth={2.2} />
                 {b.title}
               </li>
             ))}
           </ul>
           <Link
             href={f.href}
-            className="text-accent hover:text-accent-hover mt-8 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold"
+            className="text-site-accent hover:text-site-accent-hover mt-8 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold"
           >
             How {f.name.toLowerCase()} works
             <ArrowUpRight aria-hidden className="size-4" />

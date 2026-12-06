@@ -22,7 +22,7 @@ const ITEMS: { href: string; label: string; needs?: Capability }[] = [
   { href: "/settings/data", label: "Data and privacy" },
 ];
 
-/** All settings in one place: a vertical list on wide screens, a scrolling row on phones. */
+/** All settings in one place: a vertical list on wide screens, wrapping links on phones. */
 export default function SettingsLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const can = useCan();
@@ -33,7 +33,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-10">
       <nav aria-label="Settings" className="min-w-0 lg:sticky lg:top-8 lg:self-start">
         <p className="text-ink-muted mb-2 hidden px-3 text-xs font-medium lg:block">Settings</p>
-        <ul className="border-line -mx-4 flex [scrollbar-width:none] gap-1 overflow-x-auto border-b px-4 sm:mx-0 sm:px-0 lg:flex-col lg:border-0">
+        <ul className="border-line -mx-4 flex flex-wrap gap-1 border-b px-4 sm:mx-0 sm:px-0 lg:flex-col lg:border-0">
           {items.map((item) => {
             const active =
               item.href === "/settings"
@@ -45,7 +45,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "text-ink-soft hover:text-ink block border-b-2 border-transparent px-3 py-2.5 text-sm whitespace-nowrap lg:rounded-md lg:border-0 lg:py-2",
+                    "text-ink-soft hover:text-ink flex min-h-11 items-center border-b-2 border-transparent px-3 text-sm whitespace-nowrap lg:rounded-md lg:min-h-9 lg:border-0",
                     "lg:hover:bg-surface-sunken",
                     active &&
                       "border-oxblood text-ink lg:bg-surface font-medium lg:shadow-[inset_0_0_0_1px_var(--color-line)]",
