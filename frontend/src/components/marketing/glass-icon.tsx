@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 /* Server-safe (no client behaviour), so Server Components can pass a Lucide icon to it. */
 
-const TONES = { accent: "text-accent", steel: "text-fg-soft", fg: "text-fg" } as const;
+const TONES = { accent: "text-site-accent", steel: "text-fg-soft", fg: "text-fg" } as const;
 
 export type GlassTone = keyof typeof TONES;
 

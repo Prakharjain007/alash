@@ -190,6 +190,18 @@ export function MergedPicks({
               Copy picked filenames
             </Button>
           ) : null}
+          {pickedNames.length > 0 ? (
+            <Button variant="outline" onClick={() => {
+              const url = URL.createObjectURL(new Blob([JSON.stringify(pickedNames)], { type: "application/json" }));
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = "studio-slate-album-picks.json";
+              link.click();
+              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}>
+              Download picks for Slate Cull
+            </Button>
+          ) : null}
           {driveUrls.map((url, i) => (
             <a
               key={url}

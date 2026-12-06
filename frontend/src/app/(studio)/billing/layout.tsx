@@ -10,6 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { useCan } from "@/features/auth/me-context";
 import { BillingGate, LockBillingButton } from "@/features/billing/billing-gate";
 import { ExpenseDialog, PaymentDialog } from "@/features/billing/dialogs";
+import { LetterheadBanner } from "@/features/billing/letterhead-banner";
 import { BillingRangeFilter } from "@/features/billing/date-range";
 
 const TABS: SubNavItem[] = [
@@ -85,6 +86,7 @@ function BillingTabs({ pathname, children }: { pathname: string; children: React
           <SubNav items={TABS} label="Billing" />
         </Suspense>
       </div>
+      <LetterheadBanner />
       {pathname !== "/billing/quotations" ? (
         <Suspense>
           <BillingRangeFilter />

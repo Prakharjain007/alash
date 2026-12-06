@@ -56,7 +56,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b border-line bg-surface transition-colors even:bg-paper hover:bg-champagne-subtle has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",
+        "border-b border-line bg-surface transition-colors hover:bg-champagne-subtle focus-within:bg-champagne-subtle has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",
         className
       )}
       {...props}
@@ -69,7 +69,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-10 px-3 text-left align-middle text-sm font-medium whitespace-nowrap text-ink-soft first:pl-5 last:pr-5 last:sticky last:right-0 last:bg-inherit last:shadow-[-8px_0_8px_-8px_rgb(27_35_64_/_0.12)] [&:has([role=checkbox])]:pr-0",
+        "h-10 px-3 text-left align-middle text-sm font-medium whitespace-nowrap text-ink-soft first:pl-5 last:pr-5 [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}
@@ -82,7 +82,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "px-3 py-3 align-middle whitespace-nowrap first:pl-5 last:pr-5 last:sticky last:right-0 last:bg-inherit last:shadow-[-8px_0_8px_-8px_rgb(27_35_64_/_0.12)] [&:has([role=checkbox])]:pr-0",
+        "px-3 py-3 align-middle whitespace-nowrap first:pl-5 last:pr-5 [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}

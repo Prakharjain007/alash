@@ -12,7 +12,7 @@ export default function GuestCodePage() {
   const router = useRouter();
   const [code, setCode] = useState("");
   return (
-    <main id="main" className="bg-paper text-ink flex min-h-dvh items-center justify-center px-5">
+    <main id="main" tabIndex={-1} className="bg-paper text-ink flex min-h-dvh items-center justify-center px-5">
       <form
         className="w-full max-w-sm space-y-6"
         onSubmit={(e) => {

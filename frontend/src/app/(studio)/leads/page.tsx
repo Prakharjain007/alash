@@ -9,11 +9,13 @@ import { PageContainer, PageHeader, Panel } from "@/components/layout/page";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/features/auth/me-context";
 import { displayPhone } from "@/features/clients/people";
 import { useConvertLead, useLeads, useUpdateLead } from "@/features/crm/api";
+import { NewEnquiry } from "@/features/crm/new-enquiry";
 import { FollowUpDialog } from "@/features/crm/follow-up-dialog";
 import { VIA_LABEL, useEnquiryFunnel, type Via } from "@/features/profile/api";
 import type { S } from "@/features/studio-data";
@@ -26,6 +28,7 @@ const SOURCE: Record<string, string> = {
   portfolio: "Portfolio page",
   guest: "Guest selfie page",
   profile: "Studio page",
+  manual: "Added by studio",
 };
 
 /** Which channel links bring enquiries, and how many become clients and bookings (last 90 days). */
@@ -46,7 +49,7 @@ function Funnel() {
             <TableHead className="text-right">Opened</TableHead>
             <TableHead className="hidden text-right sm:table-cell">Started form</TableHead>
             <TableHead className="text-right">Enquiries</TableHead>
-            <TableHead className="hidden text-right sm:table-cell">Clients</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">Quoted</TableHead>
             <TableHead className="text-right">Booked</TableHead>
           </TableRow>
         </TableHeader>
@@ -57,7 +60,7 @@ function Funnel() {
               <TableCell className="text-right tabular-nums">{r.opens}</TableCell>
               <TableCell className="hidden text-right tabular-nums sm:table-cell">{r.starts}</TableCell>
               <TableCell className="text-right tabular-nums">{r.enquiries}</TableCell>
-              <TableCell className="hidden text-right tabular-nums sm:table-cell">{r.clients}</TableCell>
+              <TableCell className="hidden text-right tabular-nums sm:table-cell">{r.quoted}</TableCell>
               <TableCell className="text-right tabular-nums">{r.booked}</TableCell>
             </TableRow>
           ))}
@@ -82,6 +85,23 @@ export default function LeadsPage() {
   const router = useRouter();
   const canBook = can("bookings.write");
   const [followUp, setFollowUp] = useState<S["LeadOut"] | null>(null);
+
+  const [search, setSearch] = useState("");
+  const [view, setView] = useState("active");
+  const now = Date.now();
+  const all = leads.data ?? [];
+  const isActive = (l: S["LeadOut"]) => l.status === "new" || l.status === "contacted";
+  const isDue = (l: S["LeadOut"]) =>
+    isActive(l) && !!l.next_follow_up && Date.parse(l.next_follow_up) <= now;
+  const term = search.trim().toLowerCase();
+  const visible = all.filter((l) => {
+    const matchesView = view === "all" || (view === "active" && isActive(l)) ||
+      (view === "due" && isDue(l)) || l.status === view;
+    return matchesView && [l.name, l.phone, l.email, l.message, l.service, l.source, l.source_ref]
+      .some((v) => v?.toLowerCase().includes(term));
+  }).sort((a, b) => Number(isDue(b)) - Number(isDue(a)) ||
+    (isDue(a) && isDue(b) ? Date.parse(a.next_follow_up!) - Date.parse(b.next_follow_up!) : 0) ||
+    Date.parse(b.created_at) - Date.parse(a.created_at));
 
   async function setStatus(lead: S["LeadOut"], status: Status) {
     try {
@@ -114,12 +134,30 @@ export default function LeadsPage() {
         title="Leads"
         description="People who enquired on your studio page, in a gallery or on the guest page. Turn one into a booking: their date and message carry over, and the quotation opens once you save."
         actions={
-          <Link href="/settings/page" className={buttonVariants({ variant: "outline" })}>
-            Studio page and links
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            {writable ? <NewEnquiry onSaved={() => { setView("active"); setSearch(""); }} /> : null}
+            <Link href="/settings/page" className={buttonVariants({ variant: "outline" })}>
+              Studio page and links
+            </Link>
+          </div>
         }
       />
-      <Funnel />
+      {all.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Input aria-label="Search enquiries" placeholder="Search name, contact or enquiry" value={search}
+            onChange={(e) => setSearch(e.target.value)} className="max-w-sm" />
+          <NativeSelect aria-label="Filter enquiries" value={view} onChange={(e) => setView(e.target.value)}>
+            <option value="active">Open ({all.filter(isActive).length})</option>
+            <option value="due">Follow-up due ({all.filter(isDue).length})</option>
+            <option value="new">New</option>
+            <option value="contacted">Contacted</option>
+            <option value="converted">Converted to client</option>
+            <option value="closed">Closed</option>
+            <option value="all">All enquiries</option>
+          </NativeSelect>
+          <p className="text-ink-muted text-caption" aria-live="polite">{visible.length} of {all.length} enquiries</p>
+        </div>
+      ) : null}
       {leads.isPending ? <RowsSkeleton /> : null}
       {leads.isError ? <ErrorState error={leads.error} onRetry={() => leads.refetch()} /> : null}
       {leads.data?.length === 0 ? (
@@ -128,7 +166,10 @@ export default function LeadsPage() {
           body="Share your studio page, or wait for the Enquire button in galleries and guest pages. New enquiries also show in the bell."
         />
       ) : null}
-      {leads.data?.length ? (
+      {all.length > 0 && visible.length === 0 ? (
+        <EmptyState title="No matching enquiries" body="Clear the search or choose another status." />
+      ) : null}
+      {visible.length > 0 ? (
         <Panel flush>
           <Table>
             <TableHeader>
@@ -144,7 +185,7 @@ export default function LeadsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {leads.data.map((l) => {
+              {visible.map((l) => {
                 const status = STATUS[l.status] ?? { label: l.status, variant: "neutral" as const };
                 return (
                   <TableRow key={l.id} className="align-top">
@@ -258,6 +299,7 @@ export default function LeadsPage() {
           </Table>
         </Panel>
       ) : null}
+      <Funnel />
       {followUp ? (
         <FollowUpDialog
           key={followUp.id}

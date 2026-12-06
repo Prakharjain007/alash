@@ -664,7 +664,6 @@ export function BookingForm({
                   frames={frames}
                   size="sm"
                   label="Functions in this booking"
-                  className="flex-wrap"
                 />
               ) : null}
               <FieldError message={errors.functions?.root?.message ?? errors.functions?.message} />

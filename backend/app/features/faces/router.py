@@ -6,6 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, EmailStr
 
 from app.core import rate_limit
 from app.core.config import get_settings
@@ -41,7 +42,34 @@ async def _guest(db: DbSession, request: Request, guest_code: str) -> tuple[Gall
 async def event(guest_code: str, request: Request, db: DbSession) -> schemas.GuestEvent:
     gallery, studio = await guests.get_event(db, guest_code)
     cookie = request.cookies.get(public.guest_cookie_name(gallery.code), "")
-    return guests.event_info(gallery, studio, await guests.guest_from_cookie(db, gallery, cookie))
+    guest = await guests.guest_from_cookie(db, gallery, cookie)
+    info = guests.event_info(gallery, studio, guest)
+    info.indexing_pending = await guests.indexing_pending(db, gallery)
+    info.ready_email_requested = bool(guest and guest.ready_email)
+    return info
+
+
+class ReadyEmail(BaseModel):
+    email: EmailStr
+
+
+@router.post(
+    "/{guest_code}/ready-email",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit.limit_by_ip("guest-ready-email", limit=12, window_seconds=3600))],
+)
+async def ready_email(guest_code: str, body: ReadyEmail, request: Request, db: DbSession) -> Response:
+    gallery, _, guest = await _guest(db, request, guest_code)
+    if not guest.consent_at:
+        raise UnprocessableError("Agree to photo search before requesting an email.", code="consent_required")
+    if not await guests.indexing_pending(db, gallery):
+        raise UnprocessableError(
+            "This gallery no longer has photos waiting to be indexed. Refresh to check.",
+            code="index_not_pending",
+        )
+    guest.ready_email = str(body.email)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

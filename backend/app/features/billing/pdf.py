@@ -245,6 +245,8 @@ class InvoiceData:
     cancelled: bool
     version: int
     layout: InvoiceLayoutData = field(default_factory=InvoiceLayoutData)
+    client_company: str | None = None
+    client_gstin: str | None = None
 
 
 def invoice_pdf(d: InvoiceData) -> bytes:
@@ -268,10 +270,14 @@ def invoice_pdf(d: InvoiceData) -> bytes:
         meta.append(("Revision", str(d.version)))
     story = _header(d.letterhead, "CANCELLED INVOICE" if d.cancelled else title, meta, accent)
     bill_to = f"<b>Bill to</b><br/>{_esc(d.client_name)}"
+    if d.client_company:
+        bill_to += f"<br/>{_esc(d.client_company)}"
     if d.client_address:
         bill_to += f"<br/>{_esc(d.client_address)}"
     if d.client_phone:
         bill_to += f"<br/>{_esc(d.client_phone)}"
+    if d.client_gstin:
+        bill_to += f"<br/>GSTIN: {_esc(d.client_gstin)}"
     if _gst():
         bill_to += f"<br/>Place of supply: {gst.STATES.get(d.place_of_supply, d.place_of_supply)}"
     story += [Paragraph(bill_to, BODY), Spacer(1, 5 * mm)]

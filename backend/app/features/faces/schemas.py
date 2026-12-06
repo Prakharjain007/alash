@@ -13,6 +13,8 @@ from app.features.studios.links import SocialLink
 
 
 class GuestEvent(BaseModel):
+    indexing_pending: bool = False
+    ready_email_requested: bool = False
     white_label: bool = Field(default=False, description="The studio hides Studio Slate on client pages")
     title: str
     studio_name: str

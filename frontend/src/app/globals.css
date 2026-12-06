@@ -6,33 +6,28 @@
    never from the OS setting, so components stay legible on phones set to dark mode. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/*
- * Studio Slate design tokens: Oxblood Editorial Luxury. Source of truth: docs/design/DESIGN_SYSTEM.md.
- * Brand: oxblood (sidebar, primary actions), espresso ink (text), warm ivory workspace,
- * parchment for quiet fills, champagne as a sparing accent, muted burgundy for focus and links.
- * Never add a colour or font here for a single feature.
- */
-@theme inline {
-  /* Brand palette */
-  --color-oxblood: #351019;
-  --color-oxblood-hover: #4a1a26;
-  --color-burgundy: #713f49;
-  --color-champagne: #b69a70; /* decorative only on light backgrounds (2.4:1) */
-  --color-champagne-deep: #7a6238; /* champagne for text on light (5.3:1) */
-  --color-champagne-subtle: #f3ece1;
+/* Slate palette. Legacy utility names keep existing components on the same tokens. */
+@theme static {
+  --font-display: var(--font-cormorant), "Iowan Old Style", Georgia, serif;
+  --color-oxblood: #152438;
+  --color-oxblood-hover: #243852;
+  --color-burgundy: #285d9a;
+  --color-champagne: #a8cbf5;
+  --color-champagne-deep: #28558a;
+  --color-champagne-subtle: #e9f1fb;
 
-  /* Neutrals: ink = Deep Espresso text; paper = Warm Ivory workspace; surface = panels */
-  --color-ink: #292421;
-  --color-ink-soft: #5c524c; /* secondary text, 6.9:1 on ivory */
-  --color-ink-muted: #6b615a; /* captions, hints, 5.5:1 on ivory */
-  --color-ink-hover: #3a332f;
-  --color-paper: #f7f4ee;
-  --color-surface: #fffdf9;
-  --color-surface-sunken: #ede6dc; /* Parchment */
-  --color-line: #ddd2c3;
-  --color-line-strong: #cfc3b3;
+  /* Workspace, panel and text roles */
+  --color-ink: #172538;
+  --color-ink-soft: #43546b;
+  --color-ink-muted: #52617a;
+  --color-ink-hover: #263951;
+  --color-paper: #f5f7fa;
+  --color-surface: #fff;
+  --color-surface-sunken: #edf1f6;
+  --color-line: #d8e0eb;
+  --color-line-strong: #bac7d7;
 
-  /* Semantic pairs: strong colour for text/icons (AA on ivory), subtle for backgrounds */
+  /* Semantic pairs: strong colour for text/icons (AA on light backgrounds), subtle for backgrounds */
   --color-success: #3d5a2f;
   --color-success-subtle: #ecf0e4;
   --color-warning: #7f5700;
@@ -48,7 +43,7 @@
   --container-form: 46rem;
 
   /* Spacing roles (Tailwind's 4px scale otherwise): between page sections, inside a section. */
-  --spacing-section: 2.5rem;
+  --spacing-section: 2rem;
   --spacing-stack: 1.25rem; /* not "block": Tailwind would turn it into an `inline-block` width utility */
 
   /* Type: Cormorant Garamond (font-display) for titles, wedding names, big dates and figures;
@@ -71,14 +66,17 @@
   --text-caption: 0.75rem;
   --text-caption--line-height: 1rem;
 
-  /* Cards sit just above the ivory page; overlays float higher. */
-  --shadow-card: 0 1px 2px rgb(41 36 33 / 0.04), 0 6px 16px -10px rgb(41 36 33 / 0.1);
-  --shadow-overlay: 0 12px 32px -12px rgb(41 36 33 / 0.22), 0 2px 6px -2px rgb(41 36 33 / 0.08);
+  /* Panels and overlays have different elevations. */
+  --shadow-card: 0 2px 4px rgb(23 37 56 / 0.06), 0 8px 20px -8px rgb(23 37 56 / 0.24);
+  --shadow-overlay: 0 12px 32px -12px rgb(23 37 56 / 0.22), 0 2px 6px -2px rgb(23 37 56 / 0.08);
 
+}
+
+@theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-cormorant), "Iowan Old Style", Georgia, serif;
+
   --font-heading: var(--font-display);
   --color-ring: var(--ring);
   --color-input: var(--input);
@@ -102,27 +100,47 @@
   --radius-xl: calc(var(--radius) * 1.4);
 }
 
-/* shadcn role variables mapped onto the Studio Slate palette */
+/* Shared component roles resolve to the workspace palette. */
 :root {
-  --background: #f7f4ee;
-  --foreground: #292421;
-  --card: #fffdf9;
-  --card-foreground: #292421;
-  --popover: #fffdf9;
-  --popover-foreground: #292421;
-  --primary: #351019;
-  --primary-foreground: #f7f4ee;
-  --secondary: #ede6dc;
-  --secondary-foreground: #292421;
-  --muted: #ede6dc;
-  --muted-foreground: #5c524c;
-  --accent: #f3ece1;
-  --accent-foreground: #292421;
-  --destructive: #a8281e;
-  --border: #e4dbcf;
-  --input: #cfc3b3;
-  --ring: #713f49;
-  --radius: 0.5rem;
+  --background: var(--color-paper);
+  --foreground: var(--color-ink);
+  --card: var(--color-surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: var(--color-oxblood);
+  --primary-foreground: var(--color-paper);
+  --secondary: var(--color-surface-sunken);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--secondary);
+  --muted-foreground: var(--color-ink-soft);
+  --accent: var(--color-champagne-subtle);
+  --accent-foreground: var(--color-ink);
+  --destructive: var(--color-danger);
+  --border: var(--color-line);
+  --input: #7d8da4;
+  --ring: var(--color-burgundy);
+  --radius: 0.625rem;
+  --slate-dark-gradient: linear-gradient(150deg, var(--color-oxblood), var(--color-oxblood-hover));
+}
+
+[data-studio-shell] {
+  --font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --text-title: 1.875rem;
+  --text-title--line-height: 2.25rem;
+  --text-title--letter-spacing: -0.025em;
+  --text-section: 1.125rem;
+  --text-section--line-height: 1.5rem;
+  --text-figure: 1.875rem;
+  background-image: linear-gradient(180deg, var(--color-surface-sunken), var(--color-paper) 20rem);
+}
+
+[data-dark-nav] {
+  --ring: var(--color-champagne);
+  --foreground: var(--color-paper);
+  --muted: var(--color-oxblood-hover);
+  --color-burgundy: var(--color-champagne);
+  background-image: var(--slate-dark-gradient);
 }
 
 @layer base {
@@ -147,11 +165,20 @@
   h2 {
     font-family: var(--font-display);
   }
+  html:has([data-site]) {
+    scroll-padding-top: 5rem;
+  }
+  ::selection {
+    background-color: var(--color-champagne);
+    color: var(--color-ink);
+  }
   :focus-visible {
     outline: 2px solid var(--color-burgundy);
     outline-offset: 2px;
   }
-  [data-slot="input"],
+  :is(input, textarea)::placeholder {
+    color: var(--color-ink-muted);
+  }
   [data-slot="textarea"] {
     background-color: var(--color-surface);
   }
@@ -169,7 +196,7 @@
   /* Dropdowns: native <select> (best picker on phones) styled with a chevron. */
   select.native-select {
     @apply border-input bg-surface text-ink h-10 w-full cursor-pointer appearance-none rounded-lg border pr-9 pl-3 text-sm;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235c524c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2343546b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 0.75rem center;
   }
@@ -181,113 +208,75 @@
   }
 }
 
-/* --- Film strip: a wedding's functions as frames on a negative strip ------------------- */
+/* Booking function dates */
 .film-strip {
-  --frame-w: 6.5rem;
-  --sprocket: 0.55rem;
-  display: flex;
-  gap: 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: calc(var(--sprocket) * 2) 2px;
-  background-color: var(--color-ink);
-  /* sprocket holes along both edges */
-  background-image:
-    repeating-linear-gradient(
-      90deg,
-      transparent 0 0.45rem,
-      rgb(247 244 238 / 0.8) 0.45rem 0.85rem,
-      transparent 0.85rem 1.3rem
-    ),
-    repeating-linear-gradient(
-      90deg,
-      transparent 0 0.45rem,
-      rgb(247 244 238 / 0.8) 0.45rem 0.85rem,
-      transparent 0.85rem 1.3rem
-    );
-  background-size:
-    100% var(--sprocket),
-    100% var(--sprocket);
-  background-position:
-    0 calc(var(--sprocket) * 0.5),
-    0 calc(100% - var(--sprocket) * 0.5);
-  background-repeat: no-repeat;
-  border-radius: 3px;
-}
-.film-strip::-webkit-scrollbar {
-  display: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
 }
 .film-strip--sm {
-  --frame-w: 4.75rem;
-  --sprocket: 0.4rem;
-}
-.film-strip--lg {
-  --frame-w: 8.5rem;
-  --sprocket: 0.7rem;
-}
-/* Landing page only: frames wide enough to fill the page width with one wedding. */
-.film-strip--xl {
-  --frame-w: 8.5rem;
-  --sprocket: 0.7rem;
-}
-@media (min-width: 48rem) {
-  .film-strip--xl {
-    --frame-w: 11rem;
-    --sprocket: 0.8rem;
-  }
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
 }
 .film-frame {
-  flex: 0 0 var(--frame-w);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  display: grid;
+  align-content: start;
   gap: 0.5rem;
-  min-height: calc(var(--frame-w) * 0.78);
-  padding: 0.5rem 0.6rem;
-  background: #3a302b;
-  color: #f7f4ee;
-}
-.film-frame__date {
-  font-variant-numeric: lining-nums;
-  display: flex;
-  align-items: baseline;
-  gap: 0.3rem;
-  font-family: var(--font-display);
-  line-height: 1;
-}
-.film-frame__day {
-  font-size: calc(var(--frame-w) * 0.3);
-  font-weight: 600;
-}
-.film-frame__month {
-  font-size: calc(var(--frame-w) * 0.13);
-  font-weight: 500;
-  opacity: 0.75;
-}
-.film-frame__meta {
-  margin-top: -0.25rem;
-  font-size: 0.7rem;
-  line-height: 1;
-  letter-spacing: 0.02em;
-  opacity: 0.75;
-  font-variant-numeric: lining-nums tabular-nums;
-}
-.film-frame__name {
-  font-size: 0.8rem;
-  line-height: 1.2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.film-strip--sm .film-frame__name {
-  font-size: 0.7rem;
-}
-.film-frame--next {
-  background: var(--color-champagne);
+  min-width: 0;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.875rem;
+  background: var(--color-surface);
   color: var(--color-ink);
 }
-.film-frame--next .film-frame__month {
-  opacity: 0.85;
+.film-frame--next {
+  border-color: var(--color-champagne);
+  background: var(--color-surface-sunken);
+}
+.film-frame__date {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  font-variant-numeric: lining-nums;
+}
+.film-frame__day {
+  font-family: var(--font-display);
+  font-size: 1.625rem;
+  line-height: 1;
+  font-weight: 600;
+}
+.film-frame__month,
+.film-frame__meta {
+  color: var(--color-ink-muted);
+  font-size: 0.8125rem;
+}
+.film-frame__name {
+  grid-row: 1;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.film-frame__status {
+  color: var(--color-ink-soft);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+
+@media (prefers-reduced-motion: no-preference) {
+  .press-motion {
+    scale: 1;
+    transition:
+      scale 280ms cubic-bezier(0.22, 1.7, 0.45, 1),
+      background-color 150ms ease,
+      border-color 150ms ease,
+      color 150ms ease;
+  }
+
+  .press-motion:active:not(:disabled, [aria-disabled="true"]) {
+    scale: 0.96;
+    transition-duration: 90ms;
+    transition-timing-function: ease-out;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -299,81 +288,40 @@
   }
 }
 
-/* --- Marketing site: the app palette in light and dark bands (owner decision 2026-11-17) ------
-   Marketing tokens are real CSS variables (plain @theme, not inline) so a band can switch them:
-   pages are the light workspace (paper, surface cards, ink text, oxblood buttons); the hero, the
-   closing CTA and the footer add `.tone-dark`, the oxblood sidebar look with a champagne accent.
-   Every value comes from the app tokens above. */
-@theme {
-  --color-canvas: #f7f4ee; /* paper */
-  --color-canvas-raised: #ede6dc; /* parchment, alternate sections */
-  --color-canvas-high: #fffdf9; /* surface, cards */
-  --color-canvas-line: #ddd2c3; /* line */
-  --color-fg: #292421; /* ink */
-  --color-fg-soft: #5c524c; /* ink-soft */
-  --color-fg-muted: #6b615a; /* ink-muted */
-  --color-accent: #351019; /* oxblood: primary buttons, checks, highlights */
-  --color-accent-hover: #4a1a26;
+/* Marketing roles follow the workspace palette and adapt inside dark bands. */
+@theme static {
+  --color-canvas: var(--color-paper);
+  --color-canvas-raised: var(--color-surface-sunken);
+  --color-canvas-high: var(--color-surface);
+  --color-canvas-line: var(--color-line);
+  --color-fg: var(--color-ink);
+  --color-fg-soft: var(--color-ink-soft);
+  --color-fg-muted: var(--color-ink-muted);
+  --color-site-accent: var(--color-oxblood);
+  --color-site-accent-hover: var(--color-oxblood-hover);
 }
 .tone-dark {
-  --color-canvas: #351019; /* oxblood */
-  --color-canvas-raised: #4a1a26;
-  --color-canvas-high: #4a1a26;
-  --color-canvas-line: #713f49; /* burgundy */
-  --color-fg: #f7f4ee; /* paper, 14:1 */
-  --color-fg-soft: color-mix(in oklab, #f7f4ee 78%, #351019); /* about 9:1 */
-  --color-fg-muted: color-mix(in oklab, #f7f4ee 64%, #351019); /* about 6:1 */
-  --color-accent: #b69a70; /* champagne, 6.3:1 on oxblood */
-  --color-accent-hover: color-mix(in oklab, #b69a70 75%, #f7f4ee);
+  --color-canvas: var(--color-oxblood);
+  --color-canvas-raised: var(--color-oxblood-hover);
+  --color-canvas-high: var(--color-oxblood-hover);
+  --color-canvas-line: var(--color-burgundy);
+  --color-fg: var(--color-paper);
+  --color-fg-soft: color-mix(in oklab, var(--color-paper) 78%, var(--color-oxblood));
+  --color-fg-muted: color-mix(in oklab, var(--color-paper) 64%, var(--color-oxblood));
+  --color-site-accent: var(--color-champagne);
+  --color-site-accent-hover: color-mix(in oklab, var(--color-champagne) 75%, var(--color-paper));
   background-color: var(--color-canvas);
+  background-image: var(--slate-dark-gradient);
   color: var(--color-fg);
   color-scheme: dark;
 }
 
-/* Cards: a surface panel with a hairline border (light), a lifted oxblood panel (dark). Live blur
-   only from 64rem up: backdrop blur on many cards is too heavy for low-end phones. */
+/* Marketing panels use the same flat surface treatment as the workspace. */
 @utility glass {
-  background-color: color-mix(in oklab, var(--color-canvas-high) 85%, transparent);
+  box-shadow: var(--shadow-card);
+  background-color: var(--color-canvas-high);
   border: 1px solid var(--color-canvas-line);
-  box-shadow:
-    0 1px 2px rgb(41 36 33 / 0.04),
-    0 6px 16px -10px rgb(41 36 33 / 0.1); /* shadow-card */
-  @media (min-width: 64rem) {
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
-  }
 }
-/* The floating header: frosted surface over any band. */
-@utility glass-strong {
-  background-color: color-mix(in oklab, var(--color-canvas-high) 82%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
-  border: 1px solid var(--color-canvas-line);
-  box-shadow:
-    0 12px 32px -12px rgb(41 36 33 / 0.22),
-    0 2px 6px -2px rgb(41 36 33 / 0.08); /* shadow-overlay */
-}
-
-/* Background patterns: a fine dot grid and a line grid, both barely there. */
-@utility bg-dots {
-  background-image: radial-gradient(
-    color-mix(in oklab, var(--color-fg) 9%, transparent) 1px,
-    transparent 1.2px
-  );
-  background-size: 24px 24px;
-}
-@utility bg-grid {
-  background-image:
-    linear-gradient(color-mix(in oklab, var(--color-fg) 6%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in oklab, var(--color-fg) 6%, transparent) 1px, transparent 1px);
-  background-size: 64px 64px;
-}
-/* Fades a pattern out towards the edges so it never competes with content. */
-@utility mask-fade {
-  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 30%, transparent 75%);
-  mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 30%, transparent 75%);
-}
-
 /* Focus ring: burgundy on the light bands (app default), champagne on the dark ones. */
 .tone-dark :focus-visible {
   outline-color: var(--color-champagne);
@@ -388,8 +336,8 @@
   &:hover {
     transform: translateY(-4px);
     box-shadow:
-      0 12px 32px -12px rgb(41 36 33 / 0.22),
-      0 2px 6px -2px rgb(41 36 33 / 0.08);
+      0 12px 32px -12px rgb(23 37 56 / 0.22),
+      0 2px 6px -2px rgb(23 37 56 / 0.08);
   }
 }
 

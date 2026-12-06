@@ -39,19 +39,19 @@ export function PageHeader({
   meta?: ReactNode;
 }) {
   return (
-    <header className="space-y-2">
+    <header className="border-line space-y-3 border-b pb-4">
       {back ? (
         <Link
           href={back.href}
-          className="text-ink-soft hover:text-ink -ml-1 inline-flex items-center gap-0.5 rounded-sm text-sm"
+          className="text-ink-soft hover:text-ink -ml-1 inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-sm md:min-h-8"
         >
           <ChevronLeft className="size-4" aria-hidden />
           {back.label}
         </Link>
       ) : null}
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 space-y-1">
-          <h1 className="text-ink text-title font-semibold text-balance">{title}</h1>
+          <h1 className="text-ink text-title font-semibold text-balance wrap-anywhere">{title}</h1>
           {description ? <p className="text-ink-soft max-w-prose text-sm">{description}</p> : null}
           {meta ? (
             <div className="text-ink-soft flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">{meta}</div>
@@ -97,7 +97,7 @@ export function Section({
             {Icon ? (
               <span
                 aria-hidden
-                className="bg-champagne-subtle text-burgundy mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl"
+                className="text-ink-soft mt-0.5 flex size-6 shrink-0 items-center justify-center"
               >
                 <Icon className="size-4.5" />
               </span>
@@ -136,8 +136,8 @@ export function Panel({
     <div
       data-slot="panel"
       className={cn(
-        "bg-surface border-line shadow-card rounded-2xl border",
-        flush ? "overflow-hidden" : "p-5 sm:p-6",
+        "bg-surface border-line shadow-card rounded-xl border",
+        flush ? "overflow-hidden" : "p-4 sm:p-5",
         className,
       )}
     >

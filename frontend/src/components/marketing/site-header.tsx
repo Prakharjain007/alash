@@ -17,21 +17,21 @@ const linkBase = "rounded-full px-3.5 py-2 text-sm transition-colors";
 function HomeLogo() {
   return (
     <Link href="/" aria-label={`${PRODUCT_NAME} home`} className="flex items-center gap-2.5 rounded-full">
-      <SlateGlyph className="text-accent size-7" />
-      <span className="font-display text-fg text-2xl leading-none font-semibold">{PRODUCT_NAME}</span>
+      <SlateGlyph className="text-site-accent size-7" />
+      <span className="font-display text-fg text-lg leading-none whitespace-nowrap sm:text-2xl font-semibold">{PRODUCT_NAME}</span>
     </Link>
   );
 }
 
-/** Floating liquid-glass header: logo, page links (Features opens /features), Sign in and the trial CTA. */
+/** Site navigation and account entry points. */
 export function SiteHeader() {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const isActive = (href: string) => path === href || path.startsWith(`${href}/`);
 
   return (
-    <header className="fixed inset-x-0 top-3 z-40 px-3 sm:top-4 sm:px-6">
-      <div className="glass-strong max-w-page mx-auto flex h-16 items-center justify-between gap-4 rounded-full pr-2.5 pl-5">
+    <header className="fixed inset-x-0 top-0 z-40 border-b border-canvas-line bg-canvas px-3 sm:px-6">
+      <div className="max-w-page mx-auto flex min-h-16 items-center justify-between gap-2 sm:gap-4">
         <HomeLogo />
 
         <nav aria-label="Main" className="hidden items-center gap-0.5 xl:flex">
@@ -55,14 +55,14 @@ export function SiteHeader() {
                 </Link>
                 {/* Opens on hover or keyboard focus; the link itself goes to /features. */}
                 <div className="invisible absolute top-full left-0 pt-3 opacity-0 transition-[opacity,visibility] duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
-                  <ul className="glass-strong w-[26rem] rounded-2xl p-2">
+                  <ul className="border-canvas-line bg-canvas-high shadow-overlay w-[26rem] rounded-xl border p-2">
                     {FEATURES.map((f) => (
                       <li key={f.slug}>
                         <Link
                           href={f.href}
                           className="hover:bg-fg/[0.06] focus-visible:bg-fg/[0.06] flex items-start gap-3 rounded-xl px-3 py-2.5"
                         >
-                          <span className="bg-accent text-canvas mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg">
+                          <span className="bg-site-accent text-canvas mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg">
                             <f.icon aria-hidden className="size-4" />
                           </span>
                           <span>
@@ -75,7 +75,7 @@ export function SiteHeader() {
                     <li className="border-canvas-line mt-1 border-t pt-1">
                       <Link
                         href="/features"
-                        className="text-accent hover:bg-fg/[0.06] block rounded-xl px-3 py-2.5 text-sm font-medium"
+                        className="text-site-accent hover:bg-fg/[0.06] block rounded-xl px-3 py-2.5 text-sm font-medium"
                       >
                         See every feature
                       </Link>
@@ -105,7 +105,7 @@ export function SiteHeader() {
           </Link>
           <Link
             href={CTA.trial.href}
-            className="bg-accent text-canvas hover:bg-accent-hover inline-flex h-11 items-center rounded-full px-5 text-sm font-semibold transition-colors"
+            className="press-motion bg-site-accent text-canvas hover:bg-site-accent-hover inline-flex h-11 items-center whitespace-nowrap rounded-lg px-3 sm:px-5 text-sm font-semibold transition-colors"
           >
             {CTA.trial.label}
           </Link>
@@ -142,7 +142,7 @@ export function SiteHeader() {
                     href={f.href}
                     className="text-fg-soft hover:text-fg hover:bg-fg/10 flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm"
                   >
-                    <f.icon aria-hidden className="text-accent size-4" />
+                    <f.icon aria-hidden className="text-site-accent size-4" />
                     {f.name}
                   </Link>
                 ))}

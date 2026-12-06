@@ -25,6 +25,7 @@ from app.core.config import get_settings
 from app.core.errors import ConflictError, NotFoundError, RateLimitedError, UnprocessableError
 from app.core.permissions import Capability
 from app.features.audit import service as audit
+from app.features.billing.models import Quotation, QuotationVersion
 from app.features.bookings.models import CLOSED_STATUSES, EventFunction, Order, OrderStatus
 from app.features.crm import service as crm
 from app.features.crm.models import Lead
@@ -183,6 +184,7 @@ class EnquiryFunnelRow(BaseModel):
     starts: int
     enquiries: int
     clients: int = Field(description="Enquiries turned into clients")
+    quoted: int = 0
     booked: int = Field(description="Of those, clients with a booking made after the enquiry")
 
 
@@ -380,12 +382,23 @@ async def funnel(db: AsyncSession, ctx: StudioContext, start: date, end: date) -
         )
         .exists()
     )
+    quoted = (
+        select(Quotation.id)
+        .join(QuotationVersion, QuotationVersion.quotation_id == Quotation.id)
+        .where(
+            Quotation.studio_id == Lead.studio_id,
+            Quotation.client_id == Lead.client_id,
+            QuotationVersion.sent_at >= Lead.created_at,
+        )
+        .exists()
+    )
     day = cast(func.timezone("Asia/Kolkata", Lead.created_at), Date)
-    for channel, enquiries, clients, bookings in await db.execute(
+    for channel, enquiries, clients, quotations, bookings in await db.execute(
         select(
             Lead.source_ref,
             func.count(),
             func.count(Lead.client_id),
+            func.count().filter(quoted),
             func.count().filter(booked),
         )
         .where(Lead.studio_id == ctx.studio_id, Lead.source == "profile", day.between(start, end))
@@ -394,6 +407,7 @@ async def funnel(db: AsyncSession, ctx: StudioContext, start: date, end: date) -
         r = row(channel or "direct")
         r.enquiries += int(enquiries)
         r.clients += int(clients)
+        r.quoted += int(quotations)
         r.booked += int(bookings)
     order = {v: i for i, v in enumerate(VIAS)}
     return EnquiryFunnel(start=start, end=end, rows=sorted(rows.values(), key=lambda r: order.get(r.via, 99)))

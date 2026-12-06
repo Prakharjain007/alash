@@ -49,6 +49,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
   return (
     <main
       id="main"
+      tabIndex={-1}
       className="bg-paper flex min-h-dvh flex-col items-center justify-center gap-6 px-4 py-10 sm:px-6"
     >
       <BrandLockup />

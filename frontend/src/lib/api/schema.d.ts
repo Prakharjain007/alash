@@ -3046,6 +3046,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/guest/{guest_code}/ready-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ready Email */
+        post: operations["guest_ready_email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/guest/{guest_code}/verify": {
         parameters: {
             query?: never;
@@ -3124,7 +3141,8 @@ export interface paths {
         /** List Leads */
         get: operations["crm_and_growth_list_leads"];
         put?: never;
-        post?: never;
+        /** Create Lead */
+        post: operations["crm_and_growth_create_lead"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5731,6 +5749,11 @@ export interface components {
             enquiries: number;
             /** Opens */
             opens: number;
+            /**
+             * Quoted
+             * @default 0
+             */
+            quoted: number;
             /** Starts */
             starts: number;
             /** Via */
@@ -6711,6 +6734,11 @@ export interface components {
             downloads: boolean;
             /** Google Enabled */
             google_enabled: boolean;
+            /**
+             * Indexing Pending
+             * @default false
+             */
+            indexing_pending: boolean;
             /** @description Shown once after consent, before the search; a follow isn't checked */
             instagram_step?: components["schemas"]["InstagramStep"] | null;
             /** Instagram Url */
@@ -6725,6 +6753,11 @@ export interface components {
              * @default false
              */
             phone_verified: boolean;
+            /**
+             * Ready Email Requested
+             * @default false
+             */
+            ready_email_requested: boolean;
             /**
              * Review Url
              * @description The studio's Google review link, if set
@@ -7388,6 +7421,27 @@ export interface components {
             score: number;
             /** Selected */
             selected: number;
+        };
+        /** ManualEnquiryIn */
+        ManualEnquiryIn: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "phone" | "whatsapp" | "instagram" | "referral" | "walk_in" | "other";
+            /** Email */
+            email?: string | null;
+            /**
+             * Event Date
+             * @description The event the visitor is asking about
+             */
+            event_date?: string | null;
+            /** Message */
+            message?: string | null;
+            /** Name */
+            name: string;
+            /** Phone */
+            phone?: string | null;
         };
         /**
          * Mark
@@ -9579,6 +9633,14 @@ export interface components {
             taxable_paise: number;
             /** Total Paise */
             total_paise: number;
+        };
+        /** ReadyEmail */
+        ReadyEmail: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
         };
         /** RefundIn */
         RefundIn: {
@@ -28841,6 +28903,93 @@ export interface operations {
             };
         };
     };
+    guest_ready_email: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                guest_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadyEmail"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     guest_verify_code: {
         parameters: {
             query?: never;
@@ -29199,6 +29348,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeadOut"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    crm_and_growth_create_lead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualEnquiryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadOut"];
                 };
             };
             /** @description Bad Request */

@@ -107,7 +107,7 @@ function TypedOnce() {
   return (
     <div className="relative grid size-52 place-items-center">
       <span className="border-canvas-line absolute inset-5 rounded-full border border-dashed" />
-      <span className="bg-accent text-canvas relative z-10 grid size-20 place-items-center rounded-full text-center text-xs font-semibold">
+      <span className="bg-site-accent text-canvas relative z-10 grid size-20 place-items-center rounded-full text-center text-xs font-semibold">
         Booking
       </span>
       {OUTPUTS.map((o, i) => {
@@ -169,7 +169,7 @@ function GuestsServe() {
         {steps.map((s, i) => (
           <li key={s.label} className="flex items-center gap-2">
             <span className="flex flex-col items-center gap-1.5">
-              <span className="bg-accent text-canvas grid size-11 place-items-center rounded-xl">
+              <span className="bg-site-accent text-canvas grid size-11 place-items-center rounded-xl">
                 <s.icon className="size-5" strokeWidth={1.8} />
               </span>
               <span className="text-fg-soft text-xs">{s.label}</span>

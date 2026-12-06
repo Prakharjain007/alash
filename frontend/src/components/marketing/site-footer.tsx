@@ -12,7 +12,7 @@ export function SiteFooter() {
       <div className="max-w-page mx-auto grid gap-12 px-4 py-20 sm:px-6 md:grid-cols-[minmax(0,1.3fr)_repeat(3,minmax(0,1fr))] lg:px-10">
         <div className="max-w-xs">
           <Link href="/" aria-label={`${PRODUCT_NAME} home`} className="inline-flex items-center gap-2.5">
-            <SlateGlyph className="text-accent size-7" />
+            <SlateGlyph className="text-site-accent size-7" />
             <span className="font-display text-fg text-2xl leading-none font-semibold">{PRODUCT_NAME}</span>
           </Link>
           <p className="text-fg-soft mt-4 text-sm leading-6">
@@ -26,7 +26,7 @@ export function SiteFooter() {
             <ul className="mt-4 space-y-3 text-sm">
               {group.links.map((l) => (
                 <li key={l.href}>
-                  <Link href={l.href} className="text-fg-soft hover:text-accent transition-colors">
+                  <Link href={l.href} className="text-fg-soft hover:text-site-accent transition-colors">
                     {l.label}
                   </Link>
                 </li>

@@ -151,7 +151,7 @@ function AccessGate({
         )}
         <StudioLinkIcons studioName={meta.studio_name} links={meta.studio_links} className="justify-center" />
       </header>
-      <main id="main" className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 pt-4 pb-12">
+      <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 pt-4 pb-12">
         <form onSubmit={submit} className={cn(CLIENT_CARD, "space-y-6 px-6 py-8")}>
           <div className="space-y-2.5 text-center">
             <ClientLabel>{selectorToken ? "Album selection" : "Your gallery"}</ClientLabel>
@@ -1024,6 +1024,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
       </header>
       <main
         id="main"
+        tabIndex={-1}
         className={cn(
           "mx-auto max-w-6xl px-1 pt-2 transition sm:px-6",
           me?.kind === "selector" ? "pb-32" : "pb-16",
@@ -1243,6 +1244,8 @@ export function GalleryApp({ code }: { code: string }) {
   if (meta.isPending)
     return (
       <main
+        id="main"
+        tabIndex={-1}
         aria-busy="true"
         className="bg-paper text-ink-soft flex min-h-dvh items-center justify-center text-sm"
       >
@@ -1251,7 +1254,7 @@ export function GalleryApp({ code }: { code: string }) {
     );
   if (meta.isError) {
     return (
-      <main className="bg-paper flex min-h-dvh items-center justify-center px-5 text-center">
+      <main id="main" tabIndex={-1} className="bg-paper flex min-h-dvh items-center justify-center px-5 text-center">
         <p role="alert" className="text-ink max-w-sm">
           {meta.error instanceof ApiError ? meta.error.message : "This gallery couldn't be opened."}
         </p>

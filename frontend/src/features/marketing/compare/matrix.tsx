@@ -13,7 +13,7 @@ import { COLUMNS, GROUPS, OTHERS_STRONGER, type Cell, type Verdict } from "./dat
  */
 
 /** The Studio Slate column: a tinted strip with accent edges. */
-const SLATE = "bg-accent/[0.06] border-accent/40 border-x";
+const SLATE = "bg-site-accent/[0.06] border-site-accent/40 border-x";
 
 function PartlyIcon({ className }: { className?: string }) {
   return (
@@ -27,7 +27,7 @@ function PartlyIcon({ className }: { className?: string }) {
 function VerdictMark({ verdict }: { verdict: Verdict }) {
   if (verdict === "yes")
     return (
-      <span className="bg-accent text-canvas grid size-5 shrink-0 place-items-center rounded-full">
+      <span className="bg-site-accent text-canvas grid size-5 shrink-0 place-items-center rounded-full">
         <Check aria-hidden className="size-3.5" strokeWidth={3} />
       </span>
     );
@@ -52,7 +52,7 @@ function VerdictCell({ cell, slate, last }: { cell: Cell; slate: boolean; last: 
       className={cn(
         "px-4 py-3.5 align-top transition-colors",
         slate
-          ? cn(SLATE, "group-hover:bg-accent/[0.1]", last && "rounded-b-xl border-b")
+          ? cn(SLATE, "group-hover:bg-site-accent/[0.1]", last && "rounded-b-xl border-b")
           : "bg-canvas-high border-canvas-line/70 group-hover:bg-canvas-raised border-b",
       )}
     >
@@ -84,7 +84,7 @@ function GroupTable({ title, rows }: { title: string; rows: (typeof GROUPS)[numb
       role="region"
       aria-label={`${title}: comparison table`}
       tabIndex={0}
-      className="focus-visible:outline-accent overflow-x-auto px-2 pb-3 focus-visible:outline-2 sm:px-3"
+      className="focus-visible:outline-site-accent overflow-x-auto px-2 pb-3 focus-visible:outline-2 sm:px-3"
     >
       <table className="w-full min-w-[44rem] border-separate border-spacing-0 text-left lg:min-w-0">
         <caption className="sr-only">{title}: Studio Slate compared with other kinds of tools</caption>
@@ -109,7 +109,7 @@ function GroupTable({ title, rows }: { title: string; rows: (typeof GROUPS)[numb
                 scope="col"
                 className={cn(
                   "h-12 px-4 align-middle text-xs",
-                  i === 0 ? "bg-accent text-canvas rounded-t-xl font-semibold" : "text-fg-soft font-medium",
+                  i === 0 ? "bg-site-accent text-canvas rounded-t-xl font-semibold" : "text-fg-soft font-medium",
                 )}
               >
                 <span className="sr-only">{c.name}</span>
@@ -175,7 +175,7 @@ export function ComparisonMatrix() {
               <span className="text-fg-soft hidden text-sm sm:inline">
                 Studio Slate: {yesCount(g.rows)} of {g.rows.length} fully
               </span>
-              <span className="bg-accent text-canvas grid size-8 shrink-0 place-items-center rounded-full transition-transform duration-300 ease-out group-open/acc:rotate-45">
+              <span className="bg-site-accent text-canvas grid size-8 shrink-0 place-items-center rounded-full transition-transform duration-300 ease-out group-open/acc:rotate-45">
                 <Plus aria-hidden className="size-4" strokeWidth={2.4} />
               </span>
             </summary>

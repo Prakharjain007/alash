@@ -17,7 +17,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useSaveTask } from "@/features/crm/api";
-import type { S } from "@/features/studio-data";
+import { useMembers, type S } from "@/features/studio-data";
+import { NativeSelect } from "@/components/ui/native-select";
 import { ApiError } from "@/lib/api/errors";
 
 function local(d: Date): string {
@@ -44,6 +45,8 @@ export function FollowUpDialog({
 }) {
   const qc = useQueryClient();
   const save = useSaveTask();
+  const members = useMembers();
+  const [assignee, setAssignee] = useState("");
   const [when, setWhen] = useState(() => local(at(1)));
   const [title, setTitle] = useState(`Follow up with ${lead.name}`);
   const quick: { label: string; date: Date }[] = [
@@ -67,7 +70,7 @@ export function FollowUpDialog({
           lead_id: lead.id,
           client_id: lead.client_id ?? null,
           priority: "normal",
-          assignee_membership_ids: [],
+          assignee_membership_ids: assignee ? [assignee] : [],
           done: false,
         },
       });
@@ -105,6 +108,16 @@ export function FollowUpDialog({
           <Field label="When" htmlFor="fu-when">
             <DateTimePicker id="fu-when" value={when} onChange={setWhen} timeLabel="Follow-up time" />
           </Field>
+          {members.data?.length ? (
+            <Field label="Assign follow-up to" htmlFor="fu-assignee">
+              <NativeSelect id="fu-assignee" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+                <option value="">Unassigned</option>
+                {members.data.map((m) => (
+                  <option key={m.id} value={m.id}>{m.full_name ?? m.email ?? m.phone ?? m.role}</option>
+                ))}
+              </NativeSelect>
+            </Field>
+          ) : null}
           <Field label="What to do" htmlFor="fu-title">
             <Input id="fu-title" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
           </Field>

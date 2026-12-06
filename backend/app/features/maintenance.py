@@ -202,9 +202,14 @@ async def _gst_reminders() -> int:
 
 async def run_hourly() -> None:
     from app.features.crm.service import task_reminders
+    from app.features.faces.guests import send_ready_emails
     from app.features.gallery.zips import delete_old_zips
 
+    async with session_factory()() as db:
+        ready_emails = await send_ready_emails(db)
+
     results = {
+        "face_ready_emails": ready_emails,
         "selection_reminders": await selection_reminders(),
         "task_reminders": await task_reminders(),
         "expiry_warnings": await expiry_warnings(),

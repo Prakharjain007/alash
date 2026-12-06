@@ -107,7 +107,7 @@ export function Onboarding({ me }: { me: Me }) {
       country={me.active_studio?.country ?? createdCountry}
       timeZone={me.active_studio?.timezone}
     >
-      <main id="main" className="bg-paper min-h-dvh px-4 py-10 sm:px-6 sm:py-16">
+      <main id="main" tabIndex={-1} className="bg-paper min-h-dvh px-4 py-10 sm:px-6 sm:py-16">
         <div className={cn("mx-auto w-full space-y-8", step === 3 ? "max-w-4xl" : "max-w-xl")}>
           <BrandLockup />
           <StepIndicator step={step} />
