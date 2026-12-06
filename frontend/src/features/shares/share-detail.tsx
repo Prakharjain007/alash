@@ -1,8 +1,8 @@
 "use client";
 
-import { ImagePlus, Images, Settings2, Trash2, X } from "lucide-react";
+import { ExternalLink, ImagePlus, Images, Settings2, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader, Panel, Section } from "@/components/layout/page";
@@ -19,7 +19,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -29,24 +29,30 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { uploads, useUploads } from "@/features/media/uploads";
 import type { S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
 
-import { shareUploadKey, useDeleteShare, useRemoveSharePhoto, useShare, useUpdateShare } from "./api";
+import { useDeleteShare, useRemoveSharePhoto, useShare, useUpdateShare } from "./api";
 import { LocalPicker } from "./local-picker";
 import { lastDay, plural, type LocalPhoto } from "./local-photos";
 import { ShareLinkCard } from "./share-link-card";
+import { shareUploads, useShareUploads, type ShareUpload } from "./share-uploads";
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
 export function ShareDetail({ id }: { id: string }) {
   const router = useRouter();
-  const share = useShare(id);
+  const rows = useShareUploads(id);
+  const busy = rows.some((u) => u.state !== "done" && u.state !== "failed");
+  const share = useShare(id, busy);
+  const { refetch } = share;
+  const finished = rows.filter((u) => u.state === "done").length;
+  useEffect(() => {
+    if (finished) void refetch(); // a photo just finished: show it
+  }, [finished, refetch]);
   const remove = useDeleteShare();
   const [confirm, setConfirm] = useState(false);
   const [adding, setAdding] = useState(false);
-  const queue = useUploads().filter((u) => u.orderId === shareUploadKey(id) && u.state !== "done");
 
   if (share.isPending) return <RowsSkeleton rows={4} />;
   if (share.isError) return <ErrorState error={share.error} onRetry={() => share.refetch()} />;
@@ -70,7 +76,11 @@ export function ShareDetail({ id }: { id: string }) {
       <PageHeader
         back={back}
         title={s.title}
-        description={s.order_title && s.order_id ? `Made from ${s.order_title}. Kept apart from its album and selection.` : "A share without a booking."}
+        description={
+          s.order_title && s.order_id
+            ? `Made from ${s.order_title}. Kept apart from its album and selection.`
+            : "A share without a booking."
+        }
         actions={
           <Button variant="outline" onClick={() => setConfirm(true)}>
             <Trash2 aria-hidden /> Delete share
@@ -80,7 +90,7 @@ export function ShareDetail({ id }: { id: string }) {
       <div className="space-y-section">
         <ShareLinkCard share={s} />
 
-        {queue.length ? <UploadProgress rows={queue} /> : null}
+        {rows.length ? <UploadProgress shareId={id} rows={rows} /> : null}
 
         <Section
           icon={Images}
@@ -91,11 +101,23 @@ export function ShareDetail({ id }: { id: string }) {
               : "What people see on the link, in this order."
           }
           actions={
-            s.expired ? null : (
-              <Button variant="outline" onClick={() => setAdding(true)}>
-                <ImagePlus aria-hidden /> Add photos
-              </Button>
-            )
+            <>
+              {s.drive_folder_url ? (
+                <a
+                  href={s.drive_folder_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={buttonVariants({ variant: "ghost" })}
+                >
+                  <ExternalLink aria-hidden /> Originals in Drive
+                </a>
+              ) : null}
+              {s.expired ? null : (
+                <Button variant="outline" onClick={() => setAdding(true)}>
+                  <ImagePlus aria-hidden /> Add photos
+                </Button>
+              )}
+            </>
           }
         >
           <SharePhotos share={s} />
@@ -111,13 +133,16 @@ export function ShareDetail({ id }: { id: string }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {s.title}?</AlertDialogTitle>
             <AlertDialogDescription>
-              The link stops working at once and its web copies are deleted. The photos on your computer
-              aren't touched.
+              The link stops working at once and its web copies are deleted. The originals stay in your Google
+              Drive and on your computer.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep it</AlertDialogCancel>
-            <AlertDialogAction className="bg-danger hover:bg-danger/90 text-white" onClick={() => void destroy()}>
+            <AlertDialogAction
+              className="bg-danger hover:bg-danger/90 text-white"
+              onClick={() => void destroy()}
+            >
               Delete share
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -127,36 +152,65 @@ export function ShareDetail({ id }: { id: string }) {
   );
 }
 
-function UploadProgress({ rows }: { rows: ReturnType<typeof useUploads> }) {
+function UploadProgress({ shareId, rows }: { shareId: string; rows: ShareUpload[] }) {
   const total = rows.reduce((sum, r) => sum + r.size, 0);
-  const loaded = rows.reduce((sum, r) => sum + r.loaded, 0);
+  const loaded = rows.reduce((sum, r) => sum + (r.state === "done" ? r.size : r.loaded), 0);
   const percent = total ? Math.floor((loaded / total) * 100) : 0;
-  const stuck = rows.filter((r) => r.state === "failed" || r.state === "needs_file");
+  const failed = rows.filter((r) => r.state === "failed");
+  const left = rows.filter((r) => r.state !== "done" && r.state !== "failed").length;
   return (
-    <Panel className="space-y-2" role="status">
-      <p className="text-ink text-sm font-medium">
-        Uploading {plural(rows.length, "photo")}: {percent}%
-      </p>
+    <Panel className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-ink min-w-0 flex-1 text-sm font-medium" role="status">
+          {left
+            ? `Uploading ${plural(left, "photo")}: ${percent}%`
+            : failed.length
+              ? `${plural(failed.length, "photo")} didn't upload`
+              : `${plural(rows.length, "photo")} uploaded`}
+        </p>
+        {!left && failed.length ? (
+          <Button size="sm" variant="outline" onClick={() => shareUploads.retry(shareId)}>
+            Try again
+          </Button>
+        ) : null}
+        {!left ? (
+          <Button size="sm" variant="ghost" onClick={() => shareUploads.dismiss(shareId)}>
+            Hide
+          </Button>
+        ) : null}
+      </div>
       <span className="bg-line block h-1.5 overflow-hidden rounded-full" aria-hidden>
         <span className="bg-oxblood block h-full" style={{ width: `${percent}%` }} />
       </span>
-      <p className="text-ink-soft text-caption">
-        {stuck.length
-          ? `${plural(stuck.length, "photo")} need attention: see the bar at the top of the page.`
-          : "Keep this tab open. You can send the link now: photos appear on it as they finish."}
-      </p>
+      {failed.length ? (
+        <ul className="text-caption space-y-1">
+          {failed.slice(0, 5).map((r) => (
+            <li key={r.id} className="text-ink-soft">
+              <span className="text-ink font-medium">{r.name}</span>: {r.error}
+            </li>
+          ))}
+          {failed.length > 5 ? <li className="text-ink-muted">and {failed.length - 5} more</li> : null}
+        </ul>
+      ) : left ? (
+        <p className="text-ink-soft text-caption">
+          Originals go straight to your Google Drive. Keep this tab open; you can send the link now and photos
+          appear on it as they finish.
+        </p>
+      ) : null}
     </Panel>
   );
 }
 
-function SharePhotos({ share }: { share: S["ShareDetail"] }) {
+function SharePhotos({ share }: { share: S["PhotoShareDetail"] }) {
   const remove = useRemoveSharePhoto(share.id);
   if (share.photos.length === 0) {
     return (
       <EmptyState
         icon={Images}
         title={share.expired ? "This share has ended" : "No photos yet"}
-        body={share.expired ? "Its photos were deleted when the link ended." : "Add photos from this computer."}
+        body={
+          share.expired ? "Its photos were deleted when the link ended." : "Add photos from this computer."
+        }
       />
     );
   }
@@ -194,19 +248,22 @@ function SharePhotos({ share }: { share: S["ShareDetail"] }) {
   );
 }
 
-function AddPhotos({ share, open, onClose }: { share: S["ShareDetail"]; open: boolean; onClose: () => void }) {
+function AddPhotos({
+  share,
+  open,
+  onClose,
+}: {
+  share: S["PhotoShareDetail"];
+  open: boolean;
+  onClose: () => void;
+}) {
   const [photos, setPhotos] = useState<LocalPhoto[]>([]);
   function add() {
-    const { queued, alreadyDone } = uploads.add(
-      share.folder_id,
-      shareUploadKey(share.id),
+    const queued = shareUploads.add(
+      share.id,
       photos.map((p) => p.picked),
     );
-    toast.success(
-      queued
-        ? `Uploading ${plural(queued, "photo")}.${alreadyDone ? ` ${alreadyDone} were already there.` : ""}`
-        : "Those photos are already on this share.",
-    );
+    toast.success(`Uploading ${plural(queued, "photo")}. Ones already on the share are skipped.`);
     setPhotos([]);
     onClose();
   }
@@ -231,7 +288,7 @@ function AddPhotos({ share, open, onClose }: { share: S["ShareDetail"]; open: bo
   );
 }
 
-function LinkSettings({ share }: { share: S["ShareDetail"] }) {
+function LinkSettings({ share }: { share: S["PhotoShareDetail"] }) {
   const update = useUpdateShare(share.id);
   const [expires, setExpires] = useState(lastDay(share.expires_at));
   const [pin, setPin] = useState("");
@@ -289,7 +346,9 @@ function LinkSettings({ share }: { share: S["ShareDetail"] }) {
                 type="button"
                 variant="ghost"
                 disabled={update.isPending}
-                onClick={() => void save({ remove_pin: true }, "PIN removed. Anyone with the link can open it.")}
+                onClick={() =>
+                  void save({ remove_pin: true }, "PIN removed. Anyone with the link can open it.")
+                }
               >
                 Remove PIN
               </Button>

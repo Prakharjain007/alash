@@ -51,7 +51,8 @@ export async function rememberFolder(handle: DirHandle): Promise<void> {
     const store = db.transaction(STORE, "readwrite").objectStore(STORE);
     await done(store.put({ name: handle.name, handle, openedAt: Date.now() }));
     const all = (await done(store.getAll())) as RecentFolder[];
-    for (const old of all.sort((a, b) => b.openedAt - a.openedAt).slice(KEEP)) await done(store.delete(old.name));
+    for (const old of all.sort((a, b) => b.openedAt - a.openedAt).slice(KEEP))
+      await done(store.delete(old.name));
   } catch {
     // private windows or blocked storage: just not remembered
   }

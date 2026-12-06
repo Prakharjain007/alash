@@ -55,7 +55,9 @@ function thumbnail(file: File): Promise<string | null> {
 
 export function LocalThumb({ file, className }: { file: File; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [url, setUrl] = useState<string | null | undefined>(() => (cache.has(file) ? cache.get(file) : undefined));
+  const [url, setUrl] = useState<string | null | undefined>(() =>
+    cache.has(file) ? cache.get(file) : undefined,
+  );
 
   useEffect(() => {
     if (url !== undefined || !ref.current) return;

@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -11,7 +11,7 @@ Message = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500
 Pin = Annotated[str, StringConstraints(pattern=r"^\d{4,8}$")]
 
 
-class ShareIn(BaseModel):
+class PhotoShareIn(BaseModel):
     title: Title
     order_id: uuid.UUID | None = Field(
         default=None, description="The booking it's made from; none: standalone"
@@ -21,7 +21,7 @@ class ShareIn(BaseModel):
     message: Message | None = None
 
 
-class ShareUpdate(BaseModel):
+class PhotoShareUpdate(BaseModel):
     title: Title | None = None
     expires_on: date | None = None
     pin: Pin | None = Field(default=None, description="Set a new PIN")
@@ -29,7 +29,7 @@ class ShareUpdate(BaseModel):
     message: Message | None = None
 
 
-class ShareOut(BaseModel):
+class PhotoShareOut(BaseModel):
     id: uuid.UUID
     title: str
     message: str | None
@@ -42,6 +42,7 @@ class ShareOut(BaseModel):
     expired: bool
     photo_count: int = Field(description="Uploaded photos, ready or still being prepared")
     ready_count: int
+    drive_folder_url: str | None = Field(description="The share's folder of originals in Google Drive")
     cover_url: str | None
     created_at: datetime
 
@@ -54,7 +55,7 @@ class SharePhotoOut(BaseModel):
     thumb_url: str | None
 
 
-class ShareDetail(ShareOut):
+class PhotoShareDetail(PhotoShareOut):
     photos: list[SharePhotoOut]
 
 
@@ -79,3 +80,43 @@ class PublicShare(BaseModel):
 
 class OpenShareIn(BaseModel):
     pin: Annotated[str, StringConstraints(max_length=8)]
+
+
+# --- uploads: originals straight to Drive, web copies made in the browser ------------------
+
+
+class ShareFileIn(BaseModel):
+    filename: Annotated[str, StringConstraints(min_length=1, max_length=255)]
+    size_bytes: int = Field(gt=0, description="The original's size; Drive must report the same")
+    content_type: Literal["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]
+
+
+class ShareUploadsIn(BaseModel):
+    files: list[ShareFileIn] = Field(min_length=1, max_length=50)
+
+
+class SignedPut(BaseModel):
+    url: str
+    headers: dict[str, str]
+
+
+class ShareUploadTicket(BaseModel):
+    photo_id: uuid.UUID
+    filename: str
+    drive_upload_url: str = Field(
+        description="PUT the original here (Google Drive resumable session); it never reaches our storage"
+    )
+    thumb: SignedPut = Field(description="PUT the 400 px WebP thumbnail here")
+    display: SignedPut = Field(description="PUT the 2048 px WebP display copy here")
+
+
+class ShareUploadsOut(BaseModel):
+    tickets: list[ShareUploadTicket]
+    already_there: list[str] = Field(description="Files this share already has (same name and size)")
+    rejected: list[str]
+
+
+class ShareUploadDone(BaseModel):
+    drive_file_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_\-]{10,128}$")]
+    width: int = Field(gt=0, le=2048, description="The display copy's size")
+    height: int = Field(gt=0, le=2048)

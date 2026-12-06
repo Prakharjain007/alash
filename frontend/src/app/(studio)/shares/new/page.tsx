@@ -10,7 +10,11 @@ export default async function NewSharePage({ searchParams }: { searchParams: Pro
   return (
     <PageContainer width="detail">
       <PageHeader
-        back={order ? { href: `/bookings/${order}?tab=photos`, label: "Booking" } : { href: "/shares", label: "Shares" }}
+        back={
+          order
+            ? { href: `/bookings/${order}?tab=photos`, label: "Booking" }
+            : { href: "/shares", label: "Shares" }
+        }
         title="New share"
         description="Tick photos in a folder on this computer. Only those upload, and you get a link to send."
       />

@@ -491,6 +491,24 @@ product's look, and kept Oxblood Editorial Luxury.
 - **Portfolio-style web quote** (a themed page instead of a PDF) is a later, paid feature behind an
   entitlement flag; PDF quotes with these templates are for every studio.
 
+## 2026-12-06 — Photo shares and the in-app folder browser (owner request)
+
+- **Picking happens inside Studio Slate**, not in the Windows file dialog: "Open a folder" (or drop one)
+  shows every photo in it as a local preview, with sub-folder chips, "Ticked only", "Tick all" and
+  shift-click ranges. Only ticked photos upload. Recent folders are listed for one-click reopening.
+- **Separate from album selection.** Shares have their own nav item (Weddings group, needs media
+  permission) and a "Shared links" section on a booking's Photos tab; they never show in the album.
+- **The link card is the primary output**: read-only link, Copy link, WhatsApp, Open, with expiry and PIN
+  badges. The detail page has no oxblood button; the new-share page has one ("Upload N photos and make the
+  link").
+- **Public page** follows the guest pages: ivory, the studio name in `champagne-deep`, a Cormorant title,
+  a 2/3/4-column grid and a full-screen viewer with 44px controls and a Download button. Light for 4G.
+- **Drive first** (same day, owner decision): originals go straight to the studio's Drive, so the new-share
+  page shows a `warning-subtle` "Connect Google Drive first" notice with a link to Drive settings and
+  disables "Make the link" until Drive is connected. The share page has a ghost "Originals in Drive" link
+  and a per-photo progress panel (preparing, sending, failed with "Try again"/"Hide"); leaving the tab
+  mid-upload asks first.
+
 ## 2026-12-06 — Payment plans, the family tracking page and the web quote (owner request)
 
 - **The booking link becomes the family's tracking page** once the booking is confirmed: a header with the

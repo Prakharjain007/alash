@@ -278,6 +278,9 @@ async def start_uploads(
     db: AsyncSession, ctx: StudioContext, folder_id: uuid.UUID, data: schemas.UploadBatchIn
 ) -> schemas.UploadBatchOut:
     folder = await _folder(db, ctx, folder_id, write=True)
+    if folder.share_id is not None:
+        # A share's originals go straight from the browser to Drive (shares.service.start_uploads).
+        raise ConflictError("Add photos to a share from its own page.", code="share_folder")
     from app.features.subscriptions.service import require_active
 
     await require_active(db, ctx.studio)
@@ -300,9 +303,6 @@ async def start_uploads(
             rejected.append(f"{file.filename}: larger than {settings.upload_max_bytes // (1024 * 1024)} MB")
             continue
         is_raw, content_type = kind
-        if is_raw and folder.share_id is not None:
-            rejected.append(f"{file.filename}: a share link shows JPEG, PNG or WebP photos, not RAW files")
-            continue
         photo = Photo(
             studio_id=ctx.studio_id,
             order_id=folder.order_id,

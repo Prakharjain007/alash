@@ -31,7 +31,7 @@ export function ShareList({ orderId, emptyBody }: { orderId?: string; emptyBody:
   );
 }
 
-function ShareRow({ share, showBooking }: { share: S["ShareOut"]; showBooking: boolean }) {
+function ShareRow({ share, showBooking }: { share: S["PhotoShareOut"]; showBooking: boolean }) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(share.link);
@@ -69,9 +69,7 @@ function ShareRow({ share, showBooking }: { share: S["ShareOut"]; showBooking: b
         </p>
       </div>
       <div className="hidden shrink-0 items-center gap-2 sm:flex">
-        {share.has_pin ? (
-          <LockKeyhole aria-label="PIN needed" className="text-ink-muted size-4" />
-        ) : null}
+        {share.has_pin ? <LockKeyhole aria-label="PIN needed" className="text-ink-muted size-4" /> : null}
         {share.expired ? (
           <Badge variant="danger">Ended</Badge>
         ) : (

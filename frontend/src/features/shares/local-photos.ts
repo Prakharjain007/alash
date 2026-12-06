@@ -113,5 +113,10 @@ export function plural(n: number, word: string, many = `${word}s`): string {
 export function lastDay(expiresAt: string): string {
   const { timeZone } = currentRegion();
   const at = new Date(Date.parse(expiresAt) - 1000);
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(at);
 }

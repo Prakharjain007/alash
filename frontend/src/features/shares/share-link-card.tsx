@@ -13,7 +13,7 @@ import { formatDate } from "@/lib/format";
 import { lastDay } from "./local-photos";
 
 /** The share's link with Copy, WhatsApp and Open, and what a person opening it can do. */
-export function ShareLinkCard({ share }: { share: S["ShareOut"] }) {
+export function ShareLinkCard({ share }: { share: S["PhotoShareOut"] }) {
   const [copied, setCopied] = useState(false);
   const text = [
     share.message || `Here are your photos: ${share.title}.`,
@@ -83,8 +83,8 @@ export function ShareLinkCard({ share }: { share: S["ShareOut"] }) {
         </div>
       </div>
       <p className="text-ink-soft text-caption">
-        People with the link can view these photos and download web-size copies (2048 px). They can't
-        choose photos, and the booking's album and selection aren't shown.
+        People with the link can view these photos and download web-size copies (2048 px). They can&apos;t
+        choose photos, and the booking&apos;s album and selection aren&apos;t shown.
       </p>
     </Panel>
   );

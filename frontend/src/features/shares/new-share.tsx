@@ -1,6 +1,7 @@
 "use client";
 
-import { FolderOpen, Link2 } from "lucide-react";
+import { FolderOpen, HardDrive, Link2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -8,18 +9,19 @@ import { toast } from "sonner";
 import { Panel, Section } from "@/components/layout/page";
 import { DatePicker } from "@/components/shared/date-picker";
 import { Field, FormActions } from "@/components/shared/form-layout";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { formatBytes } from "@/features/media/drive-space";
-import { uploads } from "@/features/media/uploads";
+import { useDriveStatus } from "@/features/media/api";
 import { useBooking } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
 import { toIsoDate } from "@/lib/format";
 
-import { shareUploadKey, useCreateShare } from "./api";
+import { useCreateShare } from "./api";
 import { LocalPicker } from "./local-picker";
 import { plural, type LocalPhoto } from "./local-photos";
+import { shareUploads } from "./share-uploads";
 
 const DEFAULT_DAYS = 30;
 
@@ -37,6 +39,8 @@ export function NewShare({ orderId }: { orderId?: string }) {
   const router = useRouter();
   const booking = useBooking(orderId ?? "", Boolean(orderId));
   const create = useCreateShare();
+  const drive = useDriveStatus();
+  const noDrive = drive.data ? !drive.data.connected : false;
   const [photos, setPhotos] = useState<LocalPhoto[]>([]);
   const [title, setTitle] = useState("");
   const [expires, setExpires] = useState(inDays(DEFAULT_DAYS));
@@ -62,9 +66,8 @@ export function NewShare({ orderId }: { orderId?: string }) {
         pin: pin || null,
         message: message.trim() || null,
       });
-      uploads.add(
-        share.folder_id,
-        shareUploadKey(share.id),
+      shareUploads.add(
+        share.id,
         photos.map((p) => p.picked),
       );
       toast.success(`Uploading ${plural(photos.length, "photo")}. The link is ready to send.`);
@@ -88,8 +91,9 @@ export function NewShare({ orderId }: { orderId?: string }) {
       <Section
         icon={FolderOpen}
         title="Photos"
-        description="Open a folder on this computer and tick the photos to send. Only those upload, as web-size copies; your originals stay where they are."
+        description="Open a folder on this computer and tick the photos to send. Only those upload: each original goes straight to your Google Drive (Shares folder), and the link shows web-size copies."
       >
+        {noDrive ? <ConnectDrive /> : null}
         <Panel>
           <LocalPicker onChange={setPhotos} />
           {errors.photos ? (
@@ -103,7 +107,13 @@ export function NewShare({ orderId }: { orderId?: string }) {
       <Section icon={Link2} title="Link" description="How the link opens, and for how long.">
         <Panel className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Title" htmlFor="share-title" required error={errors.title} hint="Shown at the top of the page.">
+            <Field
+              label="Title"
+              htmlFor="share-title"
+              required
+              error={errors.title}
+              hint="Shown at the top of the page."
+            >
               <Input
                 id="share-title"
                 value={shownTitle}
@@ -112,10 +122,27 @@ export function NewShare({ orderId }: { orderId?: string }) {
                 onChange={(e) => setTitle(e.target.value)}
               />
             </Field>
-            <Field label="Link works until" htmlFor="share-expires" required error={errors.expires} hint="The photos are deleted from our servers after this day.">
-              <DatePicker id="share-expires" value={expires} onChange={setExpires} fromDate={today} invalid={Boolean(errors.expires)} />
+            <Field
+              label="Link works until"
+              htmlFor="share-expires"
+              required
+              error={errors.expires}
+              hint="The link stops and its web copies are deleted after this day. Originals stay in your Drive."
+            >
+              <DatePicker
+                id="share-expires"
+                value={expires}
+                onChange={setExpires}
+                fromDate={today}
+                invalid={Boolean(errors.expires)}
+              />
             </Field>
-            <Field label="PIN" htmlFor="share-pin" error={errors.pin} hint="Optional. 4 to 8 digits; send it separately.">
+            <Field
+              label="PIN"
+              htmlFor="share-pin"
+              error={errors.pin}
+              hint="Optional. 4 to 8 digits; send it separately."
+            >
               <Input
                 id="share-pin"
                 value={pin}
@@ -141,12 +168,33 @@ export function NewShare({ orderId }: { orderId?: string }) {
 
       <FormActions>
         <p className="text-ink-soft mr-auto text-sm tabular-nums">
-          {photos.length ? `${plural(photos.length, "photo")} · ${formatBytes(bytes)}` : "No photos ticked yet"}
+          {photos.length
+            ? `${plural(photos.length, "photo")} · ${formatBytes(bytes)}`
+            : "No photos ticked yet"}
         </p>
-        <Button type="submit" disabled={create.isPending}>
+        <Button type="submit" disabled={create.isPending || noDrive}>
           {photos.length ? `Upload ${plural(photos.length, "photo")} and make the link` : "Make the link"}
         </Button>
       </FormActions>
     </form>
+  );
+}
+
+/** Shares keep their originals in the studio's Drive, so one must be connected first. */
+function ConnectDrive() {
+  return (
+    <div
+      role="status"
+      className="border-warning/15 bg-warning-subtle text-ink flex flex-wrap items-center gap-3 rounded-2xl border p-4 text-sm"
+    >
+      <HardDrive aria-hidden className="text-warning size-5 shrink-0" />
+      <p className="min-w-0 flex-1">
+        <span className="font-medium">Connect Google Drive first.</span> A share saves its original photos in
+        your Drive; Studio Slate keeps only the web-size copies the link shows.
+      </p>
+      <Link href="/settings/drive" className={buttonVariants({ variant: "outline", size: "sm" })}>
+        Connect Google Drive
+      </Link>
+    </div>
   );
 }

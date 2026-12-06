@@ -83,7 +83,9 @@ const GROUPS: NavGroup[] = [
 
 function NavigationPending() {
   const { pending } = useLinkStatus();
-  return pending ? <LoaderCircle aria-hidden className="ml-auto size-4 shrink-0 motion-safe:animate-spin" /> : null;
+  return pending ? (
+    <LoaderCircle aria-hidden className="ml-auto size-4 shrink-0 motion-safe:animate-spin" />
+  ) : null;
 }
 
 function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
@@ -192,7 +194,9 @@ function SidebarBody({ onNavigate, onSearch }: { onNavigate?: () => void; onSear
         >
           <Search aria-hidden />
           Search
-          <kbd aria-hidden className="text-paper/75 ml-auto font-sans text-xs">Ctrl K</kbd>
+          <kbd aria-hidden className="text-paper/75 ml-auto font-sans text-xs">
+            Ctrl K
+          </kbd>
         </Button>
       ) : null}
       <NavLinks onNavigate={onNavigate} />
@@ -248,7 +252,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="bg-oxblood flex items-center justify-between px-4 py-3 md:hidden">
         <BrandLockup onDark size="sm" href="/dashboard" />
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" className="text-paper hover:text-paper hover:bg-white/10" aria-label="Search" onClick={openSearch}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-paper hover:text-paper hover:bg-white/10"
+            aria-label="Search"
+            onClick={openSearch}
+          >
             <Search aria-hidden />
           </Button>
           <NotificationBell className="text-paper hover:text-paper hover:bg-white/10" />

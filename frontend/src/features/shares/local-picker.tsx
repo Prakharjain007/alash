@@ -83,7 +83,9 @@ export function LocalPicker({ onChange }: { onChange: (photos: LocalPhoto[]) => 
   }, [folder, sub, onlyTicked, ticked]);
 
   if (!folder) {
-    return <OpenFolder reading={reading} onHandle={openHandle} onFiles={(name, files) => void read(name, files)} />;
+    return (
+      <OpenFolder reading={reading} onHandle={openHandle} onFiles={(name, files) => void read(name, files)} />
+    );
   }
 
   const { data } = folder;
@@ -111,7 +113,9 @@ export function LocalPicker({ onChange }: { onChange: (photos: LocalPhoto[]) => 
 
       {data.rawOnly.length || data.pairedRaw ? (
         <p className="bg-info-subtle text-info rounded-lg px-4 py-3 text-sm" role="note">
-          {data.pairedRaw ? `${plural(data.pairedRaw, "RAW file")} ${data.pairedRaw === 1 ? "has" : "have"} a JPEG beside it, so the JPEG is used. ` : ""}
+          {data.pairedRaw
+            ? `${plural(data.pairedRaw, "RAW file")} ${data.pairedRaw === 1 ? "has" : "have"} a JPEG beside it, so the JPEG is used. `
+            : ""}
           {data.rawOnly.length
             ? `${plural(data.rawOnly.length, "RAW file")} without a JPEG ${data.rawOnly.length === 1 ? "is" : "are"} left out: a link shows JPEG, PNG or WebP. Export ${data.rawOnly.length === 1 ? "it" : "them"} first to share.`
             : ""}
@@ -135,11 +139,18 @@ export function LocalPicker({ onChange }: { onChange: (photos: LocalPhoto[]) => 
 
       <div className="border-line flex flex-wrap items-center gap-x-4 gap-y-2 border-y py-3">
         <p className="text-ink text-sm font-medium tabular-nums" aria-live="polite">
-          {ticked.size ? `${plural(ticked.size, "photo")} ticked · ${formatBytes(bytes)}` : "Tick the photos to share"}
+          {ticked.size
+            ? `${plural(ticked.size, "photo")} ticked · ${formatBytes(bytes)}`
+            : "Tick the photos to share"}
         </p>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2">
-            <Switch id="only-ticked" checked={onlyTicked} onCheckedChange={setOnlyTicked} disabled={!ticked.size} />
+            <Switch
+              id="only-ticked"
+              checked={onlyTicked}
+              onCheckedChange={setOnlyTicked}
+              disabled={!ticked.size}
+            />
             <Label htmlFor="only-ticked" className="text-sm font-normal">
               Ticked only
             </Label>
@@ -197,7 +208,9 @@ export function LocalPicker({ onChange }: { onChange: (photos: LocalPhoto[]) => 
                     aria-hidden
                     className={cn(
                       "absolute top-1.5 left-1.5 grid size-6 place-items-center rounded-full border",
-                      on ? "bg-oxblood border-oxblood text-paper" : "bg-surface/90 border-line-strong text-transparent",
+                      on
+                        ? "bg-oxblood border-oxblood text-paper"
+                        : "bg-surface/90 border-line-strong text-transparent",
                     )}
                   >
                     <Check className="size-3.5" />
@@ -247,7 +260,8 @@ function OpenFolder({
 
   async function choose() {
     const handle = await chooseFolder();
-    if (handle === undefined) input.current?.click(); // browsers without folder handles
+    if (handle === undefined)
+      input.current?.click(); // browsers without folder handles
     else if (handle) await onHandle(handle);
   }
 
@@ -282,8 +296,8 @@ function OpenFolder({
           {reading ? "Reading the folder…" : "Drop a folder here, or open one from this computer"}
         </p>
         <p className="text-ink-soft text-caption mx-auto mt-1 max-w-md">
-          You'll see every photo in it, tick the ones to share, and only those upload. Your browser
-          asks once to let Studio Slate read the folder.
+          You&apos;ll see every photo in it, tick the ones to share, and only those upload. Your browser asks
+          once to let Studio Slate read the folder.
         </p>
         <Button variant="outline" className="mt-4" disabled={reading} onClick={() => void choose()}>
           Open a folder

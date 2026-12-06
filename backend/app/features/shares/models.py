@@ -12,8 +12,10 @@ class Share(UUIDPrimaryKey, Timestamps, Base):
 
     Separate from a booking's album and selection: its photos carry `share_id` (never `order_id`),
     so galleries, picks, faces and exports never see them. `order_id` only says which booking the
-    share was made from (none for a standalone share). Only web-size copies are kept; originals
-    stay on the studio's disk. On expiry the copies are deleted and the share stays as a record.
+    share was made from (none for a standalone share). The browser makes the web-size copies (kept
+    here, in R2) and sends each original straight to the studio's Google Drive
+    (`<root>/Shares/<title>/`): an original never passes through our storage. On expiry the web
+    copies are deleted; the originals stay in Drive and the share stays as a record.
     """
 
     __tablename__ = "shares"

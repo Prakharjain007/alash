@@ -110,6 +110,9 @@ component only when two or more features need it, and list it here.
 | `AvailabilityCalendar` (`features/bookings/availability-calendar.tsx`) | The booking wizard's function-date picker: each day labelled Free, Hold, Booked, "N left", Full or Closed from `/availability/days`; busy days stay selectable (booking surfaces only, antd) |
 | `DayWarnings` (`features/bookings/booking-review.tsx`) | Closed or full dates for a booking's functions, as a warning list; used on function cards and the review step |
 | `BookingReminders` (`features/studio/booking-reminders.tsx`) | Settings, Studio: weekly/daily switches and which missing details to remind about |
+| `LocalPicker`, `LocalThumb` (`features/shares/local-picker.tsx`, `local-thumb.tsx`) | In-app folder browser: open or drop a folder, local previews (made in the browser, 4 at a time, on scroll), tick with shift-click ranges, sub-folder chips, recent folders. Nothing uploads until the caller says so |
+| `ShareLinkCard`, `ShareList` (`features/shares/`) | A share's link with Copy link, WhatsApp and Open plus expiry/PIN badges; the list of shares (all, or one booking's) |
+| `shareUploads` / `useShareUploads`, `makeWebCopies` (`features/shares/share-uploads.ts`, `web-copies.ts`) | Share upload queue (2 at a time, kept across page changes, leave-page guard): web copies made in the browser, original PUT straight to Drive, then confirm. Not a component; the share page's progress panel reads it |
 | Booking surfaces (`features/bookings/booking-surface.module.css`) | `hero`, `card`, `dateTile` for the booking detail and wizard, inside `.daisyui` + `daisy-card` (ADR 0015) |
 
 ## Not provided (on purpose)

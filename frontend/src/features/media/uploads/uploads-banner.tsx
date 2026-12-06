@@ -87,11 +87,7 @@ export function UploadsBanner() {
         </div>
         {orders.size === 1 ? (
           <Link
-            href={
-              [...orders][0]!.startsWith("share:")
-                ? `/shares/${[...orders][0]!.slice(6)}`
-                : `/bookings/${[...orders][0]}?tab=photos`
-            }
+            href={`/bookings/${[...orders][0]}?tab=photos`}
             className={buttonVariants({ size: "sm", variant: "outline" })}
           >
             View photos

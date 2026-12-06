@@ -16,18 +16,20 @@ export function useShares(orderId?: string, enabled = true) {
   return useQuery({
     queryKey: shareKeys.list(orderId),
     enabled,
-    queryFn: () => call(api.GET("/api/v1/shares", { params: { query: orderId ? { order_id: orderId } : {} } })),
+    queryFn: () =>
+      call(api.GET("/api/v1/shares", { params: { query: orderId ? { order_id: orderId } : {} } })),
   });
 }
 
 /** One share with its photos; polls while photos are still being prepared. */
-export function useShare(id: string) {
+/** `uploading`: photos for this share are still in the upload queue, so keep checking for them. */
+export function useShare(id: string, uploading = false) {
   return useQuery({
     queryKey: shareKeys.one(id),
     queryFn: () => call(api.GET("/api/v1/shares/{share_id}", { params: { path: { share_id: id } } })),
     refetchInterval: (q) => {
       const d = q.state.data;
-      return d && d.photo_count > d.ready_count ? 4000 : false;
+      return uploading || (d && d.photo_count > d.ready_count) ? 4000 : false;
     },
   });
 }
@@ -60,7 +62,13 @@ export function useUpdateShare(id: string) {
       pin?: string;
       remove_pin?: boolean;
       message?: string;
-    }) => call(api.PATCH("/api/v1/shares/{share_id}", { params: { path: { share_id: id } }, body })),
+    }) =>
+      call(
+        api.PATCH("/api/v1/shares/{share_id}", {
+          params: { path: { share_id: id } },
+          body: { remove_pin: false, ...body },
+        }),
+      ),
     onSuccess: invalidate,
   });
 }
@@ -68,7 +76,8 @@ export function useUpdateShare(id: string) {
 export function useDeleteShare() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: (id: string) => call(api.DELETE("/api/v1/shares/{share_id}", { params: { path: { share_id: id } } })),
+    mutationFn: (id: string) =>
+      call(api.DELETE("/api/v1/shares/{share_id}", { params: { path: { share_id: id } } })),
     onSuccess: invalidate,
   });
 }
@@ -85,6 +94,3 @@ export function useRemoveSharePhoto(shareId: string) {
     onSuccess: invalidate,
   });
 }
-
-/** The upload queue's owner key for a share's photos (the banner links back to the share). */
-export const shareUploadKey = (shareId: string) => `share:${shareId}`;

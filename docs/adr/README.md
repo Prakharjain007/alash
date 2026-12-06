@@ -20,3 +20,4 @@ Each ADR records one decision: context, alternatives, choice, trade-offs and whe
 | [0014](0014-beta-hosting-oracle-free-tier.md) | Beta on Oracle Cloud Always Free (ARM), Postgres on the same server | Accepted (beta only) |
 | [0015](0015-antd-and-daisyui-for-booking-surfaces.md) | Ant Design (+ dayjs) and prefixed daisyUI alongside shadcn, scoped to booking surfaces | Accepted |
 | [0016](0016-html-to-pdf-documents.md) | Billing documents from HTML templates rendered by WeasyPrint, replacing ReportLab | Accepted |
+| [0017](0017-photo-shares-without-bookings.md) | Photo shares: photos without a booking, picked in an in-app folder browser | Accepted |
