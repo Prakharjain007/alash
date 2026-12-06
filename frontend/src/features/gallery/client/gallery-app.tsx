@@ -151,7 +151,11 @@ function AccessGate({
         )}
         <StudioLinkIcons studioName={meta.studio_name} links={meta.studio_links} className="justify-center" />
       </header>
-      <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 pt-4 pb-12">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 pt-4 pb-12"
+      >
         <form onSubmit={submit} className={cn(CLIENT_CARD, "space-y-6 px-6 py-8")}>
           <div className="space-y-2.5 text-center">
             <ClientLabel>{selectorToken ? "Album selection" : "Your gallery"}</ClientLabel>
@@ -785,9 +789,8 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
   async function submit() {
     try {
       const me = await call(api.POST("/api/v1/g/{code}/submit", { params: { path: { code } } }));
-      qc.setQueriesData<S["PublicGallery"]>(
-        { queryKey: ["g", code] },
-        (m) => (isGallery(m) ? { ...m, me, selection_open: false } : m),
+      qc.setQueriesData<S["PublicGallery"]>({ queryKey: ["g", code] }, (m) =>
+        isGallery(m) ? { ...m, me, selection_open: false } : m,
       );
       toast.success("Thank you. The studio has your selection.");
     } catch (e) {
@@ -1254,7 +1257,11 @@ export function GalleryApp({ code }: { code: string }) {
     );
   if (meta.isError) {
     return (
-      <main id="main" tabIndex={-1} className="bg-paper flex min-h-dvh items-center justify-center px-5 text-center">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="bg-paper flex min-h-dvh items-center justify-center px-5 text-center"
+      >
         <p role="alert" className="text-ink max-w-sm">
           {meta.error instanceof ApiError ? meta.error.message : "This gallery couldn't be opened."}
         </p>

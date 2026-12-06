@@ -55,7 +55,8 @@ async def booking_detail_reminders(now: datetime | None = None) -> int:
         )
         for studio_id in studio_ids:
             studio = await db.scalar(
-                select(Studio).where(Studio.id == studio_id, Studio.suspended_at.is_(None))
+                select(Studio)
+                .where(Studio.id == studio_id, Studio.suspended_at.is_(None))
                 .with_for_update(skip_locked=True)
             )
             if studio is None:

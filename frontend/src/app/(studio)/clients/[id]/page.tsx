@@ -200,17 +200,28 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
             <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {c.phone ? (
                 <div className="min-w-0">
-                  <dt className="text-burgundy flex items-center gap-2 text-sm font-semibold"><Phone className="size-4" aria-hidden /> Mobile</dt>
+                  <dt className="text-burgundy flex items-center gap-2 text-sm font-semibold">
+                    <Phone className="size-4" aria-hidden /> Mobile
+                  </dt>
                   <dd className="mt-1 text-sm font-medium">
-                    <PhoneActions phone={c.phone} display={displayPhone(c.phone)} name={c.full_name} className="[&_a]:size-11" />
+                    <PhoneActions
+                      phone={c.phone}
+                      display={displayPhone(c.phone)}
+                      name={c.full_name}
+                      className="[&_a]:size-11"
+                    />
                   </dd>
                 </div>
               ) : null}
               {c.email ? (
                 <div className="min-w-0">
-                  <dt className="text-burgundy flex items-center gap-2 text-sm font-semibold"><Mail className="size-4" aria-hidden /> Email</dt>
+                  <dt className="text-burgundy flex items-center gap-2 text-sm font-semibold">
+                    <Mail className="size-4" aria-hidden /> Email
+                  </dt>
                   <dd className="mt-1 text-sm wrap-anywhere">
-                    <a href={`mailto:${c.email}`} className="font-medium underline underline-offset-4">{c.email}</a>
+                    <a href={`mailto:${c.email}`} className="font-medium underline underline-offset-4">
+                      {c.email}
+                    </a>
                   </dd>
                 </div>
               ) : null}
@@ -218,12 +229,16 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
                 { label: "City", value: c.city, icon: MapPin },
                 { label: "Company", value: c.company, icon: Building2 },
                 { label: "Source", value: c.source, icon: Tag },
-              ].map(({ label, value, icon: Icon }) => value ? (
-                <div key={label} className="min-w-0">
-                  <dt className="text-burgundy flex items-center gap-2 text-sm font-semibold"><Icon className="size-4" aria-hidden /> {label}</dt>
-                  <dd className="mt-1 text-sm font-medium wrap-anywhere">{value}</dd>
-                </div>
-              ) : null)}
+              ].map(({ label, value, icon: Icon }) =>
+                value ? (
+                  <div key={label} className="min-w-0">
+                    <dt className="text-burgundy flex items-center gap-2 text-sm font-semibold">
+                      <Icon className="size-4" aria-hidden /> {label}
+                    </dt>
+                    <dd className="mt-1 text-sm font-medium wrap-anywhere">{value}</dd>
+                  </div>
+                ) : null,
+              )}
             </dl>
           </Panel>
         </ClientSection>

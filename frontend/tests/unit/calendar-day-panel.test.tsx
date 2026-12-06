@@ -73,9 +73,15 @@ it("shows event summaries before opening one booking and keeps payment figures p
     removeEventListener: vi.fn(),
   }));
   const { rerender } = render(<CalendarPage />);
-  expect(within(screen.getByRole("complementary", { name: "Day schedule" })).getByText("Select a date")).toBeVisible();
+  expect(
+    within(screen.getByRole("complementary", { name: "Day schedule" })).getByText("Select a date"),
+  ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "13 Dec 2026" }));
-  expect(within(screen.getByRole("complementary", { name: "Events for 13 Dec 2026" })).getByText("Nothing scheduled")).toBeVisible();
+  expect(
+    within(screen.getByRole("complementary", { name: "Events for 13 Dec 2026" })).getByText(
+      "Nothing scheduled",
+    ),
+  ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Clear date" }));
   expect(screen.getByRole("complementary", { name: "Day schedule" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "14 Dec 2026" }));

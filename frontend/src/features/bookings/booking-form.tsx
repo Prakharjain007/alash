@@ -825,11 +825,7 @@ export function BookingForm({
               description={`Each with its own date, venue and people. We'll warn you about clashes. ${fns.fields.length} of 20.`}
             >
               {frames.length > 0 ? (
-                <FilmStrip
-                  frames={frames}
-                  size="sm"
-                  label="Functions in this booking"
-                />
+                <FilmStrip frames={frames} size="sm" label="Functions in this booking" />
               ) : null}
               <FieldError message={errors.functions?.root?.message ?? errors.functions?.message} />
               <ol className="space-y-4">

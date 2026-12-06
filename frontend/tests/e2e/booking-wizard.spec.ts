@@ -9,7 +9,10 @@ test("booking wizard validates on blur and copies editable family contacts", asy
     "aria-current",
     "step",
   );
-  await page.getByRole("navigation", { name: "Booking steps" }).getByRole("button", { name: "Payment", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Booking steps" })
+    .getByRole("button", { name: "Payment", exact: true })
+    .click();
   await expect(page.getByText("Choose a client", { exact: true }).last()).toBeVisible();
   await expect(
     page.locator('[data-sonner-toaster][data-y-position="top"][data-x-position="right"]'),

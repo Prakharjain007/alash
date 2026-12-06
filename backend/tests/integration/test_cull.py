@@ -91,7 +91,9 @@ async def test_desktop_booking_upload_and_guest_visibility(make_client: ClientFa
     assert (await couple.post(f"{gallery_path}/submit")).json()["submitted"]
     submitted = (await desktop.get(album)).json()
     assert submitted["submitted_at"]
-    assert submitted["photos"] == [{"id": photo_id, "filename": "portrait.jpg", "folder": "Slate Cull · Haldi"}]
+    assert submitted["photos"] == [
+        {"id": photo_id, "filename": "portrait.jpg", "folder": "Slate Cull · Haldi"}
+    ]
     assert (await desktop.get(f"{base}/bookings/{other_order}/album")).status_code == 404
     stats = (await owner.get(f"/api/v1/galleries/orders/{order}")).json()["guest_search"]
     assert stats == {"photos_indexed": 1, "guests_searched": 1, "guests_matched": 1}
@@ -101,4 +103,3 @@ async def test_desktop_booking_upload_and_guest_visibility(make_client: ClientFa
     assert stats == {"photos_indexed": 0, "guests_searched": 1, "guests_matched": 0}
     assert (await owner.post("/api/v1/auth/logout")).status_code == 204
     assert (await desktop.get(f"{base}/bookings")).status_code == 401
-

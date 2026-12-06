@@ -159,8 +159,8 @@ function AccessBody({ member, onDone }: { member: S["MemberOut"]; onDone: () => 
       <DialogHeader>
         <DialogTitle>Access for {who}</DialogTitle>
         <DialogDescription>
-          Choose what they can see and change in each part of the studio. Changing their role later starts again
-          from that role&apos;s access.
+          Choose what they can see and change in each part of the studio. Changing their role later starts
+          again from that role&apos;s access.
         </DialogDescription>
       </DialogHeader>
       {error ? (
@@ -175,7 +175,11 @@ function AccessBody({ member, onDone }: { member: S["MemberOut"]; onDone: () => 
               <p className="text-ink text-sm font-medium">{area.label}</p>
               <p className="text-ink-soft text-caption">{area.help}</p>
             </div>
-            <div role="radiogroup" aria-label={area.label} className="border-line-strong inline-flex rounded-lg border p-0.5">
+            <div
+              role="radiogroup"
+              aria-label={area.label}
+              className="border-line-strong inline-flex rounded-lg border p-0.5"
+            >
               {area.levels.map((level, i) => {
                 const allowed = level.caps.every((c) => mine.has(c));
                 const on = levels[area.key] === i;

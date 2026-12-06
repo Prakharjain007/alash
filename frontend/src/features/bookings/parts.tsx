@@ -4,7 +4,7 @@ import { AlertTriangle } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import type { S } from "@/features/studio-data";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDisplayName } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /**
@@ -83,7 +83,7 @@ export function PeoplePicker({
 }
 
 function describe(clash: S["Clash"]): string {
-  const where = `${clash.other_order_title} (${clash.other_function_name})`;
+  const where = `${formatDisplayName(clash.other_order_title)} (${clash.other_function_name})`;
   if (clash.type === "crew") return `${clash.crew_member_name} is already booked for ${where}.`;
   if (clash.type === "staff") return `${clash.staff_name ?? "A team member"} is already on ${where}.`;
   return `${where} is on the same day.`;

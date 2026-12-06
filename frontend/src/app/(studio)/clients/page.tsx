@@ -118,10 +118,17 @@ export default function ClientsPage() {
         </section>
       ) : null}
       <div className="space-y-4">
-        <div role="group" aria-label="Client filters" className="border-line bg-surface shadow-card space-y-3 rounded-xl border p-3 sm:p-4">
+        <div
+          role="group"
+          aria-label="Client filters"
+          className="border-line bg-surface shadow-card space-y-3 rounded-xl border p-3 sm:p-4"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="relative w-full max-w-md">
-              <Search className="text-burgundy pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" aria-hidden />
+              <Search
+                className="text-burgundy pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+                aria-hidden
+              />
               <Input
                 type="search"
                 aria-label="Search clients"
@@ -143,14 +150,52 @@ export default function ClientsPage() {
               setOffset(0);
             }}
           >
-            <TabsList aria-label="Clients by booking stage" className="group-data-horizontal/tabs:h-auto max-w-full flex-wrap justify-start gap-1.5 bg-transparent p-0">
-              <TabsTrigger className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper data-active:font-bold h-auto min-h-11 flex-none rounded-full px-3 sm:min-h-9" value="all">All</TabsTrigger>
-              <TabsTrigger className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper data-active:font-bold h-auto min-h-11 flex-none rounded-full px-3 sm:min-h-9" value="booked">Booked</TabsTrigger>
-              <TabsTrigger className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper data-active:font-bold h-auto min-h-11 flex-none rounded-full px-3 sm:min-h-9" value="query">Queries</TabsTrigger>
-              <TabsTrigger className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper data-active:font-bold h-auto min-h-11 flex-none rounded-full px-3 sm:min-h-9" value="cancelled">Cancelled</TabsTrigger>
-              <TabsTrigger className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper data-active:font-bold h-auto min-h-11 flex-none rounded-full px-3 sm:min-h-9" value="none">No bookings</TabsTrigger>
-              <TabsTrigger className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper data-active:font-bold h-auto min-h-11 flex-none rounded-full px-3 sm:min-h-9" value="past">Past clients</TabsTrigger>
-              <TabsTrigger className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper data-active:font-bold h-auto min-h-11 flex-none rounded-full px-3 sm:min-h-9" value="lost">Lost</TabsTrigger>
+            <TabsList
+              aria-label="Clients by booking stage"
+              className="max-w-full flex-wrap justify-start gap-1.5 bg-transparent p-0 group-data-horizontal/tabs:h-auto"
+            >
+              <TabsTrigger
+                className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper h-auto min-h-11 flex-none rounded-full px-3 data-active:font-bold sm:min-h-9"
+                value="all"
+              >
+                All
+              </TabsTrigger>
+              <TabsTrigger
+                className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper h-auto min-h-11 flex-none rounded-full px-3 data-active:font-bold sm:min-h-9"
+                value="booked"
+              >
+                Booked
+              </TabsTrigger>
+              <TabsTrigger
+                className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper h-auto min-h-11 flex-none rounded-full px-3 data-active:font-bold sm:min-h-9"
+                value="query"
+              >
+                Queries
+              </TabsTrigger>
+              <TabsTrigger
+                className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper h-auto min-h-11 flex-none rounded-full px-3 data-active:font-bold sm:min-h-9"
+                value="cancelled"
+              >
+                Cancelled
+              </TabsTrigger>
+              <TabsTrigger
+                className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper h-auto min-h-11 flex-none rounded-full px-3 data-active:font-bold sm:min-h-9"
+                value="none"
+              >
+                No bookings
+              </TabsTrigger>
+              <TabsTrigger
+                className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper h-auto min-h-11 flex-none rounded-full px-3 data-active:font-bold sm:min-h-9"
+                value="past"
+              >
+                Past clients
+              </TabsTrigger>
+              <TabsTrigger
+                className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper h-auto min-h-11 flex-none rounded-full px-3 data-active:font-bold sm:min-h-9"
+                value="lost"
+              >
+                Lost
+              </TabsTrigger>
             </TabsList>
           </Tabs>
         </div>

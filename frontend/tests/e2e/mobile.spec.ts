@@ -4,6 +4,8 @@ import { registerOwner } from "./helpers";
 
 test("the studio app is usable on a phone", async ({ page }) => {
   await registerOwner(page);
+  // Start from a fresh page load: after an in-app navigation the browser resumes Tab from where the last click was.
+  await page.reload();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
   await page.keyboard.press("Enter");

@@ -62,7 +62,11 @@ export function FilmStrip({
             <span className="film-frame__name">{frame.name}</span>
             {frame.highlight || frame.tentative ? (
               <span className="film-frame__status">
-                {frame.highlight && frame.tentative ? "Next up · Tentative" : frame.highlight ? "Next up" : "Tentative"}
+                {frame.highlight && frame.tentative
+                  ? "Next up · Tentative"
+                  : frame.highlight
+                    ? "Next up"
+                    : "Tentative"}
               </span>
             ) : null}
           </div>

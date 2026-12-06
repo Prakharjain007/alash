@@ -19,8 +19,8 @@ export function Hero() {
             Run your wedding photography studio
           </h1>
           <p className="text-fg-soft mt-7 max-w-xl text-base leading-7 text-pretty sm:text-lg sm:leading-8">
-            Plan functions and crew, send quotes and invoices, and share photos with families and guests.
-            Your originals stay in your own Google Drive.
+            Plan functions and crew, send quotes and invoices, and share photos with families and guests. Your
+            originals stay in your own Google Drive.
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
             <Link href={CTA.trial.href} className={ctaPrimary}>

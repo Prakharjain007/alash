@@ -1,7 +1,19 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ArrowUpRight, ClipboardList, Contact, FileText, Images, ReceiptText, Search, Settings, type LucideIcon } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  ClipboardList,
+  Contact,
+  FileText,
+  Images,
+  ReceiptText,
+  Search,
+  Settings,
+  type LucideIcon,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -59,12 +71,16 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const navigation = question.match(
     /^(?:where (?:is|are|can i find|do i find)|(?:please )?(?:open|go to|take me to|navigate to))\s+(?:(?:the|my|our)\s+)?(.+?)\??$/i,
   );
-  const destinations = findDestinations(navigation?.[1] ?? question, can)
-    .map((hit) => ({ ...hit, id: hit.href }));
+  const destinations = findDestinations(navigation?.[1] ?? question, can).map((hit) => ({
+    ...hit,
+    id: hit.href,
+  }));
   const asksQuestion =
     !(navigation && destinations.length > 0) &&
     (question.endsWith("?") ||
-      /^(how|who|what|when|where|why|which|is|are|do|does|calculate|summarize|compare|total)\s/i.test(question));
+      /^(how|who|what|when|where|why|which|is|are|do|does|calculate|summarize|compare|total)\s/i.test(
+        question,
+      ));
   const answer = useMutation({
     mutationFn: (message: string) =>
       call(api.POST("/api/v1/search/answer", { body: { message, language: "auto" } })),
@@ -119,7 +135,13 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
 
   let index = -1;
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) answer.reset(); onOpenChange(next); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) answer.reset();
+        onOpenChange(next);
+      }}
+    >
       <DialogContent className="top-[12vh] translate-y-0 gap-0 p-0 sm:max-w-xl">
         <DialogTitle className="px-4 pt-4 pr-14 pb-3 text-base">Search your studio</DialogTitle>
         <div className="border-input focus-within:border-burgundy focus-within:ring-burgundy mx-4 flex min-w-0 items-center gap-2 rounded-lg border px-3 focus-within:ring-2">
@@ -144,14 +166,24 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
             onKeyDown={onKey}
           />
         </div>
-        <div ref={listRef} id={flat.length ? "search-results" : undefined} role={flat.length ? "listbox" : undefined} aria-label={flat.length ? "Search results" : undefined} className="max-h-[55dvh] overflow-y-auto p-2">
+        <div
+          ref={listRef}
+          id={flat.length ? "search-results" : undefined}
+          role={flat.length ? "listbox" : undefined}
+          aria-label={flat.length ? "Search results" : undefined}
+          className="max-h-[55dvh] overflow-y-auto p-2"
+        >
           {asksQuestion ? (
             <div className="space-y-3 px-4 py-4 text-sm">
               {showingAnswer && answer.isPending ? <p role="status">Looking up studio information…</p> : null}
-              {showingAnswer && answer.isError ? <p role="alert">Couldn’t answer this question. Try again in a moment.</p> : null}
+              {showingAnswer && answer.isError ? (
+                <p role="alert">Couldn’t answer this question. Try again in a moment.</p>
+              ) : null}
               {showingAnswer && answer.data ? (
                 <>
-                  <div role="status"><AssistantReply text={answer.data.answer} /></div>
+                  <div role="status">
+                    <AssistantReply text={answer.data.answer} />
+                  </div>
                   {sources.length ? (
                     <ul aria-label="Answer sources" className="flex flex-wrap gap-2">
                       {sources.map((source) => (
@@ -171,23 +203,35 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                 </>
               ) : null}
               {!showingAnswer || answer.isError ? (
-                <button type="button" className="text-burgundy font-semibold underline" onClick={() => answer.mutate(question)}>
+                <button
+                  type="button"
+                  className="text-burgundy font-semibold underline"
+                  onClick={() => answer.mutate(question)}
+                >
                   Ask Slate
                 </button>
               ) : null}
             </div>
           ) : question.length > 100 ? (
-            <p className="px-4 py-6 text-sm">Shorten the lookup or end it with a question mark to ask Slate.</p>
+            <p className="px-4 py-6 text-sm">
+              Shorten the lookup or end it with a question mark to ask Slate.
+            </p>
           ) : text.trim().length < 2 ? (
             <p className="text-ink-muted px-4 py-6 text-center text-sm">
               Type at least two letters or digits.
             </p>
           ) : flat.length === 0 && (q !== text.trim() || results.isPending) ? (
-            <p role="status" className="text-ink-muted px-4 py-6 text-center text-sm">Searching…</p>
+            <p role="status" className="text-ink-muted px-4 py-6 text-center text-sm">
+              Searching…
+            </p>
           ) : flat.length === 0 && results.isError ? (
-            <p role="alert" className="text-danger px-4 py-6 text-center text-sm">Search is unavailable. Try again in a moment.</p>
+            <p role="alert" className="text-danger px-4 py-6 text-center text-sm">
+              Search is unavailable. Try again in a moment.
+            </p>
           ) : flat.length === 0 ? (
-            <p role="status" className="text-ink-muted px-4 py-6 text-center text-sm">Nothing found for “{q}”.</p>
+            <p role="status" className="text-ink-muted px-4 py-6 text-center text-sm">
+              Nothing found for “{q}”.
+            </p>
           ) : (
             groups.map(({ hits, label, icon: Icon }) => {
               if (!hits.length) return null;
@@ -210,15 +254,19 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                         onClick={() => go(h.href)}
                         className={cn(
                           "flex min-h-11 w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2 text-left",
-                          i === active ? "border-burgundy/45 bg-champagne-subtle" : "hover:bg-surface-sunken/60",
+                          i === active
+                            ? "border-burgundy/45 bg-champagne-subtle"
+                            : "hover:bg-surface-sunken/60",
                         )}
                       >
-                        <span className="bg-surface text-burgundy grid size-8 shrink-0 place-items-center rounded-md border border-line">
+                        <span className="bg-surface text-burgundy border-line grid size-8 shrink-0 place-items-center rounded-md border">
                           <Icon className="size-4" aria-hidden />
                         </span>
                         <span className="min-w-0 flex-1 wrap-anywhere">
                           <span className="text-ink block text-sm font-bold">{h.title}</span>
-                          {h.subtitle ? <span className="text-ink-soft text-caption block">{h.subtitle}</span> : null}
+                          {h.subtitle ? (
+                            <span className="text-ink-soft text-caption block">{h.subtitle}</span>
+                          ) : null}
                         </span>
                         <ArrowUpRight className="text-burgundy size-4 shrink-0" aria-hidden />
                       </button>
@@ -235,8 +283,12 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
             <ArrowDown className="size-3" aria-hidden />
             Move
           </span>
-          <span><kbd>Enter</kbd> {asksQuestion ? "Ask" : "Open"}</span>
-          <span><kbd>Esc</kbd> Close</span>
+          <span>
+            <kbd>Enter</kbd> {asksQuestion ? "Ask" : "Open"}
+          </span>
+          <span>
+            <kbd>Esc</kbd> Close
+          </span>
         </p>
       </DialogContent>
     </Dialog>

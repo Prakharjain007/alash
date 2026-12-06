@@ -18,7 +18,9 @@ function HomeLogo() {
   return (
     <Link href="/" aria-label={`${PRODUCT_NAME} home`} className="flex items-center gap-2.5 rounded-full">
       <SlateGlyph className="text-accent size-7" />
-      <span className="font-display text-fg text-lg leading-none whitespace-nowrap sm:text-2xl font-semibold">{PRODUCT_NAME}</span>
+      <span className="font-display text-fg text-lg leading-none font-semibold whitespace-nowrap sm:text-2xl">
+        {PRODUCT_NAME}
+      </span>
     </Link>
   );
 }
@@ -30,7 +32,7 @@ export function SiteHeader() {
   const isActive = (href: string) => path === href || path.startsWith(`${href}/`);
 
   return (
-    <header className="fixed inset-x-0 top-0 z-40 border-b border-canvas-line bg-canvas px-3 sm:px-6">
+    <header className="border-canvas-line bg-canvas fixed inset-x-0 top-0 z-40 border-b px-3 sm:px-6">
       <div className="max-w-page mx-auto flex min-h-16 items-center justify-between gap-2 sm:gap-4">
         <HomeLogo />
 
@@ -105,7 +107,7 @@ export function SiteHeader() {
           </Link>
           <Link
             href={CTA.trial.href}
-            className="bg-accent text-canvas hover:bg-accent-hover inline-flex h-11 items-center whitespace-nowrap rounded-lg px-3 sm:px-5 text-sm font-semibold transition-colors"
+            className="bg-accent text-canvas hover:bg-accent-hover inline-flex h-11 items-center rounded-lg px-3 text-sm font-semibold whitespace-nowrap transition-colors sm:px-5"
           >
             {CTA.trial.label}
           </Link>

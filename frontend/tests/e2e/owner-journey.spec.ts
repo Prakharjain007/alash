@@ -5,7 +5,7 @@ import { addCrew, fillBooking, monthsFromNow, registerOwner } from "./helpers";
 test("studio owner signs up, books a wedding and is warned about a double-booking", async ({ page }) => {
   await registerOwner(page);
   // Sign-in lands on the studio Dashboard; the day's work lives on Today.
-  await expect(page.getByRole("heading", { name: "Hello, Rohit" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dashboard", level: 1 })).toBeVisible();
   await expect(page.getByText("Nothing booked in the next 45 days.")).toBeVisible();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Today" }).click();
   await expect(page).toHaveURL(/\/today$/);
@@ -19,10 +19,13 @@ test("studio owner signs up, books a wedding and is warned about a double-bookin
     { name: "Haldi", date: "2026-12-10", crew: ["Aman Candid"] },
     { name: "Wedding", date: "2026-12-12" },
   ]);
+  // fillBooking stops on Review; contacts are their own step.
+  await page.getByRole("button", { name: "Edit day-of contacts" }).click();
   await page.getByRole("button", { name: "Add contact" }).click();
   await page.locator("#poc-0-name").fill("Rahul Sharma");
   await page.locator("#poc-0-phone").fill("9811111111");
   await page.locator("#poc-0-relation").selectOption({ label: "Bride's brother" });
+  await page.getByRole("button", { name: "Continue to review" }).click();
   await page.getByRole("button", { name: "Save booking" }).click();
 
   await expect(page).toHaveURL(/\/bookings\/[0-9a-f-]{36}$/);
@@ -38,9 +41,11 @@ test("studio owner signs up, books a wedding and is warned about a double-bookin
 
   // Second wedding books Aman on the Haldi date: a live warning, then a confirm step.
   await fillBooking(page, "Anita Verma", [{ name: "Sangeet", date: "2026-12-10", crew: ["Aman Candid"] }]);
-  await expect(page.getByText("Double-booked")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Booking review" }).getByText("Double-booked")).toBeVisible();
   await expect(
-    page.getByText(/Aman Candid is already booked for Priya Sharma Wedding \(Haldi\)/),
+    page
+      .getByRole("region", { name: "Booking review" })
+      .getByText(/Aman Candid is already booked for Priya Sharma Wedding \(Haldi\)/),
   ).toBeVisible();
   await page.getByRole("button", { name: "Save booking" }).click();
   const confirm = page.getByRole("alertdialog");
@@ -58,8 +63,8 @@ test("studio owner signs up, books a wedding and is warned about a double-bookin
     await page.getByRole("button", { name: "Next month" }).click();
   }
   await expect(page.getByText("December 2026")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Haldi: Priya Sharma Wedding" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Sangeet: Anita Verma Wedding" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Haldi: Priya Sharma Wedding" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sangeet: Anita Verma Wedding" })).toBeVisible();
 });
 
 test("owner edits a function, adds crew from the picker and cancels a booking", async ({ page }) => {

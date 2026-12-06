@@ -1,6 +1,17 @@
 "use client";
 
-import { Activity, ArrowUpRight, BellRing, ClipboardList, Hourglass, Images, ListTodo, Sun, Users, type LucideIcon } from "lucide-react";
+import {
+  Activity,
+  ArrowUpRight,
+  BellRing,
+  ClipboardList,
+  Hourglass,
+  Images,
+  ListTodo,
+  Sun,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -199,10 +210,25 @@ export function NeedsAttention({
         <AttentionGroup icon={ClipboardList} title="Next steps" count={nextSteps.length} action={null}>
           <ul className="divide-line divide-y" aria-label="Next steps">
             {nextSteps.slice(0, SIDE_LIMIT).map((s) => (
-              <li key={s.order_id} className={cn(LIST_ROW, "group/action hover:bg-champagne-subtle/45 focus-within:bg-champagne-subtle/45 transition-colors")}>
-                <Link href={`/bookings/${s.order_id}?tab=${s.tab}`} className={cn(ROW_LINK, "inline-flex items-start gap-1.5 font-bold wrap-anywhere focus-visible:underline")}>
+              <li
+                key={s.order_id}
+                className={cn(
+                  LIST_ROW,
+                  "group/action hover:bg-champagne-subtle/45 focus-within:bg-champagne-subtle/45 transition-colors",
+                )}
+              >
+                <Link
+                  href={`/bookings/${s.order_id}?tab=${s.tab}`}
+                  className={cn(
+                    ROW_LINK,
+                    "inline-flex items-start gap-1.5 font-bold wrap-anywhere focus-visible:underline",
+                  )}
+                >
                   {s.label}
-                  <ArrowUpRight className="text-burgundy mt-0.5 size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/action:translate-x-0.5 motion-safe:group-hover/action:-translate-y-0.5 motion-safe:group-active/action:scale-90" aria-hidden />
+                  <ArrowUpRight
+                    className="text-burgundy mt-0.5 size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/action:translate-x-0.5 motion-safe:group-hover/action:-translate-y-0.5 motion-safe:group-active/action:scale-90"
+                    aria-hidden
+                  />
                 </Link>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                   {s.late ? <Badge variant="warning">Late</Badge> : null}
@@ -243,10 +269,25 @@ export function NeedsAttention({
           {shownTasks.length > 0 ? (
             <ul className="divide-line divide-y" aria-label="Open tasks">
               {shownTasks.map((t) => (
-                <li key={t.id} className={cn(LIST_ROW, "group/action hover:bg-champagne-subtle/45 focus-within:bg-champagne-subtle/45 transition-colors")}>
-                  <Link href={t.client_id ? `/clients/${t.client_id}` : "/tasks"} className={cn(ROW_LINK, "inline-flex items-start gap-1.5 font-bold wrap-anywhere focus-visible:underline")}>
+                <li
+                  key={t.id}
+                  className={cn(
+                    LIST_ROW,
+                    "group/action hover:bg-champagne-subtle/45 focus-within:bg-champagne-subtle/45 transition-colors",
+                  )}
+                >
+                  <Link
+                    href={t.client_id ? `/clients/${t.client_id}` : "/tasks"}
+                    className={cn(
+                      ROW_LINK,
+                      "inline-flex items-start gap-1.5 font-bold wrap-anywhere focus-visible:underline",
+                    )}
+                  >
                     {t.title}
-                  <ArrowUpRight className="text-burgundy mt-0.5 size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/action:translate-x-0.5 motion-safe:group-hover/action:-translate-y-0.5 motion-safe:group-active/action:scale-90" aria-hidden />
+                    <ArrowUpRight
+                      className="text-burgundy mt-0.5 size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/action:translate-x-0.5 motion-safe:group-hover/action:-translate-y-0.5 motion-safe:group-active/action:scale-90"
+                      aria-hidden
+                    />
                   </Link>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                     <TaskUrgencyBadge task={t} />
@@ -284,10 +325,25 @@ export function NeedsAttention({
           ) : (
             <ul className="divide-line divide-y" aria-label="Functions without crew">
               {shownUncovered.map((e) => (
-                <li key={e.function_id} className={cn(LIST_ROW, "group/action hover:bg-champagne-subtle/45 focus-within:bg-champagne-subtle/45 transition-colors")}>
-                  <Link href={`/bookings/${e.order_id}`} className={cn(ROW_LINK, "inline-flex items-start gap-1.5 font-bold wrap-anywhere focus-visible:underline")}>
+                <li
+                  key={e.function_id}
+                  className={cn(
+                    LIST_ROW,
+                    "group/action hover:bg-champagne-subtle/45 focus-within:bg-champagne-subtle/45 transition-colors",
+                  )}
+                >
+                  <Link
+                    href={`/bookings/${e.order_id}`}
+                    className={cn(
+                      ROW_LINK,
+                      "inline-flex items-start gap-1.5 font-bold wrap-anywhere focus-visible:underline",
+                    )}
+                  >
                     {e.function_name}: {formatDisplayName(e.order_title)}
-                  <ArrowUpRight className="text-burgundy mt-0.5 size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/action:translate-x-0.5 motion-safe:group-hover/action:-translate-y-0.5 motion-safe:group-active/action:scale-90" aria-hidden />
+                    <ArrowUpRight
+                      className="text-burgundy mt-0.5 size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/action:translate-x-0.5 motion-safe:group-hover/action:-translate-y-0.5 motion-safe:group-active/action:scale-90"
+                      aria-hidden
+                    />
                   </Link>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                     <Badge variant="warning">Nobody assigned yet</Badge>
@@ -310,10 +366,25 @@ export function NeedsAttention({
         <AttentionGroup icon={Images} title="Selections gone quiet" count={stalled.length} action={null}>
           <ul className="divide-line divide-y" aria-label="Selections gone quiet">
             {stalled.slice(0, SIDE_LIMIT).map((s) => (
-              <li key={`${s.order_id}-${s.selector_name}`} className={cn(LIST_ROW, "group/action hover:bg-champagne-subtle/45 focus-within:bg-champagne-subtle/45 transition-colors")}>
-                <Link href={`/bookings/${s.order_id}`} className={cn(ROW_LINK, "inline-flex items-start gap-1.5 font-bold wrap-anywhere focus-visible:underline")}>
+              <li
+                key={`${s.order_id}-${s.selector_name}`}
+                className={cn(
+                  LIST_ROW,
+                  "group/action hover:bg-champagne-subtle/45 focus-within:bg-champagne-subtle/45 transition-colors",
+                )}
+              >
+                <Link
+                  href={`/bookings/${s.order_id}`}
+                  className={cn(
+                    ROW_LINK,
+                    "inline-flex items-start gap-1.5 font-bold wrap-anywhere focus-visible:underline",
+                  )}
+                >
                   {s.selector_name}: {s.gallery_title}
-                  <ArrowUpRight className="text-burgundy mt-0.5 size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/action:translate-x-0.5 motion-safe:group-hover/action:-translate-y-0.5 motion-safe:group-active/action:scale-90" aria-hidden />
+                  <ArrowUpRight
+                    className="text-burgundy mt-0.5 size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/action:translate-x-0.5 motion-safe:group-hover/action:-translate-y-0.5 motion-safe:group-active/action:scale-90"
+                    aria-hidden
+                  />
                 </Link>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                   <Badge variant="warning">Quiet for {daysSince(s.last_activity_at)} days</Badge>

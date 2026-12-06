@@ -2,16 +2,17 @@ import { currentRegion } from "@/lib/region";
 
 const moneyFormats = new Map<string, Intl.NumberFormat>();
 
-function moneyFormat(): Intl.NumberFormat {
+function moneyFormat(fraction: boolean): Intl.NumberFormat {
   const { locale, currency } = currentRegion();
-  const key = `${locale}:${currency}`;
+  const key = `${locale}:${currency}:${fraction}`;
   let fmt = moneyFormats.get(key);
   if (!fmt) {
+    // Whole amounts drop the decimals ("₹2,50,000"); any paise show both digits ("₹25,000.50").
     fmt = new Intl.NumberFormat(locale, {
       style: "currency",
       currency,
-      maximumFractionDigits: 2,
-      minimumFractionDigits: 0,
+      maximumFractionDigits: fraction ? 2 : 0,
+      minimumFractionDigits: fraction ? 2 : 0,
     });
     moneyFormats.set(key, fmt);
   }
@@ -24,7 +25,7 @@ function moneyFormat(): Intl.NumberFormat {
  */
 export function formatPaise(paise: number | null | undefined): string {
   if (paise === null || paise === undefined) return "—";
-  return moneyFormat().format(paise / 100);
+  return moneyFormat(paise % 100 !== 0).format(paise / 100);
 }
 
 /** "2,50,000", "$2,500.50" or "250000.50" → minor units. Returns null for blank or invalid input. */
@@ -150,8 +151,12 @@ export function utcToIstLocal(iso: string | null | undefined, timeZone = current
 
 /** Normalizes user-entered record names and titles for display. */
 export function formatDisplayName(value: string): string {
-  return value.trim().replace(/\s+/gu, " ").toLocaleLowerCase("en-IN").replace(
-    /(^|[^\p{L}\p{M}\p{N}])(\p{L})/gu,
-    (_, boundary: string, firstLetter: string) => boundary + firstLetter.toLocaleUpperCase("en-IN"),
-  );
+  return value
+    .trim()
+    .replace(/\s+/gu, " ")
+    .toLocaleLowerCase("en-IN")
+    .replace(
+      /(^|[^\p{L}\p{M}\p{N}])(\p{L})/gu,
+      (_, boundary: string, firstLetter: string) => boundary + firstLetter.toLocaleUpperCase("en-IN"),
+    );
 }

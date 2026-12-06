@@ -34,9 +34,11 @@ export function BookingReminders({ studio }: { studio: S["StudioOut"] }) {
     event.preventDefault();
     setBusy(true);
     try {
-      const saved = await call(api.PATCH("/api/v1/studios/current", {
-        body: { booking_reminders: { weekly, daily_before_event: daily, details } },
-      }));
+      const saved = await call(
+        api.PATCH("/api/v1/studios/current", {
+          body: { booking_reminders: { weekly, daily_before_event: daily, details } },
+        }),
+      );
       if (!saved.booking_reminders) throw new Error("Booking reminders are unavailable.");
       qc.setQueryData(keys.studio, saved);
       toast.success("Booking reminder settings saved");
@@ -70,14 +72,19 @@ export function BookingReminders({ studio }: { studio: S["StudioOut"] }) {
           <legend className="text-ink px-1 text-sm font-bold">Details to watch</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {(Object.keys(DETAILS) as ReminderDetail[]).map((detail) => (
-              <label key={detail} className="bg-paper text-ink flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm">
+              <label
+                key={detail}
+                className="bg-paper text-ink flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm"
+              >
                 <input
                   type="checkbox"
                   className="accent-oxblood size-4"
                   checked={details.includes(detail)}
                   onChange={(event) => {
                     const checked = event.target.checked;
-                    setDetails((previous) => checked ? [...previous, detail] : previous.filter((key) => key !== detail));
+                    setDetails((previous) =>
+                      checked ? [...previous, detail] : previous.filter((key) => key !== detail),
+                    );
                   }}
                 />
                 {DETAILS[detail]}

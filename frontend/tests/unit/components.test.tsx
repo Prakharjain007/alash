@@ -77,8 +77,8 @@ describe("ClashList", () => {
     );
     expect(screen.getByText("Double-booked")).toBeInTheDocument();
     const items = screen.getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent("Aman is already booked for Mehta wedding (Wedding).");
-    expect(items[1]).toHaveTextContent("Mehta wedding (Wedding) is on the same day.");
+    expect(items[0]).toHaveTextContent("Aman is already booked for Mehta Wedding (Wedding).");
+    expect(items[1]).toHaveTextContent("Mehta Wedding (Wedding) is on the same day.");
   });
 
   it("renders nothing without clashes", () => {

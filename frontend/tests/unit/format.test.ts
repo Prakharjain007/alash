@@ -15,6 +15,7 @@ describe("money", () => {
   it("formats paise as Indian rupees", () => {
     expect(formatPaise(25_000_000)).toBe("₹2,50,000");
     expect(formatPaise(12_345)).toBe("₹123.45");
+    expect(formatPaise(2_500_050)).toBe("₹25,000.50");
     expect(formatPaise(null)).toBe("—");
   });
 

@@ -78,7 +78,9 @@ export function quoteCost(
   services: S["ServiceOut"][] | undefined,
 ): { costPaise: number; matched: number } | null {
   const cost = new Map(
-    (services ?? []).filter((s) => s.cost_paise !== null).map((s) => [s.name.trim().toLowerCase(), s.cost_paise!]),
+    (services ?? [])
+      .filter((s) => s.cost_paise !== null)
+      .map((s) => [s.name.trim().toLowerCase(), s.cost_paise!]),
   );
   if (cost.size === 0) return null;
   let total = 0;

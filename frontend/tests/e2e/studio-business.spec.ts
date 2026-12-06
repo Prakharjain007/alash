@@ -48,6 +48,8 @@ test("owner manages tasks, enquiries and sees their plan", async ({ page, browse
     .getByRole("link", { name: /Sana Khan/ })
     .first()
     .click();
+  // The guest event code sits in the booking's "Share gallery links" panel.
+  await page.getByText("Share gallery links").click();
   const code = (
     await page
       .getByText(/Event code/)
@@ -78,8 +80,9 @@ test("owner manages tasks, enquiries and sees their plan", async ({ page, browse
   await page.keyboard.press("Escape");
 
   await page.goto("/leads");
-  await expect(page.getByRole("cell", { name: /Farhan/ })).toBeVisible();
-  await page.getByRole("button", { name: "Add as client" }).click();
+  const lead = page.getByRole("list", { name: "Leads" }).getByRole("listitem").filter({ hasText: "Farhan" });
+  await expect(lead.getByRole("heading", { name: "Farhan" })).toBeVisible();
+  await lead.getByRole("button", { name: "Add as client" }).click();
   await expect(page.getByText("Farhan added to clients")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open client" })).toBeVisible();
 
@@ -106,7 +109,9 @@ test("owner manages tasks, enquiries and sees their plan", async ({ page, browse
   await expect(page.getByRole("button", { name: "Delete my account" })).toBeDisabled();
 
   // To anyone who isn't a platform admin, /admin looks like a page that doesn't exist.
-  const admin = await page.goto("/admin");
-  expect(admin?.status()).toBe(404);
+  // The studio loading screen streams the response, so the status is 200; the page itself is Not Found
+  // (and the admin API refuses non-admins on its own).
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { name: "This page could not be found." })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Admin" })).toHaveCount(0);
 });

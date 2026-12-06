@@ -278,14 +278,22 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Menu className="size-5" />
             </SheetTrigger>
-            <SheetContent data-dark-nav side="left" className="bg-oxblood text-paper w-72 max-w-[85vw] border-none p-0">
+            <SheetContent
+              data-dark-nav
+              side="left"
+              className="bg-oxblood text-paper w-72 max-w-[85vw] border-none p-0"
+            >
               <SheetTitle className="sr-only">Menu</SheetTitle>
               <SidebarBody onNavigate={() => setOpen(false)} />
             </SheetContent>
           </Sheet>
         </div>
       </div>
-      <main id="main" tabIndex={-1} className="max-w-page mx-auto w-full min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="max-w-page mx-auto w-full min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-8"
+      >
         <VerifyEmailBanner />
         <UploadsBanner />
         <LetterheadBanner />

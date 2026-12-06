@@ -113,7 +113,9 @@ export function FollowUpDialog({
               <NativeSelect id="fu-assignee" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
                 <option value="">Unassigned</option>
                 {members.data.map((m) => (
-                  <option key={m.id} value={m.id}>{m.full_name ?? m.email ?? m.phone ?? m.role}</option>
+                  <option key={m.id} value={m.id}>
+                    {m.full_name ?? m.email ?? m.phone ?? m.role}
+                  </option>
                 ))}
               </NativeSelect>
             </Field>

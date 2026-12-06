@@ -142,7 +142,8 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
 
   // The enquiry lands in the studio's Leads list.
   await page.goto("/leads");
-  await expect(page.getByRole("cell", { name: /Ishaan/ })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Guest selfie page" })).toBeVisible();
-  await expect(page.getByRole("cell", { name: /14 Feb 2027/ })).toBeVisible();
+  const lead = page.getByRole("list", { name: "Leads" }).getByRole("listitem").filter({ hasText: "Ishaan" });
+  await expect(lead.getByRole("heading", { name: "Ishaan" })).toBeVisible();
+  await expect(lead.getByRole("definition").filter({ hasText: "Guest selfie page" })).toBeVisible();
+  await expect(lead.getByRole("definition").filter({ hasText: "14 Feb 2027" })).toBeVisible();
 });

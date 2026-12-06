@@ -56,4 +56,3 @@ const stop = () => server.kill();
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 server.on("exit", (code) => process.exit(code ?? 0));
-

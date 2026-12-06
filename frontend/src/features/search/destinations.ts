@@ -264,7 +264,9 @@ export function findDestinations(query: string, can: (capability: Capability) =>
               ? 1
               : 0,
     );
-    return scores.every(Boolean) ? [{ ...hit, score: scores.reduce<number>((sum, score) => sum + score, 0) }] : [];
+    return scores.every(Boolean)
+      ? [{ ...hit, score: scores.reduce<number>((sum, score) => sum + score, 0) }]
+      : [];
   })
     .sort((a, b) => b.score - a.score)
     .slice(0, 5);

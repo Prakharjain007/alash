@@ -5,7 +5,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Field } from "@/components/shared/form-layout";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
@@ -50,7 +57,12 @@ export function NewEnquiry({ onSaved }: { onSaved: () => void }) {
   return (
     <>
       <Button onClick={() => setOpen(true)}>New enquiry</Button>
-      <Dialog open={open} onOpenChange={(value) => { if (!save.isPending) setOpen(value); }}>
+      <Dialog
+        open={open}
+        onOpenChange={(value) => {
+          if (!save.isPending) setOpen(value);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>New enquiry</DialogTitle>
@@ -84,7 +96,11 @@ export function NewEnquiry({ onSaved }: { onSaved: () => void }) {
             <Field label="What are they looking for?" htmlFor="lead-new-message">
               <Textarea id="lead-new-message" name="message" maxLength={2000} rows={3} />
             </Field>
-            <DialogFooter><Button type="submit" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save enquiry"}</Button></DialogFooter>
+            <DialogFooter>
+              <Button type="submit" disabled={save.isPending}>
+                {save.isPending ? "Saving…" : "Save enquiry"}
+              </Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>

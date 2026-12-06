@@ -50,7 +50,14 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={client}>
       {children}
-      <Toaster position="bottom-right" richColors closeButton />
+      {/* Raised above the sticky action bars (booking wizard, billing dialogs) so a toast never covers a primary button. */}
+      <Toaster
+        position="bottom-right"
+        offset={{ bottom: "5.5rem", right: "1.5rem" }}
+        mobileOffset={{ bottom: "5.5rem" }}
+        richColors
+        closeButton
+      />
     </QueryClientProvider>
   );
 }

@@ -118,7 +118,10 @@ function AgendaItem({ e, showCrewGaps }: { e: S["CalendarEntry"]; showCrewGaps: 
           className="text-ink inline-flex max-w-full items-center gap-2 rounded-sm text-base leading-6 font-bold wrap-anywhere underline-offset-4 after:absolute after:inset-0 hover:underline focus-visible:underline"
         >
           {e.function_name}
-          <ArrowRight className="text-burgundy size-4 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/event:translate-x-1 motion-safe:group-active/event:scale-90" aria-hidden />
+          <ArrowRight
+            className="text-burgundy size-4 shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:group-hover/event:translate-x-1 motion-safe:group-active/event:scale-90"
+            aria-hidden
+          />
         </Link>
         <p className="text-ink-soft flex flex-wrap items-center gap-2 text-sm wrap-anywhere">
           {formatDisplayName(e.order_title)}
@@ -176,7 +179,15 @@ export function DateAgenda({
       title="Coming up"
       description="Every function in the next 45 days, by date."
       actions={
-        <Link href="/calendar" className={buttonVariants({ variant: "outline", size: "sm", className: "motion-safe:transition-[scale,background-color] motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:active:scale-95" })}>
+        <Link
+          href="/calendar"
+          className={buttonVariants({
+            variant: "outline",
+            size: "sm",
+            className:
+              "motion-safe:transition-[scale,background-color] motion-safe:ease-[cubic-bezier(.22,1.7,.45,1)] motion-safe:active:scale-95",
+          })}
+        >
           <CalendarDays aria-hidden />
           Open calendar
         </Link>
@@ -218,19 +229,14 @@ export function DateAgenda({
                     soon ? "bg-oxblood text-paper" : "bg-champagne-subtle text-burgundy",
                   )}
                 >
-                  <p className="text-5xl leading-none font-bold tabular-nums">
-                    {d.day}
-                  </p>
+                  <p className="text-5xl leading-none font-bold tabular-nums">{d.day}</p>
                   <div>
                     <p className="text-base leading-5 font-bold">{d.month}</p>
                     <p className={cn("text-xs leading-5", soon ? "text-paper/85" : "text-ink-soft")}>
                       {WEEKDAY_LONG[d.weekday] ?? d.weekday} {d.year}
                     </p>
                     <p
-                      className={cn(
-                        "text-caption mt-1 font-semibold",
-                        soon ? "text-paper" : "text-burgundy",
-                      )}
+                      className={cn("text-caption mt-1 font-semibold", soon ? "text-paper" : "text-burgundy")}
                     >
                       {relativeDay(today, iso)}
                     </p>

@@ -172,23 +172,25 @@ export function DatePicker({
           <CalendarDays className="size-4" aria-hidden />
         </PopoverTrigger>
         <PopoverContent align="end" className="w-auto p-1">
-          {renderCalendar ? renderCalendar(selected, selectDate) : (
-          <Calendar
-            mode="single"
-            captionLayout="dropdown"
-            startMonth={new Date(2000, 0)}
-            endMonth={new Date(new Date().getFullYear() + 5, 11)}
-            selected={selected}
-            defaultMonth={selected ?? fromDate}
-            disabled={[
-              ...(fromDate ? [{ before: fromDate }] : []),
-              ...(unavailable ?? []).map((d) => toDate(d)).filter((d): d is Date => Boolean(d)),
-            ]}
-            onSelect={(d) => {
-              if (d) selectDate(d);
-            }}
-            autoFocus
-          />
+          {renderCalendar ? (
+            renderCalendar(selected, selectDate)
+          ) : (
+            <Calendar
+              mode="single"
+              captionLayout="dropdown"
+              startMonth={new Date(2000, 0)}
+              endMonth={new Date(new Date().getFullYear() + 5, 11)}
+              selected={selected}
+              defaultMonth={selected ?? fromDate}
+              disabled={[
+                ...(fromDate ? [{ before: fromDate }] : []),
+                ...(unavailable ?? []).map((d) => toDate(d)).filter((d): d is Date => Boolean(d)),
+              ]}
+              onSelect={(d) => {
+                if (d) selectDate(d);
+              }}
+              autoFocus
+            />
           )}
         </PopoverContent>
       </Popover>

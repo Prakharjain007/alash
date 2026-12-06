@@ -46,10 +46,7 @@ export function SubNav({
 
   if (prominent)
     return (
-      <nav
-        aria-label={label}
-        className={cn("bg-surface border-line rounded-xl border p-1.5", className)}
-      >
+      <nav aria-label={label} className={cn("bg-surface border-line rounded-xl border p-1.5", className)}>
         <ul className="flex flex-wrap gap-1">
           {items.map((item, i) => {
             const active = isActive(item, i);

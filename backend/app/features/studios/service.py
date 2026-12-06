@@ -118,9 +118,14 @@ async def update_studio(db: AsyncSession, ctx: StudioContext, data: schemas.Stud
         if field == "white_label" and value:
             await _check_white_label_allowed(db, ctx.studio)
         if (
-            field in (
-                "lead_whatsapp_alerts", "solo_mode", "timezone", "message_templates",
-                "white_label", "booking_reminders",
+            field
+            in (
+                "lead_whatsapp_alerts",
+                "solo_mode",
+                "timezone",
+                "message_templates",
+                "white_label",
+                "booking_reminders",
             )
             and value is None
         ):

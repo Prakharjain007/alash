@@ -23,8 +23,16 @@ import { DriveImportButton } from "./drive-picker";
 import { filesFromDrop, isPhotoFile, PHOTO_ACCEPT } from "./folder-files";
 import { uploads, useUploads } from "./uploads";
 import {
-  canReopenFiles, chooseUploadDirectory, dropHandles, fingerprint, pickFiles, pickFolder,
-  readUploadDirectory, withoutSource, type DirHandle, type Picked,
+  canReopenFiles,
+  chooseUploadDirectory,
+  dropHandles,
+  fingerprint,
+  pickFiles,
+  pickFolder,
+  readUploadDirectory,
+  withoutSource,
+  type DirHandle,
+  type Picked,
 } from "./uploads/sources";
 
 const subscribeToFilePickerSupport = () => () => {};
@@ -55,7 +63,9 @@ function Uploader({
   const [watchError, setWatchError] = useState("");
   const canWatch = useSyncExternalStore(subscribeToFilePickerSupport, canReopenFiles, () => false);
   const spaceRef = useRef(space);
-  useEffect(() => { spaceRef.current = space; }, [space]);
+  useEffect(() => {
+    spaceRef.current = space;
+  }, [space]);
 
   useEffect(() => {
     if (!watch) return;
@@ -76,7 +86,12 @@ function Uploader({
         });
         previous = current;
         if (fresh.length > 0) {
-          if (wontFit(spaceRef.current, fresh.reduce((bytes, item) => bytes + item.file.size, 0))) {
+          if (
+            wontFit(
+              spaceRef.current,
+              fresh.reduce((bytes, item) => bytes + item.file.size, 0),
+            )
+          ) {
             setWatchError("Google Drive is low on space. Free some space to resume.");
           } else {
             uploads.add(folderId, orderId, fresh);
@@ -90,13 +105,17 @@ function Uploader({
           setWatchError("");
         }
       } catch {
-        if (!stopped) setWatchError("Cannot read the watched folder. Reconnect the drive or choose the folder again.");
+        if (!stopped)
+          setWatchError("Cannot read the watched folder. Reconnect the drive or choose the folder again.");
       } finally {
         if (!stopped) timer = window.setTimeout(() => void scan(directory), 5000);
       }
     }
     void scan(watch);
-    return () => { stopped = true; window.clearTimeout(timer); };
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
   }, [folderId, orderId, watch]);
   const items = useUploads().filter((u) => u.folderId === folderId);
   const done = items.filter((i) => i.state === "done").length;
@@ -245,18 +264,26 @@ function Uploader({
       </div>
       {canWatch ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" onClick={async () => {
-            if (watch) {
-              setWatch(null);
-              setWatchError("");
-            } else {
-              const directory = await chooseUploadDirectory();
-              if (directory) setWatch(directory);
-            }
-          }}>{watch ? "Stop watching" : "Watch a folder"}</Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={async () => {
+              if (watch) {
+                setWatch(null);
+                setWatchError("");
+              } else {
+                const directory = await chooseUploadDirectory();
+                if (directory) setWatch(directory);
+              }
+            }}
+          >
+            {watch ? "Stop watching" : "Watch a folder"}
+          </Button>
           <p className="text-ink-muted text-caption" role="status">
-            {watchError || (watch ? `Watching ${watch.name}. Keep this Photos panel open.` :
-              "Queue existing and new photos from a folder while this panel is open.")}
+            {watchError ||
+              (watch
+                ? `Watching ${watch.name}. Keep this Photos panel open.`
+                : "Queue existing and new photos from a folder while this panel is open.")}
           </p>
         </div>
       ) : null}
@@ -482,12 +509,16 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
     if (!currentFolder) return;
     setVisibilityBusy(true);
     try {
-      await call(api.PATCH("/api/v1/media/folders/{folder_id}", {
-        params: { path: { folder_id: currentFolder.id } },
-        body: { hidden: !currentFolder.hidden },
-      }));
+      await call(
+        api.PATCH("/api/v1/media/folders/{folder_id}", {
+          params: { path: { folder_id: currentFolder.id } },
+          body: { hidden: !currentFolder.hidden },
+        }),
+      );
       await qc.invalidateQueries({ queryKey: mediaKeys.folders(orderId) });
-      toast.success(currentFolder.hidden ? "Folder visible in the gallery." : "Folder hidden from the gallery.");
+      toast.success(
+        currentFolder.hidden ? "Folder visible in the gallery." : "Folder hidden from the gallery.",
+      );
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn’t change gallery visibility.");
     } finally {
@@ -524,14 +555,22 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
               Copy Slate Cull connection code
             </Button>
           ) : null}
-          <Button variant="outline" size="sm" onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(new URL(`/bookings/${orderId}?tab=photos`, window.location.origin).href);
-              toast.success("Booking Photos link copied for Slate Cull.");
-            } catch {
-              toast.error("Couldn’t copy. Use the booking URL in your browser’s address bar.");
-            }
-          }}>Copy booking link for Slate Cull</Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(
+                  new URL(`/bookings/${orderId}?tab=photos`, window.location.origin).href,
+                );
+                toast.success("Booking Photos link copied for Slate Cull.");
+              } catch {
+                toast.error("Couldn’t copy. Use the booking URL in your browser’s address bar.");
+              }
+            }}
+          >
+            Copy booking link for Slate Cull
+          </Button>
         </div>
       )}
       {drive.data && !drive.data.connected ? (
@@ -547,11 +586,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
           ) : null}
         </div>
       ) : null}
-      <DriveChooser
-        orderId={orderId}
-        folder={currentFolder ?? null}
-        canManage={can("media.manage")}
-      />
+      <DriveChooser orderId={orderId} folder={currentFolder ?? null} canManage={can("media.manage")} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label="Folders" className="flex flex-wrap gap-1.5">
           {folders.data.map((f) => (
@@ -568,7 +603,8 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
                   : "border-line bg-surface text-ink hover:border-line-strong",
               )}
             >
-              {f.name}{f.hidden ? " (private)" : ""}
+              {f.name}
+              {f.hidden ? " (private)" : ""}
               <span className={cn("tabular-nums", f.id === current ? "text-paper/70" : "text-ink-muted")}>
                 {f.photo_count}
               </span>

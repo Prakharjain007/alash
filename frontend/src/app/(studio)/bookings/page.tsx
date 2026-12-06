@@ -60,7 +60,11 @@ export default function BookingsPage() {
       />
 
       <div className="space-y-4">
-        <div role="group" aria-label="Booking filters" className="border-line bg-surface flex flex-wrap items-center gap-2 rounded-xl border p-3">
+        <div
+          role="group"
+          aria-label="Booking filters"
+          className="border-line bg-surface flex flex-wrap items-center gap-2 rounded-xl border p-3"
+        >
           <Input
             type="search"
             aria-label="Search bookings"
@@ -164,7 +168,7 @@ export default function BookingsPage() {
                       <h2 className="text-ink font-sans text-base font-bold wrap-anywhere">
                         <Link
                           href={`/bookings/${b.id}`}
-                          className="focus-visible:text-burgundy inline-flex items-start gap-1.5 after:absolute after:inset-0 hover:underline underline-offset-4"
+                          className="focus-visible:text-burgundy inline-flex items-start gap-1.5 underline-offset-4 after:absolute after:inset-0 hover:underline"
                         >
                           <span>{formatDisplayName(b.title)}</span>
                           <ArrowUpRight className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />

@@ -27,11 +27,13 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
     headers: { Authorization: `Bearer ${connection}` },
   });
   expect(cullBookings.ok()).toBeTruthy();
-  expect((await cullBookings.json()).items).toEqual([expect.objectContaining({ client_name: "Meera Joshi" })]);
+  expect((await cullBookings.json()).items).toEqual([
+    expect.objectContaining({ client_name: "Meera Joshi" }),
+  ]);
   await page.getByRole("button", { name: "Copy booking link for Slate Cull" }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
-    new URL(`${bookingUrl}?tab=photos`, page.url()).href,
-  );
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(new URL(`${bookingUrl}?tab=photos`, page.url()).href);
   await page.locator('section[aria-labelledby="photos"] input[id^="files-"]').setInputFiles(files);
   await expect(page.getByText("3 of 3 uploaded")).toBeVisible({ timeout: 30_000 });
 

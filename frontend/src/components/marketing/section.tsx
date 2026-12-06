@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { CTA } from "@/features/marketing/site";
 import { cn } from "@/lib/utils";
 
-
 /** Sand pill button classes for marketing calls to action (one primary per view). */
 export const ctaPrimary =
   "bg-accent text-canvas hover:bg-accent-hover inline-flex h-12 items-center justify-center gap-2 rounded-lg px-6 text-sm font-semibold transition-colors";

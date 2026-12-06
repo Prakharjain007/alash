@@ -18,7 +18,10 @@ const POINTS: { icon: LucideIcon; text: string }[] = [
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <div className="bg-paper grid min-h-dvh grid-rows-[auto_1fr] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:grid-rows-1">
-      <aside data-dark-nav className="bg-oxblood text-paper relative isolate overflow-hidden px-4 py-4 sm:px-6 lg:flex lg:min-h-dvh lg:flex-col lg:justify-between lg:gap-10 lg:p-10 xl:p-12">
+      <aside
+        data-dark-nav
+        className="bg-oxblood text-paper relative isolate overflow-hidden px-4 py-4 sm:px-6 lg:flex lg:min-h-dvh lg:flex-col lg:justify-between lg:gap-10 lg:p-10 xl:p-12"
+      >
         <Image
           src="/brand/signup-hero.webp"
           alt=""

@@ -38,7 +38,9 @@ test("verified mobile can set an MPIN and use it to sign in again", async ({ pag
   await page.getByLabel("Mobile number").fill(digits);
   await page.getByRole("button", { name: "Send code" }).click();
   await expect(page.getByText(/We sent a 6-digit code/)).toBeVisible();
-  await page.getByLabel("Code", { exact: true }).fill((await lastMessageTo(request, phone)).body.match(/\d{6}/)![0]);
+  await page
+    .getByLabel("Code", { exact: true })
+    .fill((await lastMessageTo(request, phone)).body.match(/\d{6}/)![0]);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: "Send verification code" }).click();
   await expect(page.getByText(`Code sent to ${phone}.`)).toBeVisible();

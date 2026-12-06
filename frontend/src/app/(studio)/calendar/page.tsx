@@ -1,6 +1,17 @@
 "use client";
 
-import { AlertTriangle, ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Clock, MapPin, Pencil, UserRound, Wallet } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  MapPin,
+  Pencil,
+  UserRound,
+  Wallet,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -143,11 +154,7 @@ function FunctionChip({ e, onSelect }: { e: S["CalendarEntry"]; onSelect: () => 
   );
 }
 
-function CalendarEventCard({
-  entry,
-}: {
-  entry: S["CalendarEntry"];
-}) {
+function CalendarEventCard({ entry }: { entry: S["CalendarEntry"] }) {
   const query = useBooking(entry.order_id);
   const can = useCan();
   const [edit, setEdit] = useState<"function" | "booking" | "contacts" | null>(null);
@@ -175,11 +182,19 @@ function CalendarEventCard({
   const overview = (
     <div className="space-y-2.5">
       <dl className="bg-paper grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 rounded-lg p-2.5 text-sm">
-        <dt className="text-ink-soft flex items-start gap-1.5 font-medium"><UserRound className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />Client</dt>
-        <dd className="line-clamp-2 font-medium wrap-anywhere" title={formatDisplayName(entry.client_name)}>{formatDisplayName(entry.client_name)}</dd>
+        <dt className="text-ink-soft flex items-start gap-1.5 font-medium">
+          <UserRound className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />
+          Client
+        </dt>
+        <dd className="line-clamp-2 font-medium wrap-anywhere" title={formatDisplayName(entry.client_name)}>
+          {formatDisplayName(entry.client_name)}
+        </dd>
         {booking ? (
           <>
-            <dt className="text-ink-soft flex items-start gap-1.5 font-medium"><CalendarDays className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />Booking dates</dt>
+            <dt className="text-ink-soft flex items-start gap-1.5 font-medium">
+              <CalendarDays className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />
+              Booking dates
+            </dt>
             <dd>
               {lastDate && firstDate !== lastDate
                 ? `${formatDate(firstDate)} – ${formatDate(lastDate)}`
@@ -187,9 +202,15 @@ function CalendarEventCard({
             </dd>
           </>
         ) : null}
-        <dt className="text-ink-soft flex items-start gap-1.5 font-medium"><Clock className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />Time</dt>
+        <dt className="text-ink-soft flex items-start gap-1.5 font-medium">
+          <Clock className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />
+          Time
+        </dt>
         <dd>{time || "Not set"}</dd>
-        <dt className="text-ink-soft flex items-start gap-1.5 font-medium"><MapPin className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />Venue</dt>
+        <dt className="text-ink-soft flex items-start gap-1.5 font-medium">
+          <MapPin className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />
+          Venue
+        </dt>
         <dd className="break-words">
           {fn?.map_url && /^https?:\/\//i.test(fn.map_url) ? (
             <a href={fn.map_url} target="_blank" rel="noopener noreferrer" className="underline">
@@ -270,7 +291,7 @@ function CalendarEventCard({
     <Tabs defaultValue="overview">
       <TabsList
         aria-label={`Details for ${entry.function_name}`}
-        className="group-data-horizontal/tabs:h-auto grid w-full grid-cols-3 gap-0.5"
+        className="grid w-full grid-cols-3 gap-0.5 group-data-horizontal/tabs:h-auto"
       >
         <TabsTrigger value="overview" className="h-auto min-h-9 px-1 text-xs whitespace-normal">
           Overview
@@ -445,7 +466,7 @@ function DayPanel({
     >
       <header className="bg-oxblood text-paper flex items-center justify-between gap-3 px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="bg-white/15 grid size-9 shrink-0 place-items-center rounded-lg">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/15">
             <CalendarDays className="size-5" aria-hidden />
           </span>
           <div>
@@ -464,7 +485,7 @@ function DayPanel({
           <Button
             variant="ghost"
             size="sm"
-            className="shrink-0 text-paper hover:bg-white/15 hover:text-white"
+            className="text-paper shrink-0 hover:bg-white/15 hover:text-white"
             onClick={event && entries.length > 1 ? () => onSelect(null) : onClear}
           >
             {event && entries.length > 1 ? "All events" : "Clear date"}
@@ -474,14 +495,20 @@ function DayPanel({
       <div className="space-y-2 p-2.5 sm:p-3">
         <ClashMarker entries={entries} wrap />
         {loading ? (
-          <p role="status" className="text-ink-soft rounded-xl bg-surface p-4 text-sm">Loading day schedule…</p>
+          <p role="status" className="text-ink-soft bg-surface rounded-xl p-4 text-sm">
+            Loading day schedule…
+          </p>
         ) : !date || (entries.length === 0 && items.length === 0) ? (
           <div className="border-line bg-surface space-y-1 rounded-xl border p-4">
-            <p className="text-ink font-bold">{!date ? "Select a date" : unavailable ? "Schedule unavailable" : "Nothing scheduled"}</p>
+            <p className="text-ink font-bold">
+              {!date ? "Select a date" : unavailable ? "Schedule unavailable" : "Nothing scheduled"}
+            </p>
             <p className="text-ink-soft text-sm">
-              {!date ? "Pick a date or event to see its bookings and deadlines here."
-                : unavailable ? "Retry the calendar above to load this day."
-                : "There are no bookings or visible deadlines for this day."}
+              {!date
+                ? "Pick a date or event to see its bookings and deadlines here."
+                : unavailable
+                  ? "Retry the calendar above to load this day."
+                  : "There are no bookings or visible deadlines for this day."}
             </p>
           </div>
         ) : null}
@@ -503,7 +530,8 @@ function DayPanel({
                     <span className="min-w-0 flex-1">
                       <span className="text-ink block truncate text-sm font-bold">{entry.function_name}</span>
                       <span className="text-ink-soft block truncate text-xs">
-                        {formatDisplayName(entry.order_title)}{entry.start_time ? ` · ${formatTime(entry.start_time)}` : ""}
+                        {formatDisplayName(entry.order_title)}
+                        {entry.start_time ? ` · ${formatTime(entry.start_time)}` : ""}
                       </span>
                     </span>
                     <ChevronRight className="text-burgundy size-4 shrink-0" aria-hidden />
@@ -513,11 +541,23 @@ function DayPanel({
             </ul>
             {pageCount > 1 ? (
               <nav aria-label="Event pages" className="flex items-center justify-between gap-2 text-xs">
-                <Button variant="outline" size="sm" disabled={currentPage === 0} onClick={() => setSummaryPage(currentPage - 1)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={currentPage === 0}
+                  onClick={() => setSummaryPage(currentPage - 1)}
+                >
                   Previous
                 </Button>
-                <span aria-live="polite">{currentPage + 1} of {pageCount}</span>
-                <Button variant="outline" size="sm" disabled={currentPage + 1 >= pageCount} onClick={() => setSummaryPage(currentPage + 1)}>
+                <span aria-live="polite">
+                  {currentPage + 1} of {pageCount}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={currentPage + 1 >= pageCount}
+                  onClick={() => setSummaryPage(currentPage + 1)}
+                >
                   Next
                 </Button>
               </nav>
@@ -737,9 +777,7 @@ export default function CalendarPage() {
 
         {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
 
-        <div
-          className="grid min-w-0 gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(18.5rem,42%)] xl:grid-cols-[minmax(0,1fr)_minmax(19rem,24rem)]"
-        >
+        <div className="grid min-w-0 gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(18.5rem,42%)] xl:grid-cols-[minmax(0,1fr)_minmax(19rem,24rem)]">
           <div className="min-w-0">
             {view === "month" ? (
               <Panel flush className="hidden md:block">
@@ -789,7 +827,8 @@ export default function CalendarPage() {
                               className="bg-surface-sunken text-ink hover:bg-line text-caption relative rounded-full px-1.5 py-0.5 tabular-nums xl:px-2"
                               aria-label={`Open ${formatDate(iso)}: ${count} ${count === 1 ? "item" : "items"}`}
                             >
-                              <span className="hidden xl:inline">All: </span>{count}
+                              <span className="hidden xl:inline">All: </span>
+                              {count}
                             </button>
                           ) : null}
                         </div>
