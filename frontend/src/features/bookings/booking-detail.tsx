@@ -28,6 +28,7 @@ import { BookingQuotation } from "@/features/billing/booking-quotation";
 import { BookingLinks } from "@/features/gallery/booking-links";
 import { StudioGalleryPanel } from "@/features/gallery/studio-gallery-panel";
 import { PhotosPanel } from "@/features/media/photos-panel";
+import { BookingShares } from "@/features/shares/booking-shares";
 import { useBooking, useRefreshBookings, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
@@ -419,6 +420,7 @@ export function BookingDetail({ id }: { id: string }) {
               </p>
             </div>
             <PhotosPanel orderId={booking.id} />
+            <BookingShares orderId={booking.id} />
           </section>
         ) : null}
 

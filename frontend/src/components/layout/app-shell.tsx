@@ -11,6 +11,7 @@ import {
   ListChecks,
   LoaderCircle,
   PackageCheck,
+  Send,
   LogOut,
   Menu,
   Search,
@@ -62,6 +63,7 @@ const GROUPS: NavGroup[] = [
       { href: "/calendar", label: "Calendar", icon: CalendarDays },
       { href: "/tasks", label: "Tasks", icon: ListChecks, needs: ["clients.read"] },
       { href: "/deliverables", label: "Deliverables", icon: PackageCheck },
+      { href: "/shares", label: "Shares", icon: Send, needs: ["media.manage"] },
     ],
   },
   {
