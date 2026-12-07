@@ -46,7 +46,10 @@ export function SubNav({
 
   if (prominent)
     return (
-      <nav aria-label={label} className={cn("bg-surface border-line rounded-xl border p-1.5", className)}>
+      <nav
+        aria-label={label}
+        className={cn("bg-surface border-line shadow-card rounded-2xl border p-1.5", className)}
+      >
         <ul className="flex flex-wrap gap-1">
           {items.map((item, i) => {
             const active = isActive(item, i);
@@ -57,8 +60,10 @@ export function SubNav({
                   scroll={item.match !== "query"}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold whitespace-nowrap transition-colors",
-                    active ? "bg-oxblood text-paper" : "text-ink-soft hover:bg-surface-sunken hover:text-ink",
+                    "flex min-h-11 items-center rounded-xl px-3.5 text-sm font-semibold whitespace-nowrap transition-[background-color,color,box-shadow] duration-150",
+                    active
+                      ? "bg-primary text-paper shadow-cta"
+                      : "text-ink-soft hover:bg-champagne-subtle hover:text-rani-deep",
                   )}
                 >
                   {item.label}
@@ -82,8 +87,9 @@ export function SubNav({
                 scroll={item.match !== "query"}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "text-ink-soft hover:text-ink -mb-px flex min-h-11 items-center border-b-2 border-transparent px-3 text-sm font-medium",
-                  active && "border-oxblood text-ink",
+                  "text-ink-soft hover:text-rani-deep relative -mb-px flex min-h-11 items-center px-3 text-sm font-medium transition-colors",
+                  "after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-(image:--progress-gradient) after:opacity-0 after:transition-opacity",
+                  active && "text-ink font-semibold after:opacity-100",
                 )}
               >
                 {item.label}
