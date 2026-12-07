@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -515,7 +516,9 @@ class QuoteBlock(BaseModel):
 
 
 HexColour = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
-DocLayout = Literal["desk", "crest", "cover", "band", "margin", "letter", "summary", "compact"]
+DocLayout = Literal[
+    "desk", "crest", "cover", "band", "margin", "letter", "summary", "compact", "editorial", "poster"
+]
 DocScheme = Literal["light", "tinted", "deep", "ivory", "contrast"]
 DocFont = Literal["inter", "manrope", "jost", "cormorant", "playfair", "marcellus", "cinzel", "dm_serif"]
 DocScript = Literal["none", "great_vibes", "alex_brush"]
@@ -738,12 +741,26 @@ class QuoteContent(BaseModel):
             self.package_price_paise = sum(p.price_paise or 0 for p in self.programs if not p.included)
         price = self.package_price_paise
         if self.discount_mode == "percent":
-            self.discount_paise = (2 * price * round(self.discount_percent * 100) + 10_000) // 20_000
+            self.discount_paise = (2 * price * hundredths(self.discount_percent) + 10_000) // 20_000
         else:
             if self.discount_paise > price:
                 raise ValueError("The discount can't be more than the package price")
-            self.discount_percent = round(self.discount_paise * 100 / price, 2) if price else 0
+            self.discount_percent = (
+                float(
+                    (Decimal(self.discount_paise * 100) / Decimal(price)).quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP
+                    )
+                )
+                if price
+                else 0
+            )
         return self
+
+
+def hundredths(percent: float) -> int:
+    """A percentage in hundredths, rounded half up (Python's round() rounds halves to even, the
+    maker's JavaScript rounds them up; both must agree on the discount)."""
+    return int((Decimal(str(percent)) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 class QuoteTotals(BaseModel):

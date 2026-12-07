@@ -424,13 +424,18 @@ async def _quotation_out(db: AsyncSession, q: Quotation) -> schemas.QuotationOut
     )
 
 
-async def _load_quotation(db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID) -> Quotation:
-    q = await db.scalar(
+async def _load_quotation(
+    db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID, *, lock: bool = False
+) -> Quotation:
+    """The studio's quotation with its versions. `lock` holds the row until commit, so a draft save
+    and a send of the same quotation never interleave (a sent version must never change)."""
+    query = (
         select(Quotation)
         .where(Quotation.id == quotation_id, Quotation.studio_id == ctx.studio_id)
         .options(selectinload(Quotation.versions))
         .execution_options(populate_existing=True)
     )
+    q = await db.scalar(query.with_for_update(of=Quotation) if lock else query)
     if q is None:
         raise NotFoundError("Quotation not found.")
     return q
@@ -636,7 +641,7 @@ async def save_draft(
     db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID, data: schemas.QuotationDraftIn
 ) -> schemas.QuotationOut:
     billing.require_manage(ctx)
-    q = await _load_quotation(db, ctx, quotation_id)
+    q = await _load_quotation(db, ctx, quotation_id, lock=True)
     latest = _latest(q)
     if latest.kind != QuoteKind.BUILT or latest.sent_at is not None:
         raise ConflictError(
@@ -671,7 +676,7 @@ async def revise_quotation(
     the current draft as a version of its own. Items and prices are carried over (from the last
     made-in-app version, or the booking if there is none)."""
     billing.require_manage(ctx)
-    q = await _load_quotation(db, ctx, quotation_id)
+    q = await _load_quotation(db, ctx, quotation_id, lock=True)
     latest = _latest(q)
     note = data.note
     if latest.kind == QuoteKind.BUILT and latest.sent_at is None:
@@ -790,7 +795,7 @@ async def _freeze_sent(db: AsyncSession, q: Quotation) -> None:
 async def mark_sent(db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID) -> schemas.QuotationOut:
     """For quotes sent outside the app (printed, emailed): freezes the latest version."""
     billing.require_manage(ctx)
-    q = await _load_quotation(db, ctx, quotation_id)
+    q = await _load_quotation(db, ctx, quotation_id, lock=True)
     await _freeze_sent(db, q)
     _audit(db, ctx, "quotation.sent", q, version=_latest(q).version)
     await db.commit()
@@ -1612,7 +1617,7 @@ async def create_share(db: AsyncSession, ctx: StudioContext, data: schemas.Share
     if not await _document_exists(db, ctx, data.document_type, data.document_id):
         raise NotFoundError("Document not found.")
     if data.document_type == ShareDocument.QUOTATION:
-        q = await _load_quotation(db, ctx, data.document_id)
+        q = await _load_quotation(db, ctx, data.document_id, lock=True)
         if _latest(q).sent_at is None:
             await _freeze_sent(db, q)
             _audit(db, ctx, "quotation.sent", q, version=_latest(q).version)
