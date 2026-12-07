@@ -18,6 +18,7 @@ import {
   useQuotations,
   useRefreshBilling,
 } from "@/features/billing/api";
+import { UnlockForm } from "@/features/billing/billing-gate";
 import { QuotationList } from "@/features/billing/quotation-list";
 import { quoteStatus } from "@/features/billing/quote-status";
 import { StatusBadge } from "@/features/bookings/parts";
@@ -95,12 +96,19 @@ export function ClientBookings({ clientId, phone }: { clientId: string; phone: s
   const loose = (quotes.data ?? []).filter((q) => !q.order_id);
   const [showClosed, setShowClosed] = useState(false);
 
+  // The page's one passcode form: unlocking here also opens the account book below.
+  const unlock = money && !unlocked && !lock.isPending ? <UnlockForm inline /> : null;
   if (bookings.isPending) return <RowsSkeleton rows={2} />;
   const items = bookings.data?.items ?? [];
 
   if (bookings.isError) return <ErrorState error={bookings.error} onRetry={() => bookings.refetch()} />;
   if (bookings.data.items.length === 0 && loose.length === 0)
-    return <EmptyState title="No bookings yet" body="Bookings you create for this client appear here." />;
+    return (
+      <div className="space-y-5">
+        {unlock}
+        <EmptyState title="No bookings yet" body="Bookings you create for this client appear here." />
+      </div>
+    );
 
   const card = (b: (typeof items)[number]) => {
     const q = byOrder.get(b.id);
@@ -178,14 +186,7 @@ export function ClientBookings({ clientId, phone }: { clientId: string; phone: s
 
   return (
     <div className="space-y-5">
-      {money && !unlocked && !lock.isPending ? (
-        <p className="text-ink-soft text-sm">
-          <Link href="/billing" className="text-ink underline underline-offset-4">
-            Unlock billing
-          </Link>{" "}
-          to see each booking&apos;s quotation.
-        </p>
-      ) : null}
+      {unlock}
       {GROUPS.map((grp) => {
         const list = items.filter((b) => grp.statuses.includes(b.status));
         if (list.length === 0) return null;

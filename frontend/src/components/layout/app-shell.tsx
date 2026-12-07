@@ -173,10 +173,17 @@ function SidebarBody({ onNavigate, onSearch }: { onNavigate?: () => void; onSear
         >
           <StudioMark name={me.active_studio?.name ?? ""} />
           <span className="min-w-0 flex-1">
-            <span className="text-paper font-display line-clamp-2 block text-xl leading-6 font-semibold break-words group-hover:underline group-hover:underline-offset-4">
+            {/* Long names wrap to two lines; the tooltip shows the whole name. */}
+            <span
+              title={me.active_studio?.name}
+              className="text-paper font-display line-clamp-2 block text-xl leading-6 font-semibold break-words group-hover:underline group-hover:underline-offset-4"
+            >
               {me.active_studio?.name}
             </span>
-            <span className="text-paper/70 mt-1 block truncate text-xs">
+            <span
+              title={me.user.full_name ?? me.user.email ?? me.user.phone ?? undefined}
+              className="text-paper/70 mt-1 block truncate text-xs"
+            >
               {me.user.full_name ?? me.user.email ?? me.user.phone}
             </span>
             <span className="text-champagne-light block text-xs capitalize">{me.active_studio?.role}</span>

@@ -20,6 +20,7 @@ import { ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import type { useInvoices, useLockStatus } from "@/features/billing/api";
+import { UnlockForm } from "@/features/billing/billing-gate";
 import type { useNotifications } from "@/features/crm/api";
 import type { S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
@@ -471,15 +472,8 @@ export function UnpaidInvoices({
       {lock.isPending ? <RowsSkeleton rows={2} /> : null}
       {lock.isError ? <ErrorState error={lock.error} onRetry={() => lock.refetch()} /> : null}
       {locked ? (
-        <Panel>
-          <p className="text-ink font-medium">Billing is locked</p>
-          <p className="text-ink-soft mt-1 text-sm">
-            <Link href="/billing" className="text-ink underline underline-offset-4">
-              Unlock billing
-            </Link>{" "}
-            to see what clients still owe.
-          </p>
-        </Panel>
+        // Unlocking here also brings back the To collect figure above.
+        <UnlockForm inline />
       ) : (
         <>
           {invoices.isPending && !lock.isPending && !lock.isError ? <RowsSkeleton rows={3} /> : null}

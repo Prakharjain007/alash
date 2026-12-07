@@ -36,6 +36,7 @@ import type { components } from "@/lib/api/schema";
 import { cn } from "@/lib/utils";
 
 import { AssistantReply } from "./assistant-reply";
+import { streamChat } from "./chat-stream";
 import { VoiceWaveform } from "./voice-waveform";
 import { useVoiceInput, type VoiceLanguage } from "./voice-input";
 
@@ -99,6 +100,8 @@ export function StudioAssistant() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [pending, setPending] = useState<"chat" | "apply" | null>(null);
+  // The answer as it is being written; replaced by the full reply when it arrives.
+  const [partial, setPartial] = useState("");
   const [error, setError] = useState("");
   const [retry, setRetry] = useState<string | null>(null);
   const refocus = useRef(false);
@@ -123,7 +126,7 @@ export function StudioAssistant() {
   useEffect(() => {
     const element = list.current;
     if (element) element.scrollTop = element.scrollHeight;
-  }, [messages, open, pending, proposal, error]);
+  }, [messages, open, pending, proposal, error, partial]);
 
   useEffect(() => {
     if (open && proposal && !pending) reviewHeading.current?.focus();
@@ -170,6 +173,7 @@ export function StudioAssistant() {
     setDraft((current) => (current.trim() === message ? "" : current));
     setError("");
     setRetry(null);
+    setPartial("");
     setPending("chat");
     const restore = () => {
       setMessages((previous) => previous.filter((entry) => entry !== question));
@@ -177,13 +181,11 @@ export function StudioAssistant() {
     };
     undoSend.current = restore;
     try {
-      const result = await call(
-        api.POST("/api/v1/assistant/chat", {
-          body: { message, language },
-          signal: controller.signal,
-        }),
-      );
+      const result = await streamChat({ message, language }, controller.signal, (text) => {
+        if (!controller.signal.aborted) setPartial((current) => current + text);
+      });
       if (controller.signal.aborted) return;
+      setPartial("");
       setMessages((previous) => [
         ...previous,
         {
@@ -197,6 +199,7 @@ export function StudioAssistant() {
       setProposal(result.proposal ?? null);
     } catch (failure) {
       if (controller.signal.aborted) return;
+      setPartial("");
       restore();
       setError(chatError(failure));
       if (
@@ -220,6 +223,7 @@ export function StudioAssistant() {
     if (pending !== "chat" || !request.current) return;
     request.current.abort();
     request.current = null;
+    setPartial("");
     undoSend.current?.();
     undoSend.current = null;
     refocus.current = true;
@@ -532,7 +536,15 @@ export function StudioAssistant() {
               </section>
             ) : null}
 
-            {pending === "chat" ? (
+            {pending === "chat" && partial ? (
+              <div
+                aria-busy="true"
+                className="border-line bg-surface mt-2.5 w-fit max-w-[92%] min-w-0 rounded-2xl rounded-bl-sm border px-3 py-2 text-sm"
+              >
+                <p className="sr-only">Studio assistant is writing</p>
+                <AssistantReply text={partial} />
+              </div>
+            ) : pending === "chat" ? (
               <p
                 role="status"
                 className="border-line bg-surface text-ink-soft mt-3 inline-block rounded-2xl rounded-bl-sm border px-3 py-2 text-sm"

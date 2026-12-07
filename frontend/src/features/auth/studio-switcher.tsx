@@ -42,6 +42,8 @@ export function StudioSwitcher() {
       <NativeSelect
         id={id}
         value={me.active_studio?.id ?? ""}
+        // The closed select cuts long names short; the tooltip shows the whole one.
+        title={me.active_studio?.name}
         disabled={change.isPending}
         onChange={(e) => change.mutate(e.target.value)}
         className="native-select--dark mt-1"
