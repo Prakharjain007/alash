@@ -20,6 +20,10 @@ from cull.catalog import Catalog
 from cull.media import discover
 
 
+SAVE_BATCH = 32  # photos per catalog transaction while analysing
+SAVE_EVERY = 1.0  # seconds; the review app sees new photos at least this often
+
+
 @dataclass
 class Progress:
     stage: str = "idle"
@@ -84,20 +88,30 @@ def run(cat: Catalog, progress: Progress, cancel: threading.Event, profile: str 
                  for r in todo]
         ctx = mp.get_context("spawn")
         t0 = time.time()
+        # Finished photos are written in small batches (one disk sync each, at most SAVE_EVERY
+        # seconds apart), so a crash still loses only a second or so of work.
+        pending: list[tuple[int, dict | None, str | None]] = []
+        flushed = time.monotonic()
+        # Small chunks keep every worker busy to the end of the event and results arriving steadily.
+        chunk = max(1, min(4, len(tasks) // (n * 8)))
         with ctx.Pool(n, initializer=analysis.init_worker) as pool:
-            for photo_id, result, error in pool.imap_unordered(analysis.analyse, tasks, chunksize=4):
-                if cancel.is_set():
-                    pool.terminate()
-                    progress.stage, progress.message = "cancelled", "Stopped. Finished photos are kept."
-                    return progress
-                if error:
-                    cat.save_error(photo_id, error, version)
-                    progress.errors += 1
-                    progress.log.append(error)
-                else:
-                    cat.save_analysis(photo_id, result, version)  # type: ignore[arg-type]
-                progress.done += 1
-                progress.per_second = progress.done / max(0.001, time.time() - t0)
+            try:
+                for photo_id, result, error in pool.imap_unordered(analysis.analyse, tasks, chunksize=chunk):
+                    if cancel.is_set():
+                        pool.terminate()
+                        progress.stage, progress.message = "cancelled", "Stopped. Finished photos are kept."
+                        return progress
+                    pending.append((photo_id, result, error))
+                    if error:
+                        progress.errors += 1
+                        progress.log.append(error)
+                    progress.done += 1
+                    progress.per_second = progress.done / max(0.001, time.time() - t0)
+                    if len(pending) >= SAVE_BATCH or time.monotonic() - flushed >= SAVE_EVERY:
+                        cat.save_results(pending, version)
+                        pending, flushed = [], time.monotonic()
+            finally:
+                cat.save_results(pending, version)
     progress.timings["read_photos"] = time.perf_counter() - phase_start
     if cat.engine.deep:
         phase_start = time.perf_counter()

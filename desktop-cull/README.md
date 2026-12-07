@@ -52,7 +52,7 @@ changes that view only. **All Photos** always lists the source photos. Export us
 - **Export**: verified copies (RAW + JPEG, RAW only or JPEG only), XMP stars/labels/rejects/keywords, CSV report; undo moves an export to the project bin.
 - **Resumable**: results live in `<event>/.studioslate-cull/catalog.db`; a crash or closed lid loses only photos in flight.
 
-Keyboard: arrows, Space (big view), P pick, X reject, U clear, 1–5 stars, 6–9 colour, C compare, A take the suggestion, Tab next burst, Ctrl+Z undo, ? help.
+Keyboard: arrows, Space (big view), P add to Final, X reject, U clear, 1–5 stars, 6–9 colour, C compare, B next burst, Ctrl+Z undo (returns to the photo it changed), ? help. In compare, P marks frames to keep, Enter saves and opens the next group, N skips it; X, U, stars and colours act on the frame in focus.
 
 ## Finish an event
 
