@@ -828,8 +828,22 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
             </ul>
           </section>
         ) : null}
-        {photos.isPending ? <p className="px-3 py-8 text-sm text-[var(--g-soft)]">Loading photos…</p> : null}
-        {!photos.isPending && items.length === 0 ? (
+        {photos.isPending && folder ? (
+          // Tiles in the grid's own shape while the page loads, so nothing jumps when photos arrive.
+          <>
+            <p role="status" className="sr-only">
+              Loading photos…
+            </p>
+            <ul aria-hidden className="grid grid-cols-3 gap-1 sm:grid-cols-4 sm:gap-1.5 lg:grid-cols-6">
+              {Array.from({
+                length: Math.min(EAGER_THUMBS, meta.folders.find((f) => f.id === folder)?.photo_count ?? 0),
+              }).map((_, i) => (
+                <li key={i} className="aspect-square rounded-sm bg-[var(--g-tint)] sm:rounded-md" />
+              ))}
+            </ul>
+          </>
+        ) : null}
+        {(!photos.isPending || !folder) && items.length === 0 ? (
           <p className="px-3 py-8 text-sm text-[var(--g-soft)]">
             {mark === "favourites"
               ? "No favourites in this folder yet. Tap the heart on a photo to keep it here, just for you."

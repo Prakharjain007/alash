@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Download, LockKeyhole, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -158,7 +158,8 @@ function Photos({ photos }: { photos: Photo[] }) {
               <img
                 src={p.thumb_url}
                 alt=""
-                loading="lazy"
+                // The first screenful straight away, the rest as they scroll near.
+                loading={i < 8 ? "eager" : "lazy"}
                 decoding="async"
                 className="size-full object-cover"
               />
@@ -193,6 +194,16 @@ function Viewer({
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [prev, next, onIndex]);
+  // Warm the neighbours so the next photo is ready before the tap or swipe.
+  useEffect(() => {
+    for (const i of [next, prev]) {
+      if (i === null) continue;
+      const img = new Image();
+      img.decoding = "async";
+      img.src = photos[i]!.view_url;
+    }
+  }, [next, prev, photos]);
+  const touch = useRef<{ x: number; t: number } | null>(null);
 
   const control = "bg-ink/70 text-paper hover:bg-ink/90 grid size-11 place-items-center rounded-full";
   return (
@@ -215,13 +226,31 @@ function Viewer({
           </button>
         </div>
       </div>
-      <div className="relative min-h-0 flex-1">
+      <div
+        className="relative min-h-0 flex-1"
+        onTouchStart={(e) => {
+          touch.current = { x: e.touches[0]!.clientX, t: Date.now() };
+        }}
+        onTouchEnd={(e) => {
+          // A quick sideways swipe moves to the next or previous photo, as in the gallery.
+          const start = touch.current;
+          if (!start) return;
+          const dx = e.changedTouches[0]!.clientX - start.x;
+          if (Math.abs(dx) > 50 && Date.now() - start.t < 600) {
+            const to = dx < 0 ? next : prev;
+            if (to !== null) onIndex(to);
+          }
+        }}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element -- signed, sized on delivery */}
         <img
           key={photo.id}
           src={photo.view_url}
           alt={`Photo ${index + 1}`}
-          className="size-full object-contain"
+          decoding="async"
+          // The cached thumbnail shows behind until the full photo arrives, never a blank screen.
+          style={{ backgroundImage: `url("${photo.thumb_url}")` }}
+          className="size-full bg-contain bg-center bg-no-repeat object-contain"
         />
         {prev !== null ? (
           <button
