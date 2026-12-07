@@ -566,3 +566,30 @@ product's look, and kept Oxblood Editorial Luxury.
   invoice keeps the look it went out with, through revisions, so the family's copy and the studio's
   reprint always match. Receipts follow their invoice; booking sheets use the current look. The invoice
   design page and its save message say so.
+
+## 2026-12-08 — Guest page looks (owner request: "background image, logo, name, fonts and stylings, multiple templates")
+
+- **The guest selfie page is studio-chosen content**, like client-gallery themes and the web quote: its
+  palette, fonts, corners and buttons come from the studio's look (or the event's own) as `--g-*` CSS
+  variables, never from app tokens. Everything around it that belongs to us (the settings editor, the code
+  entry screen) stays in Oxblood Editorial Luxury.
+- **Six templates** (Classic Ivory, Midnight Gold, Floral Blush, Minimal Mono, Royal Heritage, Mehendi
+  Garden) are starting points; every part can be changed after. Picking one keeps the studio's words and the
+  cover's framing.
+- **Readable by construction.** The studio picks a background mode and tone and an accent; the server works
+  out ink, soft text, the accent text colour and the text on the accent so each reads at 4.5:1 (3:1 for the
+  accent itself on the page), and the editor says when it had to darken or lighten a colour. The browser
+  repeats the same maths for the preview, and a unit test pins it to the server's output.
+- **Cover text sits on a scrim** of the page colour that is at least 70% where the title sits (the studio's
+  "darken" slider only adds to it), so light text keeps about 4.5:1 even over a white photo.
+- **Fonts are bundled only** (the OFL set the PDFs already use, served from `/api/v1/document-fonts/`, with
+  `font-display: swap`); Inter and Cormorant reuse the app's own. No Google Fonts or other CDNs. A script
+  title font is used for the big title only; smaller headings and the studio name fall back to the second font.
+- **Radii on guest pages** follow the look's corners (sharp, soft, round) and buttons (filled, outline,
+  pill). The settings preview's phone frame uses a fixed 2.25rem outer radius so it reads as a phone; it is
+  a picture, not a card, and is `inert`.
+- **Events without a saved look keep their old gallery theme** (the legacy fallback), so nothing changes
+  for a guest until the studio saves a look.
+- **"Powered by Studio Slate" stays** unless the studio's plan allows white label and it is switched on.
+- The consent, selfie and liveness steps keep their order and wording; only their styling changed.
+

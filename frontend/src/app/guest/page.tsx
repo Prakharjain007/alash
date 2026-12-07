@@ -1,5 +1,6 @@
 "use client";
 
+import { ScanFace } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -15,20 +16,23 @@ export default function GuestCodePage() {
     <main
       id="main"
       tabIndex={-1}
-      className="bg-paper text-ink flex min-h-dvh items-center justify-center px-5"
+      className="bg-paper text-ink flex min-h-dvh items-center justify-center px-4 py-10"
     >
       <form
-        className="w-full max-w-sm space-y-6"
+        className="border-line bg-surface shadow-card w-full max-w-sm space-y-6 rounded-2xl border p-6 sm:p-8"
         onSubmit={(e) => {
           e.preventDefault();
           router.push(`/guest/${code.trim()}`);
         }}
       >
-        <div className="space-y-2">
+        <div className="space-y-3 text-center">
+          <span className="bg-champagne-subtle text-burgundy mx-auto flex size-12 items-center justify-center rounded-full">
+            <ScanFace className="size-6" aria-hidden />
+          </span>
           <h1 className="text-title font-semibold">Find your photos</h1>
           <p className="text-ink-soft text-sm">
-            Type the code from the poster at the venue. Next you&apos;ll sign in, agree to how your selfie is
-            used, and take a selfie.
+            Type the code from the poster at the venue. Next you&apos;ll agree to how your selfie is used and
+            take one selfie. No app, no sign-up.
           </p>
         </div>
         <div className="space-y-1.5">

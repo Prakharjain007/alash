@@ -49,6 +49,7 @@ in the `(marketing)` route group. Template, sitemap and link map: `MARKETING_SIT
 | Settings | Settings layout (side list) → PageHeader → Panel per topic → FormActions | /settings/* |
 | Calendar | PageHeader → month title + controls → grid Panel; agenda list on phones | Calendar |
 | Public | Brand bar → one task per screen → sticky bottom action; 44px targets | /g, /guest, /s, /q |
+| Guest page | GuestHero in the event's look (full on the welcome step, compact after) → three-step bar → one card per step → photo grid (square, masonry or editorial) with a full-screen viewer → privacy line and "Powered by" (unless white label) | /guest/[code] |
 
 ## The seven core pages
 
@@ -103,5 +104,10 @@ exists), "Today", "Upcoming", "Mine" filters: **Data exists**. Priorities: **Nee
 
 ### Settings
 Home `/settings`: grouped rows that open a page, open in place, or open a window (2026-11-30). Pages: Studio
-profile, Plan and AI credits, Google Drive, Gallery defaults, Packages, Services and pricing, Billing and invoices, Data and privacy.
+profile, Plan and AI credits, Google Drive, Gallery defaults, Guest page, Packages, Services and pricing, Billing and invoices, Data and privacy.
 In place: Alerts and team tools, Google Drive summary. Window: Watermark. **Built.**
+
+**Guest page** (`/settings/guest-page`, needs `media.manage`; 2026-12-08): the studio's look for the selfie
+search page, with a sticky phone preview beside the form on desktop (above it on phones and tablets). The
+same editor opens for one event at `?event=<booking id>` (from the gallery's Guests group, "Guest page look"),
+with a "Use the studio's look" way back. **Built.**

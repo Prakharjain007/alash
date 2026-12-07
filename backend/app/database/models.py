@@ -34,6 +34,7 @@ from app.features.faces.models import Face, Guest, GuestMatch, Person
 from app.features.gallery.models import Favourite, Gallery, GalleryView, Pick, Selector
 from app.features.gallery.renewals import GalleryRenewal
 from app.features.gallery.videos import GalleryVideo
+from app.features.guest_brand.models import GuestBrand
 from app.features.media.models import DriveConnection, Folder, Photo
 from app.features.notifications.models import MessageLog, Notification
 from app.features.packages.models import StudioPackage, StudioService
@@ -75,6 +76,7 @@ __all__ = [
     "GalleryVideo",
     "GalleryView",
     "Guest",
+    "GuestBrand",
     "GuestMatch",
     "Invitation",
     "Invoice",

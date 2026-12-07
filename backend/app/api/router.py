@@ -25,6 +25,7 @@ from app.features.gallery.studio_qr_router import public_router as studio_qr_pub
 from app.features.gallery.studio_qr_router import router as studio_qr_router
 from app.features.growth.router import public_router as growth_public_router
 from app.features.growth.router import router as growth_router
+from app.features.guest_brand.router import router as guest_brand_router
 from app.features.media.cull_router import router as cull_router
 from app.features.media.router import router as media_router
 from app.features.notifications.router import router as notifications_router
@@ -72,6 +73,7 @@ def build_api_router(settings: Settings) -> APIRouter:
         gallery_list_router,
         gallery_router,
         gallery_public_router,
+        guest_brand_router,
         studio_qr_router,
         studio_qr_public_router,
         images_router,

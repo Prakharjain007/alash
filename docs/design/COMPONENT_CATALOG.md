@@ -101,6 +101,16 @@ component only when two or more features need it, and list it here.
 | `WeddingTracker` | `features/billing/wedding-tracker.tsx` | The family's tracking page on a confirmed booking's link, with the "I've paid" form |
 | `WebQuote` | `features/billing/web-quote.tsx` | A sent quotation as a themed page on its link (plans in `WEB_QUOTE_PLANS` only) |
 
+## Added 2026-12-08 (guest page looks)
+
+| Component | Where | Use |
+|---|---|---|
+| `GuestHero` | `features/guest-brand/guest-hero.tsx` | The top of a guest page in the event's look: `cover` (photo behind the title, scrim), `framed` (photo in an arch) or `minimal` (title only); `full` on the welcome step, `compact` after. Container queries (`@xl:`) so it draws the same in the phone preview |
+| `GuestFonts`, `guestButtons` | same file | The look's bundled `@font-face` rules (our `/api/` only, `font-display: swap`) and the filled/outline/pill button classes |
+| `GuestPreview` | `features/guest-brand/preview.tsx` | An `inert` phone frame drawing the look being edited; photo tiles are placeholder gradients, never photos |
+| `GuestBrandEditor` | `features/guest-brand/editor.tsx` | Settings › Guest page and an event's own look: template thumbnails (radiogroup), words, cover and logo, colours with contrast notes, fonts, layout and shape, white label |
+| `Segmented`, `ImagePicker`, `ColourField` | same file | Local to the editor: a radiogroup of small buttons, an upload-or-replace picker for the cover and logo, a colour input with its hex text |
+
 ## Navigation and records
 
 | Component | Use |

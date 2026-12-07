@@ -381,6 +381,8 @@ async def guest_photos(
             if gallery.guest_downloads
             else None,
             confirmed=m.confirmed,
+            width=p.width,
+            height=p.height,
         )
 
     return schemas.GuestPhotos(

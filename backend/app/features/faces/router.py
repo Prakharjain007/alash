@@ -27,6 +27,7 @@ from app.features.faces import guests, schemas, service
 from app.features.faces.models import Guest
 from app.features.gallery import public
 from app.features.gallery.models import Gallery
+from app.features.guest_brand import service as guest_brand
 from app.features.studios.dependencies import CurrentStudio
 from app.features.studios.models import Studio
 
@@ -66,6 +67,7 @@ async def event(
         _warm(background, gallery)
     info = guests.event_info(gallery, studio, guest)
     info.indexing_pending = await guests.indexing_pending(db, gallery)
+    info.look = await guest_brand.page_look(db, gallery, studio)
     info.ready_email_requested = bool(guest and guest.ready_email)
     return info
 
