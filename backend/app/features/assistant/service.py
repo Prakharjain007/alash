@@ -17,7 +17,8 @@ from app.core.errors import ConflictError, NotFoundError, UnprocessableError
 from app.core.permissions import Capability
 from app.core.region import format_money
 from app.features.assistant.context import build_context
-from app.features.assistant.provider import draft_response
+from app.features.assistant.models import AssistantExchange
+from app.features.assistant.provider import HISTORY_TURNS, AnswerSink, draft_response
 from app.features.assistant.schemas import (
     AddPaymentPlan,
     ApplyInput,
@@ -331,7 +332,48 @@ async def deterministic_reply(body: ChatInput, ctx: StudioContext, db: AsyncSess
     return None
 
 
-async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession, session: AuthSession) -> ChatResponse:
+async def recent_turns(db: AsyncSession, ctx: StudioContext) -> list[tuple[str, str]]:
+    """This member's latest exchanges in this studio, oldest first.
+
+    Keyed by membership (one per person per studio) and the membership's access version, exactly
+    like the history panel, so nothing from another studio or from before a role change is sent.
+    """
+    rows = await db.execute(
+        select(AssistantExchange.question, AssistantExchange.answer)
+        .where(
+            AssistantExchange.membership_id == ctx.membership.id,
+            AssistantExchange.access_updated_at == ctx.membership.updated_at,
+        )
+        .order_by(AssistantExchange.id.desc())
+        .limit(HISTORY_TURNS)
+    )
+    return [(question, answer) for question, answer in reversed(rows.all())]
+
+
+def remember(db: AsyncSession, ctx: StudioContext, body: ChatInput, result: ChatResponse) -> bool:
+    """Queue the exchange for this member's history. Billing lookups behind the passcode are not kept."""
+    message = body.message.strip()
+    if not message or message.casefold().rstrip("?.") in OVERDUE_QUESTIONS:
+        return False
+    db.add(
+        AssistantExchange(
+            membership_id=ctx.membership.id,
+            access_updated_at=ctx.membership.updated_at,
+            question=body.message,
+            answer=result.answer,
+        )
+    )
+    return True
+
+
+async def chat(
+    body: ChatInput,
+    ctx: StudioContext,
+    db: AsyncSession,
+    session: AuthSession,
+    *,
+    on_answer: AnswerSink | None = None,
+) -> ChatResponse:
     settings = get_settings()
     backend = settings.assistant_backend
     await rate_limit.hit(f"assistant:user:{ctx.user.id}", limit=15, window_seconds=60)
@@ -450,11 +492,22 @@ async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession, session: A
         await rate_limit.hit(
             f"assistant:studio:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86400
         )
-        context = await build_context(db, ctx, message)
+        history = await recent_turns(db, ctx)
+        # A follow-up ("and her phone?") names its subject in the previous question, so that
+        # question also steers which records are retrieved, after the current one.
+        context = await build_context(db, ctx, f"{message} {history[-1][0]}" if history else message)
         today = clients.studio_today(ctx)
         # Release the read connection before waiting on the provider.
         await db.commit()
-        draft = await draft_response(message, context, allow_edit, body.language, today=today)
+        draft = await draft_response(
+            message,
+            context,
+            allow_edit,
+            body.language,
+            today=today,
+            history=history,
+            on_answer=on_answer,
+        )
     if draft.create and draft.edit:
         return ChatResponse(answer="Ask for one change at a time.")
     if draft.create:
