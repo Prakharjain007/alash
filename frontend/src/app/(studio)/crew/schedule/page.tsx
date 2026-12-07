@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCalendar, useCrew, type S } from "@/features/studio-data";
-import { formatDate, formatTime } from "@/lib/format";
+import { formatDate, formatDisplayName, formatShortDate, formatTime } from "@/lib/format";
 
 type Entry = S["CalendarEntry"];
 const SPANS = [
@@ -22,21 +22,35 @@ function iso(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function Row({ e }: { e: Entry }) {
+/** One function as a day-sheet line: the date first, then what, when and where. */
+function Row({ e, clash }: { e: Entry; clash?: boolean }) {
+  const d = formatShortDate(e.event_date);
+  const time = [formatTime(e.start_time), formatTime(e.end_time)].filter(Boolean).join(" to ");
   return (
-    <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5">
-      <div className="min-w-0">
-        <Link href={`/bookings/${e.order_id}`} className="text-ink font-medium hover:underline">
-          {e.function_name}: {e.order_title}
+    <li className="grid grid-cols-[3rem_minmax(0,1fr)] items-start gap-3 py-2.5">
+      <time dateTime={e.event_date} className="text-center leading-tight" title={formatDate(e.event_date)}>
+        <span className="font-display text-ink block text-2xl font-semibold tabular-nums">{d.day}</span>
+        <span className="text-ink-soft text-caption block">
+          {d.month} {d.weekday}
+        </span>
+      </time>
+      <div className="min-w-0 space-y-0.5">
+        <Link
+          href={`/bookings/${e.order_id}`}
+          className="text-ink block font-medium wrap-anywhere hover:underline"
+        >
+          {e.function_name}: {formatDisplayName(e.order_title)}
         </Link>
-        <p className="text-ink-muted text-caption">
-          {[formatTime(e.start_time), e.venue].filter(Boolean).join(", ") || "Time and venue to be added"}
+        <p className="text-ink-soft text-sm wrap-anywhere">
+          {[time, e.venue].filter(Boolean).join(", ") || "Time and venue to be added"}
         </p>
+        {e.tentative || clash ? (
+          <p className="flex flex-wrap gap-1.5 pt-0.5">
+            {e.tentative ? <Badge variant="warning">Tentative</Badge> : null}
+            {clash ? <Badge variant="warning">Double-booked that day</Badge> : null}
+          </p>
+        ) : null}
       </div>
-      <span className="text-ink-soft flex items-center gap-2 text-sm tabular-nums">
-        {formatDate(e.event_date)}
-        {e.tentative ? <Badge variant="warning">Tentative</Badge> : null}
-      </span>
     </li>
   );
 }
@@ -118,7 +132,14 @@ export default function CrewSchedulePage() {
                   {items.length ? (
                     <ul className="divide-line divide-y">
                       {items.map((e) => (
-                        <Row key={e.function_id} e={e} />
+                        <Row
+                          key={e.function_id}
+                          e={e}
+                          // Same rule as the booking clash check: another booking on the same date.
+                          clash={items.some(
+                            (o) => o.event_date === e.event_date && o.order_id !== e.order_id,
+                          )}
+                        />
                       ))}
                     </ul>
                   ) : (

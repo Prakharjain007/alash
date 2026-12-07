@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -26,6 +25,7 @@ import { ApiError, call } from "@/lib/api/errors";
 import { formatDate, formatPaise } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { useCrewBusy } from "./availability-api";
 import { ClashList } from "./parts";
 
 /**
@@ -52,31 +52,13 @@ function CrewPickerBody({
 
   const people = crew.data ?? [];
   // Who is already on another booking that day (checked once for every active crew member).
-  const busy = useQuery({
-    queryKey: ["crew-busy", orderId, fn.id, fn.event_date, people.map((p) => p.id).join(",")],
-    enabled: people.length > 0 && Boolean(fn.event_date),
-    queryFn: () =>
-      call(
-        api.POST("/api/v1/bookings/availability", {
-          body: {
-            exclude_order_id: orderId,
-            functions: [
-              {
-                function_id: fn.id,
-                event_date: fn.event_date,
-                date_tentative: fn.date_tentative,
-                crew_ids: people.map((p) => p.id),
-              },
-            ],
-          },
-        }),
-      ),
+  const busyWith = useCrewBusy({
+    date: fn.event_date,
+    crewIds: people.map((p) => p.id),
+    excludeOrderId: orderId,
+    functionId: fn.id,
+    tentative: fn.date_tentative,
   });
-  const busyWith = new Map<string, string>();
-  for (const c of busy.data?.clashes ?? []) {
-    if (c.type === "crew" && c.crew_member_id && !busyWith.has(c.crew_member_id))
-      busyWith.set(c.crew_member_id, `${c.other_function_name}: ${c.other_order_title}`);
-  }
 
   const q = query.trim().toLowerCase();
   const shown = q
