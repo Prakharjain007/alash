@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from cull.media import Source, exposure_bias, load
+from cull.media import Source, load
 
 VERSION = 4  # 4: JPEG review copies at 1500 px
 MODELS = Path(__file__).resolve().parent.parent / "models"
@@ -142,15 +142,20 @@ def descriptor(rgb: np.ndarray) -> np.ndarray:
 # --- faces --------------------------------------------------------------------------------------------
 
 
-def _detect(bgr: np.ndarray) -> np.ndarray:
-    """YuNet on a padded square copy; returns rows in `bgr` coordinates (box, 5 landmarks, score)."""
-    h, w = bgr.shape[:2]
+def _detect(rgb: np.ndarray) -> np.ndarray:
+    """YuNet at DETECT px on the long edge; returns rows in `rgb` coordinates (box, 5 landmarks, score).
+
+    The detector runs at the frame's own aspect ratio: a padded square spends a third of its time on
+    black bars in a 3:2 frame. Only the small copy is converted to BGR."""
+    h, w = rgb.shape[:2]
     scale = DETECT / max(h, w)
-    small = cv2.resize(bgr, (max(1, round(w * scale)), max(1, round(h * scale))), interpolation=cv2.INTER_AREA)
-    pad = np.zeros((DETECT, DETECT, 3), np.uint8)
-    pad[: small.shape[0], : small.shape[1]] = small
+    size = (max(1, round(w * scale)), max(1, round(h * scale)))
+    small = cv2.cvtColor(cv2.resize(rgb, size, interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2BGR)
     det = _models["yunet"]
-    _, faces = det.detect(pad)  # type: ignore[attr-defined]
+    if _models.get("yunet_size") != size:
+        det.setInputSize(size)  # type: ignore[attr-defined]
+        _models["yunet_size"] = size
+    _, faces = det.detect(small)  # type: ignore[attr-defined]
     if faces is None:
         return np.zeros((0, 15), np.float32)
     faces = faces.copy()
@@ -204,9 +209,9 @@ def _expressions(rgb: np.ndarray, box: tuple[int, int, int, int]) -> dict:
 
 
 def faces_in(rgb: np.ndarray) -> list[dict]:
-    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-    rows = _detect(bgr)
+    rows = _detect(rgb)
     order = np.argsort(-(rows[:, 2] * rows[:, 3])) if len(rows) else []
+    bgr: np.ndarray | None = None  # full-size BGR only when a face is big enough to recognise
     out = []
     for i in list(order)[:MAX_FACES]:
         row = rows[i]
@@ -216,6 +221,8 @@ def faces_in(rgb: np.ndarray) -> list[dict]:
         if size >= MIN_FACE_JUDGE and "landmarker" in _models:
             face.update(_expressions(rgb, (x, y, w, h)))
         if size >= MIN_FACE_RECOGNISE and "sface" in _models:
+            if bgr is None:
+                bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
             aligned = _models["sface"].alignCrop(bgr, row)  # type: ignore[attr-defined]
             emb = _models["sface"].feature(aligned).flatten()  # type: ignore[attr-defined]
             face["embedding"] = (emb / (np.linalg.norm(emb) + 1e-6)).astype(np.float32)
@@ -247,7 +254,22 @@ def exposure_histogram(gray: np.ndarray, face_boxes: list[list[int]], frame_size
     return result
 
 
-def analyse(task: tuple[int, str, str | None, str]) -> tuple[int, dict | None, str | None]:
+def _fit(size: tuple[int, int], limit: int) -> tuple[int, int]:
+    """`size` scaled to at most `limit` px on the long edge (never enlarged)."""
+    w, h = size
+    scale = min(1.0, limit / max(w, h))
+    return max(1, round(w * scale)), max(1, round(h * scale))
+
+
+def _spread(gray: np.ndarray) -> float:
+    """2nd to 98th percentile of luminance, read from the histogram (no sort of the pixels)."""
+    cum = cv2.calcHist([gray], [0], None, [256], [0, 256]).ravel().cumsum()
+    last = gray.size - 1
+    low, high = (int(np.searchsorted(cum, q * last, side="right")) for q in (0.02, 0.98))
+    return float(high - low)
+
+
+def analyse(task:tuple[int, str, str | None, str]) -> tuple[int, dict | None, str | None]:
     """Worker entry: (photo_id, path, raw path, cache dir) -> (photo_id, result, error)."""
     photo_id, path, raw, cache = task
     try:
@@ -255,13 +277,12 @@ def analyse(task: tuple[int, str, str | None, str]) -> tuple[int, dict | None, s
         cache_dir = Path(cache)
         # JPEG review copies: several times faster to encode than WebP, and browsers decode them fast.
         image.save(cache_dir / f"{photo_id}-preview.jpg", "JPEG", quality=84, optimize=False)
-        thumb = image.copy()
-        thumb.thumbnail((THUMB, THUMB), Image.Resampling.BILINEAR)
+        # One resize chain, no copies: preview -> 1024 px working copy -> thumbnail.
+        work = image.resize(_fit(image.size, 1024), Image.Resampling.BILINEAR, reducing_gap=2.0)
+        thumb = work.resize(_fit(work.size, THUMB), Image.Resampling.BILINEAR, reducing_gap=2.0)
         thumb.save(cache_dir / f"{photo_id}-thumb.jpg", "JPEG", quality=78)
 
         rgb = np.asarray(image)
-        work = image.copy()
-        work.thumbnail((1024, 1024), Image.Resampling.BILINEAR)
         work_rgb = np.asarray(work)
         gray = cv2.cvtColor(work_rgb, cv2.COLOR_RGB2GRAY)
         peak, overall = tile_sharpness(gray)
@@ -271,12 +292,12 @@ def analyse(task: tuple[int, str, str | None, str]) -> tuple[int, dict | None, s
             "sharpness_global": overall,
             "motion": motion_blur(gray),
             "brightness": mean,
-            "contrast": float(np.percentile(gray, 98) - np.percentile(gray, 2)),
+            "contrast": _spread(gray),
             "noise": noise_sigma(gray),
         }
         faces = faces_in(rgb) if "yunet" in _models else []
         features.update(exposure_histogram(gray, [face["box"] for face in faces], image.size))
-        features["exposure_bias"] = exposure_bias(Path(path))
+        features["exposure_bias"] = meta.exposure_bias
         return photo_id, {
             "meta": {
                 "camera": meta.camera,

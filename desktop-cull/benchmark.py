@@ -38,6 +38,23 @@ def make(folder: Path, count: int, size: tuple[int, int]) -> None:
         base_images[i % len(base_images)].save(folder / f"IMG_{i:05d}.jpg", quality=92, exif=exif)
 
 
+def _watch_memory(peak: list[int], stop: threading.Event) -> None:
+    """Peak resident memory of this process plus its workers, sampled every 0.2 s."""
+    try:
+        import psutil
+    except ImportError:
+        return
+    me = psutil.Process()
+    while not stop.wait(0.2):
+        total = 0
+        for proc in [me, *me.children(recursive=True)]:
+            try:
+                total += proc.memory_info().rss
+            except psutil.Error:
+                pass
+        peak[0] = max(peak[0], total)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--count", type=int, default=200)
@@ -63,12 +80,18 @@ def main() -> None:
             shutil.copytree(src, run_dir)
             cat = Catalog(run_dir)
             p = Progress()
+            peak = [0]
+            stop = threading.Event()
+            threading.Thread(target=_watch_memory, args=(peak, stop), daemon=True).start()
             start = time.perf_counter()
             run(cat, p, threading.Event())
             secs = time.perf_counter() - start
+            stop.set()
             n = plan_workers() if setting == "auto" else int(setting)
+            phases = ", ".join(f"{k} {v:.1f}" for k, v in p.timings.items())
             print(f"workers={setting:>4} ({n}): {secs:6.1f} s, {args.count / secs:5.1f} photos/s, "
-                  f"5,000 photos in about {5000 / (args.count / secs) / 60:.1f} min")
+                  f"5,000 photos in about {5000 / (args.count / secs) / 60:.1f} min, "
+                  f"peak memory {peak[0] / 2**20:.0f} MB ({phases})")
             cat.db.close()
 
 
