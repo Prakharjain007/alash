@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 import os
+import threading
 
 # MediaPipe / TensorFlow Lite log a banner per worker; keep the console readable.
 os.environ.setdefault("GLOG_minloglevel", "2")
@@ -41,10 +42,15 @@ EYE_LEFT = [33, 133, 159, 145, 160, 144, 158, 153]
 EYE_RIGHT = [362, 263, 386, 374, 385, 380, 387, 373]
 
 _models: dict[str, object] = {}
+_landmarker_lock = threading.Lock()
 
 
-def init_worker(threads: int = 1) -> None:
+def init_worker(threads: int = 1, warm: bool = True) -> None:
     """Per-process model loading. Keep OpenCV single-threaded: parallelism comes from processes.
+
+    MediaPipe is not loaded before the first photo: importing it and building the Face Landmarker is
+    most of a worker's start-up time. A background thread loads it while the worker decodes its first
+    photos, and `ensure_landmarker` waits for it only when a face big enough to judge turns up.
 
     Never raises: a worker whose initializer fails is restarted forever by the pool and the scan
     hangs. A model that can't load is skipped (and noted), and analysis carries on without it."""
@@ -65,21 +71,41 @@ def init_worker(threads: int = 1) -> None:
         except Exception as exc:
             _models["problems"].append(f"face recognition: {exc}")  # type: ignore[attr-defined]
     task = MODELS / "face_landmarker.task"
-    if task.exists() and engine.mediapipe and os.environ.get("CULL_NO_LANDMARKS") != "1":
-        try:
-            from mediapipe.tasks.python import BaseOptions
-            from mediapipe.tasks.python.vision import FaceLandmarker, FaceLandmarkerOptions, RunningMode
+    _models["landmarker_wanted"] = task.exists() and engine.mediapipe and os.environ.get("CULL_NO_LANDMARKS") != "1"
+    if _models["landmarker_wanted"] and warm:
+        threading.Thread(target=ensure_landmarker, name="landmarker-warm-up", daemon=True).start()
 
-            options = FaceLandmarkerOptions(
-                base_options=BaseOptions(model_asset_path=str(task)),
-                running_mode=RunningMode.IMAGE,
-                num_faces=1,
-                output_face_blendshapes=True,
-                min_face_detection_confidence=0.3,
-            )
-            _models["landmarker"] = FaceLandmarker.create_from_options(options)
-        except Exception as exc:
-            _models["problems"].append(f"eye and mouth checks: {exc}")  # type: ignore[attr-defined]
+
+def ensure_landmarker() -> bool:
+    """Loads the MediaPipe Face Landmarker once per worker; False when it is off or failed to load.
+    A failure is noted once and not retried, so one bad install costs one attempt per worker."""
+    if "landmarker" in _models:
+        return True
+    with _landmarker_lock:  # the warm-up thread may be loading it right now
+        if "landmarker" in _models:
+            return True
+        if not _models.pop("landmarker_wanted", False):
+            return False
+        return _load_landmarker()
+
+
+def _load_landmarker() -> bool:
+    try:
+        from mediapipe.tasks.python import BaseOptions
+        from mediapipe.tasks.python.vision import FaceLandmarker, FaceLandmarkerOptions, RunningMode
+
+        options = FaceLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(MODELS / "face_landmarker.task")),
+            running_mode=RunningMode.IMAGE,
+            num_faces=1,
+            output_face_blendshapes=True,
+            min_face_detection_confidence=0.3,
+        )
+        _models["landmarker"] = FaceLandmarker.create_from_options(options)
+    except Exception as exc:
+        _models.setdefault("problems", []).append(f"eye and mouth checks: {exc}")  # type: ignore[attr-defined]
+        return False
+    return True
 
 
 # --- image statistics ------------------------------------------------------------------------------
@@ -218,7 +244,7 @@ def faces_in(rgb: np.ndarray) -> list[dict]:
         x, y, w, h = (int(round(v)) for v in row[:4])
         size = float(max(w, h))
         face = {"box": [x, y, w, h], "size": size, "confidence": float(row[14])}
-        if size >= MIN_FACE_JUDGE and "landmarker" in _models:
+        if size >= MIN_FACE_JUDGE and ensure_landmarker():
             face.update(_expressions(rgb, (x, y, w, h)))
         if size >= MIN_FACE_RECOGNISE and "sface" in _models:
             if bgr is None:
