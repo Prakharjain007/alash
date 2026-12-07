@@ -14,6 +14,7 @@ import { formatDate, formatPaise } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { CATEGORY_LABELS, METHOD_LABELS, useExpenses, useInvoices, useLockStatus, usePayments } from "./api";
+import { UnlockForm } from "./billing-gate";
 import { ExpenseDialog, PaymentDialog } from "./dialogs";
 import { PaymentStateBadge } from "./parts";
 import { PaymentPlanSection } from "./payment-plan";
@@ -32,19 +33,9 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
   const [dialog, setDialog] = useState<"payment" | "expense" | null>(null);
   const manage = can("billing.manage");
   if (!can("finance.read")) return null;
-  if (!unlocked) {
-    return (
-      <Panel>
-        <p className="text-ink text-subsection font-semibold">Billing is locked</p>
-        <p className="text-ink-soft mt-1 text-sm">
-          <Link href="/billing" className="text-ink underline underline-offset-4">
-            Unlock billing
-          </Link>{" "}
-          to see payments and invoices for this booking.
-        </p>
-      </Panel>
-    );
-  }
+  if (lock.isPending) return null;
+  // Unlock right here: going to the Billing page and back costs the studio three taps.
+  if (!unlocked) return <UnlockForm inline />;
   const spent = (expenses.data?.items ?? []).reduce((sum, e) => sum + e.amount_paise, 0);
   return (
     <div className="space-y-8">

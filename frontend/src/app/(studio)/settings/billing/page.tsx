@@ -232,7 +232,7 @@ export default function BillingSettingsPage() {
         title="Billing and invoices"
         description="Letterheads for quotations, invoices and receipts, your terms library, and the passcode that guards billing pages."
       />
-      <BillingGate>
+      <BillingGate inline>
         <div className="space-y-8">
           <Letterheads />
           <TermsLibrary />

@@ -303,7 +303,7 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
       </section>
 
       {can("finance.read") ? (
-        <BillingGate>
+        <BillingGate inline>
           <div className="space-y-8">
             <AccountBook clientId={id} />
           </div>
