@@ -14,12 +14,18 @@ import { Label } from "@/components/ui/label";
 import { useCan } from "@/features/auth/me-context";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { cn } from "@/lib/utils";
 
 import { billingKeys, useLockStatus } from "./api";
 
 const schema = z.object({ passcode: z.string().regex(/^\d{4,8}$/, "Enter the 4 to 8 digit passcode") });
 
-function UnlockForm() {
+/**
+ * Asks for the billing passcode. `inline` sits inside a page that already has its h1 (a booking's
+ * Money tab, a client's account), so billing unlocks where the person is instead of on another page.
+ */
+export function UnlockForm({ inline = false }: { inline?: boolean }) {
+  const Heading = inline ? "h2" : "h1";
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const form = useForm<z.infer<typeof schema>>({
@@ -40,13 +46,16 @@ function UnlockForm() {
     <form
       onSubmit={onSubmit}
       noValidate
-      className="bg-surface border-line mx-auto mt-10 max-w-sm space-y-5 rounded-lg border p-6 text-center sm:mt-16"
+      className={cn(
+        "bg-surface border-line mx-auto max-w-sm space-y-5 rounded-2xl border p-6 text-center",
+        inline ? "shadow-card" : "mt-10 sm:mt-16",
+      )}
     >
       <span className="bg-surface-sunken text-ink-soft mx-auto flex size-12 items-center justify-center rounded-full">
         <Lock className="size-5" aria-hidden />
       </span>
       <div>
-        <h1 className="text-ink text-section font-semibold">Billing is locked</h1>
+        <Heading className="text-ink text-section font-semibold">Billing is locked</Heading>
         <p className="text-ink-soft mt-1 text-sm">
           Enter the billing passcode. It relocks after 15 idle minutes.
         </p>
@@ -58,7 +67,7 @@ function UnlockForm() {
           type="password"
           inputMode="numeric"
           autoComplete="off"
-          autoFocus
+          autoFocus={!inline}
           className="text-center tracking-[0.5em]"
           {...form.register("passcode")}
         />
@@ -95,7 +104,7 @@ export function LockBillingButton() {
 }
 
 /** Wraps billing pages: hides them from roles without finance access and asks for the passcode. */
-export function BillingGate({ children }: { children: ReactNode }) {
+export function BillingGate({ children, inline = false }: { children: ReactNode; inline?: boolean }) {
   const can = useCan();
   const lock = useLockStatus();
   if (!can("finance.read")) {
@@ -103,6 +112,6 @@ export function BillingGate({ children }: { children: ReactNode }) {
   }
   if (lock.isPending) return <RowsSkeleton rows={4} />;
   if (lock.isError) return <ErrorState error={lock.error} onRetry={() => lock.refetch()} />;
-  if (lock.data.passcode_set && !lock.data.unlocked_until) return <UnlockForm />;
+  if (lock.data.passcode_set && !lock.data.unlocked_until) return <UnlockForm inline={inline} />;
   return <>{children}</>;
 }

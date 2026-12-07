@@ -21,9 +21,9 @@ import { NativeSelect } from "@/components/ui/native-select";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
-import { formatDate, formatPaise, rupeesToPaise } from "@/lib/format";
+import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 
-import { PLAN_STATUS } from "./payment-plan";
+import { PLAN_STATUS, planBadgeLabel } from "./payment-plan";
 
 type Tracking = S["WeddingTracking"];
 type Info = S["ShareInfo"];
@@ -86,10 +86,20 @@ function PaidForm({
   tracking: Tracking;
   onDone: (info: Info) => void;
 }) {
+  // What the family can still report: the balance less reports the studio hasn't checked yet.
+  const pending = tracking.reports
+    .filter((r) => r.status === "pending")
+    .reduce((sum, r) => sum + r.amount_paise, 0);
+  const open = Math.max(0, tracking.balance_paise - pending);
+  const suggest = (id: string) => {
+    const item = tracking.plan.find((i) => i.id === id);
+    const due = item ? Math.min(item.amount_paise - item.paid_paise, open) : open;
+    return due > 0 ? paiseToRupeesInput(due) : "";
+  };
   const next = tracking.plan.find((i) => i.status !== "paid");
   const [itemId, setItemId] = useState(next?.id ?? "");
   const [name, setName] = useState("");
-  const [amount, setAmount] = useState(next ? String((next.amount_paise - next.paid_paise) / 100) : "");
+  const [amount, setAmount] = useState(() => suggest(next?.id ?? ""));
   const [paidOn, setPaidOn] = useState(todayIso());
   const [method, setMethod] = useState<S["PaymentReportIn"]["method"]>("upi");
   const [reference, setReference] = useState("");
@@ -135,7 +145,10 @@ function PaidForm({
             id="paid-item"
             className="h-11"
             value={itemId}
-            onChange={(e) => setItemId(e.target.value)}
+            onChange={(e) => {
+              setItemId(e.target.value);
+              setAmount(suggest(e.target.value));
+            }}
           >
             {tracking.plan
               .filter((i) => i.status !== "paid")
@@ -346,11 +359,7 @@ export function WeddingTracker({
                 </span>
                 <span className="flex flex-col items-end gap-1">
                   <span className="tabular-nums">{formatPaise(i.amount_paise)}</span>
-                  <Badge variant={PLAN_STATUS[i.status].variant}>
-                    {i.status === "part_paid"
-                      ? `${formatPaise(i.paid_paise)} paid`
-                      : PLAN_STATUS[i.status].label}
-                  </Badge>
+                  <Badge variant={PLAN_STATUS[i.status].variant}>{planBadgeLabel(i)}</Badge>
                 </span>
               </li>
             ))}

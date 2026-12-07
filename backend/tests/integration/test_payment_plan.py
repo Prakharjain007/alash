@@ -143,3 +143,37 @@ async def test_plan_needs_billing_rights(make_client: ClientFactory) -> None:
     other = await owner_with_studio(make_client, "other@example.com", "Other Studio")
     res = await other.get(f"/api/v1/billing/orders/{booking['id']}/payment-plan")
     assert res.status_code == 404
+
+
+async def test_report_approval_never_double_counts(make_client: ClientFactory) -> None:
+    owner, booking, token = await _booking_link(make_client)
+    anon = await make_client()
+    report = {
+        "submission_key": str(uuid.uuid4()),
+        "name": "Anita Sharma",
+        "amount_paise": 20_000_000,
+        "paid_on": "2026-12-04",
+        "method": "cash",
+    }
+    future = await anon.post(f"/api/v1/share/{token}/paid", json={**report, "paid_on": "2099-01-01"})
+    assert future.status_code == 422 and future.json()["error"]["code"] == "future_date"
+    assert (await anon.post(f"/api/v1/share/{token}/paid", json=report)).status_code == 200
+
+    # The studio records the same cash itself before seeing the report…
+    paid = await owner.post(
+        "/api/v1/billing/payments",
+        json={
+            "order_id": booking["id"],
+            "amount_paise": 20_000_000,
+            "method": "cash",
+            "paid_on": "2026-12-04",
+        },
+    )
+    assert paid.status_code == 201, paid.text
+    # …so approving the report would count it twice: refused, and declining still works.
+    base = f"/api/v1/billing/orders/{booking['id']}"
+    pending = (await owner.get(f"{base}/payment-plan")).json()["reports"][0]
+    approve = await owner.post(f"{base}/payment-reports/{pending['id']}", json={"decision": "approve"})
+    assert approve.status_code == 409 and approve.json()["error"]["code"] == "report_exceeds_due"
+    decline = await owner.post(f"{base}/payment-reports/{pending['id']}", json={"decision": "decline"})
+    assert decline.status_code == 200 and decline.json()["received_paise"] == 25_000_000

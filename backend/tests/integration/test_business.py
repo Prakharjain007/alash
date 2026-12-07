@@ -107,6 +107,20 @@ async def test_pack_purchase_verify_and_webhook_idempotency(make_client: ClientF
             headers={"x-razorpay-signature": signature, "content-type": "application/json"},
         )
         assert response.status_code == 204
+    # Real Razorpay events carry their id only in the X-Razorpay-Event-Id header.
+    real = json.dumps({k: v for k, v in event.items() if k != "id"}).encode()
+    real_sig = hmac.new(b"whsec", real, hashlib.sha256).hexdigest()
+    for _ in range(2):
+        response = await anon.post(
+            "/api/v1/webhooks/razorpay",
+            content=real,
+            headers={
+                "x-razorpay-signature": real_sig,
+                "x-razorpay-event-id": "evt_header_1",
+                "content-type": "application/json",
+            },
+        )
+        assert response.status_code == 204, response.text
     assert (
         await anon.post("/api/v1/webhooks/razorpay", content=body, headers={"x-razorpay-signature": "bad"})
     ).status_code == 403

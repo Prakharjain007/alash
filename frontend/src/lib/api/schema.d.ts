@@ -9534,6 +9534,11 @@ export interface components {
             paid_on: string;
             /** Reference */
             reference?: string | null;
+            /**
+             * Submission Key
+             * @description A random id per form; sending the same one again returns the first payment
+             */
+            submission_key?: string | null;
         };
         /** PaymentLinkIn */
         PaymentLinkIn: {

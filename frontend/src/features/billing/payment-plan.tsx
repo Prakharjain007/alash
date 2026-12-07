@@ -31,6 +31,14 @@ export const PLAN_STATUS: Record<
   overdue: { label: "Overdue", variant: "danger" },
 };
 
+/** What an instalment's badge says: part-paid and overdue ones show the money involved. */
+export function planBadgeLabel(i: S["PlanItemOut"]): string {
+  if (i.status === "part_paid") return `${formatPaise(i.paid_paise)} paid`;
+  if (i.status === "overdue" && i.paid_paise > 0)
+    return `${formatPaise(i.amount_paise - i.paid_paise)} overdue`;
+  return PLAN_STATUS[i.status].label;
+}
+
 const newKey = () => Math.random().toString(36).slice(2, 10);
 
 export function usePaymentPlan(orderId: string, enabled: boolean) {
@@ -186,14 +194,14 @@ export function PaymentPlanSection({ booking, manage }: { booking: S["OrderOut"]
                   <span className="flex gap-2">
                     <Button
                       variant="ghost"
-                      disabled={review.isPending}
+                      disabled={review.isPending && review.variables?.id === r.id}
                       onClick={() => review.mutate({ id: r.id, decision: "decline" })}
                     >
                       Decline
                     </Button>
                     <Button
                       variant="outline"
-                      disabled={review.isPending}
+                      disabled={review.isPending && review.variables?.id === r.id}
                       onClick={() => review.mutate({ id: r.id, decision: "approve" })}
                     >
                       Approve
@@ -290,11 +298,7 @@ export function PaymentPlanSection({ booking, manage }: { booking: S["OrderOut"]
                 </span>
                 <span className="flex items-center gap-3">
                   <span className="text-ink text-base tabular-nums">{formatPaise(i.amount_paise)}</span>
-                  <Badge variant={PLAN_STATUS[i.status].variant}>
-                    {i.status === "part_paid"
-                      ? `${formatPaise(i.paid_paise)} paid`
-                      : PLAN_STATUS[i.status].label}
-                  </Badge>
+                  <Badge variant={PLAN_STATUS[i.status].variant}>{planBadgeLabel(i)}</Badge>
                 </span>
               </li>
             ))}
