@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import heapq
+import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from sqlite3 import Row
 from typing import TYPE_CHECKING
 
@@ -15,7 +17,18 @@ if TYPE_CHECKING:
 REVIEW_BUCKETS = frozenset({
     "ai_pick", "needs_review", "duplicate", "blurred", "closed_eyes", "mid_speech",
     "exposure", "overexposure", "underexposure", "my_pick", "my_reject", "undecided",
+    "no_subject", "framing",
 })
+# Review flags that keep a photo out of the automatic Final Selection ("framing" only lowers its rank).
+DEFECTS = ("blurred", "closed_eyes", "mid_speech", "exposure", "overexposure", "underexposure", "duplicate",
+           "no_subject")
+# Cull criteria the photographer can switch off per event (Analysis settings). Defaults: all on.
+CRITERIA = {
+    "framing": True,  # flag tilted horizons and faces cut by the frame edge
+    "no_subject": True,  # flag blank and accidental frames
+    "cover_people": True,  # automatic picks include every recurring person
+    "shot_mix": True,  # automatic picks mix portraits, groups, candids, details and wide shots
+}
 READY = "p.error IS NULL AND p.analysed > 0"
 SELECTED = """(p.label = 'pick' OR (p.label IS NULL AND EXISTS (
     SELECT 1 FROM final_members m WHERE m.photo_id = p.id AND m.omitted = 0
@@ -65,6 +78,11 @@ def wedding_functions(cat: Catalog, rows: list[dict]) -> dict[int, str | None]:
     return categories
 
 
+def criteria(cat: Catalog) -> dict[str, bool]:
+    saved = cat.get("criteria") or {}
+    return {key: bool(saved.get(key, default)) for key, default in CRITERIA.items()}
+
+
 def limit(cat: Catalog) -> int | None:
     return cat.get("final_limit")
 
@@ -90,21 +108,22 @@ def ensure_capacity(cat: Catalog, changes: dict[int, tuple[str | None, int | Non
 
 
 def _populate(cat: Catalog, maximum: int) -> None:
-    fields = "p.id, p.rel, p.burst, p.moment, p.captured, p.camera, p.dhash, p.descriptor, p.chapter"
+    fields = "p.id, p.rel, p.burst, p.moment, p.captured, p.camera, p.dhash, p.descriptor, p.chapter, p.shot"
     manual = [dict(row) for row in cat.q(f"""
         SELECT {fields}, d.scene FROM photos p LEFT JOIN deep d ON d.photo_id = p.id
         WHERE {READY} AND p.label = 'pick'
     """)]
     remaining = maximum - len(manual)
     cat.x("DELETE FROM final_members WHERE omitted = 0")
+    cat.x("UPDATE photos SET pick_tags = NULL WHERE pick_tags IS NOT NULL")
     if remaining <= 0:
         return
+    defects = ", ".join(f"'{flag}'" for flag in DEFECTS)
     eligible = [dict(row) for row in cat.q(f"""SELECT {fields}, d.scene, p.score, p.ai_label,
         (SELECT COUNT(*) FROM faces f WHERE f.photo_id = p.id) AS faces
         FROM photos p LEFT JOIN deep d ON d.photo_id = p.id WHERE {READY} AND p.label IS NULL
         AND (p.ai_label = 'pick' OR (p.ai_label = 'review' AND NOT EXISTS (
-            SELECT 1 FROM json_each(p.buckets) WHERE value IN
-                ('blurred', 'closed_eyes', 'mid_speech', 'exposure', 'overexposure', 'underexposure', 'duplicate')
+            SELECT 1 FROM json_each(p.buckets) WHERE value IN ({defects})
         ))) AND NOT EXISTS (
             SELECT 1 FROM final_members m WHERE m.photo_id = p.id AND m.omitted = 1
         ) ORDER BY p.rel, p.id""")]
@@ -113,11 +132,11 @@ def _populate(cat: Catalog, maximum: int) -> None:
     for face in cat.q("""SELECT DISTINCT f.photo_id, f.person_id FROM faces f
                          JOIN people pe ON pe.id = f.person_id WHERE pe.vip = 1"""):
         vips[face["photo_id"]].add(face["person_id"])
-    eligible.sort(key=lambda row: -(
-        (row["score"] or 0) + (0.3 if row["ai_label"] == "pick" else 0)
-        + FUNCTION_WEIGHT.get(functions[row["id"]], 0)
-        + 0.45 * min(2, len(vips[row["id"]]))
-    ))
+    for row in eligible:
+        row["value"] = ((row["score"] or 0) + (0.3 if row["ai_label"] == "pick" else 0)
+                        + FUNCTION_WEIGHT.get(functions[row["id"]], 0)
+                        + 0.45 * min(2, len(vips[row["id"]])))
+    eligible.sort(key=lambda row: -row["value"])
     bursts: set[tuple] = set()
     moments: set[tuple] = set()
     offsets = {row["camera"]: row["offset"] or 0 for row in cat.q("SELECT camera, offset FROM cameras")}
@@ -163,48 +182,146 @@ def _populate(cat: Catalog, maximum: int) -> None:
                 continue
         remember(row, signature)
         picks.append(row)
-    if len(picks) > remaining:
-        picks = _cover_event(cat, picks, manual, remaining, functions, vips)
+    chosen = album(cat, picks, manual, remaining, functions)
     cat.db.executemany("INSERT INTO final_members(photo_id, omitted) VALUES(?, 0)",
-                       [(row["id"],) for row in picks])
+                       [(row["id"],) for row, _ in chosen])
+    cat.db.executemany("UPDATE photos SET pick_tags = ? WHERE id = ?",
+                       [(json.dumps(tags), row["id"]) for row, tags in chosen])
 
 
-def _cover_event(cat: Catalog, ranked: list[dict], manual: list[dict], remaining: int,
-                 functions: dict[int, str | None], vip_by_photo: dict[int, set[int]]) -> list[dict]:
-    """Reserve representatives for chapters and identifiable scenes, then fill by quality."""
-    coverage: dict[int, dict] = {}
-    covered_functions = {functions[row["id"]] for row in manual}
-    for row in ranked:
-        function = functions[row["id"]]
+# Album coverage. Gains are added to a photo's quality value the first time it covers something;
+# the greedy pick takes the best quality-plus-coverage photo, minus its similarity to photos already
+# chosen in the same chapter (maximal marginal relevance). Function and chapter gains are large so
+# every function and chapter is represented before the strongest chapters get a second photo.
+COVER = {"function": 3.0, "chapter": 2.5, "vip": 2.0, "key_person": 1.2, "person": 0.5, "group": 1.0,
+         "shot": 0.35, "segment": 0.3}
+SEGMENT = 10 * 60  # seconds: each 10-minute stretch of a chapter is worth one photo
+REPEAT = 4.0  # penalty per unit of descriptor similarity above 0.6 to a photo already in the chapter
+KEY_PEOPLE = 2  # without VIP marks, the two most photographed people are taken to be the couple
+RECURRING = 3  # a face cluster in at least this many photos is someone the album should show
+SHOT_TEXT = {"portrait": "a portrait", "group": "a group shot", "candid": "a candid",
+             "detail": "a detail shot", "wide": "a wide shot"}
+
+
+def album(cat: Catalog, ranked: list[dict], manual: list[dict], remaining: int,
+          functions: dict[int, str | None]) -> list[tuple[dict, list[str]]]:
+    """Choose up to `remaining` photos that cover the event: every function, chapter and part of the
+    day, every recurring person (the couple most), a mix of shot types, and no near-repeats.
+
+    Returns (row, reason tags) in the order chosen. `ranked` rows carry `value` (quality)."""
+    if remaining <= 0 or not ranked:
+        return []
+    rules = criteria(cat)
+    offsets = {row["camera"]: row["offset"] or 0 for row in cat.q("SELECT camera, offset FROM cameras")}
+    chapters = {row["id"]: dict(row) for row in cat.q("SELECT id, name, start FROM chapters")}
+    people_of: dict[int, set[int]] = defaultdict(set)
+    for face in cat.q("SELECT DISTINCT photo_id, person_id FROM faces WHERE person_id IS NOT NULL"):
+        people_of[face["photo_id"]].add(face["person_id"])
+    people = {row["id"]: dict(row) for row in cat.q("""
+        SELECT pe.id, pe.name, pe.vip, COUNT(DISTINCT f.photo_id) AS photos
+        FROM people pe JOIN faces f ON f.person_id = pe.id GROUP BY pe.id""")}
+    weight: dict[int, tuple[float, str]] = {}
+    vips = [pid for pid, person in people.items() if person["vip"]]
+    for pid in vips:
+        weight[pid] = (COVER["vip"], "VIP")
+    if rules["cover_people"]:
+        if not vips:
+            for pid in sorted(people, key=lambda pid: -people[pid]["photos"])[:KEY_PEOPLE]:
+                if people[pid]["photos"] >= RECURRING:
+                    weight[pid] = (COVER["key_person"], "main person")
+        for pid, person in people.items():
+            if pid not in weight and person["photos"] >= RECURRING:
+                weight[pid] = (COVER["person"], "person")
+
+    def shot(row: dict) -> str | None:
+        return row.get("shot") or ("group" if (row.get("faces") or 0) >= 3 else None)
+
+    def segment(row: dict) -> tuple | None:
+        if not row.get("captured") or row.get("chapter") not in chapters:
+            return None
+        start = chapters[row["chapter"]]["start"] or 0
+        return row["chapter"], int(max(0.0, row["captured"] + offsets.get(row["camera"], 0) - start) // SEGMENT)
+
+    def vector(row: dict) -> np.ndarray | None:
+        return np.frombuffer(row["descriptor"], np.float16).astype(np.float32) if row.get("descriptor") else None
+
+    covered_functions: set = set()
+    covered_chapters: set = set()
+    group_chapters: set = set()
+    segments: set = set()
+    shots: Counter = Counter()
+    seen_people: Counter = Counter()
+    chosen_vectors: dict[object, list[np.ndarray]] = defaultdict(list)
+
+    def take(row: dict) -> None:
+        covered_functions.add(functions.get(row["id"]))
+        covered_chapters.add(row.get("chapter"))
+        if shot(row) == "group":
+            group_chapters.add(row.get("chapter"))
+        if (where := segment(row)) is not None:
+            segments.add(where)
+        shots[row.get("chapter"), shot(row)] += 1
+        seen_people.update(people_of.get(row["id"], ()))
+        if (vec := vector(row)) is not None:
+            chosen_vectors[row.get("chapter")].append(vec)
+
+    for row in manual:
+        take(row)
+
+    def gain(row: dict) -> tuple[float, list[str]]:
+        value, tags = row["value"], []
+        function = functions.get(row["id"])
+        chapter = row.get("chapter")
         if function and function not in covered_functions:
-            coverage[row["id"]] = row
-            covered_functions.add(function)
-    covered_chapters = {row["chapter"] for row in manual + list(coverage.values())}
-    for row in ranked:
-        chapter = row["chapter"]
+            value += COVER["function"]
+            tags.append(f"covers {function.title()}")
         if chapter is not None and chapter not in covered_chapters:
-            coverage[row["id"]] = row
-            covered_chapters.add(chapter)
-    group_chapters = {row["chapter"] for row in cat.q("""
-        SELECT DISTINCT p.chapter FROM photos p JOIN faces f ON f.photo_id = p.id
-        WHERE p.label = 'pick' AND p.error IS NULL AND p.analysed > 0
-        GROUP BY p.id HAVING COUNT(*) >= 3
-    """)}
-    for row in ranked:
-        if row["faces"] >= 3 and row["chapter"] not in group_chapters:
-            coverage[row["id"]] = row
-            group_chapters.add(row["chapter"])
+            value += COVER["chapter"]
+            tags.append(f"first from {chapters.get(chapter, {}).get('name') or 'its chapter'}")
+        kind = shot(row)
+        if kind == "group" and chapter not in group_chapters:
+            value += COVER["group"]
+            tags.append("group shot")
+        if rules["shot_mix"] and kind and kind != "group":
+            count = shots[chapter, kind]
+            value += COVER["shot"] / (1 + 2 * count)
+            if not count:
+                tags.append(f"adds {SHOT_TEXT[kind]}")
+        if (where := segment(row)) is not None and where not in segments:
+            value += COVER["segment"]
+            tags.append("covers a new part of the day")
+        for person in people_of.get(row["id"], ()):
+            if person not in weight:
+                continue
+            amount, role = weight[person]
+            name = people[person]["name"]
+            if not seen_people[person]:
+                value += amount
+                tags.append(f"first photo of {name}" if name else
+                            "first photo of a VIP" if role == "VIP" else
+                            "first photo of a main person" if role == "main person" else
+                            "first photo of a recurring face")
+            elif role != "person":
+                value += 0.1 * amount  # the couple and VIPs belong in many photos, with less each time
+        if (vec := vector(row)) is not None and chosen_vectors.get(chapter):
+            similarity = float(np.max(np.stack(chosen_vectors[chapter]) @ vec))
+            value -= REPEAT * max(0.0, similarity - 0.6)
+        if not tags:
+            tags.append("best of its burst" if row.get("ai_label") == "pick" else "strong frame")
+        return value, tags
 
-    covered_people: set[int] = set()
-    for row in manual + list(coverage.values()):
-        covered_people.update(vip_by_photo.get(row["id"], ()))
-    for row in ranked:
-        important = vip_by_photo.get(row["id"], set())
-        if important - covered_people:
-            coverage[row["id"]] = row
-            covered_people.update(important)
-
-    return (list(coverage.values()) + [row for row in ranked if row["id"] not in coverage])[:remaining]
+    heap = [(-gain(row)[0], index, 0) for index, row in enumerate(ranked)]
+    heapq.heapify(heap)
+    chosen: list[tuple[dict, list[str]]] = []
+    while heap and len(chosen) < remaining:
+        _, index, stamp = heapq.heappop(heap)
+        row = ranked[index]
+        if stamp != len(chosen):  # lazy greedy: gains only shrink, so refresh and retry
+            heapq.heappush(heap, (-gain(row)[0], index, len(chosen)))
+            continue
+        chosen.append((row, gain(row)[1]))
+        take(row)
+    return chosen
 
 
 def upgrade(cat: Catalog) -> None:
