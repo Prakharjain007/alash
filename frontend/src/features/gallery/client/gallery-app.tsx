@@ -1,21 +1,8 @@
 "use client";
 
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import {
-  ArrowRight,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  Heart,
-  RotateCw,
-  Share2,
-  Star,
-  X,
-  ZoomIn,
-  ZoomOut,
-  Trash2,
-  LockKeyhole,
-} from "lucide-react";
+import { ArrowRight, Download, Heart, LockKeyhole } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -33,12 +20,6 @@ import {
 import { PoweredBy } from "@/components/layout/brand";
 import { StudioLinkIcons } from "@/components/shared/studio-links";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { S } from "@/features/studio-data";
@@ -47,10 +28,11 @@ import { ApiError, call } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import { RegionProvider } from "@/lib/region";
 
-import { FaceCrop } from "../studio-gallery-panel";
+import { FaceCrop } from "../face-crop";
+import { ClientDeliverables } from "./client-deliverables";
 import { FamilyInvite } from "./family-invite";
+import { MARK_ICON, MARK_LABEL, type Mark } from "./marks";
 import { RenewalOffer } from "./renewal-offer";
-import { ClientDeliverables } from "@/features/bookings/deliverables";
 import { pickingHint } from "./picking-hint";
 import {
   ACCENT_BUTTON,
@@ -66,8 +48,10 @@ import {
   useInstagramPrompt,
   FollowCard,
 } from "./shared";
+import type { DownloadSize } from "./viewer";
 
-type Mark = S["Mark"];
+const loadViewer = () => import("./viewer");
+const Viewer = dynamic(() => loadViewer().then((m) => m.Viewer), { ssr: false });
 
 /** True for the gallery's own data, not the lists cached under the same key prefix. */
 function isGallery(m: unknown): m is S["PublicGallery"] {
@@ -75,11 +59,11 @@ function isGallery(m: unknown): m is S["PublicGallery"] {
 }
 type Page = S["PublicPhotoPage"];
 const PAGE = 100;
+/** Thumbnails in about the first screenful of the grid (3 columns on a phone). */
+const EAGER_THUMBS = 12;
 
 /** Primary button on themed public pages: theme ink on theme background, so contrast holds in every theme. */
 const PRIMARY = ACCENT_BUTTON;
-/** Light-on-dark controls inside the full-screen photo viewer. */
-const ON_DARK = "text-white hover:bg-white/10 hover:text-white";
 
 /** `selectorToken` makes a personal selection link open as that person, whatever this browser saw before. */
 function useMeta(code: string, selectorToken?: string | null) {
@@ -256,10 +240,6 @@ function Countdown({ until }: { until: string }) {
   return <span>{days > 0 ? `${days} days ${hours} hours` : `${hours} hours`} left to choose</span>;
 }
 
-const MARK_LABEL: Record<Mark, string> = { selected: "Selected", important: "Important", removed: "Remove" };
-
-const MARK_ICON: Record<Mark, typeof Heart> = { selected: Heart, important: Star, removed: Trash2 };
-
 const MY_MARK: Record<Mark, string> = {
   selected: "My selected",
   important: "My important",
@@ -288,285 +268,6 @@ function MarkBadge({ mark }: { mark: Mark | null | undefined }) {
       <Icon className="size-3" fill="currentColor" aria-hidden />
       {MARK_LABEL[mark]}
     </span>
-  );
-}
-
-type DownloadSize = "social" | "web" | "original";
-
-/**
- * Download sizes, largest first. The server lists the ones this visitor may have (the studio's
- * download quality: the couple up to the original from Drive, guests up to 2048 px).
- */
-const SIZE_OPTIONS: Record<DownloadSize, { label: string; help: string }> = {
-  original: { label: "Full size", help: "The original, for printing and the album" },
-  web: { label: "High quality", help: "2048 px, the sharpest copy here" },
-  social: { label: "For Instagram and WhatsApp", help: "1080 px, quick to send" },
-};
-
-function Viewer({
-  photos,
-  index,
-  setIndex,
-  meta,
-  onPick,
-  protect,
-  onDownload,
-  onShare,
-}: {
-  photos: S["PublicPhoto"][];
-  index: number;
-  setIndex: (i: number | null) => void;
-  meta: S["PublicGallery"];
-  onPick: (photo: S["PublicPhoto"], mark: Mark | null, comment?: string) => Promise<void>;
-  protect: boolean;
-  onDownload: (photo: S["PublicPhoto"], size: DownloadSize) => void;
-  onShare: (photo: S["PublicPhoto"]) => void;
-}) {
-  const photo = photos[index];
-  const [zoom, setZoom] = useState(1);
-  const [rotate, setRotate] = useState(0);
-  const [comment, setComment] = useState(photo?.my_comment ?? "");
-  const touch = useRef<{ x: number; t: number } | null>(null);
-  const lastTap = useRef(0);
-  const selector = meta.me?.kind === "selector";
-  const canPick = selector && meta.selection_open;
-  const go = useCallback(
-    (delta: number) => {
-      const next = index + delta;
-      if (next >= 0 && next < photos.length) {
-        setIndex(next);
-        setZoom(1);
-        setRotate(0);
-        setComment(photos[next]?.my_comment ?? "");
-      }
-    },
-    [index, photos, setIndex],
-  );
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "ArrowRight") go(1);
-      if (e.key === "ArrowLeft") go(-1);
-      if (e.key === "Escape") setIndex(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [go, setIndex]);
-  if (!photo) return null;
-  const toggle = (mark: Mark) => onPick(photo, photo.my_mark === mark ? null : mark);
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Photo ${index + 1} of ${photos.length}`}
-      className="fixed inset-0 z-50 flex flex-col bg-black/95 text-white"
-    >
-      <div className="flex items-center justify-between gap-2 px-2 py-1 text-sm">
-        <span className="pl-2 text-base tabular-nums">
-          {index + 1} / {photos.length}
-        </span>
-        <div className="flex items-center">
-          <Button
-            size="icon"
-            variant="ghost"
-            className={cn("size-11", ON_DARK)}
-            aria-label="Zoom out"
-            onClick={() => setZoom((z) => Math.max(1, z - 0.5))}
-          >
-            <ZoomOut className="size-5" aria-hidden />
-          </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            className={cn("size-11", ON_DARK)}
-            aria-label="Zoom in"
-            onClick={() => setZoom((z) => Math.min(4, z + 0.5))}
-          >
-            <ZoomIn className="size-5" aria-hidden />
-          </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            className={cn("size-11", ON_DARK)}
-            aria-label="Rotate"
-            onClick={() => setRotate((r) => (r + 90) % 360)}
-          >
-            <RotateCw className="size-5" aria-hidden />
-          </Button>
-          {meta.can_download ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className={cn("size-11", ON_DARK)}
-                    aria-label="Download"
-                  />
-                }
-              >
-                <Download className="size-5" aria-hidden />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-60">
-                {meta.download_sizes.map((size) => (
-                  <DropdownMenuItem key={size} onClick={() => onDownload(photo, size)}>
-                    <span>
-                      <span className="block">{SIZE_OPTIONS[size].label}</span>
-                      <span className="text-ink-muted text-caption block">{SIZE_OPTIONS[size].help}</span>
-                    </span>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-          {!protect ? (
-            <Button
-              size="icon"
-              variant="ghost"
-              className={cn("size-11", ON_DARK)}
-              aria-label="Share"
-              onClick={() => onShare(photo)}
-            >
-              <Share2 className="size-5" aria-hidden />
-            </Button>
-          ) : null}
-          <Button
-            size="icon"
-            variant="ghost"
-            className={cn("size-11", ON_DARK)}
-            aria-label="Close"
-            onClick={() => setIndex(null)}
-          >
-            <X className="size-5" aria-hidden />
-          </Button>
-        </div>
-      </div>
-      <div
-        className="relative flex flex-1 items-center justify-center overflow-auto"
-        onTouchStart={(e) => {
-          touch.current = { x: e.touches[0].clientX, t: Date.now() };
-        }}
-        onTouchEnd={(e) => {
-          const start = touch.current;
-          if (start && zoom === 1) {
-            const dx = e.changedTouches[0].clientX - start.x;
-            if (Math.abs(dx) > 50 && Date.now() - start.t < 600) go(dx < 0 ? 1 : -1);
-          }
-        }}
-        onClick={() => {
-          const now = Date.now();
-          if (now - lastTap.current < 300 && canPick) void toggle("selected"); // double-tap selects
-          lastTap.current = now;
-        }}
-        onContextMenu={(e) => protect && e.preventDefault()}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element -- signed, watermarked gallery image */}
-        <img
-          decoding="async"
-          src={photo.display_url ?? ""}
-          srcSet={
-            zoom > 1 || !photo.screen_url
-              ? undefined
-              : `${photo.screen_url} 1280w, ${photo.display_url} 2048w`
-          }
-          sizes="100vw"
-          alt={photo.filename}
-          draggable={!protect}
-          className={cn(
-            "max-h-full max-w-full object-contain transition-transform select-none",
-            protect && "pointer-events-none",
-          )}
-          style={{ transform: `scale(${zoom}) rotate(${rotate}deg)` }}
-        />
-        <button
-          type="button"
-          aria-label="Previous photo"
-          onClick={(e) => {
-            e.stopPropagation();
-            go(-1);
-          }}
-          className="absolute left-1 flex size-11 items-center justify-center rounded-full bg-black/40 hover:bg-black/60 sm:left-3"
-        >
-          <ChevronLeft className="size-6" aria-hidden />
-        </button>
-        <button
-          type="button"
-          aria-label="Next photo"
-          onClick={(e) => {
-            e.stopPropagation();
-            go(1);
-          }}
-          className="absolute right-1 flex size-11 items-center justify-center rounded-full bg-black/40 hover:bg-black/60 sm:right-3"
-        >
-          <ChevronRight className="size-6" aria-hidden />
-        </button>
-      </div>
-      {photo.others.length ? (
-        <p className="text-caption px-4 pt-2 text-center text-white/75">
-          {photo.others.map((o) => `${o.name}: ${MARK_LABEL[o.mark]}`).join(", ")}
-        </p>
-      ) : null}
-      {canPick ? (
-        <div className="space-y-2 px-3 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <div
-            className={cn(
-              "mx-auto grid max-w-md gap-2",
-              meta.marks.length === 3
-                ? "grid-cols-3"
-                : meta.marks.length === 2
-                  ? "grid-cols-2"
-                  : "grid-cols-1",
-            )}
-            role="group"
-            aria-label="Your choice"
-          >
-            {meta.marks.map((m) => {
-              const Icon = MARK_ICON[m];
-              const on = photo.my_mark === m;
-              return (
-                <Button
-                  key={m}
-                  variant="outline"
-                  aria-pressed={on}
-                  className={cn(
-                    "h-12 gap-1.5 text-sm",
-                    on
-                      ? "text-ink hover:text-ink border-white bg-white hover:bg-white/90"
-                      : "border-white/30 bg-transparent text-white hover:bg-white/10 hover:text-white",
-                  )}
-                  onClick={() => toggle(m)}
-                >
-                  <Icon className="size-4" fill={on ? "currentColor" : "none"} aria-hidden />
-                  {MARK_LABEL[m]}
-                </Button>
-              );
-            })}
-          </div>
-          <form
-            className="mx-auto flex max-w-md gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void onPick(photo, photo.my_mark ?? null, comment);
-            }}
-          >
-            <Input
-              aria-label="Comment for the studio"
-              placeholder="e.g. Remove the red cast in this one"
-              value={comment}
-              className="h-11 border-white/30 bg-transparent text-white placeholder:text-white/50"
-              onChange={(e) => setComment(e.target.value)}
-            />
-            <Button
-              type="submit"
-              variant="outline"
-              className="h-11 border-white/30 bg-transparent text-white hover:bg-white/10 hover:text-white"
-            >
-              Save note
-            </Button>
-          </form>
-        </div>
-      ) : null}
-    </div>
   );
 }
 
@@ -621,6 +322,32 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
     getNextPageParam: (last, all) => (all.length * PAGE < last.total ? all.length * PAGE : undefined),
   });
   const items = photos.data?.pages.flatMap((p) => p.items) ?? [];
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = photos;
+  const loadMore = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  // The next page starts loading a screen or two before the end of the grid, so scrolling
+  // keeps going without a wait. The button below stays for keyboards and old browsers.
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || !hasNextPage || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && loadMore(), {
+      rootMargin: "1200px 0px",
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasNextPage, loadMore]);
+
+  // Load the photo viewer once the grid has painted and the phone is idle, so the first tap opens it at once.
+  useEffect(() => {
+    if (typeof window.requestIdleCallback !== "function") {
+      const t = setTimeout(() => void loadViewer(), 1500);
+      return () => clearTimeout(t);
+    }
+    const id = window.requestIdleCallback(() => void loadViewer(), { timeout: 4000 });
+    return () => window.cancelIdleCallback(id);
+  }, []);
 
   useEffect(() => {
     if (!protect) return;
@@ -692,7 +419,39 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
     }
   }
 
+  /** Latest request per photo, so a slow reply to an earlier tap never overwrites a newer one. */
+  const pickSeq = useRef(new Map<string, number>());
+
+  /**
+   * Marks show at once (the tap must feel instant on a slow phone); the server's answer then
+   * confirms them, or the old mark comes back with the reason (pick limit, selection closed).
+   */
   async function pick(photo: S["PublicPhoto"], next: Mark | null, comment?: string) {
+    const photosKey = key;
+    const patchPhoto = (mark: Mark | null, note: string | null) =>
+      qc.setQueryData<InfiniteData<Page>>(
+        photosKey,
+        (data) =>
+          data && {
+            ...data,
+            pages: data.pages.map((p) => ({
+              ...p,
+              items: p.items.map((i) => (i.id === photo.id ? { ...i, my_mark: mark, my_comment: note } : i)),
+            })),
+          },
+      );
+    // Only the gallery itself: other queries under ["g", code] hold lists (photos, favourites, films).
+    const patchPicked = (update: (picked: number) => number) =>
+      qc.setQueriesData<S["PublicGallery"]>({ queryKey: ["g", code] }, (m) =>
+        isGallery(m) && m.me ? { ...m, me: { ...m.me, picked: update(m.me.picked) } } : m,
+      );
+    const before = { mark: photo.my_mark ?? null, note: photo.my_comment ?? null };
+    const counts = (m: Mark | null) => (m === "selected" || m === "important" ? 1 : 0);
+    const delta = counts(next) - counts(before.mark);
+    const seq = (pickSeq.current.get(photo.id) ?? 0) + 1;
+    pickSeq.current.set(photo.id, seq);
+    patchPhoto(next, comment === undefined ? before.note : comment || null);
+    if (delta) patchPicked((n) => n + delta);
     try {
       const result = await call(
         api.PUT("/api/v1/g/{code}/picks/{photo_id}", {
@@ -700,25 +459,16 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
           body: comment === undefined ? { mark: next } : { mark: next, comment },
         }),
       );
-      qc.setQueryData<InfiniteData<Page>>(
-        key,
-        (data) =>
-          data && {
-            ...data,
-            pages: data.pages.map((p) => ({
-              ...p,
-              items: p.items.map((i) =>
-                i.id === photo.id ? { ...i, my_mark: result.mark, my_comment: result.comment } : i,
-              ),
-            })),
-          },
-      );
-      // Only the gallery itself: other queries under ["g", code] hold lists (photos, favourites, films).
-      qc.setQueriesData<S["PublicGallery"]>({ queryKey: ["g", code] }, (m) =>
-        isGallery(m) && m.me ? { ...m, me: { ...m.me, picked: result.picked } } : m,
-      );
+      if (pickSeq.current.get(photo.id) === seq) {
+        patchPhoto(result.mark ?? null, result.comment ?? null);
+        patchPicked(() => result.picked);
+      }
       if (comment !== undefined) toast.success("Note saved");
     } catch (e) {
+      if (pickSeq.current.get(photo.id) === seq) {
+        patchPhoto(before.mark, before.note);
+        if (delta) patchPicked((n) => n - delta);
+      }
       toast.error(e instanceof ApiError ? e.message : "Couldn't save your choice.");
     }
   }
@@ -830,6 +580,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
           // eslint-disable-next-line @next/next/no-img-element -- signed cover URL
           <img
             decoding="async"
+            fetchPriority="high"
             src={meta.cover_url}
             alt=""
             className="h-56 w-full rounded-2xl bg-[var(--g-tint)] object-cover sm:h-96"
@@ -1104,7 +855,9 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
                   decoding="async"
                   src={p.thumb_url ?? ""}
                   alt=""
-                  loading="lazy"
+                  // The first screenful loads straight away; the rest as they scroll near.
+                  loading={i < EAGER_THUMBS ? "eager" : "lazy"}
+                  fetchPriority={i < EAGER_THUMBS && !meta.cover_url ? "high" : undefined}
                   draggable={!protect}
                   className={cn("size-full object-cover", p.my_mark === "removed" && "opacity-50")}
                 />
@@ -1141,7 +894,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
           ))}
         </ul>
         {photos.hasNextPage ? (
-          <div className="mt-6 flex justify-center px-3">
+          <div ref={moreRef} className="mt-6 flex justify-center px-3">
             <Button
               variant="outline"
               className={cn(
@@ -1214,6 +967,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
           protect={protect}
           onDownload={download}
           onShare={(p) => void share(p)}
+          onNearEnd={loadMore}
         />
       ) : null}
       <AlertDialog open={confirmSubmit} onOpenChange={setConfirmSubmit}>
