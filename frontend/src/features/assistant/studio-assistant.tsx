@@ -16,7 +16,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { AiFillButton } from "@/components/shared/ai-fill";
 import { Button } from "@/components/ui/button";
@@ -76,6 +76,7 @@ const VOICE_LANGUAGES = [
   "ml",
 ] as const satisfies readonly VoiceLanguage[];
 
+// Complete questions send on tap; prompts ending in a space need the rest typed first.
 const SUGGESTIONS = [
   { title: "Upcoming bookings", prompt: "What bookings are coming up?", icon: CalendarDays },
   { title: "Open tasks", prompt: "Which studio tasks are still open?", icon: ListTodo },
@@ -99,6 +100,9 @@ export function StudioAssistant() {
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [pending, setPending] = useState<"chat" | "apply" | null>(null);
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState<string | null>(null);
+  const refocus = useRef(false);
+  const undoSend = useRef<(() => void) | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
@@ -128,6 +132,12 @@ export function StudioAssistant() {
   useEffect(() => () => request.current?.abort(), []);
 
   useEffect(() => {
+    if (pending || proposal || !refocus.current) return;
+    refocus.current = false;
+    input.current?.focus();
+  }, [pending, proposal]);
+
+  useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     void call(api.GET("/api/v1/assistant/history", { signal: controller.signal }))
@@ -148,14 +158,24 @@ export function StudioAssistant() {
     return () => controller.abort();
   }, [open]);
 
-  async function ask(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const message = draft.trim();
+  async function send(text: string) {
+    const message = text.trim();
     if (!message || request.current || proposal || voice.state) return;
     const controller = new AbortController();
     request.current = controller;
+    refocus.current = document.activeElement === input.current;
+    const question: Message = { from: "you", text: message };
+    // Show the question at once and free the composer while the answer loads.
+    setMessages((previous) => [...previous, question]);
+    setDraft((current) => (current.trim() === message ? "" : current));
     setError("");
+    setRetry(null);
     setPending("chat");
+    const restore = () => {
+      setMessages((previous) => previous.filter((entry) => entry !== question));
+      setDraft((current) => current || message);
+    };
+    undoSend.current = restore;
     try {
       const result = await call(
         api.POST("/api/v1/assistant/chat", {
@@ -166,7 +186,6 @@ export function StudioAssistant() {
       if (controller.signal.aborted) return;
       setMessages((previous) => [
         ...previous,
-        { from: "you", text: message },
         {
           from: "assistant",
           text: result.answer,
@@ -176,17 +195,46 @@ export function StudioAssistant() {
         },
       ]);
       setProposal(result.proposal ?? null);
-      setDraft("");
     } catch (failure) {
-      if (!controller.signal.aborted) {
-        setError(failure instanceof ApiError ? failure.message : "Couldn’t get an answer. Try again.");
+      if (controller.signal.aborted) return;
+      restore();
+      setError(chatError(failure));
+      if (
+        !(failure instanceof ApiError) ||
+        failure.status === 0 ||
+        failure.status === 429 ||
+        failure.status >= 500
+      ) {
+        setRetry(message);
       }
     } finally {
       if (request.current === controller) {
         request.current = null;
+        undoSend.current = null;
         if (!controller.signal.aborted) setPending(null);
       }
     }
+  }
+
+  function stop() {
+    if (pending !== "chat" || !request.current) return;
+    request.current.abort();
+    request.current = null;
+    undoSend.current?.();
+    undoSend.current = null;
+    refocus.current = true;
+    setPending(null);
+  }
+
+  function ask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void send(draft);
+  }
+
+  function submitOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
   }
 
   async function apply() {
@@ -194,6 +242,7 @@ export function StudioAssistant() {
     const controller = new AbortController();
     request.current = controller;
     setError("");
+    setRetry(null);
     setPending("apply");
     try {
       const result = await call(
@@ -224,10 +273,8 @@ export function StudioAssistant() {
   function discard() {
     setProposal(null);
     setError("");
+    setRetry(null);
   }
-
-  const visibleMessages: Message[] =
-    pending === "chat" ? [...messages, { from: "you", text: draft.trim() }] : messages;
 
   return (
     <Dialog
@@ -263,9 +310,7 @@ export function StudioAssistant() {
               <span className="bg-champagne-subtle text-burgundy grid size-9 shrink-0 place-items-center rounded-full">
                 <Sparkles aria-hidden className="size-4" />
               </span>
-              <DialogTitle className="text-paper flex-1 text-base leading-tight font-bold">
-                Studio assistant
-              </DialogTitle>
+              <DialogTitle className="text-paper flex-1">Studio assistant</DialogTitle>
               <DialogClose
                 render={
                   <Button
@@ -333,8 +378,10 @@ export function StudioAssistant() {
             {messages.length === 0 && pending !== "chat" ? (
               <div className="space-y-4">
                 <div>
-                  <h3 className="text-lg font-semibold tracking-tight text-balance">How can I help?</h3>
-                  <p className="text-ink-soft mt-1 text-sm">Choose a prompt to edit before sending.</p>
+                  <h3 className="text-subsection font-semibold text-balance">How can I help?</h3>
+                  <p className="text-ink-soft mt-1 text-sm">
+                    Tap a question to ask it, or pick a request and finish typing it.
+                  </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   {SUGGESTIONS.map(({ title, prompt, icon: Icon }) => (
@@ -345,6 +392,10 @@ export function StudioAssistant() {
                       className="border-line h-auto min-h-14 w-full justify-start gap-2 rounded-xl px-2.5 py-2 text-left whitespace-normal"
                       disabled={Boolean(draft.trim()) || pending !== null || voice.state !== null}
                       onClick={() => {
+                        if (!prompt.endsWith(" ")) {
+                          void send(prompt);
+                          return;
+                        }
                         setDraft(prompt);
                         input.current?.focus();
                       }}
@@ -358,7 +409,7 @@ export function StudioAssistant() {
             ) : null}
 
             <div role="log" aria-label="Assistant conversation" className="flex flex-col gap-2.5">
-              {visibleMessages.map((message, index) => (
+              {messages.map((message, index) => (
                 <div
                   key={index}
                   className={cn(
@@ -490,9 +541,23 @@ export function StudioAssistant() {
               </p>
             ) : null}
             {error ? (
-              <p role="alert" className="border-destructive/40 text-destructive mt-4 rounded-lg border p-3">
-                {error}
-              </p>
+              <div
+                role="alert"
+                className="border-destructive/40 text-destructive mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3"
+              >
+                <p className="min-w-0 flex-1">{error}</p>
+                {retry ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={pending !== null || voice.state !== null}
+                    onClick={() => void send(retry)}
+                  >
+                    Try again
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
           </div>
 
@@ -591,8 +656,10 @@ export function StudioAssistant() {
                 rows={2}
                 value={draft}
                 maxLength={2000}
-                disabled={pending !== null || proposal !== null || voice.state !== null}
+                disabled={pending === "apply" || proposal !== null || voice.state !== null}
                 onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={submitOnEnter}
+                enterKeyHint="send"
                 placeholder={
                   proposal ? "Review the proposed changes first" : "Ask a question or request a change"
                 }
@@ -617,19 +684,39 @@ export function StudioAssistant() {
                   <Mic aria-hidden className="size-4" />
                 )}
               </Button>
-              <Button
-                type="submit"
-                size="icon"
-                className="size-11 rounded-xl"
-                aria-label="Send question"
-                disabled={!draft.trim() || pending !== null || proposal !== null || voice.state !== null}
-              >
-                <ArrowUp aria-hidden className="size-4" />
-              </Button>
+              {pending === "chat" ? (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  className="size-11 rounded-xl"
+                  aria-label="Stop answer"
+                  onClick={stop}
+                >
+                  <Square aria-hidden className="size-4" />
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  size="icon"
+                  className="size-11 rounded-xl"
+                  aria-label="Send question"
+                  disabled={!draft.trim() || pending !== null || proposal !== null || voice.state !== null}
+                >
+                  <ArrowUp aria-hidden className="size-4" />
+                </Button>
+              )}
             </div>
           </form>
         </DialogPrimitive.Popup>
       </DialogPortal>
     </Dialog>
   );
+}
+
+function chatError(failure: unknown) {
+  if (!(failure instanceof ApiError)) return "Couldn’t get an answer. Try again.";
+  if (failure.code === "rate_limited")
+    return "That’s a lot of questions at once. Wait a minute, then try again.";
+  return failure.message;
 }

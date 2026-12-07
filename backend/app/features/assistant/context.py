@@ -130,24 +130,23 @@ async def build_context(
     result: dict[str, list[dict[str, str]]] = {}
     all_bookings = ctx.can(Capability.BOOKINGS_READ_ALL)
     if all_bookings or ctx.can(Capability.BOOKINGS_READ_ASSIGNED):
-        query = select(Order.id, Order.title, Order.number, Order.status).where(
+        # Every booking carries its next event date so answers about "when" stay grounded.
+        next_date = (
+            select(func.min(EventFunction.event_date))
+            .where(
+                EventFunction.studio_id == ctx.studio_id,
+                EventFunction.order_id == Order.id,
+                EventFunction.event_date >= studio_today(ctx),
+            )
+            .correlate(Order)
+            .scalar_subquery()
+        )
+        query = select(Order.id, Order.title, Order.number, Order.status, next_date.label("next_date")).where(
             Order.studio_id == ctx.studio_id
         )
         fallback: ColumnElement[Any] = Order.created_at.desc()
         if all_bookings and {"upcoming", "coming", "next"}.intersection(words):
-            next_date = (
-                select(func.min(EventFunction.event_date))
-                .where(
-                    EventFunction.studio_id == ctx.studio_id,
-                    EventFunction.order_id == Order.id,
-                    EventFunction.event_date >= studio_today(ctx),
-                )
-                .correlate(Order)
-                .scalar_subquery()
-            )
-            query = query.add_columns(next_date.label("next_date")).where(
-                Order.status == OrderStatus.CONFIRMED, next_date.is_not(None)
-            )
+            query = query.where(Order.status == OrderStatus.CONFIRMED, next_date.is_not(None))
             fallback = next_date.asc()
         if not all_bookings:
             shoots = (

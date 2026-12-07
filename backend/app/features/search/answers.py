@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rate_limit
 from app.core.config import get_settings
-from app.core.errors import ConflictError
+from app.core.errors import ConflictError, ServiceUnavailableError
 from app.core.permissions import Capability
 from app.features.assistant.provider import draft_response
 from app.features.assistant.schemas import ChatInput
@@ -245,7 +245,7 @@ async def answer_question(
         draft = await draft_response(
             question, {"records": draft_input}, False, body.language, studio_search=True
         )
-    except ConflictError:
+    except ConflictError, ServiceUnavailableError:
         return SearchAnswer(
             answer="The AI answer is unavailable. These studio records may help.",
             sources=[SearchSource(title=row["title"], href=row["href"]) for row in rows[:4]],

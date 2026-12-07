@@ -37,7 +37,7 @@ def enable_assistant(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def mock_edit(monkeypatch: pytest.MonkeyPatch, client_id: str, *, visible: bool = True) -> None:
-    async def draft(message, context, allow_edit, language=None):
+    async def draft(message, context, allow_edit, language=None, **_):
         assert any(row["id"] == client_id for row in context.get("clients", [])) == visible
         assert all("phone" not in row and "email" not in row for row in context.get("clients", []))
         return Draft(
@@ -69,7 +69,7 @@ async def test_creation_waits_for_confirmation_and_rejects_replay(
     owner = await owner_with_studio(make_client)
     unrelated = await owner_with_studio(make_client, email="assistant-create-other@example.com")
 
-    async def draft(*args):
+    async def draft(*args, **_):
         return Draft(answer="Created.", create=action)
 
     async def records():
@@ -179,7 +179,7 @@ async def test_question_can_retrieve_a_client_named_in_hindi(
     target = await create_client_record(owner, "सीता देवी")
     await create_client_record(owner, "सुनीता चौधरी")
 
-    async def draft(message, context, allow_edit, language):
+    async def draft(message, context, allow_edit, language, **_):
         assert language == "hi"
         assert [row["id"] for row in context["clients"]] == [target]
         return Draft(answer="सीता देवी का शहर दर्ज नहीं है।")
@@ -394,7 +394,7 @@ async def test_history_is_private_to_the_studio_member(make_client):
 async def test_enquiry_to_booking_and_plan_use_existing_services(make_client, monkeypatch):
     owner = await owner_with_studio(make_client)
 
-    async def draft(message, context, *args):
+    async def draft(message, context, *args, **_):
         if message.startswith("Create a lead"):
             return Draft(answer="Review.", create=NewLead(kind="lead", name="Asha Patel"))
         if message.startswith("Convert"):
