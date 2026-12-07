@@ -46,6 +46,14 @@
         </label>
         <label class="field-inline check"><input type="checkbox" id="eco"> Battery saver</label>
       </div>
+      <fieldset class="criteria" id="criteria">
+        <legend>Cull criteria</legend>
+        <label class="field-inline check" title="Tilted horizons and faces cut by the frame edge go to the Framing category"><input type="checkbox" data-criterion="framing" checked> Flag framing</label>
+        <label class="field-inline check" title="Blank and accidental frames go to No subject. Detail shots are kept."><input type="checkbox" data-criterion="no_subject" checked> Flag frames with no subject</label>
+        <label class="field-inline check" title="Automatic picks include every person who appears in three or more photos"><input type="checkbox" data-criterion="cover_people" checked> Cover every person</label>
+        <label class="field-inline check" title="Automatic picks mix portraits, groups, candids, details and wide shots in each chapter"><input type="checkbox" data-criterion="shot_mix" checked> Mix shot types</label>
+        <p class="hint">Flags update at once. People and shot mix apply when you rebuild automatic picks.</p>
+      </fieldset>
       <button id="learn-btn" class="link" title="Use this event's picks and rejects to learn your taste">Learn my taste</button>
       <p class="hint" id="taste"></p>
     </section>

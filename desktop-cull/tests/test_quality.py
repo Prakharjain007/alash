@@ -138,6 +138,28 @@ def test_criteria_switch_off_framing_and_empty_frames(shoot: Catalog):
     assert "framing" in rows(shoot)["tilted"]["buckets"]
 
 
+def test_review_app_lists_new_categories_and_switches_criteria(shoot: Catalog, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from cull import server
+
+    monkeypatch.setattr(server, "state", server.State())
+    server.state.cat = shoot
+    client = TestClient(server.app, headers={"X-Cull-Token": server.TOKEN})
+    summary = client.get("/api/summary").json()
+    assert summary["criteria"] == final_selection.CRITERIA
+    assert summary["counts"]["no_subject"] >= 1 and summary["counts"]["framing"] == 1
+    assert [Path(r["rel"]).stem for r in client.get("/api/photos", params={"bucket": "framing"}).json()] == ["tilted"]
+    detail_id = rows(shoot)["detail"]["id"]
+    assert client.get(f"/api/photo/{detail_id}").json()["shot"] == "detail"
+    try:
+        changed = client.put("/api/criteria", json={"framing": False}).json()
+        assert changed["criteria"]["framing"] is False and changed["counts"].get("framing", 0) == 0
+    finally:
+        client.put("/api/criteria", json={"framing": True})
+    assert client.get("/api/summary").json()["counts"]["framing"] == 1
+
+
 def test_older_catalogs_are_measured_from_previews(shoot: Catalog):
     blank = rows(shoot)["blank"]
     features = json.loads(blank["features"])
