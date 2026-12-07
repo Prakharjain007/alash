@@ -284,7 +284,7 @@ function RowBody({ icon: Icon, title, summary }: { icon: LucideIcon; title: stri
     <>
       <span
         aria-hidden
-        className="bg-champagne-subtle text-burgundy flex size-9 shrink-0 items-center justify-center rounded-lg"
+        className="bg-rani-subtle text-rani-deep flex size-9 shrink-0 items-center justify-center rounded-lg"
       >
         <Icon className="size-4.5" />
       </span>

@@ -524,7 +524,7 @@ function DayPanel({
                     className="border-line bg-surface hover:border-burgundy hover:bg-paper flex w-full min-w-0 items-center gap-2.5 rounded-xl border p-3 text-left transition-colors"
                     onClick={() => onSelect(entry.function_id)}
                   >
-                    <span className="bg-champagne-subtle text-burgundy grid size-9 shrink-0 place-items-center rounded-lg">
+                    <span className="bg-rani-subtle text-rani-deep grid size-9 shrink-0 place-items-center rounded-lg">
                       <CalendarDays className="size-4" aria-hidden />
                     </span>
                     <span className="min-w-0 flex-1">
