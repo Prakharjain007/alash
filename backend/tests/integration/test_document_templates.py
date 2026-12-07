@@ -12,7 +12,7 @@ from tests.helpers import booking_payload, create_client_record, owner_with_stud
 
 def test_presets_are_unique_and_valid() -> None:
     ids = [t.id for t in designs.TEMPLATES]
-    assert len(ids) == len(set(ids)) == 24
+    assert len(ids) == len(set(ids)) == 30
     assert {t.group for t in designs.TEMPLATES} == {"wedding", "modern", "minimal", "formal"}
     assert {t.design.layout for t in designs.TEMPLATES} == set(schemas.DocLayout.__args__)  # type: ignore[attr-defined]
     assert all(t.design.preset == t.id and t.design.brand for t in designs.TEMPLATES)
@@ -77,10 +77,63 @@ def test_pdf_renders_and_never_loads_outside_resources() -> None:
         _fetcher().fetch("file:///C:/Windows/win.ini")
 
 
+@pytest.mark.parametrize("layout", ["cover", "crest", "poster"])
+def test_cover_photo_reaches_the_page(layout: str) -> None:
+    """The cover macro once shadowed the cover photo, so the photo never printed."""
+    from app.features.billing.render.sample import sample_cover
+
+    d = sample_quote(schemas.DocumentDesign(layout=layout))  # type: ignore[arg-type]
+    assert "data:image" not in quotation.quotation_html(d) and "<Macro" not in quotation.quotation_html(d)
+    d.layout.cover_image = sample_cover()
+    html = quotation.quotation_html(d)
+    assert "data:image/jpeg;base64," in html and "Macro" not in html
+
+
+@pytest.mark.parametrize("template", designs.TEMPLATES, ids=lambda t: t.id)
+def test_every_template_renders_a_quote_and_a_long_invoice_offline(
+    template: schemas.DocumentTemplate, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.features.billing import render
+    from app.features.billing.render.sample import sample_invoice
+
+    fetched: list[str] = []
+    local_only = render._fetcher
+
+    def spying() -> object:
+        f = local_only()
+        real = f.fetch
+
+        def fetch(url: str, headers: object = None) -> object:
+            fetched.append(url)
+            return real(url, headers)
+
+        f.fetch = fetch
+        return f
+
+    monkeypatch.setattr(render, "_fetcher", spying)
+    assert quotation.quotation_pdf(sample_quote(template.design, cover=True)).startswith(b"%PDF-")
+    long = sample_invoice(template.design, lines=24)
+    assert pdf.invoice_pdf(long).startswith(b"%PDF-")
+    assert all(not u.startswith(("http:", "https:")) for u in fetched), fetched
+
+
+def test_letter_size_cover_fits_one_page() -> None:
+    import pypdfium2 as pdfium
+
+    for tid in ("chitra", "kesar"):
+        d = sample_quote(designs.TEMPLATES_BY_ID[tid].design, cover=True)
+        a4 = pdfium.PdfDocument(quotation.quotation_pdf(d))
+        d.layout.page_size = "letter"
+        letter = pdfium.PdfDocument(quotation.quotation_pdf(d))
+        # the cover fills the first page exactly, so the letter copy never gains a blank page
+        assert len(letter) <= len(a4) + 1, tid
+        assert letter[1].get_textpage().get_text_range().strip(), tid  # page 2 is not blank
+
+
 async def test_templates_and_palettes_api(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
     templates = await owner.get("/api/v1/billing/document-templates")
-    assert templates.status_code == 200 and len(templates.json()) == 24
+    assert templates.status_code == 200 and len(templates.json()) == len(designs.TEMPLATES)
     palettes = await owner.post("/api/v1/billing/document-palettes", json={"brand": "#2b3f8c"})
     assert palettes.status_code == 200
     assert [p["scheme"] for p in palettes.json()] == list(designs.SCHEME_LABELS)

@@ -164,6 +164,8 @@ def look(dsg: schemas.DocumentDesign, accent: str, page_size: str, margins: str)
         "gap_mm": _GAP_MM[dsg.spacing],
         "radius_mm": _RADIUS_MM[dsg.corners],
         "page": "letter" if page_size == "letter" else "A4",
+        # A full-page cover is a hair shorter than the page, so rounding never spills a blank page.
+        "page_h_mm": 279 if page_size == "letter" else 296.5,
         "margin_mm": _MARGINS.get(margins, 15),
     }
 

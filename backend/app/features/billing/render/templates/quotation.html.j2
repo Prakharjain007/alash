@@ -10,11 +10,12 @@
       style="font-family: {{ body_stack }}; font-weight: {{ body_weight }}; font-size: {{ base_pt }}pt;">
 {% include "type.html.j2" %}
 
-{% if design.layout == "cover" %}{{ p.cover() }}{% endif %}
+{% if design.layout == "cover" %}{{ p.cover_page() }}{% elif design.layout == "poster" %}{{ p.poster() }}{% endif %}
 
 {% if design.layout in ("desk", "compact") %}{{ p.desk_header() }}{{ p.title_block() }}
 {% elif design.layout == "crest" %}{{ p.crest_header() }}
-{% elif design.layout == "cover" %}{{ p.running_header() }}{{ p.title_block() }}
+{% elif design.layout in ("cover", "poster") %}{{ p.running_header() }}{{ p.title_block() }}
+{% elif design.layout == "editorial" %}{{ p.editorial_header() }}
 {% elif design.layout == "band" %}{{ p.band_header() }}{{ p.title_block() }}
 {% elif design.layout == "margin" %}{{ p.margin_header() }}
 {% elif design.layout == "letter" %}{{ p.letter_header() }}

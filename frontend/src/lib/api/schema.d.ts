@@ -6519,7 +6519,7 @@ export interface components {
              * @default desk
              * @enum {string}
              */
-            layout: "desk" | "crest" | "cover" | "band" | "margin" | "letter" | "summary" | "compact";
+            layout: "desk" | "crest" | "cover" | "band" | "margin" | "letter" | "summary" | "compact" | "editorial" | "poster";
             /**
              * Ornament
              * @default none
@@ -12667,7 +12667,7 @@ export interface components {
              * Layout
              * @enum {string}
              */
-            layout: "desk" | "crest" | "cover" | "band" | "margin" | "letter" | "summary" | "compact";
+            layout: "desk" | "crest" | "cover" | "band" | "margin" | "letter" | "summary" | "compact" | "editorial" | "poster";
             /** Money */
             money?: components["schemas"]["WebMoney"][];
             /** Money Notes */

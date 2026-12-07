@@ -71,7 +71,7 @@
 {% endmacro %}
 
 {# cover: a page of its own, then a slim running header #}
-{% macro cover() %}
+{% macro cover_page() %}
 <section class="cover-page">
   {% if cover %}<div class="cover-photo"><img src="{{ cover }}" alt=""></div>{% endif %}
   <div class="cover-text{% if not cover %} no-photo{% endif %}">
@@ -84,6 +84,48 @@
     <p class="cover-studio display">{{ d.letterhead.name }}</p>
   </div>
 </section>
+{% endmacro %}
+
+{# poster: a full first page, the cover photo edge to edge (or the brand colour) with the names over it #}
+{% macro poster() %}
+<section class="poster-page{% if cover %} with-photo{% endif %}">
+  {% if cover %}<img class="poster-photo" src="{{ cover }}" alt=""><div class="poster-scrim"></div>{% endif %}
+  <div class="poster-top">
+    {% if logo %}<img class="poster-logo" src="{{ logo }}" alt="">{% else %}<span class="display poster-mark">{{ d.letterhead.name }}</span>{% endif %}
+    <span class="poster-word">{{ title_word }}{% if d.number %} · {{ d.number }}{% endif %}</span>
+  </div>
+  <div class="poster-text">
+    {% if dates %}<p class="poster-dates">{{ dates }}</p>{% endif %}
+    <h1 class="poster-couple {% if design.script_font != 'none' %}script{% else %}display{% endif %}">{{ couple or d.client_name }}</h1>
+    <p class="poster-for">{{ d.title }}</p>
+  </div>
+  <div class="poster-foot">
+    <span class="display">{{ d.letterhead.name }}</span>
+    <span>Prepared for {{ d.client_name }}</span>
+  </div>
+</section>
+{% endmacro %}
+
+{# editorial: a masthead, a large headline and a row of facts, then numbered sections #}
+{% macro editorial_header() %}
+<header class="editorial">
+  <div class="masthead">
+    <span class="masthead-studio">{% if logo %}<img class="logo" src="{{ logo }}" alt="">{% endif %}{{ d.letterhead.name }}</span>
+    <span>{{ title_word }}{% if d.number %} · {{ d.number }}{% endif %}</span>
+  </div>
+  <p class="kicker">{{ d.title }}{% if dates %} · {{ dates }}{% endif %}</p>
+  <h1 class="headline {% if design.script_font != 'none' %}script{% else %}display{% endif %}">{{ couple or d.client_name }}</h1>
+  <table class="facts">
+    <tr>
+      <td><span>Prepared for</span>{{ d.client_name }}{% if d.client_phone %}<br>{{ d.client_phone }}{% endif %}</td>
+      {% for k, v in meta if k != "Quotation no." %}<td><span>{{ k }}</span>{{ v }}</td>{% endfor %}
+      <td class="facts-total"><span>Total</span><strong class="display">{{ total }}</strong></td>
+    </tr>
+  </table>
+  {% if contact or links %}
+  <p class="small">{% for line in contact %}{% if not loop.first %} · {% endif %}{{ line }}{% endfor %}{% for label, text, url in links %} · <a href="{{ url }}">{{ text }}</a>{% endfor %}</p>
+  {% endif %}
+</header>
 {% endmacro %}
 
 {% macro running_header() %}

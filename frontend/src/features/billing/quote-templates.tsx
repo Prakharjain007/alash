@@ -44,6 +44,16 @@ export const LAYOUTS: { value: NonNullable<Design["layout"]>; label: string; hin
   { value: "letter", label: "Letter", hint: "Opens with a greeting, like a letter to the family." },
   { value: "summary", label: "Summary first", hint: "The total and key facts up front, details after." },
   { value: "compact", label: "One page", hint: "Tight spacing so most quotes fit on one page." },
+  {
+    value: "editorial",
+    label: "Editorial",
+    hint: "A magazine masthead, the couple as the headline and numbered sections.",
+  },
+  {
+    value: "poster",
+    label: "Poster",
+    hint: "A full first page in colour or a cover photo, names in large type.",
+  },
 ];
 
 const FONTS: { value: NonNullable<Design["heading_font"]>; label: string }[] = [
@@ -62,7 +72,7 @@ const SCRIPTS: { value: NonNullable<Design["script_font"]>; label: string }[] = 
   { value: "alex_brush", label: "Alex Brush" },
 ];
 
-/** The 24 presets; they only change when the app is deployed. */
+/** The presets; they only change when the app is deployed. */
 export function useDocumentTemplates() {
   return useQuery({
     queryKey: ["billing", "document-templates"],
@@ -267,7 +277,7 @@ export function DesignControls({
   const preset = templates.data?.find((t) => t.id === design.preset);
   const brand = design.brand ?? DEFAULT_BRAND;
   const layout = design.layout ?? "desk";
-  const usesCover = layout === "cover" || layout === "crest";
+  const usesCover = layout === "cover" || layout === "crest" || layout === "poster";
 
   return (
     <>
