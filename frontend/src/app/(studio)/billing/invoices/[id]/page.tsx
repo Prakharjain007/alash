@@ -187,7 +187,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
         />
       </StatGroup>
 
-      <Section icon={ListOrdered} id="inv-items" title="Items">
+      <Section tone="gold" icon={ListOrdered} id="inv-items" title="Items">
         <Panel flush>
           <Table>
             <TableHeader>
@@ -262,10 +262,11 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
         </Panel>
       </Section>
 
-      <Section icon={Banknote} id="inv-payments" title="Payments">
+      <Section tone="gold" icon={Banknote} id="inv-payments" title="Payments">
         {payments.isPending ? <RowsSkeleton rows={2} /> : null}
         {payments.data?.items.length === 0 ? (
           <EmptyState
+            tone="gold"
             title="No payments recorded yet"
             body="Record advances and instalments against this invoice. Each payment gets its own receipt."
           />
@@ -315,7 +316,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
       </Section>
 
       {revisions.data && revisions.data.length > 0 ? (
-        <Section icon={History} id="inv-history" title="Earlier versions">
+        <Section tone="gold" icon={History} id="inv-history" title="Earlier versions">
           <Panel flush>
             <ul className="divide-line divide-y text-sm">
               {revisions.data.map((r) => (

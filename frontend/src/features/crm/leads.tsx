@@ -216,7 +216,7 @@ export function LeadCard({
       <div className="flex flex-wrap items-start gap-3">
         <span
           aria-hidden
-          className="bg-champagne-subtle text-burgundy hidden size-10 shrink-0 items-center justify-center rounded-full text-base font-semibold sm:flex"
+          className="bg-rani-subtle text-rani-deep hidden size-10 shrink-0 items-center justify-center rounded-full text-base font-semibold sm:flex"
         >
           {l.name.trim().charAt(0).toUpperCase() || "?"}
         </span>

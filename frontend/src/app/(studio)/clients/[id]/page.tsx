@@ -92,6 +92,7 @@ function AccountBook({ clientId }: { clientId: string }) {
           </StatGroup>
           {ledger.data.entries.length === 0 ? (
             <EmptyState
+              tone="info"
               title="No charges or payments yet"
               body="Booked bookings, invoices and payments for this client appear here with a running balance."
             />

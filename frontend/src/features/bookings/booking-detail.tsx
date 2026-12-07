@@ -40,6 +40,7 @@ import { CrewTermsDialog, type CrewTermsTarget } from "./crew-terms-dialog";
 import { FunctionDialog } from "./function-dialog";
 import { MarkBookedDialog } from "./mark-booked-dialog";
 import { BookingFacts, eventSpan } from "./detail/booking-facts";
+import { BookingNextStep, bookingNextStep, stepHasAction } from "./detail/booking-next-step";
 import { EventDays } from "./detail/event-days";
 import { PaymentBadge, PaymentSummary } from "./detail/payment-summary";
 import { StatusBadge } from "./parts";
@@ -129,6 +130,9 @@ export function BookingDetail({ id }: { id: string }) {
   const nextUp = booking.functions.find((f) => f.event_date && f.event_date >= today);
   const span = eventSpan(booking);
   const hasMoney = booking.total_amount_paise !== null;
+  const step = bookingNextStep(booking, today, can);
+  // The next step's button is the page's primary action while it shows.
+  const stepLeads = stepHasAction(step);
 
   const base = `/bookings/${id}`;
   const tabs: (SubNavItem & { tab: Tab; show: boolean })[] = [
@@ -243,6 +247,7 @@ export function BookingDetail({ id }: { id: string }) {
         ) : null}
         <div className={`daisyui daisy-card ${styles.hero} p-5 sm:p-7`}>
           <PageHeader
+            plain
             back={{ href: "/bookings", label: "Bookings" }}
             title={formatDisplayName(booking.title)}
             meta={
@@ -278,7 +283,10 @@ export function BookingDetail({ id }: { id: string }) {
                     </Button>
                   ) : booking.status === "confirmed" ? (
                     <>
-                      <Button variant={justSaved ? "outline" : "default"} onClick={() => setSharing(true)}>
+                      <Button
+                        variant={justSaved || stepLeads ? "outline" : "default"}
+                        onClick={() => setSharing(true)}
+                      >
                         <MessageCircle className="size-4" aria-hidden /> Share booking
                       </Button>
                       <Button variant="outline" onClick={() => setStatus("completed")}>
@@ -321,6 +329,15 @@ export function BookingDetail({ id }: { id: string }) {
           }))}
         />
       </div>
+
+      {step ? (
+        <BookingNextStep
+          booking={booking}
+          step={step}
+          today={today}
+          onEditDetails={() => setEditing("details")}
+        />
+      ) : null}
 
       {hasMoney ? <PaymentSummary booking={booking} onMoneyTab={tab === "money"} /> : null}
 

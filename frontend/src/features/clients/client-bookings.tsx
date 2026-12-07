@@ -106,7 +106,11 @@ export function ClientBookings({ clientId, phone }: { clientId: string; phone: s
     return (
       <div className="space-y-5">
         {unlock}
-        <EmptyState title="No bookings yet" body="Bookings you create for this client appear here." />
+        <EmptyState
+          tone="info"
+          title="No bookings yet"
+          body="Bookings you create for this client appear here."
+        />
       </div>
     );
 

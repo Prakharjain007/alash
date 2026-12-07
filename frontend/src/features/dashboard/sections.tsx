@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 
 import { Panel, Section } from "@/components/layout/page";
 import { ErrorState, RowsSkeleton } from "@/components/shared/states";
+import { TONE_TILE } from "@/components/shared/tone";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import type { useInvoices, useLockStatus } from "@/features/billing/api";
@@ -52,13 +53,13 @@ function dateLabel(iso: string) {
 /** One line on the Dashboard about the day, linking to the Today page where the detail lives. */
 export function TodayGlance({ todays, next }: { todays: S["CalendarEntry"][]; next?: S["CalendarEntry"] }) {
   return (
-    <Panel className="flex flex-wrap items-center justify-between gap-3 py-4 sm:py-4">
+    <Panel className="bg-hero flex flex-wrap items-center justify-between gap-3 py-4 sm:py-4">
       <div className="flex min-w-0 items-center gap-3">
         <span
           aria-hidden
-          className="bg-champagne-subtle text-burgundy flex size-9 shrink-0 items-center justify-center rounded-xl"
+          className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", TONE_TILE.gold)}
         >
-          <Sun className="size-4.5" />
+          <Sun className="size-5" />
         </span>
         <p className="text-ink min-w-0 text-sm">
           {todays.length > 0 ? (
@@ -421,7 +422,7 @@ function AttentionGroup({
     <Panel flush>
       <div className="border-line bg-paper flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-2.5 sm:px-5">
         <h3 className="text-ink text-subsection flex min-w-0 items-center gap-2 font-bold">
-          <span className="bg-champagne-subtle text-burgundy grid size-7 shrink-0 place-items-center rounded-lg">
+          <span className="bg-rani-subtle text-rani-deep grid size-7 shrink-0 place-items-center rounded-lg">
             <Icon className="size-4" aria-hidden />
           </span>
           <span>{title}</span>

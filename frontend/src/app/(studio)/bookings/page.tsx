@@ -161,7 +161,7 @@ export default function BookingsPage() {
               {query.data.items.map((b) => (
                 <li
                   key={b.id}
-                  className="hover:bg-surface-sunken/30 relative min-w-0 group-data-[view=list]/records:grid group-data-[view=list]/records:gap-3 group-data-[view=list]/records:md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] group-data-[view=list]/records:md:items-center"
+                  className="hover:bg-surface-sunken/30 group-data-[view=cards]/records:hover-lift relative min-w-0 group-data-[view=list]/records:grid group-data-[view=list]/records:gap-3 group-data-[view=list]/records:md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] group-data-[view=list]/records:md:items-center"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
                     <div className="min-w-0">

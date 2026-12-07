@@ -89,6 +89,7 @@ export function NewShare({ orderId }: { orderId?: string }) {
       }}
     >
       <Section
+        tone="peacock"
         icon={FolderOpen}
         title="Photos"
         description="Open a folder on this computer and tick the photos to send. Only those upload: each original goes straight to your Google Drive (Shares folder), and the link shows web-size copies."
@@ -104,7 +105,7 @@ export function NewShare({ orderId }: { orderId?: string }) {
         </Panel>
       </Section>
 
-      <Section icon={Link2} title="Link" description="How the link opens, and for how long.">
+      <Section tone="peacock" icon={Link2} title="Link" description="How the link opens, and for how long.">
         <Panel className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field

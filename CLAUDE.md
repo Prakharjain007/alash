@@ -115,8 +115,11 @@ Build order is slices S1–S6 in `docs/FEATURE_MAP.md`. S1–S6 are built and te
 
 ## Design (frontend)
 
-Studio Slate has one permanent identity: **Oxblood Editorial Luxury** (oxblood sidebar, rose-ivory workspace,
-espresso text, champagne used sparingly, Cormorant Garamond titles, Inter for everything operational).
+Studio Slate has one permanent identity: **Oxblood Editorial Luxury, in colour** (2026-12-08): oxblood anchor
+(sidebar, featured stat), rose-ivory workspace, espresso text, rani pink for energy (primary CTA gradient,
+active states, progress), gold for celebration and money, peacock for photos and guest AI, Cormorant Garamond
+titles (bold), Inter for everything operational. Colour comes through topic tones (`shared/tone.ts`) and the
+gradients listed in DESIGN_SYSTEM.md only; every page surfaces its next step (`NextStep`) and loads with skeletons.
 - `docs/design/` is the source of truth; tokens live in `frontend/src/app/globals.css` and must match it.
 - For any frontend work, use the project skill `studio-slate-design` (`.claude/skills/studio-slate-design/`) **and** the
   installed `frontend-design` skill. Path rules in `.claude/rules/frontend-design.md` load automatically.

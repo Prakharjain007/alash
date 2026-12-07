@@ -2,6 +2,32 @@
 
 Newest first. Add an entry whenever a token, component or pattern changes, with the reason.
 
+## 2026-12-08 — Vibrant colour, depth and next steps (owner request)
+- **Decision (owner):** the app felt flat and quiet. The owner asked for vibrant colour and depth, bold
+  high-contrast names, dates, statuses and amounts, an unmistakable next action on each page, expressive
+  status (progress, toasts, micro-interactions) and skeleton loaders, benchmarking a competitor for energy
+  and clarity only. Nothing was copied: no names, layouts, copy or palette.
+- **Identity kept:** oxblood stays the anchor (sidebar, featured stat, film strip); Cormorant titles (now
+  700 for h1/h2 and figures) and Inter. Client-gallery themes and quotation/invoice designs stay studio-chosen.
+- **New tokens:** `rani` #c2185b (5.9:1 white), `rani-deep` #a3154a (6.3:1 on `rani-subtle`; paper on it
+  7.3:1), `rani-subtle` #fce4ed, `peacock` #0f6b66 (6.3:1 white, 5.5:1 on its subtle), `peacock-subtle`
+  #e0f4f1, `champagne-wash` #fbf1dc. Gold brightened: `champagne` #c9a25e (7.1:1 on oxblood),
+  `champagne-light` #e2c48c (10.1:1 oxblood, 6.5:1 `oxblood-hover`). `--primary` #8c2149.
+- **Gradients (supersede "only the 2026-12-06 list"):** brand, CTA (oxblood-hover → rani-deep on every
+  primary button and selected chip), sidebar (rani and gold glows), hero wash, workspace wash, progress, rule.
+  Text on each is checked against its lighter end (all ≥ 4.5:1, listed in DESIGN_SYSTEM.md).
+- **Shadows:** `shadow-card` slightly deeper, new `shadow-raised` (featured, hover lift, phone bar) and
+  `shadow-cta` (rani glow under primary actions). All brand-tinted.
+- **Tones** (`shared/tone.ts`): brand = bookings, gold = money, peacock = photos/sharing/guest AI, info =
+  people; used by Section, Stat `accent`, EmptyState, NextStep and ProgressMeter. This supersedes "colour
+  never decoration": colour now marks topics as well as status and structure, through tone tiles only, never
+  whole coloured cards.
+- **New components:** `NextStep` (+ `BookingNextStep`: overdue money → missing details → deliver photos →
+  up next), `ProgressMeter`, Stat `progress`, `StatsSkeleton`, `CardsSkeleton`, a shaped `RowsSkeleton` and
+  a shimmer skeleton, PageHeader `eyebrow`/`plain` with a rani-to-gold rule, Badge `brand`/`peacock`.
+- **Feedback:** toasts take the status tints; buttons, chips and tabs ease colour and glow in 150–200ms;
+  clickable cards `hover-lift`; all motion-safe under `prefers-reduced-motion`.
+
 ## 2026-11-10 — Booking flow and form rules (owner requests)
 - Booking status "Quotation sent" (before booked); quotations are per booking on its Quotation tab
   (upload, send on WhatsApp, revise, create invoice); Billing → Quotations is read-only and links to the

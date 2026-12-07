@@ -5,7 +5,7 @@ import Link from "next/link";
 
 import { PageContainer, PageHeader } from "@/components/layout/page";
 import { Stat, StatGroup } from "@/components/shared/stat";
-import { ErrorState, RowsSkeleton } from "@/components/shared/states";
+import { ErrorState, RowsSkeleton, StatsSkeleton } from "@/components/shared/states";
 import { buttonVariants } from "@/components/ui/button";
 import { QuickGallery } from "@/features/bookings/quick-gallery";
 import { useCan } from "@/features/auth/me-context";
@@ -60,8 +60,9 @@ export default function DashboardPage() {
   return (
     <PageContainer>
       <PageHeader
+        eyebrow={formatLongToday(now)}
         title="Dashboard"
-        description={formatLongToday(now)}
+        description="How the studio is doing: this week's shoots, money to collect and what needs you."
         actions={
           canBook ? (
             <>
@@ -76,7 +77,12 @@ export default function DashboardPage() {
 
       <GetStarted />
 
-      {calendar.isPending ? <RowsSkeleton rows={3} /> : null}
+      {calendar.isPending ? (
+        <div className="space-y-section">
+          <StatsSkeleton />
+          <RowsSkeleton rows={3} />
+        </div>
+      ) : null}
       {calendar.isError ? <ErrorState error={calendar.error} onRetry={() => calendar.refetch()} /> : null}
 
       {calendar.data ? (
@@ -85,6 +91,7 @@ export default function DashboardPage() {
 
           <StatGroup>
             <Stat
+              featured
               icon={CalendarDays}
               label="Functions this week"
               value={thisWeek.length}
@@ -99,6 +106,7 @@ export default function DashboardPage() {
             {billingOpen ? (
               <Stat
                 icon={IndianRupee}
+                accent="gold"
                 label="To collect"
                 value={summary.data ? formatPaise(summary.data.outstanding_paise) : "—"}
                 tone={summary.data && summary.data.outstanding_paise > 0 ? "warning" : "default"}
@@ -114,6 +122,7 @@ export default function DashboardPage() {
             {canClients ? (
               <Stat
                 icon={ListChecks}
+                accent="info"
                 label="Open tasks"
                 value={tasks.data ? openTasks.length : "—"}
                 tone={overdueTasks > 0 ? "danger" : "default"}

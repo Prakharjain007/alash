@@ -6,9 +6,21 @@
   box-shadow: var(--shadow-card);
 }
 
-/* The booking hero is the one place DESIGN_SYSTEM allows a light gradient. */
+/* The booking hero wears the shared context-header wash (DESIGN_SYSTEM.md, Gradients). */
 .hero {
-  background: linear-gradient(142deg in oklch, var(--color-surface) 55%, var(--color-champagne-subtle));
+  background-color: var(--color-surface);
+  background-image: var(--hero-gradient);
+  position: relative;
+  overflow: hidden;
+}
+
+/* A rani-to-gold rule along the hero's top edge. */
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background-image: var(--rule-gradient);
 }
 
 .hero h1 {
@@ -22,11 +34,13 @@
 
 /* A day of the wedding: month, big day number, weekday. */
 .dateTile {
-  background: var(--color-champagne-subtle);
+  background: linear-gradient(145deg, var(--color-surface), var(--color-rani-subtle));
   border-radius: var(--radius-xl);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-rani) 14%, transparent);
 }
 
 .dateTile[data-next="true"] {
-  background: var(--color-oxblood);
+  background: var(--cta-gradient);
   color: var(--color-paper);
+  box-shadow: var(--shadow-cta);
 }

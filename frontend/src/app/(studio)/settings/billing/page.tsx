@@ -105,6 +105,7 @@ function AutomaticInvoices() {
   const on = settings.data?.auto_invoice_on_booking ?? false;
   return (
     <Section
+      tone="gold"
       icon={ReceiptText}
       id="automatic-invoices"
       title="Automatic invoices"
@@ -161,6 +162,7 @@ function Letterheads() {
     states.data?.find((s) => s.code === code)?.name ?? "State not set";
   return (
     <Section
+      tone="gold"
       icon={Stamp}
       id="letterheads"
       title="Letterheads"
@@ -178,7 +180,11 @@ function Letterheads() {
       {profiles.isPending ? <RowsSkeleton rows={2} /> : null}
       {profiles.isError ? <ErrorState error={profiles.error} onRetry={() => profiles.refetch()} /> : null}
       {!profiles.data ? null : profiles.data.length === 0 ? (
-        <EmptyState title="No letterheads yet" body="Add one before you raise your first invoice." />
+        <EmptyState
+          tone="gold"
+          title="No letterheads yet"
+          body="Add one before you raise your first invoice."
+        />
       ) : (
         <Panel flush>
           <ul className="divide-line divide-y">
@@ -238,6 +244,7 @@ export default function BillingSettingsPage() {
           <TermsLibrary />
           <AutomaticInvoices />
           <Section
+            tone="gold"
             icon={Palette}
             id="invoice-design"
             title="Invoice design"
@@ -247,7 +254,7 @@ export default function BillingSettingsPage() {
               <InvoiceDesigner />
             </Panel>
           </Section>
-          <Section icon={LockKeyhole} id="passcode" title="Billing passcode">
+          <Section tone="gold" icon={LockKeyhole} id="passcode" title="Billing passcode">
             <Panel>
               {lock.data ? <PasscodeForm isSet={lock.data.passcode_set} /> : <RowsSkeleton rows={2} />}
             </Panel>

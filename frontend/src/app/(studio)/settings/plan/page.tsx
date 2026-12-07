@@ -169,6 +169,7 @@ export default function PlanPage() {
       ) : null}
 
       <Section
+        tone="gold"
         icon={Gem}
         id="plans"
         title="Plans"
@@ -185,6 +186,7 @@ export default function PlanPage() {
       </Section>
 
       <Section
+        tone="gold"
         icon={Sparkles}
         id="packs"
         title="AI event packs"
@@ -192,6 +194,7 @@ export default function PlanPage() {
       >
         {s.packs.length === 0 ? (
           <EmptyState
+            tone="gold"
             title="No packs available"
             body="AI event packs will appear here once they're published."
           />
@@ -233,11 +236,12 @@ export default function PlanPage() {
       </Section>
 
       {can("finance.read") ? (
-        <Section icon={Receipt} id="invoices" title="Payments and invoices">
+        <Section tone="gold" icon={Receipt} id="invoices" title="Payments and invoices">
           {payments.isPending ? <RowsSkeleton rows={2} /> : null}
           {payments.isError ? <ErrorState error={payments.error} onRetry={() => payments.refetch()} /> : null}
           {payments.data?.length === 0 ? (
             <EmptyState
+              tone="gold"
               title="No payments yet"
               body="GST invoices for plans and packs you buy appear here."
             />

@@ -93,6 +93,7 @@ export function ShareDetail({ id }: { id: string }) {
         {rows.length ? <UploadProgress shareId={id} rows={rows} /> : null}
 
         <Section
+          tone="peacock"
           icon={Images}
           title={`Photos (${s.photo_count})`}
           description={
@@ -206,6 +207,7 @@ function SharePhotos({ share }: { share: S["PhotoShareDetail"] }) {
   if (share.photos.length === 0) {
     return (
       <EmptyState
+        tone="peacock"
         icon={Images}
         title={share.expired ? "This share has ended" : "No photos yet"}
         body={
@@ -308,7 +310,7 @@ function LinkSettings({ share }: { share: S["PhotoShareDetail"] }) {
   }
 
   return (
-    <Section icon={Settings2} title="Link settings">
+    <Section tone="peacock" icon={Settings2} title="Link settings">
       <Panel>
         <form
           className="space-y-4"

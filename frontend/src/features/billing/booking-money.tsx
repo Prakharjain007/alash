@@ -40,6 +40,7 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
   return (
     <div className="space-y-8">
       <Section
+        tone="gold"
         icon={Banknote}
         id="bm-payments"
         title="Payments received"
@@ -62,6 +63,7 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
       >
         {payments.data?.items.length === 0 ? (
           <EmptyState
+            tone="gold"
             title="Nothing recorded yet"
             body="Record the advance and each payment as it comes in."
           />
@@ -105,6 +107,7 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
       <PaymentPlanSection booking={booking} manage={manage} />
 
       <Section
+        tone="gold"
         icon={FileText}
         id="bm-invoices"
         title="Invoices"
@@ -121,6 +124,7 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
       >
         {invoices.data?.items.length === 0 ? (
           <EmptyState
+            tone="gold"
             title="No invoices for this booking"
             body="Create an invoice when the client needs one."
           />
@@ -147,6 +151,7 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
       </Section>
 
       <Section
+        tone="gold"
         icon={Wallet}
         id="bm-expenses"
         title="Booking expenses"
@@ -161,6 +166,7 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
       >
         {expenses.data?.items.length === 0 ? (
           <EmptyState
+            tone="gold"
             title="No expenses recorded"
             body="Add crew payments, travel and other costs for this booking."
           />

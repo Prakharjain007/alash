@@ -122,6 +122,7 @@ export function MergedPicks({
   if (c.important + c.selected + c.comments + c.removed === 0)
     return (
       <EmptyState
+        tone="peacock"
         title="Nothing picked yet"
         body="Counts appear here as soon as anyone starts choosing. Send the selectors their links from the list above."
       />
