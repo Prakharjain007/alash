@@ -77,10 +77,12 @@ function monthGrid(year: number, month: number): Date[] {
  * booking form's clash check: a warning, never a block.
  */
 function doubleBooked(entries: S["CalendarEntry"][]): string[] {
-  const seen = new Map<string, number>();
+  // Several functions of one wedding on a day (Haldi, then Mehendi) are one job, not a clash.
+  const bookings = new Map<string, Set<string>>();
   for (const e of entries)
-    for (const name of new Set([...e.crew, ...e.staff])) seen.set(name, (seen.get(name) ?? 0) + 1);
-  return [...seen.entries()].filter(([, n]) => n > 1).map(([name]) => name);
+    for (const name of new Set([...e.crew, ...e.staff]))
+      bookings.set(name, (bookings.get(name) ?? new Set()).add(e.order_id));
+  return [...bookings.entries()].filter(([, orders]) => orders.size > 1).map(([name]) => name);
 }
 
 function ClashMarker({ entries, wrap }: { entries: S["CalendarEntry"][]; wrap?: boolean }) {
