@@ -46000,6 +46000,7 @@
     },
     "/api/v1/guest/{guest_code}/match": {
       "post": {
+        "description": "Selfies are read into memory, matched within this one event and dropped, on success and on\nevery error. They are never written to storage, the database or logs.",
         "operationId": "guest_match",
         "parameters": [
           {

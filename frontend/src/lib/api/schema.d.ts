@@ -3440,7 +3440,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Match */
+        /**
+         * Match
+         * @description Selfies are read into memory, matched within this one event and dropped, on success and on
+         *     every error. They are never written to storage, the database or logs.
+         */
         post: operations["guest_match"];
         delete?: never;
         options?: never;

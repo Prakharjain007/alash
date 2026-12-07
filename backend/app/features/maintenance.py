@@ -93,14 +93,23 @@ async def selection_reminders(now: datetime | None = None) -> int:
 
 
 async def expire_galleries(now: datetime | None = None) -> int:
-    """Expired galleries lose their web copies and faceprints; originals stay in Drive (ADR 0005)."""
+    """Expired galleries lose their web copies and faceprints; originals stay in Drive (ADR 0005).
+    A gallery the studio unpublished before it expired is purged too: faceprints and guest data
+    never outlive the event (DPDP)."""
+    from app.features.faces.models import Face, Guest
     from app.features.faces.service import purge_gallery_faces
 
     now = now or datetime.now(UTC)
     count = 0
+    has_faces = select(Face.id).where(Face.order_id == Gallery.order_id).correlate(Gallery).exists()
+    has_guests = select(Guest.id).where(Guest.gallery_id == Gallery.id).correlate(Gallery).exists()
     async with session_factory()() as db:
         expired = list(
-            await db.scalars(select(Gallery).where(Gallery.expires_at < now, Gallery.published.is_(True)))
+            await db.scalars(
+                select(Gallery).where(
+                    Gallery.expires_at < now, Gallery.published.is_(True) | has_faces | has_guests
+                )
+            )
         )
         for gallery in expired:
             await purge_gallery_faces(db, gallery)
