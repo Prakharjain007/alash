@@ -9,6 +9,8 @@ The cascade keeps cheap work for every photo and expensive work only where it ma
 4. Only for faces big enough to judge: MediaPipe Face Landmarker (Apache-2.0) on the face crop for
    eye closure, open mouth (mid-speech), smile and gaze, plus sharpness measured on the eyes.
 5. Only for faces big enough to recognise: SFace (Apache-2.0) 128-d embedding for People.
+6. Subject, framing and emptiness statistics (cull/quality.py): face or salient-region sharpness,
+   motion on the subject, faces cut by the frame edge, horizon tilt, blank frames. No model weights.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from cull import quality
 from cull.media import Source, load
 
 VERSION = 4  # 4: JPEG review copies at 1500 px
@@ -322,7 +325,9 @@ def analyse(task:tuple[int, str, str | None, str]) -> tuple[int, dict | None, st
             "noise": noise_sigma(gray),
         }
         faces = faces_in(rgb) if "yunet" in _models else []
-        features.update(exposure_histogram(gray, [face["box"] for face in faces], image.size))
+        boxes = [face["box"] for face in faces]
+        features.update(exposure_histogram(gray, boxes, image.size))
+        features.update(quality.measure(gray, boxes, image.size))  # subject, framing, emptiness
         features["exposure_bias"] = meta.exposure_bias
         return photo_id, {
             "meta": {

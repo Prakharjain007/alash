@@ -18,6 +18,8 @@ const BUCKETS = [
   ["closed_eyes", "Closed eyes"],
   ["mid_speech", "Possible mid-speech"],
   ["exposure", "Exposure"],
+  ["no_subject", "No subject"],
+  ["framing", "Framing"],
   ["undecided", "Uncategorized"],
   ["my_reject", "My rejects"],
 ];
@@ -27,7 +29,8 @@ const deliveryTarget = (summary) => summary.final_limit === NO_DELIVERY_TARGET ?
 
 const EXPOSURE_BUCKETS = [["overexposure", "Overexposed"], ["underexposure", "Underexposed"]];
 const REVIEW_BUCKETS = new Set([...BUCKETS.slice(2), ...EXPOSURE_BUCKETS].map(([key]) => key));
-const FLAG_TEXT = { blurred: "Soft", closed_eyes: "Eyes", mid_speech: "Possible speech", overexposure: "Overexposed", underexposure: "Underexposed", duplicate: "Dup" };
+const FLAG_TEXT = { blurred: "Soft", closed_eyes: "Eyes", mid_speech: "Possible speech", overexposure: "Overexposed", underexposure: "Underexposed", duplicate: "Dup", no_subject: "No subject", framing: "Framing" };
+const SHOT_TEXT = { portrait: "Portrait", group: "Group", candid: "Candid", detail: "Detail", wide: "Wide" };
 const COLORS = { red: "#c2473b", yellow: "#d39b2a", green: "#5f9e4f", blue: "#4a7bbf", purple: "#8a5bb5" };
 
 const S = { summary: null, photos: [], index: 0, view: "grid", filter: { bucket: "final" }, people: [], chapters: [], cameras: [], compare: [], cmpIndex: 0, detail: null, poll: null };
@@ -79,6 +82,7 @@ async function openEvent(path) {
     $("empty").hidden = true;
     $("analyse-btn").disabled = false;
     $("profile").value = S.summary.profile || "balanced";
+    renderCriteria();
     await refreshAll();
     openWorkspace("overview");
   } catch (e) { toast(e.message); }
@@ -102,9 +106,15 @@ function renderSummary() {
   renderBuckets();
 }
 
+function renderCriteria() {
+  const criteria = S.summary?.criteria || {};
+  for (const box of $("criteria").querySelectorAll("[data-criterion]")) box.checked = criteria[box.dataset.criterion] !== false;
+}
+
 async function refreshAll() {
   S.summary = await api("/api/summary");
   renderSummary();
+  renderCriteria();
   [S.people, S.chapters, S.cameras] = await Promise.all([api("/api/people"), api("/api/chapters"), api("/api/cameras")]);
   renderPeople(); renderChapters(); renderCameras(); renderFinalChapters();
   await loadPhotos();
@@ -348,7 +358,7 @@ async function removeFromCategory(photo, bucket) {
 // Everything a tile shows. A tile whose signature is unchanged is kept as it is.
 function tileSignature(p) {
   return JSON.stringify([p.id, p.name, p.label, p.rating, p.color, p.final_selected, p.ai_label, p.buckets,
-    p.reason, p.error, p.analysed, S.filter.bucket]);
+    p.reason, p.error, p.analysed, p.shot, p.pick_tags, S.filter.bucket]);
 }
 
 function markTile(node, i) {
@@ -368,6 +378,7 @@ function tile(p, i) {
   const node = el("div", {
     class: `tile${i === S.index ? " selected" : ""}${p.label ? " " + p.label : ""}`, "data-slot": "card", tabindex: "-1", "data-i": i, "data-photo-id": p.id,
     "data-sig": tileSignature(p),
+    title: [SHOT_TEXT[p.shot], p.reason, p.pick_tags?.length ? "In Final: " + p.pick_tags.join(", ") : ""].filter(Boolean).join(" · ") || null,
     onclick: () => select(Number(node.dataset.i)),
   },
     el("button", { type: "button", class: "tile-media", tabindex: i === S.index ? "0" : "-1",
@@ -561,7 +572,9 @@ async function renderLoupe() {
     el("h3", {}, p.name),
     el("div", { class: "source-path" }, el("span", {}, "File path"), el("div", {}, sourcePath)),
     el("div", { class: "why" }, d.ai_label === "pick" ? "Suggested keeper" : d.ai_label === "review" ? "Best of its burst, but check it" : "Not suggested",
-      d.reason ? el("div", { class: "muted" }, d.reason) : null),
+      d.reason ? el("div", { class: "muted" }, d.reason) : null,
+      d.pick_tags?.length ? el("div", { class: "pick-tags", "aria-label": "Why it is in Final Selection" },
+        ...d.pick_tags.map((tag) => el("span", {}, tag))) : null),
     d.score != null ? el("details", {}, el("summary", {}, "What Slate checked"),
       el("div", { class: "hint" }, "Ranking score " + Number(d.score).toFixed(2)),
       histogram,
@@ -576,6 +589,7 @@ async function renderLoupe() {
       el("dt", {}, "Burst"), el("dd", {}, `${d.burst.indexOf(p.id) + 1} of ${d.burst.length}`),
       el("dt", {}, "Same moment"), el("dd", {}, `${d.moment.length} frames`),
       el("dt", {}, "Faces"), el("dd", {}, String(d.faces.length)),
+      el("dt", {}, "Shot"), el("dd", {}, SHOT_TEXT[d.shot] || "—"),
       el("dt", {}, "Sharpness"), el("dd", {}, f.sharpness ? Math.round(f.sharpness).toString() : "—"),
       el("dt", {}, "RAW"), el("dd", {}, d.raw_rel ? "Yes" : "No")),
     finalActions(p),
@@ -1038,6 +1052,7 @@ function analysisControls(running) {
   if ($("workflow-analyse")) $("workflow-analyse").disabled = running || !S.summary?.photos;
   $("analyse-btn").textContent = running ? "Stop analysis" : "Analyse";
   for (const id of ["profile", "eco", "learn-btn", "sync-btn", "selection-limit-btn", "rebuild-final", "priority-people"]) $(id).disabled = running;
+  for (const box of $("criteria").querySelectorAll("[data-criterion]")) box.disabled = running;
   if (!S.people.length) $("priority-people").disabled = true;
 }
 
@@ -1699,6 +1714,17 @@ $("profile").onchange = async () => {
   toast(`Sensitivity: ${$("profile").value}`);
   await refreshAll();
 };
+for (const box of $("criteria").querySelectorAll("[data-criterion]")) {
+  box.onchange = async () => {
+    if (!S.summary) return;
+    try {
+      S.summary = await api("/api/criteria", { method: "PUT", body: { [box.dataset.criterion]: box.checked } });
+      renderCriteria();
+      await refreshAll();
+      toast(`${box.parentElement.textContent.trim()}: ${box.checked ? "on" : "off"}`);
+    } catch (e) { box.checked = !box.checked; toast(e.message); }
+  };
+}
 $("learn-btn").onclick = async () => {
   try {
     const r = await api("/api/learn", { method: "POST" });

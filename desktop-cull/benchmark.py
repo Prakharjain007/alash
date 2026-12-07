@@ -92,6 +92,12 @@ def main() -> None:
             print(f"workers={setting:>4} ({n}): {secs:6.1f} s, {args.count / secs:5.1f} photos/s, "
                   f"5,000 photos in about {5000 / (args.count / secs) / 60:.1f} min, "
                   f"peak memory {peak[0] / 2**20:.0f} MB ({phases})")
+            stages = ", ".join(f"{name} {value:.2f} s" for name, value in p.timings.items())
+            print(f"    stages: {stages}")
+            if p.timings.get("read_photos"):
+                print(f"    analysis wall time per photo: {1000 * p.timings['read_photos'] / args.count:.1f} ms "
+                      f"(includes worker start-up); event pass: "
+                      f"{sum(v for k, v in p.timings.items() if k not in ('discover', 'read_photos')):.2f} s")
             cat.db.close()
 
 

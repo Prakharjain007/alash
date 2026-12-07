@@ -44,7 +44,9 @@ Selection** up to that limit. Review the other categories in their own tabs. A c
 changes that view only. **All Photos** always lists the source photos. Export uses the final list.
 
 - **Import card**: copies a card into the event (and a backup drive at the same time), checks every copy by checksum, resumes after an interruption; the card is never changed.
-- **AI select**: per-burst keeper, sensitivity presets, review buckets (AI selected, Needs review, Duplicates, Blurred, Closed eyes, Mid-speech, Exposure), eye-first sharpness, compare view with eyes at full size.
+- **AI select**: per-burst keeper, sensitivity presets, review buckets (AI selected, Needs review, Duplicates, Blurred, Closed eyes, Mid-speech, Exposure, No subject, Framing), eye-first sharpness, compare view with eyes at full size.
+- **Subject-aware checks**: sharpness is measured on the faces or the salient subject and compared with the rest of the shoot (same camera, and same chapter once it has 30 or more frames), so a crisp subject on a soft background is kept and a soft subject is flagged as motion blur or out of focus. **No subject** collects blank and accidental frames (lens cap, floor, nothing in focus) while keeping detail shots; **Framing** collects tilted horizons and faces cut by the frame edge. Both are soft categories you can switch off under **Cull criteria**. Older catalogs are measured from their cached previews the next time the event is opened; faces and people names stay.
+- **Album picks that cover the event**: automatic Final Selection fills up function by function, chapter by chapter, then the couple, VIPs and recurring people, groups, and a mix of portrait, candid, group, detail and wide shots across the day, while near-duplicates of a photo already chosen lose value. Each automatic pick shows why it was chosen (for example "first from Haldi", "first photo of a VIP", "adds a detail shot"). **Cover every person** and **Mix shot types** switch those goals off; rebuild automatic picks to apply them. Nothing is deleted; every flag only moves a photo between categories.
 - **Learns your taste**: your picks and rejects train a small local model that shifts future suggestions.
 - **Multi-camera**: finds each body's clock offset by matching moments; pin it by hand when unsure.
 - **People and VIPs**: faces grouped on this computer; VIP photos count for more.
@@ -89,8 +91,13 @@ The original-file XMP export includes saved exposure, contrast, highlights, shad
 
 ```powershell
 .venv/Scripts/python.exe -m pytest tests -q
-.venv/Scripts/python.exe benchmark.py --count 120 --size 6000x4000 --workers 1,4,auto
+.venv/Scripts/python.exe benchmark.py --count 300 --size 6000x4000 --workers 1,4,auto
 ```
+
+The benchmark prints photos per second, each event-pass stage and the analysis time per photo. The
+subject, blur and framing measurements are plain OpenCV/NumPy statistics (spectral-residual saliency,
+the Crete-Roffet no-reference blur metric, Hough lines for the horizon); they add no model files, downloads
+or licences.
 
 Tests and the benchmark use generated images only. Design and research: [offline culling research](../docs/research/offline-photo-culling.md).
 
@@ -118,6 +125,21 @@ Run the accuracy evaluator against an independently annotated event catalog.
 ```powershell
 .venv/Scripts/python.exe evaluate_accuracy.py <event-folder> <labels.csv> --engine hybrid
 ```
+
+Without a labels CSV, the evaluator compares Slate with your own picks and rejects stored in the event
+catalog, and prints counts only (no file names):
+
+```powershell
+.venv/Scripts/python.exe evaluate_accuracy.py <event-folder> --engine hybrid --blind-album
+```
+
+`own_decisions` gives the precision and recall of AI suggestions against your picks, how often each flag
+(including `no_subject` and `framing`) lands on your picks versus your rejects, and what Final Selection
+covers (chapters, recurring people, shot types, flagged frames, duplicates). `--blind-album [N]` builds an
+automatic selection of N photos (default: as many as your picks) on a temporary copy of the catalog with
+your decisions and learned taste removed, and reports how many of your picks it found and how many of your
+rejects it chose. The event and its catalog are not changed. A high `among_your_picks` count for a flag
+means that check is too strict for your style; switch it off under **Cull criteria** and tell us the numbers.
 
 The CSV has four columns: path, group, preferred, essential. Use event-relative paths, reviewer-defined group IDs, and 0 or 1 for both flags. Annotate groups before viewing suggestions. Include every frame in each measured group, including unreadable files. Mark all legitimate ties as preferred. Add an optional duplicate_group column when the comparison groups contain legitimate alternative angles. For quality precision and recall, add a flags column containing pipe-separated flags or an empty value for a clean frame. To measure face clustering, pass --faces with a CSV containing face_id and person labels from the catalog being evaluated. The evaluator reports scoring coverage, top-rank agreement, duplicate pair precision and recall, and how many must-keep frames made Final Selection or were sent to review. It opens the catalog read-only and prints counts.
 

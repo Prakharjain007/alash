@@ -79,6 +79,12 @@ main { position: relative; overflow: hidden; display: flex; flex-direction: colu
 .analysis-settings .check { justify-content: flex-start; }
 .analysis-settings select { background: var(--panel); color: var(--ink); min-width: 0; }
 .analysis-settings :focus-visible { outline-color: #e9cdaa; }
+.criteria { border: 0; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; }
+.criteria legend { color: #fffdf9; font-size: 12px; font-weight: 600; padding: 0; margin-bottom: 4px; }
+.criteria .field-inline { color: #fffdf9; justify-content: flex-start; }
+.criteria :focus-visible { outline-color: #e9cdaa; }
+.pick-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.pick-tags span { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--pick-soft); color: var(--pick); }
 #filters-btn { display: none; }
 .progress { padding: 8px 22px; border-bottom: 1px solid var(--line); background: var(--panel); }
 #view-title { font: 600 24px/1.2 var(--display); margin: 0; }

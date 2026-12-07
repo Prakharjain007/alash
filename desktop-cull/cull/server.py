@@ -206,6 +206,7 @@ def _summary(c: Catalog) -> dict:
             "final_count": selected,
             "final_limit": final_selection.limit(c),
             "final_people_first": bool(c.get("final_people_first", False)),
+            "criteria": final_selection.criteria(c),
         }
 
 
@@ -375,6 +376,29 @@ def rescore(body: AnalyseIn) -> dict:
     return summary()
 
 
+class CriteriaIn(BaseModel):
+    framing: bool | None = None
+    no_subject: bool | None = None
+    cover_people: bool | None = None
+    shot_mix: bool | None = None
+
+
+@app.put("/api/criteria")
+def set_criteria(body: CriteriaIn) -> dict:
+    """Switch cull criteria for this event. Flags update at once; album coverage applies on rebuild."""
+    c = cat()
+    with state.lock:
+        if state.worker and state.worker.is_alive():
+            raise HTTPException(409, "Wait for the analysis to finish.")
+        before = final_selection.criteria(c)
+        after = before | {key: value for key, value in body.model_dump().items() if value is not None}
+        c.put("criteria", after)
+        if c.q("SELECT 1 FROM photos WHERE score IS NOT NULL LIMIT 1") and any(
+                before[key] != after[key] for key in ("framing", "no_subject")):
+            scoring.score(c, c.get("profile", "balanced"))
+    return summary()
+
+
 @app.post("/api/learn")
 def learn() -> dict:
     """Teaches the photographer's taste from this event's picks and rejects, then rescores."""
@@ -392,7 +416,7 @@ ROW = f"""SELECT p.id, p.rel, p.raw_rel, p.camera, p.captured, p.burst, p.moment
          p.label, p.rating, p.color,
          CASE WHEN {final_selection.READY} THEN p.buckets END AS buckets,
          CASE WHEN {final_selection.READY} THEN p.reason END AS reason,
-         p.width, p.height, p.error, p.analysed,
+         p.width, p.height, p.error, p.analysed, p.shot, p.pick_tags,
          ({final_selection.READY} AND {final_selection.SELECTED}) AS final_selected,
          (SELECT COUNT(*) FROM faces f WHERE f.photo_id = p.id) AS faces
          FROM photos p WHERE {final_selection.READY}"""
@@ -409,6 +433,7 @@ def _rows(sql: str, args: list) -> list[dict]:
         d = dict(r)
         d["buckets"] = json.loads(d["buckets"] or "[]")
         d["final_selected"] = bool(d["final_selected"])
+        d["pick_tags"] = json.loads(d["pick_tags"] or "[]") if d["final_selected"] else []
         ready = d["error"] is None and (d["analysed"] or 0) > 0
         d["time"] = (d["captured"] or 0.0) + offsets.get(d["camera"], 0.0) if ready else d["captured"]
         d["name"] = Path(d["rel"]).name
@@ -481,6 +506,8 @@ def photo(pid: int) -> dict:
         "buckets": json.loads(r["buckets"] or "[]") if ready else [],
         "ai_label": r["ai_label"] if ready else None, "score": r["score"] if ready else None,
         "final_selected": bool(r["final_selected"]), "analysed": r["analysed"], "error": r["error"],
+        "shot": r["shot"] if ready else None,
+        "pick_tags": json.loads(r["pick_tags"] or "[]") if r["final_selected"] else [],
     }
 
 

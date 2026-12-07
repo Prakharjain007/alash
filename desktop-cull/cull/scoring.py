@@ -17,7 +17,8 @@ from pathlib import Path
 import numpy as np
 
 from cull.catalog import Catalog
-from cull.final_selection import wedding_functions
+from cull import quality
+from cull.final_selection import criteria, wedding_functions
 from cull.timeline import corrected_times
 
 from cull.engines import current as _engine
@@ -85,6 +86,8 @@ def _vectors(cat: Catalog) -> tuple[dict[int, dict], dict[int, np.ndarray]]:
                     if face["confidence"] is None or face["confidence"] >= 0.73]
         largest = max((face["size"] for face in reliable), default=0)
         p["faces"] = [face for face in reliable if face["size"] >= max(64, 0.7 * largest)]
+        # Every reliable face big enough to count (24 px, half the largest): shot type, "has a subject".
+        p["subjects"] = [face for face in reliable if (face["size"] or 0) >= max(24, 0.5 * largest)]
     # Within-camera ranks for sharpness, eye sharpness and noise.
     for ids in by_cam.values():
         for key, getter in (
@@ -100,6 +103,7 @@ def _vectors(cat: Catalog) -> tuple[dict[int, dict], dict[int, np.ndarray]]:
                 if (values := [face["sharpness"] for face in photos[pid]["faces"] if face["sharpness"] is not None])]
         for (pid, _), rank in zip(eyes, _ranks([math.log1p(v) for _, v in eyes])):
             photos[pid]["eye_rank"] = rank
+    _subject_sharpness(photos, by_cam)
     vectors = {}
     for pid, p in photos.items():
         f = p["f"]
@@ -132,6 +136,48 @@ def _vectors(cat: Catalog) -> tuple[dict[int, dict], dict[int, np.ndarray]]:
         p["vec"] = vec
         vectors[pid] = np.array([vec[k] for k in FEATURES], np.float32)
     return photos, vectors
+
+
+REFERENCE_PERCENTILE = 75
+SHOOT_GROUP_MIN = 30  # photos a camera needs in a chapter before that chapter gets its own scale
+
+
+def _subject_sharpness(photos: dict[int, dict], by_cam: dict[str, list[int]]) -> None:
+    """How sharp each photo's subject and frame are compared with the rest of the shoot.
+
+    Faces (else the salient region) are the subject. The scale is the 75th percentile (a typical
+    sharp frame, even when bursts hold many soft ones) of the same camera in
+    the same chapter (a dim reception and a sunlit haldi never share one), falling back to the whole
+    camera when a chapter has too few frames. Sets `subject_ratio` and `frame_ratio` (1 = a typical
+    sharp frame of this shoot, 0.3 = less than a third as sharp) and `subject_rank` (0..1 in the group)."""
+    groups: dict[tuple, list[int]] = defaultdict(list)
+    for camera, ids in by_cam.items():
+        by_chapter: dict[object, list[int]] = defaultdict(list)
+        for pid in ids:
+            by_chapter[photos[pid].get("chapter")].append(pid)
+        for chapter, members in by_chapter.items():
+            key = (camera, chapter) if len(members) >= SHOOT_GROUP_MIN and len(by_chapter) > 1 else (camera,)
+            groups[key].extend(members)
+    for ids in groups.values():
+        for source, target in (("face_sharpness", "face"), ("salient_sharpness", "salient")):
+            have = [pid for pid in ids if photos[pid]["f"].get(source) is not None]
+            if len(have) < 2:
+                continue
+            logs = [math.log1p(photos[pid]["f"][source]) for pid in have]
+            reference = float(np.percentile(logs, REFERENCE_PERCENTILE))
+            for pid, value, rank in zip(have, logs, _ranks(logs)):
+                photos[pid][f"{target}_ratio"] = math.exp(value - reference)
+                photos[pid][f"{target}_rank"] = rank
+        frame = [math.log1p(photos[pid]["f"]["sharpness"]) for pid in ids]
+        reference = float(np.percentile(frame, REFERENCE_PERCENTILE)) if frame else 0.0
+        for pid, value in zip(ids, frame):
+            photos[pid]["frame_ratio"] = math.exp(value - reference) if len(ids) >= 2 else 1.0
+    for p in photos.values():
+        kind = "face" if "face_ratio" in p and p["faces"] else "salient"
+        if f"{kind}_ratio" in p:
+            p["subject_ratio"] = p[f"{kind}_ratio"]
+            p["subject_rank"] = p[f"{kind}_rank"]
+            p["subject_kind"] = kind
 
 
 BASE_WEIGHTS = np.array(_engine().weights, np.float32)
@@ -277,8 +323,10 @@ def compute(cat: Catalog, profile_name: str = "balanced", *, head: dict | None |
         preferences = _battle_preference(vectors)
         if preferences:
             final = {pid: score + preferences[pid] for pid, score in final.items()}
+    rules = criteria(cat)
     flags: dict[int, list[str]] = {}
     reasons: dict[int, str] = {}
+    shots: dict[int, str | None] = {}
     for pid, p in photos.items():
         vec = p["vec"]
         f: list[str] = []
@@ -293,7 +341,15 @@ def compute(cat: Catalog, profile_name: str = "balanced", *, head: dict | None |
         exposure = _exposure_flag(measurements)
         if exposure:
             f.append(exposure)
+        empty = _no_subject_reason(p, blur_reason) if rules["no_subject"] else None
+        if empty:
+            f.append("no_subject")
+        framing = _framing_reasons(p) if rules["framing"] else []
+        if framing:
+            f.append("framing")
         flags[pid] = f
+        shots[pid] = quality.shot_type(measurements, len(p.get("subjects", [])))
+        final[pid] += _quality_adjustment(p, empty, framing)
         why = []
         if "blurred" in f:
             why.append(blur_reason)
@@ -302,6 +358,9 @@ def compute(cat: Catalog, profile_name: str = "balanced", *, head: dict | None |
         if "mid_speech" in f:
             why.append("possible mid-speech")
         why.extend(flag for flag in f if flag in ("overexposure", "underexposure"))
+        if empty:
+            why.append(empty)
+        why.extend(framing)
         if vec["vip"] > 0:
             why.append("VIP")
         reasons[pid] = ", ".join(why)
@@ -311,7 +370,8 @@ def compute(cat: Catalog, profile_name: str = "balanced", *, head: dict | None |
         bursts[p["burst"] or -pid, functions.get(pid)].append(pid)
     out: dict[int, dict] = {}
     for ids in bursts.values():
-        ranked = sorted(ids, key=lambda p: (len(flags[p]) > 0, -final[p]))
+        # Soft framing flags lower the score but never outrank a frame with a real defect.
+        ranked = sorted(ids, key=lambda p: (any(flag not in SOFT_FLAGS for flag in flags[p]), -final[p]))
         eligible = [pid for pid in ranked if photos[pid]["label"] != "reject"]
         keepers = eligible[: prof.keep_per_burst]
         for rank, pid in enumerate(ranked):
@@ -339,7 +399,7 @@ def compute(cat: Catalog, profile_name: str = "balanced", *, head: dict | None |
                 ai = "reject"
             out[pid] = {"score": final[pid], "ai_label": ai, "buckets": buckets, "reason": reasons[pid],
                         "burst": photos[pid]["burst"] or -pid, "rank": rank, "vec": photos[pid]["vec"],
-                        "duplicate_of": duplicate_of}
+                        "duplicate_of": duplicate_of, "shot": shots[pid]}
     _deduplicate_sequences(cat, photos, out, functions)
     return out
 
@@ -397,7 +457,38 @@ def _deduplicate_sequences(cat: Catalog, photos: dict, results: dict, functions:
         result["buckets"].append("duplicate")
         result["reason"] = ", ".join(filter(None, (result["reason"], "similar to a preferred frame nearby")))
 
+SOFT_FLAGS = frozenset({"framing"})  # lower the score and ask for a look; never a defect on their own
+SUBJECT_SOFT = {"conservative": 0.3, "balanced": 0.4, "aggressive": 0.5}  # subject vs this shoot's typical sharp frame
+SUBJECT_VERY_SOFT = {"conservative": 0.12, "balanced": 0.18, "aggressive": 0.25}
+SUBJECT_SHARP = 0.6  # at least this close to the shoot's sharp frames: shallow depth of field, not blur
+MOTION = 0.55  # gradient coherence on a soft subject above this reads as movement, not focus
+DIRECTIONAL = 0.2  # perceived blur along rows and columns this far apart: movement in one direction
+SOFT_LOOK = 0.45  # perceived blur (0 sharp .. 1 soft) a soft subject must also show; flat scenes pass
+CRISP_LOOK = 0.33  # perceived blur below this: the subject is crisp whatever its texture
+FACE_CUT = 0.12  # share of a main face outside the frame
+
+
+def _blur_kind(photo: dict) -> str:
+    f = photo["f"]
+    local = f.get("face_motion") if photo.get("subject_kind") == "face" else f.get("salient_motion")
+    moving = max(local or 0.0, f.get("motion", 0.0)) >= MOTION or f.get("blur_direction", 0.0) >= DIRECTIONAL
+    return "motion blur" if moving else "out of focus"
+
+
+def _subject_look(photo: dict) -> float | None:
+    """Perceived blur of the subject region (faces, else the salient region), if measured."""
+    f = photo["f"]
+    return f.get("face_blur") if photo.get("subject_kind") == "face" else f.get("salient_blur")
+
+
 def _blur_reason(photo: dict, profile: Profile, engine: str) -> str | None:
+    reason = _blur_cause(photo, profile, engine)
+    if reason is None or engine == "models":
+        return reason
+    return f"{reason} ({_blur_kind(photo)})"
+
+
+def _blur_cause(photo: dict, profile: Profile, engine: str) -> str | None:
     f = photo["f"]
     model = photo["p_blurry"]
     if engine == "models":
@@ -410,16 +501,60 @@ def _blur_reason(photo: dict, profile: Profile, engine: str) -> str | None:
     peak = f["sharpness"]
     global_sharpness = f.get("sharpness_global", peak)
     luminance = f.get("luminance_median", f["brightness"])
+    lit = 30 <= luminance <= 225
+    # The subject (faces, else the salient region) against the same camera in the same part of the
+    # day. A sharp subject on a soft background is shallow depth of field, not a soft photo.
+    subject = photo.get("subject_ratio")
+    look = _subject_look(photo)
+    subject_sharp = (subject is not None and subject >= SUBJECT_SHARP) or (look is not None and look < CRISP_LOOK)
+    looks_soft = look is None or look >= SOFT_LOOK
     # shortcut: fixed seed thresholds for 1024 px previews; tune on labelled event/camera slices.
-    if 30 <= luminance <= 225 and 1 <= peak < 180 and global_sharpness < 100:
+    if lit and 1 <= peak < 180 and global_sharpness < 100 and not subject_sharp:
         return "very low detail across frame"
     if eye is not None and eye < 65 and (photo.get("eye_rank", 1) < profile.blur_rank or model is not None and model >= .58):
         return "soft eyes"
-    if 30 <= luminance <= 225 and 1 <= peak < 1800 and photo["vec"]["sharp"] < profile.blur_rank:
+    if lit and subject is not None and subject < SUBJECT_VERY_SOFT[profile.name] and looks_soft:
+        if photo.get("subject_kind") == "face":
+            return "face softer than the rest of the shoot"
+        return "subject softer than the rest of the shoot"
+    relative = subject < SUBJECT_SOFT[profile.name] if subject is not None else photo.get("frame_ratio", 0.0) < 0.5
+    if lit and 1 <= peak < 1800 and photo["vec"]["sharp"] < profile.blur_rank and relative and looks_soft:
         return "low sharpness for this camera"
-    if model is not None and model >= .82 and (eye is not None and eye < 120 or 1 <= peak < 1800):
+    if model is not None and model >= .82 and not subject_sharp and (eye is not None and eye < 120 or 1 <= peak < 1800):
         return "model and measured softness"
     return None
+
+
+def _no_subject_reason(photo: dict, blur_reason: str | None) -> str | None:
+    """Blank or accidental frames. Detail shots (a sharp, isolated subject without faces) are kept."""
+    faces = len(photo.get("subjects", []))
+    reason = quality.emptiness_problem(photo["f"], faces)
+    if reason:
+        return reason
+    if (not faces and blur_reason and "quality_v" in photo["f"] and photo.get("salient_ratio", 1.0) < 0.25
+            and quality.shot_type(photo["f"], 0) != "detail"):
+        return "likely accidental frame"
+    return None
+
+
+def _framing_reasons(photo: dict) -> list[str]:
+    out = []
+    tilt = quality.tilt_problem(photo["f"])
+    if tilt is not None:
+        out.append(f"horizon tilted {abs(tilt):.0f}\u00b0")
+    if photo.get("subjects", []) and photo["f"].get("face_cut", 0.0) >= FACE_CUT:
+        out.append("face cut off at the frame edge")
+    return out
+
+
+def _quality_adjustment(photo: dict, empty: str | None, framing: list[str]) -> float:
+    """Small score changes for what the 14 learned features can't see (they stay fixed so trained
+    taste models keep working): subject sharpness within the shoot, framing and empty frames."""
+    adjustment = 0.3 * (photo["subject_rank"] - 0.5) if "subject_rank" in photo else 0.0
+    adjustment -= 0.15 * len(framing)
+    if empty:
+        adjustment -= 0.6
+    return adjustment
 
 
 def _clear_face_signal(value: float | None, model: float | None, cutoff: float) -> bool:
@@ -523,8 +658,8 @@ def score(cat: Catalog, profile_name: str = "balanced") -> dict[str, int]:
     for r in results.values():
         for b in r["buckets"]:
             counts[b] += 1
-    cat.many("UPDATE photos SET score=?, ai_label=?, buckets=?, reason=?, duplicate_of=? WHERE id=?",
-             [(r["score"], r["ai_label"], json.dumps(r["buckets"]), r["reason"], r["duplicate_of"], pid)
+    cat.many("UPDATE photos SET score=?, ai_label=?, buckets=?, reason=?, duplicate_of=?, shot=? WHERE id=?",
+             [(r["score"], r["ai_label"], json.dumps(r["buckets"]), r["reason"], r["duplicate_of"], r["shot"], pid)
               for pid, r in results.items()])
     cat.put("blur_duplicate_rules_v3", True)
     cat.put("profile", profile_name)

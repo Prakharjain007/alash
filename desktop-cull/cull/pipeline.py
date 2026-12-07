@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from cull import analysis, deep, final_selection, people, scenes, scoring, story, timeline
+from cull import analysis, deep, final_selection, people, quality, scenes, scoring, story, timeline
 from cull.catalog import Catalog
 from cull.media import discover
 
@@ -169,7 +169,11 @@ def finish(cat: Catalog, progress: Progress, profile: str = "balanced") -> Progr
         progress.stage, progress.message = "scenes", "Naming chapters"
         scenes.label_chapters(cat)
     coverage_time = time.perf_counter() - phase_start
-    progress.stage, progress.message = "scoring", "Choosing keepers"
+    progress.stage, progress.message = "scoring", "Checking subjects and framing"
+    phase_start = time.perf_counter()
+    quality.backfill(cat)  # catalogs analysed before these checks: measured once from the previews
+    progress.timings["subject_and_framing"] = time.perf_counter() - phase_start
+    progress.message = "Choosing keepers"
     phase_start = time.perf_counter()
     counts = scoring.score(cat, profile)
     progress.timings["rank_and_flags"] = time.perf_counter() - phase_start
