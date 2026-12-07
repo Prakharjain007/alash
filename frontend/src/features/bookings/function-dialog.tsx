@@ -22,6 +22,7 @@ import { ApiError, call } from "@/lib/api/errors";
 import { ChoiceSelect } from "@/components/shared/choice-select";
 import { WEDDING_FUNCTIONS } from "@/lib/choices";
 
+import { useCrewBusy } from "./availability-api";
 import { ClashList, PeoplePicker } from "./parts";
 
 const schema = z
@@ -80,6 +81,15 @@ function FunctionDialogBody({
   });
   const draft = useFormDraft(`function:${orderId}:${fn?.id ?? "new"}`, form);
   const watchedDate = useWatch({ control: form.control, name: "event_date" });
+  const watchedTentative = useWatch({ control: form.control, name: "date_tentative" });
+  // Crew already on another booking that day, flagged on the chips before anyone is picked.
+  const busyCrew = useCrewBusy({
+    date: watchedDate,
+    crewIds: (crew.data ?? []).map((c) => c.id),
+    excludeOrderId: orderId,
+    functionId: fn?.id,
+    tentative: watchedTentative,
+  });
 
   async function save(values: Values, acknowledge: boolean) {
     setError(null);
@@ -164,8 +174,8 @@ function FunctionDialogBody({
           />
           <FieldError message={errors.name?.message} />
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div>
+        <div className="grid grid-cols-2 gap-4">
+          <div className="col-span-2">
             <Label htmlFor="fd-date">Date</Label>
             <Controller
               control={form.control}
@@ -246,6 +256,7 @@ function FunctionDialogBody({
             <PeoplePicker
               label="Crew"
               people={crewPeople}
+              busy={busyCrew}
               selected={field.value ?? []}
               onChange={field.onChange}
               emptyText="No crew yet. Add freelancers on the Crew page."

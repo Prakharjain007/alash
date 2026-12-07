@@ -121,7 +121,7 @@ function LayerLine({ item, compact }: { item: S["CalendarItem"]; compact?: boole
           <span className="text-ink-soft text-caption block">
             {[item.subtitle, item.amount_paise ? `${formatPaise(item.amount_paise)} due` : null]
               .filter(Boolean)
-              .join(" Â· ")}
+              .join(" · ")}
           </span>
         ) : null}
       </span>
@@ -143,10 +143,11 @@ function FunctionChip({ e, onSelect }: { e: S["CalendarEntry"]; onSelect: () => 
           : "bg-oxblood text-paper hover:bg-oxblood-hover",
       )}
     >
-      <span className="block truncate font-medium">
+      {/* Names wrap (and hyphenate) over two lines instead of cutting to "Weddin…" in narrow cells. */}
+      <span lang="en" className="line-clamp-2 font-medium break-words hyphens-auto">
         {e.function_name}
-        {e.tentative ? " (tentative)" : ""}
       </span>
+      {e.tentative ? <span className="text-ink-soft block">Tentative</span> : null}
       <span className={cn("hidden truncate xl:block", e.tentative ? "text-ink-soft" : "text-paper/75")}>
         {formatDisplayName(e.order_title)}
       </span>
@@ -676,7 +677,7 @@ export default function CalendarPage() {
                         <p className="text-ink-soft text-sm">
                           {[formatTime(e.start_time), e.venue, e.crew.join(", ")]
                             .filter(Boolean)
-                            .join(" Â· ") || "Time and venue not set"}
+                            .join(" · ") || "Time and venue not set"}
                         </p>
                       </li>
                     ))}
