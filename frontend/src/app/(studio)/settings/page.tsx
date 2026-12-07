@@ -14,6 +14,7 @@ import {
   MessageSquareText,
   Package,
   ReceiptText,
+  ScanFace,
   ShieldCheck,
   Smartphone,
   Store,
@@ -130,6 +131,12 @@ export default function SettingsHome() {
             icon={Images}
             title="Gallery defaults"
             summary="What every new gallery starts with: access, downloads, selection buttons"
+          />
+          <PageRow
+            href="/settings/guest-page"
+            icon={ScanFace}
+            title="Guest page"
+            summary="How the selfie search page looks: template, cover photo, colours, fonts"
           />
           <DialogRow
             icon={Droplet}

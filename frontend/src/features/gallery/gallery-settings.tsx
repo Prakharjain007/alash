@@ -367,6 +367,20 @@ function GuestsGroup({ g, orderId }: GroupProps) {
           save({ on_studio_qr: v }, v ? "Listed on your studio QR" : "Removed from your studio QR")
         }
       />
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-ink text-sm font-medium">Guest page look</p>
+          <p className="text-ink-soft text-sm">
+            Cover photo, title, colours and fonts of this event&apos;s selfie search page.
+          </p>
+        </div>
+        <Link
+          href={`/settings/guest-page?event=${orderId}`}
+          className="text-burgundy shrink-0 text-sm font-medium underline-offset-2 hover:underline"
+        >
+          Design
+        </Link>
+      </div>
     </>
   );
 }
