@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { Field, FormActions, FormSection, FormSections } from "@/components/shared/form-layout";
+import { RowActions } from "@/components/shared/row-actions";
 import { FieldError } from "@/components/shared/states";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -41,9 +42,9 @@ import { InvoicePreviewSheet } from "./invoice-preview";
 const RATES = [0, 5, 12, 18, 28] as const;
 const PHOTOGRAPHY_SAC = "998386"; // photography and videography services
 /** Line item columns on wide screens: description, SAC, qty, price, GST rate, remove. */
-const LINE_GRID = "sm:grid-cols-[minmax(0,1fr)_5.5rem_4.5rem_7.5rem_5.5rem_2.25rem]";
+const LINE_GRID = "sm:grid-cols-[minmax(0,1fr)_5.5rem_4.5rem_7.5rem_5.5rem_4.5rem]";
 /** Outside India (US pilot): no SAC code column, and the tax rate is typed in. */
-const LINE_GRID_PLAIN = "sm:grid-cols-[minmax(0,1fr)_4.5rem_7.5rem_5.5rem_2.25rem]";
+const LINE_GRID_PLAIN = "sm:grid-cols-[minmax(0,1fr)_4.5rem_7.5rem_5.5rem_4.5rem]";
 
 const schema = z
   .object({
@@ -124,8 +125,8 @@ export function InvoiceForm({
   const profiles = useProfiles();
   // India: SAC 998386 and 18% GST to start. US pilot: no SAC, and the letterhead's usual tax rate.
   const sac = gst ? PHOTOGRAPHY_SAC : "";
-  const usualRate = () =>
-    gst ? 18 : ((profiles.data?.find((p) => p.is_default) ?? profiles.data?.[0])?.default_gst_rate ?? 0);
+  const defaultProfile = profiles.data?.find((p) => p.is_default) ?? profiles.data?.[0];
+  const usualRate = () => (gst ? 18 : (defaultProfile?.default_gst_rate ?? 0));
   const states = useStates();
   const clients = useClients("", 0, 100);
   const [error, setError] = useState<string | null>(null);
@@ -153,7 +154,7 @@ export function InvoiceForm({
   const lines = useFieldArray({ control: form.control, name: "lines" });
   const values = useWatch({ control: form.control }) as Input;
   const bookings = useBookings({ q: "", offset: 0, client_id: values.client_id || undefined });
-  const profile = profiles.data?.find((p) => p.id === values.business_profile_id) ?? profiles.data?.[0];
+  const profile = profiles.data?.find((p) => p.id === values.business_profile_id) ?? defaultProfile;
   const place = values.place_of_supply || profile?.state_code || "";
   // Outside India there is one plain tax, shown like IGST (never split).
   const totals = preview(values, gst && (!profile?.state_code || place === profile.state_code));
@@ -198,7 +199,11 @@ export function InvoiceForm({
       const v = form.getValues(name);
       if (v) form.setValue(name, v);
     }
-  }, [clients.data, bookings.data, profiles.data, form]);
+    // A new invoice starts on the default letterhead. Left empty, the list would show the first one
+    // while the server used the default, and the GST split could differ from what was shown.
+    if (!form.getValues("business_profile_id") && defaultProfile)
+      form.setValue("business_profile_id", defaultProfile.id);
+  }, [clients.data, bookings.data, profiles.data, defaultProfile, form]);
 
   // From a quotation ("Create invoice" on the booking's Quotation tab): bill what was quoted.
   const quotation = useQuotation(creating ? defaults?.quotationId : undefined);
@@ -213,6 +218,9 @@ export function InvoiceForm({
     if (itemised) {
       if (!quoteLines.data) return; // wait for the items
       quoteFilled.current = true;
+      const letterhead = quotation.data.content?.business_profile_id;
+      if (letterhead && profiles.data?.some((p) => p.id === letterhead))
+        form.setValue("business_profile_id", letterhead);
       form.setValue("tax_mode", quoteLines.data.tax_mode);
       form.setValue(
         "lines",
@@ -331,6 +339,21 @@ export function InvoiceForm({
   const errors = form.formState.errors;
   const newLine = () =>
     lines.append({ description: "", sac_code: sac, quantity: 1, price: "", gst_rate: usualRate() });
+  /** Enter in an item's box goes to the next item's description, adding a new item after the last
+   * (instead of submitting the whole invoice half-typed). */
+  function nextLine(e: React.KeyboardEvent<HTMLLIElement>, i: number) {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement)) return;
+    e.preventDefault();
+    if (i === lines.fields.length - 1) newLine();
+    else form.setFocus(`lines.${i + 1}.description`);
+  }
+  const lineAmount = (i: number) => {
+    const l = values.lines?.[i];
+    const price = rupeesToPaise(String(l?.price ?? ""));
+    return price === null || !String(l?.price ?? "").trim()
+      ? null
+      : Math.trunc(Number(l?.quantity) || 0) * price;
+  };
 
   // --- the live PDF preview (the server draws exactly what saving would) -----------------------
   const previewBody: S["InvoiceIn"] = {
@@ -504,7 +527,10 @@ export function InvoiceForm({
             </div>
           </FormSection>
 
-          <FormSection title="Line items" description="What you are billing for. Totals update as you type.">
+          <FormSection
+            title="Line items"
+            description="What you are billing for. Totals update as you type; Enter moves to the next item."
+          >
             <div className="space-y-3">
               <div
                 aria-hidden
@@ -524,6 +550,7 @@ export function InvoiceForm({
                 {lines.fields.map((field, i) => (
                   <li
                     key={field.id}
+                    onKeyDown={(e) => nextLine(e, i)}
                     className={cn(
                       "grid grid-cols-2 items-start gap-2 py-3 first:pt-0 sm:py-0",
                       gst ? LINE_GRID : LINE_GRID_PLAIN,
@@ -533,8 +560,19 @@ export function InvoiceForm({
                       <Label htmlFor={`line-${i}-desc`} className="sm:sr-only">
                         Description
                       </Label>
-                      <Input id={`line-${i}-desc`} {...form.register(`lines.${i}.description`)} />
+                      <Input
+                        id={`line-${i}-desc`}
+                        enterKeyHint="next"
+                        {...form.register(`lines.${i}.description`)}
+                      />
                       <FieldError message={errors.lines?.[i]?.description?.message} />
+                      {lineAmount(i) !== null && Number(values.lines?.[i]?.quantity) > 1 ? (
+                        <p className="text-ink-muted text-caption pt-1 tabular-nums">
+                          {Math.trunc(Number(values.lines?.[i]?.quantity))} x{" "}
+                          {formatPaise(rupeesToPaise(String(values.lines?.[i]?.price)) ?? 0)} ={" "}
+                          {formatPaise(lineAmount(i) ?? 0)}
+                        </p>
+                      ) : null}
                     </div>
                     {gst ? (
                       <div className="space-y-1.5 sm:space-y-0">
@@ -605,17 +643,34 @@ export function InvoiceForm({
                       )}
                       <FieldError message={errors.lines?.[i]?.gst_rate?.message} />
                     </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="text-ink-soft self-end sm:self-start"
-                      aria-label={`Remove item ${i + 1}`}
-                      disabled={lines.fields.length === 1}
-                      onClick={() => lines.remove(i)}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
+                    <div className="flex items-center self-end sm:h-10 sm:self-start">
+                      <RowActions
+                        label={`More actions for item ${i + 1}`}
+                        actions={[
+                          { label: "Move up", hidden: i === 0, onSelect: () => lines.move(i, i - 1) },
+                          {
+                            label: "Move down",
+                            hidden: i === lines.fields.length - 1,
+                            onSelect: () => lines.move(i, i + 1),
+                          },
+                          {
+                            label: "Duplicate",
+                            onSelect: () => lines.insert(i + 1, { ...form.getValues(`lines.${i}`) }),
+                          },
+                        ]}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="text-ink-soft"
+                        aria-label={`Remove item ${i + 1}`}
+                        disabled={lines.fields.length === 1}
+                        onClick={() => lines.remove(i)}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
                   </li>
                 ))}
               </ul>

@@ -317,6 +317,65 @@ def test_add_on_price_times_quantity() -> None:
     )
 
 
+def test_discount_rounds_half_up_like_the_maker() -> None:
+    """Percent discounts round halves up (the maker's JavaScript does the same), and an amount turns
+    into a percentage rounded half up to two places."""
+    from app.features.billing.schemas import QuoteContent, hundredths
+
+    assert hundredths(12.345) == 1235 and hundredths(0.125) == 13 and hundredths(5.88) == 588
+    # 2.5% of Rs. 1.00 is 2.5 paise: half up gives 3 (round-half-even would give 2)
+    c = QuoteContent(title="Wedding", package_price_paise=100, discount_mode="percent", discount_percent=2.5)
+    assert c.discount_paise == 3
+    c = QuoteContent(title="Wedding", package_price_paise=42_500_000, discount_paise=2_500_000)
+    assert c.discount_percent == 5.88
+    c = QuoteContent(title="Wedding", package_price_paise=800, discount_paise=1)  # 0.125%
+    assert c.discount_percent == 0.13
+
+
+def test_quote_totals_for_each_tax_mode() -> None:
+    from app.features.billing.documents import quote_totals
+    from app.features.billing.models import TaxMode
+    from app.features.billing.schemas import QuoteAddOn, QuoteContent
+
+    base = {
+        "title": "Wedding",
+        "package_price_paise": 10_000_000,
+        "discount_paise": 1_000_000,
+        "add_ons": [
+            QuoteAddOn(name="Album", price_paise=50_000, quantity=3, included=True),
+            QuoteAddOn(name="Drone", price_paise=900_000, included=False),
+        ],
+    }
+    ex = quote_totals(QuoteContent(**base, gst_rate=18, tax_mode=TaxMode.EXCLUSIVE))  # type: ignore[arg-type]
+    assert (ex.add_ons_paise, ex.taxable_paise, ex.gst_paise, ex.total_paise) == (
+        150_000,
+        9_150_000,
+        1_647_000,
+        10_797_000,
+    )
+    inc = quote_totals(QuoteContent(**base, gst_rate=18, tax_mode=TaxMode.INCLUSIVE))  # type: ignore[arg-type]
+    assert inc.total_paise == 9_150_000 and inc.taxable_paise + inc.gst_paise == inc.total_paise
+    assert inc.taxable_paise == 7_754_237  # 9,150,000 / 1.18, rounded half up
+    none = quote_totals(QuoteContent(**base, gst_rate=0, tax_mode=TaxMode.NONE))  # type: ignore[arg-type]
+    assert (none.gst_paise, none.total_paise) == (0, 9_150_000)
+
+
+def test_per_function_price_is_the_sum_and_caps_the_discount() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    from app.features.billing.schemas import QuoteContent
+
+    progs = [
+        {"name": "Haldi", "services": [{"name": "Candid", "count": 1}], "price_paise": 3_000_000},
+        {"name": "Wedding", "services": [{"name": "Candid", "count": 2}], "price_paise": 7_000_000},
+    ]
+    c = QuoteContent(title="Wedding", pricing="per_function", programs=progs, package_price_paise=1)  # type: ignore[arg-type]
+    assert c.package_price_paise == 10_000_000
+    with pytest.raises(ValidationError):
+        QuoteContent(title="Wedding", pricing="per_function", programs=progs[:1], discount_paise=5_000_000)  # type: ignore[arg-type]
+
+
 async def test_draft_saved_as_its_own_version(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
     query = await _query(owner)

@@ -3313,7 +3313,9 @@
               "margin",
               "letter",
               "summary",
-              "compact"
+              "compact",
+              "editorial",
+              "poster"
             ],
             "title": "Layout",
             "type": "string"
@@ -20394,7 +20396,9 @@
               "margin",
               "letter",
               "summary",
-              "compact"
+              "compact",
+              "editorial",
+              "poster"
             ],
             "title": "Layout",
             "type": "string"

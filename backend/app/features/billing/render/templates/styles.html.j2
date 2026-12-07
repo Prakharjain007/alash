@@ -8,7 +8,7 @@
   --accent: {{ c.accent }}; --accent-ink: {{ c.accent_ink }};
   --head: {{ c.head }}; --head-ink: {{ c.head_ink }};
   --tint: {{ c.tint }}; --line: {{ c.line }};
-  --gap: {{ gap_mm }}mm; --radius: {{ radius_mm }}mm; --margin: {{ margin_mm }}mm;
+  --gap: {{ gap_mm }}mm; --radius: {{ radius_mm }}mm; --margin: {{ margin_mm }}mm; --page-h: {{ page_h_mm }}mm;
 }
 @page {
   size: {{ page }};
@@ -16,6 +16,7 @@
   background: {{ c.paper }};
   @bottom-right { content: counter(page) " / " counter(pages); font-family: {{ body_stack }}; font-size: 7.5pt; color: {{ c.ink_soft }}; }
 }
+@page poster { margin: 0; background: {{ c.head if design.scheme == "deep" else c.accent }}; @bottom-right { content: none; } }
 @page cover { margin: 0; background: {{ c.head if design.scheme == "deep" else c.paper }}; @bottom-right { content: none; } }
 {% include "document.css" %}
 </style>
