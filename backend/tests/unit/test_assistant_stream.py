@@ -3,7 +3,14 @@
 import itertools
 import json
 
-from app.features.assistant.provider import HISTORY_CHARS, HISTORY_TURNS, history_messages, partial_answer
+from app.features.assistant.provider import (
+    EARLIER_CHARS,
+    HISTORY_CHARS,
+    HISTORY_TURNS,
+    earlier_summary,
+    history_messages,
+    partial_answer,
+)
 
 
 def test_partial_answer_reads_the_answer_as_it_is_written() -> None:
@@ -39,3 +46,24 @@ def test_history_is_bounded_and_keeps_the_newest_turns() -> None:
     assert json.loads(kept[-2]["content"]) == {"question": "latest"}
     assert json.loads(kept[-1]["content"])["sources"] == []
     assert history_messages([], studio_search=False) == []
+
+
+def test_earlier_questions_are_summarised_briefly() -> None:
+    turns = [
+        ("Show Priya's booking", "**Priya & Rohan**: Haldi on 12 Dec. Balance due ₹40,000."),
+        ("List unpaid invoices", "| Invoice | Due |\n|---|---|\n| INV-12 | ₹5,000 |"),
+        ("x" * 400, "- First bullet line\n- Second"),
+    ]
+    summary = earlier_summary(turns)
+    assert summary is not None
+    lines = summary.splitlines()
+    assert lines[0] == "- Q: Show Priya's booking | A: Priya & Rohan**: Haldi on 12 Dec"
+    assert lines[1] == "- Q: List unpaid invoices"  # a table-only reply adds nothing useful
+    assert lines[2].startswith("- Q: " + "x" * 100) and "… | A: First bullet line" in lines[2]
+    assert earlier_summary([]) is None
+
+    many = [(f"question {n} " + "q" * 140, f"answer {n} " + "a" * 150) for n in range(40)]
+    capped = earlier_summary(many)
+    assert capped is not None and len(capped) <= EARLIER_CHARS
+    assert "question 39" in capped.splitlines()[-1]  # the newest are kept, oldest first
+    assert "question 0 " not in capped

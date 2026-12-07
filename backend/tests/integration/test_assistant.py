@@ -539,6 +539,26 @@ async def test_stream_sends_the_answer_in_pieces_then_the_final_reply(make_clien
 
 
 @pytest.mark.usefixtures("enable_assistant")
+async def test_older_questions_go_as_a_summary_and_the_last_four_word_for_word(make_client, monkeypatch):
+    owner = await owner_with_studio(make_client)
+    seen: list[tuple[list[tuple[str, str]], str | None]] = []
+
+    async def draft(message, context, allow_edit, language=None, *, history=(), earlier=None, **_):
+        seen.append((list(history), earlier))
+        return Draft(answer=f"Answer to {message}. More detail.")
+
+    monkeypatch.setattr(assistant, "draft_response", draft)
+    for n in range(1, 8):
+        assert (await owner.post(CHAT, json={"message": f"Question {n}"})).status_code == 200
+    # Up to four earlier turns there is nothing older to summarise.
+    assert [earlier for _, earlier in seen[:5]] == [None] * 5
+    history, earlier = seen[-1]
+    assert [q for q, _ in history] == ["Question 3", "Question 4", "Question 5", "Question 6"]
+    assert history[-1] == ("Question 6", "Answer to Question 6. More detail.")
+    assert earlier == "- Q: Question 1 | A: Answer to Question 1\n- Q: Question 2 | A: Answer to Question 2"
+
+
+@pytest.mark.usefixtures("enable_assistant")
 async def test_memory_stays_in_its_studio(make_client, monkeypatch):
     owner = await owner_with_studio(make_client)
     seen_history: list[list[tuple[str, str]]] = []

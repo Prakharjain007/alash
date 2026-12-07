@@ -18,7 +18,13 @@ from app.core.permissions import Capability
 from app.core.region import format_money
 from app.features.assistant.context import build_context
 from app.features.assistant.models import AssistantExchange
-from app.features.assistant.provider import HISTORY_TURNS, AnswerSink, draft_response
+from app.features.assistant.provider import (
+    EARLIER_TURNS,
+    HISTORY_TURNS,
+    AnswerSink,
+    draft_response,
+    earlier_summary,
+)
 from app.features.assistant.schemas import (
     AddPaymentPlan,
     ApplyInput,
@@ -332,8 +338,10 @@ async def deterministic_reply(body: ChatInput, ctx: StudioContext, db: AsyncSess
     return None
 
 
-async def recent_turns(db: AsyncSession, ctx: StudioContext) -> list[tuple[str, str]]:
-    """This member's latest exchanges in this studio, oldest first.
+async def recent_turns(
+    db: AsyncSession, ctx: StudioContext, *, limit: int = HISTORY_TURNS, offset: int = 0
+) -> list[tuple[str, str]]:
+    """This member's latest exchanges in this studio, oldest first (`offset` skips the newest).
 
     Keyed by membership (one per person per studio) and the membership's access version, exactly
     like the history panel, so nothing from another studio or from before a role change is sent.
@@ -345,7 +353,8 @@ async def recent_turns(db: AsyncSession, ctx: StudioContext) -> list[tuple[str, 
             AssistantExchange.access_updated_at == ctx.membership.updated_at,
         )
         .order_by(AssistantExchange.id.desc())
-        .limit(HISTORY_TURNS)
+        .offset(offset)
+        .limit(limit)
     )
     return [(question, answer) for question, answer in reversed(rows.all())]
 
@@ -493,6 +502,12 @@ async def chat(
             f"assistant:studio:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86400
         )
         history = await recent_turns(db, ctx)
+        # The last few turns go word for word; older ones only as a short summary.
+        earlier = (
+            earlier_summary(await recent_turns(db, ctx, limit=EARLIER_TURNS, offset=HISTORY_TURNS))
+            if len(history) == HISTORY_TURNS
+            else None
+        )
         # A follow-up ("and her phone?") names its subject in the previous question, so that
         # question also steers which records are retrieved, after the current one.
         context = await build_context(db, ctx, f"{message} {history[-1][0]}" if history else message)
@@ -506,6 +521,7 @@ async def chat(
             body.language,
             today=today,
             history=history,
+            earlier=earlier,
             on_answer=on_answer,
         )
     if draft.create and draft.edit:
