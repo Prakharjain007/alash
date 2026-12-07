@@ -291,12 +291,12 @@ def test_blur_uses_absolute_detail_and_protects_only_measurably_sharp_eyes():
     photo = {"f": {"sharpness": 100, "sharpness_global": 25, "brightness": 115},
              "faces": [{"sharpness": 22}], "eye_rank": 0.50,
              "vec": {"sharp": 0.50}, "p_blurry": None}
-    assert scoring._blur_reason(photo, profile, "hybrid") == "very low detail across frame"
+    assert scoring._blur_cause(photo, profile, "hybrid") == "very low detail across frame"
     photo["faces"][0]["sharpness"] = 180
-    assert scoring._blur_reason(photo, profile, "hybrid") is None
+    assert scoring._blur_cause(photo, profile, "hybrid") is None
     photo["faces"] = []
     photo["f"]["sharpness"] = 0
-    assert scoring._blur_reason(photo, profile, "hybrid") is None
+    assert scoring._blur_cause(photo, profile, "hybrid") is None
 
 
 def test_measured_gaussian_blur_without_camera_rank():
@@ -310,7 +310,7 @@ def test_measured_gaussian_blur_without_camera_rank():
         peak, global_detail = tile_sharpness(image)
         photo = {"f": {"sharpness": peak, "sharpness_global": global_detail, "brightness": 125},
                  "faces": [], "vec": {"sharp": 0.5}, "p_blurry": None}
-        assert scoring._blur_reason(photo, scoring.PROFILES["balanced"], "classic") == expected
+        assert scoring._blur_cause(photo, scoring.PROFILES["balanced"], "classic") == expected
 
 
 def test_different_clean_frame_in_burst_goes_to_review(tmp_path, monkeypatch):

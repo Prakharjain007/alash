@@ -96,8 +96,13 @@ class Catalog:
         self.db.executescript(SCHEMA)
         if "extra" not in {column["name"] for column in self.q("PRAGMA table_info(photo_edits)")}:
             self.db.execute("ALTER TABLE photo_edits ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'")
-        if "duplicate_of" not in {column["name"] for column in self.q("PRAGMA table_info(photos)")}:
+        photo_columns = {column["name"] for column in self.q("PRAGMA table_info(photos)")}
+        if "duplicate_of" not in photo_columns:
             self.db.execute("ALTER TABLE photos ADD COLUMN duplicate_of INTEGER")
+        if "shot" not in photo_columns:  # portrait | group | candid | detail | wide (cull/quality.py)
+            self.db.execute("ALTER TABLE photos ADD COLUMN shot TEXT")
+        if "pick_tags" not in photo_columns:  # JSON list: why Final Selection chose this photo
+            self.db.execute("ALTER TABLE photos ADD COLUMN pick_tags TEXT")
         for column in ("ai_closed REAL", "ai_talking REAL", "ai_smile REAL"):  # added for the model engines
             try:
                 self.db.execute(f"ALTER TABLE faces ADD COLUMN {column}")
