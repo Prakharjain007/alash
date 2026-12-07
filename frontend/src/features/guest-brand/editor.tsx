@@ -43,6 +43,9 @@ import { GuestPreview } from "./preview";
 
 type Options = S["GuestBrandOptions"];
 
+/** The preview takes a column, so sections stack their title above the fields until the page is wide. */
+const STACK = "md:grid-cols-1 md:gap-5 2xl:grid-cols-[13rem_minmax(0,1fr)] 2xl:gap-8";
+
 /**
  * The guest page look: a template, then any part of it (words, cover and logo, colours, fonts,
  * shape) with a live phone preview. Without `orderId` it is the studio's look; with one, that event's
@@ -131,7 +134,11 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
           <FormSections>
             {orderId ? <EventScope orderId={orderId} saved={brand.saved} dirty={dirty} /> : null}
 
-            <FormSection title="Template" description="A starting point. Change any part of it below.">
+            <FormSection
+              className={STACK}
+              title="Template"
+              description="A starting point. Change any part of it below."
+            >
               <div role="radiogroup" aria-label="Template" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {options.templates.map((t) => {
                   const on = look.template === t.id;
@@ -164,7 +171,7 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
               </div>
             </FormSection>
 
-            <FormSection title="Words" description="What guests read first.">
+            <FormSection className={STACK} title="Words" description="What guests read first.">
               <Field
                 label="Studio name on the page"
                 htmlFor="gb-name"
@@ -205,6 +212,7 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
             </FormSection>
 
             <FormSection
+              className={STACK}
               title="Cover photo and logo"
               description="The cover sits behind the title. Pick a photo without guests' faces up close."
             >
@@ -273,7 +281,11 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
               />
             </FormSection>
 
-            <FormSection title="Colours" description="Text colours are worked out for you and kept readable.">
+            <FormSection
+              className={STACK}
+              title="Colours"
+              description="Text colours are worked out for you and kept readable."
+            >
               <Segmented
                 label="Page"
                 value={look.mode}
@@ -329,7 +341,11 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
               )}
             </FormSection>
 
-            <FormSection title="Fonts" description="Bundled with the app: nothing loads from other sites.">
+            <FormSection
+              className={STACK}
+              title="Fonts"
+              description="Bundled with the app: nothing loads from other sites."
+            >
               <Field label="Title font" htmlFor="gb-heading">
                 <NativeSelect
                   id="gb-heading"
@@ -359,7 +375,7 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
               </Field>
             </FormSection>
 
-            <FormSection title="Layout and shape">
+            <FormSection className={STACK} title="Layout and shape">
               <Segmented
                 label="Top of the page"
                 value={look.hero}
@@ -440,7 +456,7 @@ function TemplateSwatch({ template }: { template: S["GuestTemplate"] }) {
         className="relative truncate text-lg leading-tight"
         style={{ fontFamily: fontStack(template.look.heading_font) }}
       >
-        Aa Wedding
+        Aa
       </span>
       <span
         className="relative mt-1.5 h-2.5 w-14"
@@ -704,7 +720,7 @@ function Branding({ brand }: { brand: BrandOut }) {
   const studio = useStudio();
   if (brand.white_label_allowed && studio.data) return <WhiteLabelSetting studio={studio.data} />;
   return (
-    <FormSection title="Our name on the page">
+    <FormSection className={STACK} title="Our name on the page">
       <p className="text-ink-soft text-sm">
         Guest pages end with a small &ldquo;Powered by&rdquo; line. Plans with white label can hide it.{" "}
         <Link href="/settings/plan" className="text-burgundy underline-offset-2 hover:underline">

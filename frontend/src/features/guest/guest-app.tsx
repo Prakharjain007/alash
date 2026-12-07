@@ -123,6 +123,7 @@ function Shell({
   step,
   hero = "compact",
   titleAsHeading = false,
+  pending = false,
   children,
 }: {
   event?: Event;
@@ -131,6 +132,8 @@ function Shell({
   hero?: "full" | "compact";
   /** The hero carries the page's h1 (the welcome step). */
   titleAsHeading?: boolean;
+  /** The event is still loading: draw the shape of the header. */
+  pending?: boolean;
   children: React.ReactNode;
 }) {
   const online = useOnline();
@@ -163,11 +166,13 @@ function Shell({
           size={hero}
           titleAsHeading={titleAsHeading}
         />
-      ) : (
+      ) : pending ? (
         <div aria-hidden className="mx-auto flex max-w-3xl flex-col items-center gap-4 px-4 pt-7">
           <div className="h-11 w-32 animate-pulse rounded-[var(--g-radius)] bg-[var(--g-tint)]" />
           <div className="h-9 w-64 max-w-full animate-pulse rounded-[var(--g-radius)] bg-[var(--g-tint)]" />
         </div>
+      ) : (
+        <div className="h-8" />
       )}
       {event && hero === "full" && event.studio_links ? (
         <StudioLinkIcons
@@ -1404,7 +1409,7 @@ export function GuestApp({ code }: { code: string }) {
   });
   if (event.isPending)
     return (
-      <Shell>
+      <Shell pending>
         <div aria-busy="true" className="space-y-4">
           <span className="sr-only">Opening…</span>
           <div className="h-24 animate-pulse rounded-[var(--g-radius)] bg-[var(--g-tint)]" />

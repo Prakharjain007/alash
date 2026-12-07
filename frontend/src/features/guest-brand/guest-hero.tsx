@@ -32,7 +32,7 @@ type HeroLook = Pick<PageLook, "hero" | "cover_fit" | "focal_x" | "focal_y"> & {
   cover_small_url?: string | null;
 };
 
-/** The studio's brand: logo, else its name set in the heading font. */
+/** The studio's brand: logo, else its name set in the second heading font. */
 function Mark({ name, logoUrl, onCover }: { name: string; logoUrl?: string | null; onCover?: boolean }) {
   return logoUrl ? (
     // eslint-disable-next-line @next/next/no-img-element -- signed, re-encoded logo
@@ -43,7 +43,8 @@ function Mark({ name, logoUrl, onCover }: { name: string; logoUrl?: string | nul
         "text-base font-semibold tracking-wide @xl:text-lg",
         onCover ? "text-[var(--g-on-scrim)]" : "text-[var(--g-ink)]",
       )}
-      style={{ fontFamily: "var(--g-heading)" }}
+      // a script face is unreadable this small, so the name uses the second heading font
+      style={{ fontFamily: "var(--g-heading-2)" }}
     >
       {name}
     </p>
