@@ -139,6 +139,24 @@ Generated images contain no faces, so these runs carry no face-model cost. Real 
 time (landmarks plus embedding, budgeted at about 10–20 ms per judged face, up to 8 faces per photo).
 That must be measured on real events before any claim against Wedza's 7–8 minutes.
 
+**Subject, framing and album coverage (2026-12-08).** Each photo now also gets subject-aware
+measurements on its 1024 px working copy: spectral-residual saliency, the Crete-Roffet no-reference
+blur metric along rows and columns (a gap between them means motion blur), Laplacian energy and
+structure-tensor coherence on the faces or salient region, entropy/blank tiles/edge density for empty
+frames, and Hough lines for horizon tilt. They are plain OpenCV/NumPy statistics: no new model files or
+licences. Sharpness is judged against the 75th percentile of the same camera (and chapter, once it has 30
+or more frames). New soft categories **No subject** and **Framing** can be switched off per event. Final
+Selection is a lazy-greedy pick that values new functions, chapters, the couple, VIPs, recurring people,
+groups, shot types (portrait, group, candid, detail, wide) and new 10-minute segments, and discounts
+near-duplicates of photos already chosen; each automatic pick stores its reasons. Older catalogs are
+measured from cached previews on the next open, without re-running faces.
+
+Same machine, 300 generated 6000×4000 JPEGs, run back to back: before 14.7 photos/s with 4 workers and
+4.8–5.6 with 1; after 13.3 and 4.6. The new measurements take about 12 ms per photo on one core (up to
+about 25 ms on busy, line-rich scenes, where the horizon search does most work); the event pass stays under
+0.1 s. `evaluate_accuracy.py <event> --blind-album` reports counts against the photographer's own picks
+for real events.
+
 Tests (7, all passing): two-camera clock offset found to ±2 s; bursts and cross-camera moments; soft
 and blown frames flagged; one keeper per burst; resume skips finished photos; closed-eye, VIP and
 learned-taste paths; decisions with undo; verified export with XMP and CSV; export undo; highlights

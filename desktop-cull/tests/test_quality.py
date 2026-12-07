@@ -37,6 +37,8 @@ def test_tilt_is_found_only_for_a_correctable_lean():
     assert quality.tilt_problem(level) is None
     assert 4 <= abs(quality.tilt_problem(leaning)) <= 6
     assert quality.tilt_problem(dutch) is None  # a deliberate Dutch angle is left alone
+    texture = np.random.default_rng(1).integers(0, 255, (341, 512), np.uint8)
+    assert quality.horizon_tilt(texture) == (0.0, 0.0)  # pure texture has no horizon (and stays fast)
 
 
 def test_blank_frames_have_no_subject_but_scenes_and_details_do():

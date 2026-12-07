@@ -173,6 +173,9 @@ def emptiness(gray: np.ndarray) -> dict:
 # --- framing ------------------------------------------------------------------------------------------
 
 
+TEXTURE_EDGES = 0.25  # share of edge pixels above which a frame is texture; real scenes sit near 0.02-0.15
+
+
 def horizon_tilt(gray: np.ndarray) -> tuple[float, float]:
     """(degrees, support): how far strong near-horizontal lines (and central near-vertical lines) lean.
 
@@ -180,8 +183,21 @@ def horizon_tilt(gray: np.ndarray) -> tuple[float, float]:
     angle means little. Verticals near the frame edges are ignored (wide-angle lenses lean them)."""
     small = _resize(gray, 512)
     h, w = small.shape
-    edges = cv2.Canny(cv2.GaussianBlur(small, (3, 3), 0), 50, 150)
-    lines = cv2.HoughLinesP(edges, 1, np.pi / 720, threshold=60, minLineLength=int(0.15 * w), maxLineGap=6)
+    smooth = cv2.GaussianBlur(small, (3, 3), 0)
+    edges = cv2.Canny(smooth, 50, 150)
+    if np.count_nonzero(edges) > TEXTURE_EDGES * edges.size:
+        return 0.0, 0.0  # all texture (foliage, sequins, noise): no line can be told apart
+    # Keep only edge pixels that can lie on a near-horizontal line, or a near-vertical one in the centre.
+    # Textured frames (foliage, fabric, crowds) otherwise feed Hough thousands of useless pixels.
+    gx = np.abs(cv2.Sobel(smooth, cv2.CV_32F, 1, 0, ksize=3))
+    gy = np.abs(cv2.Sobel(smooth, cv2.CV_32F, 0, 1, ksize=3))
+    slope = math.tan(math.radians(15))  # the check flags leans up to 12 degrees
+    keep = gx <= slope * gy
+    centre = np.zeros_like(keep)
+    centre[:, int(0.2 * w):int(0.8 * w) + 1] = True
+    keep |= centre & (gy <= slope * gx)
+    edges[~keep] = 0
+    lines = cv2.HoughLinesP(edges, 1, np.pi / 360, threshold=60, minLineLength=int(0.15 * w), maxLineGap=6)
     if lines is None:
         return 0.0, 0.0
     deviations, lengths = [], []
