@@ -130,9 +130,107 @@ it("fills an editable suggestion without sending or overwriting a draft", async 
   await user.type(input, "Priya Sharma");
   expect(screen.getByRole("button", { name: "Upcoming bookings" })).toBeDisabled();
   expect(input).toHaveValue("Add a client named Priya Sharma");
-  await user.clear(input);
+});
+
+it("asks a complete suggestion in one tap", async () => {
+  vi.mocked(api.POST).mockResolvedValueOnce({
+    response: new Response(null),
+    data: { answer: "No upcoming bookings." },
+  });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <StudioAssistant />
+    </QueryClientProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "Studio assistant" }));
   await user.click(screen.getByRole("button", { name: "Upcoming bookings" }));
-  expect(input).toHaveValue("What bookings are coming up?");
+  expect(await screen.findByText("No upcoming bookings.")).toBeVisible();
+  expect(screen.getByText("What bookings are coming up?")).toBeVisible();
+  expect(api.POST).toHaveBeenCalledExactlyOnceWith("/api/v1/assistant/chat", {
+    body: { message: "What bookings are coming up?", language: "auto" },
+    signal: expect.any(AbortSignal),
+  });
+});
+
+it("sends on Enter, keeps Shift+Enter for a new line, and shows the question at once", async () => {
+  let finish!: (result: { response: Response; data: { answer: string } }) => void;
+  vi.mocked(api.POST).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <StudioAssistant />
+    </QueryClientProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "Studio assistant" }));
+  const input = screen.getByRole("textbox", { name: "Ask the studio assistant" });
+  await user.type(input, "Line one{Shift>}{Enter}{/Shift}line two");
+  expect(input).toHaveValue("Line one\nline two");
+  await user.keyboard("{Enter}");
+
+  expect(input).toHaveValue("");
+  expect(screen.getByRole("log")).toHaveTextContent("Line one");
+  expect(screen.getByRole("status")).toHaveTextContent("Getting an answer");
+  await act(async () => finish({ response: new Response(null), data: { answer: "Done." } }));
+  expect(screen.getByText("Done.")).toBeVisible();
+  expect(input).toHaveFocus();
+});
+
+it("stops a pending answer and puts the question back in the box", async () => {
+  vi.mocked(api.POST).mockImplementationOnce(() => new Promise(() => {}));
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <StudioAssistant />
+    </QueryClientProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "Studio assistant" }));
+  const input = screen.getByRole("textbox", { name: "Ask the studio assistant" });
+  await user.type(input, "Who owes me money?{Enter}");
+  const signal = (vi.mocked(api.POST).mock.calls[0]?.[1] as RequestInit).signal;
+  await user.click(screen.getByRole("button", { name: "Stop answer" }));
+
+  expect(signal?.aborted).toBe(true);
+  expect(input).toHaveValue("Who owes me money?");
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Send question" })).toBeEnabled();
+});
+
+it("offers a retry when the assistant is briefly unavailable", async () => {
+  vi.mocked(api.POST)
+    .mockResolvedValueOnce({
+      response: new Response(null, { status: 503 }),
+      error: {
+        error: {
+          code: "assistant_unavailable",
+          message: "The assistant couldn’t answer just now. Try again.",
+        },
+      },
+    })
+    .mockResolvedValueOnce({ response: new Response(null), data: { answer: "Two tasks are open." } });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <StudioAssistant />
+    </QueryClientProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "Studio assistant" }));
+  const input = screen.getByRole("textbox", { name: "Ask the studio assistant" });
+  await user.type(input, "How many tasks are open?{Enter}");
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t answer just now");
+  expect(input).toHaveValue("How many tasks are open?");
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Two tasks are open.")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(input).toHaveValue("");
+  expect(screen.getAllByText("How many tasks are open?")).toHaveLength(1);
 });
 
 it("renders structured assistant replies in the conversation", async () => {
@@ -151,7 +249,6 @@ it("renders structured assistant replies in the conversation", async () => {
   );
   await user.click(screen.getByRole("button", { name: "Studio assistant" }));
   await user.click(screen.getByRole("button", { name: "Upcoming bookings" }));
-  await user.click(screen.getByRole("button", { name: "Send question" }));
 
   expect(await screen.findByText("Upcoming", { selector: "strong" })).toBeVisible();
   expect(screen.getByText("Confirmed", { selector: "em" })).toBeVisible();

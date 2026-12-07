@@ -450,9 +450,10 @@ async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession, session: A
         )
     else:
         context = await build_context(db, ctx, message)
+        today = clients.studio_today(ctx)
         # Release the read connection before waiting on the provider.
         await db.commit()
-        draft = await draft_response(message, context, allow_edit, body.language)
+        draft = await draft_response(message, context, allow_edit, body.language, today=today)
     if draft.create and draft.edit:
         return ChatResponse(answer="Ask for one change at a time.")
     if draft.create:

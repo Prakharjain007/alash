@@ -4,7 +4,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from app.core.errors import ConflictError
+from app.core.errors import ServiceUnavailableError
 from app.features.assistant import provider as assistant
 
 
@@ -70,7 +70,7 @@ async def test_ollama_structured_multilingual_reply(monkeypatch, done_reason):
     )
     records = {"clients": [{"id": client_id, "title": "Alina", "city": "Pune"}]}
     if done_reason == "length":
-        with pytest.raises(ConflictError) as error:
+        with pytest.raises(ServiceUnavailableError) as error:
             await assistant.draft_response("Alina का शहर मुंबई करें।", records, True, "hi")
         assert error.value.code == "assistant_unavailable"
     else:
