@@ -345,19 +345,34 @@ async function removeFromCategory(photo, bucket) {
   } catch (e) { toast(e.message); }
 }
 
+// Everything a tile shows. A tile whose signature is unchanged is kept as it is.
+function tileSignature(p) {
+  return JSON.stringify([p.id, p.name, p.label, p.rating, p.color, p.final_selected, p.ai_label, p.buckets,
+    p.reason, p.error, p.analysed, S.filter.bucket]);
+}
+
+function markTile(node, i) {
+  node.dataset.i = i;
+  node.classList.toggle("selected", i === S.index);
+  node.querySelector(".tile-media")?.setAttribute("tabindex", i === S.index ? "0" : "-1");
+}
+
 function tile(p, i) {
   const badges = [];
   if (p.ai_label === "pick") badges.push(el("span", { class: "badge ai" }, "AI"));
   if (p.ai_label === "review") badges.push(el("span", { class: "badge rev" }, "Review"));
   for (const b of p.buckets) if (FLAG_TEXT[b]) badges.push(el("span", { class: "badge flag" }, FLAG_TEXT[b]));
   if (/VIP/.test(p.reason || "")) badges.push(el("span", { class: "badge vip" }, "VIP"));
+  // Handlers read the tile's current position, so renderGrid can reuse an unchanged tile (and its
+  // loaded thumbnail) when photos before it come and go.
   const node = el("div", {
     class: `tile${i === S.index ? " selected" : ""}${p.label ? " " + p.label : ""}`, "data-slot": "card", tabindex: "-1", "data-i": i, "data-photo-id": p.id,
-    onclick: () => select(i),
+    "data-sig": tileSignature(p),
+    onclick: () => select(Number(node.dataset.i)),
   },
     el("button", { type: "button", class: "tile-media", tabindex: i === S.index ? "0" : "-1",
       "aria-label": `${reviewable(p) ? "Preview" : "Select"} ${p.name}`,
-      onclick: (event) => { event.stopPropagation(); select(i); if (reviewable(p)) showView("loupe", true); } },
+      onclick: (event) => { event.stopPropagation(); select(Number(node.dataset.i)); if (reviewable(p)) showView("loupe", true); } },
       reviewable(p) ? el("img", { src: img(p.id, "thumb"), alt: p.name, loading: "lazy", decoding: "async" })
         : el("span", { class: "file-status", title: p.error || null }, p.error ? "Unreadable file" : "Waiting for analysis"),
       p.final_selected && (S.filter.bucket !== "final" || p.label === "pick")
@@ -379,6 +394,8 @@ function renderGrid() {
     return;
   }
   const nodes = [];
+  const existing = new Map();
+  for (const node of grid.querySelectorAll(".tile")) existing.set(node.dataset.photoId, node);
   const grouped = S.filter.bucket === "final" && S.filter.chapter === undefined && $("final-group").value === "chapter" && S.chapters.length > 0;
   const chapterNames = new Map(S.chapters.map((chapter) => [chapter.id, chapter.name]));
   const chapterCounts = new Map();
@@ -390,11 +407,17 @@ function renderGrid() {
       nodes.push(el("div", { class: "shortlist-chapter" }, el("h3", {}, chapterNames.get(p.chapter) || "Unassigned"),
         el("span", { class: "muted" }, `${chapterCounts.get(p.chapter)} selected`)));
     }
-    nodes.push(tile(p, i));
+    const kept = existing.get(String(p.id));
+    if (kept && kept.dataset.sig === tileSignature(p)) {
+      markTile(kept, i);
+      nodes.push(kept);
+    } else nodes.push(tile(p, i));
   });
+  const focusedTile = document.activeElement?.closest?.(".tile");
   const content = document.createDocumentFragment();
   for (const node of nodes) content.append(node);
   grid.replaceChildren(content);
+  if (focusedTile && focusedTile.isConnected) focusedTile.querySelector(".tile-media")?.focus({ preventScroll: true });
   updateReviewControls();
   if (!S.photos.length) {
     const message = S.filter.bucket === "final"
@@ -411,7 +434,11 @@ function renderGrid() {
 
 function updateTile(i) {
   const old = document.querySelector(`.tile[data-i="${i}"]`);
-  if (old && S.photos[i]) old.replaceWith(tile(S.photos[i], i));
+  if (!old || !S.photos[i]) return;
+  const focused = old.contains(document.activeElement);
+  const fresh = tile(S.photos[i], i);
+  old.replaceWith(fresh);
+  if (focused) fresh.querySelector(".tile-media")?.focus({ preventScroll: true });
 }
 
 function feedbackActions(photo) {
@@ -450,7 +477,12 @@ function select(i) {
   const prev = S.index;
   S.index = Math.max(0, Math.min(S.photos.length - 1, i));
   const wasOnPhoto = document.activeElement?.classList.contains("tile-media");
-  if (prev !== S.index) { updateTile(prev); updateTile(S.index); }
+  if (prev !== S.index) {
+    for (const i of [prev, S.index]) {
+      const node = document.querySelector(`.tile[data-i="${i}"]`);
+      if (node) markTile(node, i);
+    }
+  }
   const tile = document.querySelector(`.tile[data-i="${S.index}"]`);
   if (wasOnPhoto) tile?.querySelector(".tile-media").focus({ preventScroll: true });
   tile?.scrollIntoView({ block: "nearest" });
@@ -500,14 +532,22 @@ async function renderLoupe() {
     $("eyes").hidden = true;
     return;
   }
+  // Show the review copy at once; the details follow. Keep the image when only the details
+  // changed (after a decision), so the big view never flickers.
+  let big = stage.querySelector("img");
+  if (big?.dataset.photoId !== String(p.id)) {
+    big?.remove();
+    $("boxes").replaceChildren();
+    big = el("img", { src: img(p.id, "preview"), alt: p.name, "data-photo-id": p.id });
+    stage.prepend(big);
+  }
+  prefetchNeighbours();
   const d = await api(`/api/photo/${p.id}`);
   if (S.photos[S.index]?.id !== p.id || S.view !== "loupe") return;
   S.detail = d;
-  stage.querySelector("img")?.remove();
-  $("boxes").replaceChildren();
-  const big = el("img", { src: img(p.id, "preview"), alt: p.name });
-  stage.prepend(big);
-  big.onload = () => drawBoxes(big, d);
+  const shown = big;
+  if (shown.complete && shown.naturalWidth) drawBoxes(shown, d);
+  else shown.onload = () => drawBoxes(shown, d);
   const f = d.features || {};
   const histogram = typeof f.luminance_median === "number"
     ? el("div", { class: "hint" },
@@ -546,6 +586,15 @@ async function renderLoupe() {
   $("eyes").replaceChildren(...faces.map((x) => el("figure", {},
     el("img", { src: faceImg(x.id, true), alt: "Eyes" }),
     el("figcaption", {}, `${x.person || "Face"}${x.vip ? " ★" : ""} · ${x.blink == null ? "eyes not checked" : x.blink >= 0.5 ? "closed-eye cue" : "no closed-eye cue"}`))));
+}
+
+// Warm the browser cache with the next and previous review copies, so arrow keys show the next
+// photo without waiting for it.
+function prefetchNeighbours() {
+  for (const i of [S.index + 1, S.index - 1, S.index + 2]) {
+    const photo = S.photos[i];
+    if (photo && reviewable(photo)) new Image().src = img(photo.id, "preview");
+  }
 }
 
 function drawBoxes(image, d) {
@@ -625,7 +674,8 @@ function renderCompare() {
       el("div", { class: "eyes" }, c.faces.filter((x) => x.size >= 40).slice(0, 4).map((x) => el("img", { src: faceImg(x.id, true), alt: "Eyes" }))),
       el("div", { class: "foot" }, el("span", {}, c.ai_label === "pick" ? "AI pick" : c.ai_label === "review" ? "Check" : ""),
         el("span", { class: "muted" }, c.reason || ""),
-        c.final_selected ? el("span", {}, label === "pick" ? "Manual pick" : "In Final") : null));
+        c.final_selected ? el("span", {}, label === "pick" ? "Manual pick" : "In Final")
+          : label === "reject" ? el("span", {}, "Rejected") : null));
   }));
   updateBattlePicks();
 }
@@ -954,10 +1004,19 @@ async function decide(change, ids) {
 }
 
 async function undo() {
-  const r = await api("/api/undo", { method: "POST" });
-  toast(r.undone === "export" ? `Export undone: ${r.moved} files moved to the project bin` : r.undone ? "Undone" : "Nothing to undo");
+  let r;
+  try { r = await api("/api/undo", { method: "POST" }); } catch (error) { toast(error.message); return; }
   await refreshAll();
   if (S.workspace) openWorkspace(S.workspace);
+  // Return to the photo the undone change was about, so the next key acts on it again.
+  const ids = r.photos || [];
+  const at = S.photos.findIndex((photo) => ids.includes(photo.id));
+  if (at >= 0 && S.view !== "workspace") select(at);
+  const name = ids.length === 1 && at >= 0 ? ` on ${S.photos[at].name}` : ids.length > 1 ? ` on ${ids.length} photos` : "";
+  const what = { decide: `Undid the last decision${name}`, category_hide: "Returned the photo to its category",
+    final_configure: "Restored the previous Final Selection settings" };
+  toast(r.undone === "export" ? `Export undone: ${r.moved} files moved to the project bin`
+    : r.undone ? what[r.undone] || "Undone" : "Nothing to undo");
 }
 
 // --- analysis --------------------------------------------------------------------------------
@@ -1517,6 +1576,7 @@ document.addEventListener("keydown", (e) => {
   if ((k === " " || k === "Enter") && active?.closest(".viewer-toolbar")) return;
   if (k.startsWith("Arrow")) e.preventDefault();
   if (S.view === "compare") {
+    // Compare has its own P, Enter and N; X, U, stars and colours fall through to the frame in focus.
     if (k === "ArrowRight") selectFrame(S.cmpIndex + 1);
     else if (k === "ArrowLeft") selectFrame(S.cmpIndex - 1);
     else if (lower === "p") {
@@ -1526,7 +1586,7 @@ document.addEventListener("keydown", (e) => {
       renderCompare();
     } else if (k === "Enter" && !active?.closest("button")) advanceBattle(true);
     else if (lower === "n") advanceBattle(false);
-    return;
+    if (k.startsWith("Arrow") || k === "Enter" || lower === "p" || lower === "n") return;
   } else {
     if (k === "ArrowRight") select(S.index + 1);
     else if (k === "ArrowLeft") select(S.index - 1);

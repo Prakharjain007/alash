@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from cull import server
@@ -36,18 +37,27 @@ def test_review_flow(event: Path, tmp_path: Path, monkeypatch) -> None:  # noqa:
     assert summary["analysed"] == 21 and summary["errors"] == 1 and summary["counts"]["ai_pick"] >= 1
     picks = client.get("/api/photos", params={"bucket": "ai_pick"}, headers=h).json()
     first = picks[0]
-    assert client.get(f"/img/{first['id']}/thumb", params={"t": server.TOKEN}).headers["content-type"] == "image/jpeg"
+    thumb = client.get(f"/img/{first['id']}/thumb", params={"t": server.TOKEN})
+    assert thumb.headers["content-type"] == "image/jpeg"
+    assert thumb.headers["cache-control"] == "private, max-age=3600"  # browsing never refetches thumbnails
+    assert client.get("/api/summary", headers=h).headers["cache-control"] == "no-store"
     assert client.get(f"/img/{first['id']}/thumb").status_code == 403
     detail = client.get(f"/api/photo/{first['id']}", headers=h).json()
     assert first["id"] in detail["burst"] and len(detail["moment"]) >= len(detail["burst"])
+    listed = {row["id"]: row["time"] for row in client.get("/api/photos", headers=h).json()}
+    from cull import timeline
+
+    corrected = timeline.corrected_times(server.state.cat)
+    assert all(listed[pid] == pytest.approx(at) for pid, at in corrected.items())
     r = client.post(f"/api/accept-burst/{first['id']}", headers=h).json()
     assert first["id"] in r["picked"] and r["rejected"] == []
     assert client.post("/api/decide", json={"ids": [first["id"]], "rating": 5, "color": "green", "label": "keep"},
                        headers=h).status_code == 200
     mine = client.get("/api/photos", params={"bucket": "my_pick"}, headers=h).json()
     assert any(m["id"] == first["id"] and m["rating"] == 5 for m in mine)
-    assert client.post("/api/undo", headers=h).json()["undone"] == "decide"
-    ex = client.post("/api/export", json={"files": "jpeg"}, headers=h).json()
+    undone = client.post("/api/undo", headers=h).json()
+    assert undone["undone"] == "decide" and undone["photos"] == [first["id"]]
+    ex =client.post("/api/export", json={"files": "jpeg"}, headers=h).json()
     assert ex["photos"] == len(r["picked"]) and not ex["failed"]
     assert client.post("/api/undo", headers=h).json()["undone"] == "export"
     chapters = client.get("/api/chapters", headers=h).json()

@@ -67,7 +67,9 @@ async def guard(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Content-Type-Options"] = "nosniff"
-    if path.startswith(("/api", "/img")):
+    # Review copies set their own private cache lifetime, so moving through the grid and the big
+    # view never downloads the same thumbnail or preview twice. Everything else is never stored.
+    if path.startswith("/api") or (path.startswith("/img") and "cache-control" not in response.headers):
         response.headers["Cache-Control"] = "no-store"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
@@ -399,13 +401,16 @@ ALL_ROWS = ROW.removesuffix(final_selection.READY) + "1 = 1"
 
 def _rows(sql: str, args: list) -> list[dict]:
     c = cat()
-    times = timeline.corrected_times(c)
+    # Same result as timeline.corrected_times, for the returned rows only (the big view asks for
+    # a burst at a time; reading every photo's time for it made each arrow key slow).
+    offsets = {r["camera"]: r["offset"] or 0.0 for r in c.q("SELECT camera, offset FROM cameras")}
     out = []
     for r in c.q(sql, args):
         d = dict(r)
         d["buckets"] = json.loads(d["buckets"] or "[]")
         d["final_selected"] = bool(d["final_selected"])
-        d["time"] = times.get(d["id"], d["captured"])
+        ready = d["error"] is None and (d["analysed"] or 0) > 0
+        d["time"] = (d["captured"] or 0.0) + offsets.get(d["camera"], 0.0) if ready else d["captured"]
         d["name"] = Path(d["rel"]).name
         out.append(d)
     out.sort(key=lambda d: (d["time"] is None, d["time"] or 0, d["rel"]))
@@ -678,7 +683,17 @@ def undo() -> dict:
         done = c.undo()
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
-    return {"undone": done["action"] if done else None}
+    if not done:
+        return {"undone": None, "photos": []}
+    payload = done["payload"]
+    if done["action"] == "decide":
+        decisions = payload if isinstance(payload, list) else payload["photos"]
+        ids = [p["id"] for p in decisions]
+    elif done["action"] == "category_hide":
+        ids = [payload["photo_id"]]
+    else:
+        ids = []
+    return {"undone": done["action"], "photos": ids}  # the review app returns to these photos
 
 
 # --- people, cameras, chapters ----------------------------------------------------------------

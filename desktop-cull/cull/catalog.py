@@ -103,6 +103,13 @@ class Catalog:
                 self.db.execute(f"ALTER TABLE faces ADD COLUMN {column}")
             except sqlite3.OperationalError:
                 pass
+        # The big view and compare look up a photo's burst, moment and repeats on every key press.
+        self.db.executescript("""
+            CREATE INDEX IF NOT EXISTS photos_burst ON photos(burst);
+            CREATE INDEX IF NOT EXISTS photos_moment ON photos(moment);
+            CREATE INDEX IF NOT EXISTS photos_duplicate ON photos(duplicate_of);
+            CREATE INDEX IF NOT EXISTS faces_person ON faces(person_id);
+        """)
 
     # --- helpers --------------------------------------------------------------------------------
 
