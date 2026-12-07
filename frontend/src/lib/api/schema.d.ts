@@ -3284,6 +3284,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/guest-brand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Studio Look
+         * @description The studio's guest page look (every event uses it unless it has its own).
+         */
+        get: operations["guest_brand_get_studio_look"];
+        /** Save Studio Look */
+        put: operations["guest_brand_save_studio_look"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/guest-brand/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Options
+         * @description The templates and the fonts a look may use.
+         */
+        get: operations["guest_brand_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/guest-brand/orders/{order_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Event Look
+         * @description An event's look: its own if it has one (saved), else the studio's.
+         */
+        get: operations["guest_brand_get_event_look"];
+        /** Save Event Look */
+        put: operations["guest_brand_save_event_look"];
+        post?: never;
+        /**
+         * Reset Event Look
+         * @description The event goes back to the studio's look.
+         */
+        delete: operations["guest_brand_reset_event_look"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/guest-brand/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload
+         * @description A signed URL to upload a cover photo or logo; send its key with the look to use it.
+         */
+        post: operations["guest_brand_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/guest/google/callback": {
         parameters: {
             query?: never;
@@ -5654,6 +5740,36 @@ export interface components {
              */
             start: string;
         };
+        /** BrandUploadIn */
+        BrandUploadIn: {
+            /**
+             * Content Type
+             * @enum {string}
+             */
+            content_type: "image/png" | "image/jpeg" | "image/webp";
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "cover" | "logo";
+            /** Size Bytes */
+            size_bytes: number;
+        };
+        /** BrandUploadOut */
+        BrandUploadOut: {
+            /** Expires In */
+            expires_in: number;
+            /** Headers */
+            headers: {
+                [key: string]: string;
+            };
+            /** Key */
+            key: string;
+            /** Method */
+            method: string;
+            /** Upload Url */
+            upload_url: string;
+        };
         /** CalendarEntry */
         CalendarEntry: {
             /** Client Name */
@@ -7271,6 +7387,21 @@ export interface components {
             /** Position */
             position?: number | null;
         };
+        /** FontOption */
+        FontOption: {
+            /** Body */
+            body: boolean;
+            /** Faces */
+            faces: components["schemas"]["WebFont"][];
+            /** Heading */
+            heading: boolean;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+        };
         /** FunctionCreate */
         FunctionCreate: {
             /**
@@ -7770,6 +7901,70 @@ export interface components {
             output_tax_paise: number;
         };
         /**
+         * GuestBrandIn
+         * @description A look plus its images. For each image send the key it has now (kept), the key of a new upload
+         *     (checked and re-encoded), or null (removed).
+         */
+        GuestBrandIn: {
+            /** Cover Key */
+            cover_key?: string | null;
+            /** Logo Key */
+            logo_key?: string | null;
+            look: components["schemas"]["GuestLook"];
+        };
+        /** GuestBrandOptions */
+        GuestBrandOptions: {
+            /** Fonts */
+            fonts: components["schemas"]["FontOption"][];
+            /** Templates */
+            templates: components["schemas"]["GuestTemplate"][];
+        };
+        /** GuestBrandOut */
+        GuestBrandOut: {
+            /**
+             * Contrast Notes
+             * @description What was adjusted so text stays readable
+             */
+            contrast_notes: string[];
+            /** Cover Key */
+            cover_key: string | null;
+            /** Cover Url */
+            cover_url: string | null;
+            /** Event Title */
+            event_title?: string | null;
+            /** Logo Key */
+            logo_key: string | null;
+            /**
+             * Logo Url
+             * @description The guest-page logo, else the studio logo
+             */
+            logo_url: string | null;
+            look: components["schemas"]["GuestLook"];
+            palette: components["schemas"]["GuestPalette"];
+            /**
+             * Saved
+             * @description studio: a look is saved; event: this event has its own look
+             */
+            saved: boolean;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "studio" | "event";
+            /** Studio Name */
+            studio_name: string;
+            /**
+             * White Label
+             * @description The studio hides Studio Slate on client pages
+             */
+            white_label: boolean;
+            /**
+             * White Label Allowed
+             * @description The studio's plan allows white label
+             */
+            white_label_allowed: boolean;
+        };
+        /**
          * GuestContact
          * @description A guest's details as the studio sees them (only guests who gave any).
          */
@@ -7876,6 +8071,8 @@ export interface components {
             instagram_step?: components["schemas"]["InstagramStep"] | null;
             /** Instagram Url */
             instagram_url: string | null;
+            /** @description The studio's guest page look; none: the event theme is used */
+            look?: components["schemas"]["GuestPageLook"] | null;
             /** Matched */
             matched: boolean;
             /** Name */
@@ -7936,6 +8133,212 @@ export interface components {
              */
             white_label: boolean;
         };
+        /**
+         * GuestLook
+         * @description Everything about how the guest pages look. A template sets all of it; any part can be tweaked.
+         */
+        GuestLook: {
+            /**
+             * Accent
+             * @default #7a5a2f
+             */
+            accent: string;
+            /**
+             * Background
+             * @description The page colour when tone is custom
+             */
+            background?: string | null;
+            /**
+             * Body Font
+             * @default inter
+             * @enum {string}
+             */
+            body_font: "inter" | "manrope" | "jost";
+            /**
+             * Buttons
+             * @default filled
+             * @enum {string}
+             */
+            buttons: "filled" | "outline" | "pill";
+            /**
+             * Corners
+             * @default soft
+             * @enum {string}
+             */
+            corners: "square" | "soft" | "round";
+            /**
+             * Cover Fit
+             * @default cover
+             * @enum {string}
+             */
+            cover_fit: "cover" | "contain";
+            /**
+             * Display Name
+             * @description Shown instead of the studio's name
+             */
+            display_name?: string | null;
+            /**
+             * Event Title
+             * @description Shown instead of the gallery's title
+             */
+            event_title?: string | null;
+            /**
+             * Focal X
+             * @description The part of the cover photo kept in view, % from left
+             * @default 50
+             */
+            focal_x: number;
+            /**
+             * Focal Y
+             * @description % from top
+             * @default 50
+             */
+            focal_y: number;
+            /**
+             * Grid
+             * @default editorial
+             * @enum {string}
+             */
+            grid: "square" | "masonry" | "editorial";
+            /**
+             * Heading Font
+             * @default cormorant
+             * @enum {string}
+             */
+            heading_font: "cormorant" | "playfair" | "cinzel" | "marcellus" | "dm_serif" | "great_vibes" | "jost" | "manrope" | "inter";
+            /**
+             * Hero
+             * @description cover: photo behind the title; framed; minimal band
+             * @default cover
+             * @enum {string}
+             */
+            hero: "cover" | "framed" | "minimal";
+            /**
+             * Mode
+             * @default light
+             * @enum {string}
+             */
+            mode: "light" | "dark";
+            /**
+             * Overlay
+             * @description How much the cover photo is darkened behind text (%)
+             * @default 45
+             */
+            overlay: number;
+            /**
+             * Template
+             * @default classic_ivory
+             * @enum {string}
+             */
+            template: "classic_ivory" | "midnight_gold" | "floral_blush" | "minimal_mono" | "royal_heritage" | "mehendi_garden";
+            /**
+             * Tone
+             * @description The page colour: neutral, warm, tinted by the accent, or custom
+             * @default warm
+             * @enum {string}
+             */
+            tone: "neutral" | "warm" | "tinted" | "custom";
+            /**
+             * Welcome
+             * @description A short line under the title
+             */
+            welcome?: string | null;
+        };
+        /**
+         * GuestPageLook
+         * @description What the guest page needs to draw itself, and nothing more.
+         */
+        GuestPageLook: {
+            /** Body Font */
+            body_font: string;
+            /**
+             * Buttons
+             * @enum {string}
+             */
+            buttons: "filled" | "outline" | "pill";
+            /**
+             * Corners
+             * @enum {string}
+             */
+            corners: "square" | "soft" | "round";
+            /**
+             * Cover Fit
+             * @enum {string}
+             */
+            cover_fit: "cover" | "contain";
+            /** Cover Small Url */
+            cover_small_url: string | null;
+            /** Cover Url */
+            cover_url: string | null;
+            /** Display Name */
+            display_name: string | null;
+            /** Event Title */
+            event_title: string | null;
+            /** Focal X */
+            focal_x: number;
+            /** Focal Y */
+            focal_y: number;
+            /**
+             * Fonts
+             * @description Font files to load; the app's own Inter and Cormorant aren't listed
+             */
+            fonts: components["schemas"]["WebFont"][];
+            /**
+             * Grid
+             * @enum {string}
+             */
+            grid: "square" | "masonry" | "editorial";
+            /** Heading Font */
+            heading_font: string;
+            /**
+             * Hero
+             * @enum {string}
+             */
+            hero: "cover" | "framed" | "minimal";
+            /** Logo Url */
+            logo_url: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "light" | "dark";
+            /** Overlay */
+            overlay: number;
+            palette: components["schemas"]["GuestPalette"];
+            /**
+             * Template
+             * @enum {string}
+             */
+            template: "classic_ivory" | "midnight_gold" | "floral_blush" | "minimal_mono" | "royal_heritage" | "mehendi_garden";
+            /** Welcome */
+            welcome: string | null;
+        };
+        /**
+         * GuestPalette
+         * @description The colours worked out from the look, every text pair checked at 4.5:1.
+         */
+        GuestPalette: {
+            /** Accent */
+            accent: string;
+            /** Accent Text */
+            accent_text: string;
+            /** Bg */
+            bg: string;
+            /** Ink */
+            ink: string;
+            /** Line */
+            line: string;
+            /** On Accent */
+            on_accent: string;
+            /** Scrim */
+            scrim: string;
+            /** Soft */
+            soft: string;
+            /** Surface */
+            surface: string;
+            /** Tint */
+            tint: string;
+        };
         /** GuestPhoto */
         GuestPhoto: {
             /** Confirmed */
@@ -7944,6 +8347,8 @@ export interface components {
             display_url: string | null;
             /** Download Url */
             download_url: string | null;
+            /** Height */
+            height?: number | null;
             /**
              * Id
              * Format: uuid
@@ -7953,6 +8358,11 @@ export interface components {
             screen_url: string | null;
             /** Thumb Url */
             thumb_url: string | null;
+            /**
+             * Width
+             * @description So grids keep their shape while loading
+             */
+            width?: number | null;
         };
         /** GuestPhotos */
         GuestPhotos: {
@@ -7969,6 +8379,20 @@ export interface components {
             guests_searched: number;
             /** Photos Indexed */
             photos_indexed: number;
+        };
+        /** GuestTemplate */
+        GuestTemplate: {
+            /** Description */
+            description: string;
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "classic_ivory" | "midnight_gold" | "floral_blush" | "minimal_mono" | "royal_heritage" | "mehendi_garden";
+            look: components["schemas"]["GuestLook"];
+            /** Name */
+            name: string;
+            palette: components["schemas"]["GuestPalette"];
         };
         /** HealthOut */
         HealthOut: {
@@ -32106,6 +32530,605 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WatermarkOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    guest_brand_get_studio_look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestBrandOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    guest_brand_save_studio_look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuestBrandIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestBrandOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    guest_brand_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestBrandOptions"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    guest_brand_get_event_look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestBrandOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    guest_brand_save_event_look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuestBrandIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestBrandOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    guest_brand_reset_event_look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestBrandOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    guest_brand_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrandUploadIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandUploadOut"];
                 };
             };
             /** @description Bad Request */

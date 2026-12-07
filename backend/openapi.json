@@ -766,6 +766,76 @@
         "title": "BookingsReport",
         "type": "object"
       },
+      "BrandUploadIn": {
+        "properties": {
+          "content_type": {
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/webp"
+            ],
+            "title": "Content Type",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "cover",
+              "logo"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "size_bytes": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10485760.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "content_type",
+          "size_bytes"
+        ],
+        "title": "BrandUploadIn",
+        "type": "object"
+      },
+      "BrandUploadOut": {
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "upload_url": {
+            "title": "Upload Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "upload_url",
+          "method",
+          "headers",
+          "expires_in"
+        ],
+        "title": "BrandUploadOut",
+        "type": "object"
+      },
       "CalendarEntry": {
         "properties": {
           "client_name": {
@@ -5325,6 +5395,47 @@
         "title": "FolderUpdate",
         "type": "object"
       },
+      "FontOption": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "boolean"
+          },
+          "faces": {
+            "items": {
+              "$ref": "#/components/schemas/WebFont"
+            },
+            "title": "Faces",
+            "type": "array"
+          },
+          "heading": {
+            "title": "Heading",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "kind",
+          "heading",
+          "body",
+          "faces"
+        ],
+        "title": "FontOption",
+        "type": "object"
+      },
       "FunctionCreate": {
         "properties": {
           "acknowledge_clashes": {
@@ -6792,6 +6903,184 @@
         "title": "GstReport",
         "type": "object"
       },
+      "GuestBrandIn": {
+        "description": "A look plus its images. For each image send the key it has now (kept), the key of a new upload\n(checked and re-encoded), or null (removed).",
+        "properties": {
+          "cover_key": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Key"
+          },
+          "logo_key": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Key"
+          },
+          "look": {
+            "$ref": "#/components/schemas/GuestLook"
+          }
+        },
+        "required": [
+          "look"
+        ],
+        "title": "GuestBrandIn",
+        "type": "object"
+      },
+      "GuestBrandOptions": {
+        "properties": {
+          "fonts": {
+            "items": {
+              "$ref": "#/components/schemas/FontOption"
+            },
+            "title": "Fonts",
+            "type": "array"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/GuestTemplate"
+            },
+            "title": "Templates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "templates",
+          "fonts"
+        ],
+        "title": "GuestBrandOptions",
+        "type": "object"
+      },
+      "GuestBrandOut": {
+        "properties": {
+          "contrast_notes": {
+            "description": "What was adjusted so text stays readable",
+            "items": {
+              "type": "string"
+            },
+            "title": "Contrast Notes",
+            "type": "array"
+          },
+          "cover_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Key"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "event_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Title"
+          },
+          "logo_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Key"
+          },
+          "logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The guest-page logo, else the studio logo",
+            "title": "Logo Url"
+          },
+          "look": {
+            "$ref": "#/components/schemas/GuestLook"
+          },
+          "palette": {
+            "$ref": "#/components/schemas/GuestPalette"
+          },
+          "saved": {
+            "description": "studio: a look is saved; event: this event has its own look",
+            "title": "Saved",
+            "type": "boolean"
+          },
+          "scope": {
+            "enum": [
+              "studio",
+              "event"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "studio_name": {
+            "title": "Studio Name",
+            "type": "string"
+          },
+          "white_label": {
+            "description": "The studio hides Studio Slate on client pages",
+            "title": "White Label",
+            "type": "boolean"
+          },
+          "white_label_allowed": {
+            "description": "The studio's plan allows white label",
+            "title": "White Label Allowed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "scope",
+          "saved",
+          "look",
+          "palette",
+          "contrast_notes",
+          "cover_key",
+          "logo_key",
+          "cover_url",
+          "logo_url",
+          "studio_name",
+          "white_label",
+          "white_label_allowed"
+        ],
+        "title": "GuestBrandOut",
+        "type": "object"
+      },
       "GuestContact": {
         "description": "A guest's details as the studio sees them (only guests who gave any).",
         "properties": {
@@ -7025,6 +7314,17 @@
             ],
             "title": "Instagram Url"
           },
+          "look": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestPageLook"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The studio's guest page look; none: the event theme is used"
+          },
           "matched": {
             "title": "Matched",
             "type": "boolean"
@@ -7151,6 +7451,454 @@
         "title": "GuestEvent",
         "type": "object"
       },
+      "GuestLook": {
+        "description": "Everything about how the guest pages look. A template sets all of it; any part can be tweaked.",
+        "properties": {
+          "accent": {
+            "default": "#7a5a2f",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Accent",
+            "type": "string"
+          },
+          "background": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page colour when tone is custom",
+            "title": "Background"
+          },
+          "body_font": {
+            "default": "inter",
+            "enum": [
+              "inter",
+              "manrope",
+              "jost"
+            ],
+            "title": "Body Font",
+            "type": "string"
+          },
+          "buttons": {
+            "default": "filled",
+            "enum": [
+              "filled",
+              "outline",
+              "pill"
+            ],
+            "title": "Buttons",
+            "type": "string"
+          },
+          "corners": {
+            "default": "soft",
+            "enum": [
+              "square",
+              "soft",
+              "round"
+            ],
+            "title": "Corners",
+            "type": "string"
+          },
+          "cover_fit": {
+            "default": "cover",
+            "enum": [
+              "cover",
+              "contain"
+            ],
+            "title": "Cover Fit",
+            "type": "string"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shown instead of the studio's name",
+            "title": "Display Name"
+          },
+          "event_title": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shown instead of the gallery's title",
+            "title": "Event Title"
+          },
+          "focal_x": {
+            "default": 50,
+            "description": "The part of the cover photo kept in view, % from left",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Focal X",
+            "type": "integer"
+          },
+          "focal_y": {
+            "default": 50,
+            "description": "% from top",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Focal Y",
+            "type": "integer"
+          },
+          "grid": {
+            "default": "editorial",
+            "enum": [
+              "square",
+              "masonry",
+              "editorial"
+            ],
+            "title": "Grid",
+            "type": "string"
+          },
+          "heading_font": {
+            "default": "cormorant",
+            "enum": [
+              "cormorant",
+              "playfair",
+              "cinzel",
+              "marcellus",
+              "dm_serif",
+              "great_vibes",
+              "jost",
+              "manrope",
+              "inter"
+            ],
+            "title": "Heading Font",
+            "type": "string"
+          },
+          "hero": {
+            "default": "cover",
+            "description": "cover: photo behind the title; framed; minimal band",
+            "enum": [
+              "cover",
+              "framed",
+              "minimal"
+            ],
+            "title": "Hero",
+            "type": "string"
+          },
+          "mode": {
+            "default": "light",
+            "enum": [
+              "light",
+              "dark"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "overlay": {
+            "default": 45,
+            "description": "How much the cover photo is darkened behind text (%)",
+            "maximum": 85.0,
+            "minimum": 20.0,
+            "title": "Overlay",
+            "type": "integer"
+          },
+          "template": {
+            "default": "classic_ivory",
+            "enum": [
+              "classic_ivory",
+              "midnight_gold",
+              "floral_blush",
+              "minimal_mono",
+              "royal_heritage",
+              "mehendi_garden"
+            ],
+            "title": "Template",
+            "type": "string"
+          },
+          "tone": {
+            "default": "warm",
+            "description": "The page colour: neutral, warm, tinted by the accent, or custom",
+            "enum": [
+              "neutral",
+              "warm",
+              "tinted",
+              "custom"
+            ],
+            "title": "Tone",
+            "type": "string"
+          },
+          "welcome": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A short line under the title",
+            "title": "Welcome"
+          }
+        },
+        "title": "GuestLook",
+        "type": "object"
+      },
+      "GuestPageLook": {
+        "description": "What the guest page needs to draw itself, and nothing more.",
+        "properties": {
+          "body_font": {
+            "title": "Body Font",
+            "type": "string"
+          },
+          "buttons": {
+            "enum": [
+              "filled",
+              "outline",
+              "pill"
+            ],
+            "title": "Buttons",
+            "type": "string"
+          },
+          "corners": {
+            "enum": [
+              "square",
+              "soft",
+              "round"
+            ],
+            "title": "Corners",
+            "type": "string"
+          },
+          "cover_fit": {
+            "enum": [
+              "cover",
+              "contain"
+            ],
+            "title": "Cover Fit",
+            "type": "string"
+          },
+          "cover_small_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Small Url"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "event_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Title"
+          },
+          "focal_x": {
+            "title": "Focal X",
+            "type": "integer"
+          },
+          "focal_y": {
+            "title": "Focal Y",
+            "type": "integer"
+          },
+          "fonts": {
+            "description": "Font files to load; the app's own Inter and Cormorant aren't listed",
+            "items": {
+              "$ref": "#/components/schemas/WebFont"
+            },
+            "title": "Fonts",
+            "type": "array"
+          },
+          "grid": {
+            "enum": [
+              "square",
+              "masonry",
+              "editorial"
+            ],
+            "title": "Grid",
+            "type": "string"
+          },
+          "heading_font": {
+            "title": "Heading Font",
+            "type": "string"
+          },
+          "hero": {
+            "enum": [
+              "cover",
+              "framed",
+              "minimal"
+            ],
+            "title": "Hero",
+            "type": "string"
+          },
+          "logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Url"
+          },
+          "mode": {
+            "enum": [
+              "light",
+              "dark"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "overlay": {
+            "title": "Overlay",
+            "type": "integer"
+          },
+          "palette": {
+            "$ref": "#/components/schemas/GuestPalette"
+          },
+          "template": {
+            "enum": [
+              "classic_ivory",
+              "midnight_gold",
+              "floral_blush",
+              "minimal_mono",
+              "royal_heritage",
+              "mehendi_garden"
+            ],
+            "title": "Template",
+            "type": "string"
+          },
+          "welcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Welcome"
+          }
+        },
+        "required": [
+          "template",
+          "mode",
+          "corners",
+          "grid",
+          "buttons",
+          "hero",
+          "cover_fit",
+          "focal_x",
+          "focal_y",
+          "overlay",
+          "display_name",
+          "event_title",
+          "welcome",
+          "cover_url",
+          "cover_small_url",
+          "logo_url",
+          "palette",
+          "heading_font",
+          "body_font",
+          "fonts"
+        ],
+        "title": "GuestPageLook",
+        "type": "object"
+      },
+      "GuestPalette": {
+        "description": "The colours worked out from the look, every text pair checked at 4.5:1.",
+        "properties": {
+          "accent": {
+            "title": "Accent",
+            "type": "string"
+          },
+          "accent_text": {
+            "title": "Accent Text",
+            "type": "string"
+          },
+          "bg": {
+            "title": "Bg",
+            "type": "string"
+          },
+          "ink": {
+            "title": "Ink",
+            "type": "string"
+          },
+          "line": {
+            "title": "Line",
+            "type": "string"
+          },
+          "on_accent": {
+            "title": "On Accent",
+            "type": "string"
+          },
+          "scrim": {
+            "title": "Scrim",
+            "type": "string"
+          },
+          "soft": {
+            "title": "Soft",
+            "type": "string"
+          },
+          "surface": {
+            "title": "Surface",
+            "type": "string"
+          },
+          "tint": {
+            "title": "Tint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bg",
+          "surface",
+          "ink",
+          "soft",
+          "accent",
+          "accent_text",
+          "on_accent",
+          "tint",
+          "line",
+          "scrim"
+        ],
+        "title": "GuestPalette",
+        "type": "object"
+      },
       "GuestPhoto": {
         "properties": {
           "confirmed": {
@@ -7179,6 +7927,17 @@
             ],
             "title": "Download Url"
           },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -7205,6 +7964,18 @@
               }
             ],
             "title": "Thumb Url"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "So grids keep their shape while loading",
+            "title": "Width"
           }
         },
         "required": [
@@ -7263,6 +8034,45 @@
           "guests_matched"
         ],
         "title": "GuestSearchStats",
+        "type": "object"
+      },
+      "GuestTemplate": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "enum": [
+              "classic_ivory",
+              "midnight_gold",
+              "floral_blush",
+              "minimal_mono",
+              "royal_heritage",
+              "mehendi_garden"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "look": {
+            "$ref": "#/components/schemas/GuestLook"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "palette": {
+            "$ref": "#/components/schemas/GuestPalette"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "look",
+          "palette"
+        ],
+        "title": "GuestTemplate",
         "type": "object"
       },
       "HealthOut": {
@@ -45172,6 +45982,708 @@
         "summary": "Save Watermark",
         "tags": [
           "galleries"
+        ]
+      }
+    },
+    "/api/v1/guest-brand": {
+      "get": {
+        "description": "The studio's guest page look (every event uses it unless it has its own).",
+        "operationId": "guest_brand_get_studio_look",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBrandOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Get Studio Look",
+        "tags": [
+          "guest brand"
+        ]
+      },
+      "put": {
+        "operationId": "guest_brand_save_studio_look",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestBrandIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBrandOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Save Studio Look",
+        "tags": [
+          "guest brand"
+        ]
+      }
+    },
+    "/api/v1/guest-brand/options": {
+      "get": {
+        "description": "The templates and the fonts a look may use.",
+        "operationId": "guest_brand_options",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBrandOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Options",
+        "tags": [
+          "guest brand"
+        ]
+      }
+    },
+    "/api/v1/guest-brand/orders/{order_id}": {
+      "delete": {
+        "description": "The event goes back to the studio's look.",
+        "operationId": "guest_brand_reset_event_look",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBrandOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Reset Event Look",
+        "tags": [
+          "guest brand"
+        ]
+      },
+      "get": {
+        "description": "An event's look: its own if it has one (saved), else the studio's.",
+        "operationId": "guest_brand_get_event_look",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBrandOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Get Event Look",
+        "tags": [
+          "guest brand"
+        ]
+      },
+      "put": {
+        "operationId": "guest_brand_save_event_look",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestBrandIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBrandOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Save Event Look",
+        "tags": [
+          "guest brand"
+        ]
+      }
+    },
+    "/api/v1/guest-brand/upload": {
+      "post": {
+        "description": "A signed URL to upload a cover photo or logo; send its key with the look to use it.",
+        "operationId": "guest_brand_upload",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandUploadIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandUploadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Upload",
+        "tags": [
+          "guest brand"
         ]
       }
     },
