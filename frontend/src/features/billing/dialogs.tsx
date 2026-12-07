@@ -82,6 +82,8 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
   const needsClient = !context.clientId && !context.orderId && !context.invoiceId;
   const clients = useClients("", 0, 100);
   const [error, setError] = useState<string | null>(null);
+  // One id per open form: a double tap or a retry after a dropped connection gives one receipt.
+  const [submissionKey] = useState(() => crypto.randomUUID());
   const form = useForm<z.infer<typeof paymentSchema>>({
     resolver: zodResolver(paymentSchema),
     defaultValues: {
@@ -113,6 +115,7 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
         paid_on: v.paid_on,
         reference: v.reference.trim() || null,
         notes: v.notes.trim() || null,
+        submission_key: submissionKey,
       });
       toast.success(`Payment recorded. Receipt ${p.receipt_number}`);
       draft.saved();

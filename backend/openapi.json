@@ -11516,6 +11516,19 @@
               }
             ],
             "title": "Reference"
+          },
+          "submission_key": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A random id per form; sending the same one again returns the first payment",
+            "title": "Submission Key"
           }
         },
         "required": [

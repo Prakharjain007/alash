@@ -18,6 +18,7 @@ is a new Razorpay subscription that replaces the old one once paid):
 """
 
 import asyncio
+import json
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -614,7 +615,16 @@ async def _charged(
 async def _complete_checkout(
     db: AsyncSession, checkout: SubscriptionCheckout, payment_id: str | None, amount: int | None = None
 ) -> None:
-    """The checkout's Razorpay subscription becomes the live one. Idempotent."""
+    """The checkout's Razorpay subscription becomes the live one. Idempotent: the row is re-read
+    under a lock so verify and the webhook arriving together apply it once."""
+    checkout = (
+        await db.execute(
+            select(SubscriptionCheckout)
+            .where(SubscriptionCheckout.id == checkout.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
     if checkout.status == "done":
         return
     sub = await db.scalar(
@@ -670,10 +680,12 @@ async def verify(db: AsyncSession, ctx: StudioContext, data: VerifyIn) -> Subscr
         await _complete_checkout(db, checkout, data.razorpay_payment_id)
     elif data.razorpay_order_id:
         payment = await db.scalar(
-            select(PlatformPayment).where(
+            select(PlatformPayment)
+            .where(
                 PlatformPayment.studio_id == ctx.studio_id,
                 PlatformPayment.razorpay_order_id == data.razorpay_order_id,
             )
+            .with_for_update()  # verify and the capture webhook can arrive together: credit once
         )
         if payment is None or not razorpay_client.verify_order_signature(
             data.razorpay_order_id, data.razorpay_payment_id, data.razorpay_signature
@@ -743,21 +755,36 @@ async def _subscription_event(db: AsyncSession, kind: str, payload: dict[str, An
         await _settle(db, sub)
 
 
-async def handle_webhook(db: AsyncSession, body: bytes, signature: str, event: dict[str, Any]) -> None:
+async def handle_webhook(db: AsyncSession, body: bytes, signature: str, *, event_id: str = "") -> None:
+    """Razorpay names each event in the `X-Razorpay-Event-Id` header (the body has no id); a body
+    `id` is accepted as a fallback. The body is parsed only after its signature checks out."""
     if not razorpay_client.verify_webhook(body, signature):
         raise ForbiddenError("Invalid signature.", code="bad_signature")
-    event_id = str(event.get("id") or event.get("event_id") or "")
+    try:
+        event = json.loads(body or b"{}")
+    except ValueError as exc:
+        raise UnprocessableError("Malformed event.") from exc
+    if not isinstance(event, dict):
+        raise UnprocessableError("Malformed event.")
+    event_id = (event_id or str(event.get("id") or event.get("event_id") or ""))[:80]
     if not event_id:
         raise UnprocessableError("Missing event id.")
-    if await db.scalar(
-        select(PaymentEvent.id).where(PaymentEvent.provider == "razorpay", PaymentEvent.event_id == event_id)
-    ):
-        return  # replay: already handled
-    record = PaymentEvent(
-        provider="razorpay", event_id=event_id, event_type=str(event.get("event")), payload=event
+    # Claimed with ON CONFLICT DO NOTHING so a retry racing the first delivery is a no-op, not a 500.
+    claimed = await db.scalar(
+        pg_insert(PaymentEvent)
+        .values(
+            id=uuid.uuid4(),
+            provider="razorpay",
+            event_id=event_id,
+            event_type=str(event.get("event"))[:60],
+            payload=event,
+        )
+        .on_conflict_do_nothing(index_elements=["provider", "event_id"])
+        .returning(PaymentEvent.id)
     )
-    db.add(record)
-    await db.flush()
+    if claimed is None:
+        return  # replay: already handled
+    record = await db.get_one(PaymentEvent, claimed)
     kind = record.event_type
     entity = event.get("payload", {})
     try:
@@ -766,7 +793,9 @@ async def handle_webhook(db: AsyncSession, body: bytes, signature: str, event: d
         elif kind == "payment.captured":
             pay = entity["payment"]["entity"]
             payment = await db.scalar(
-                select(PlatformPayment).where(PlatformPayment.razorpay_order_id == pay.get("order_id"))
+                select(PlatformPayment)
+                .where(PlatformPayment.razorpay_order_id == pay.get("order_id"))
+                .with_for_update()
             )
             if payment:
                 await _capture(db, payment, str(pay["id"]))

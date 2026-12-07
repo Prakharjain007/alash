@@ -18,7 +18,7 @@ from app.core import rate_limit, security
 from app.core.errors import ConflictError, ForbiddenError, NotFoundError, UnprocessableError
 from app.core.pagination import Page, PageParams
 from app.core.permissions import Capability
-from app.core.region import region_of
+from app.core.region import format_money, region_of
 from app.features.audit import service as audit
 from app.features.auth.models import AuthSession, User
 from app.features.billing import gst, schemas
@@ -887,15 +887,32 @@ async def _payment_out(db: AsyncSession, payment: Payment) -> schemas.PaymentOut
     )
 
 
+async def _same_submission(db: AsyncSession, ctx: StudioContext, data: schemas.PaymentIn) -> Payment | None:
+    if data.submission_key is None:
+        return None
+    return await db.scalar(
+        select(Payment).where(
+            Payment.studio_id == ctx.studio_id, Payment.submission_key == data.submission_key
+        )
+    )
+
+
 async def record_payment(
     db: AsyncSession, ctx: StudioContext, data: schemas.PaymentIn, *, commit: bool = True
 ) -> Payment:
     """Records money received. Client, booking and invoice must agree. Allocates a receipt number."""
     require_manage(ctx)
+    # The same form sent twice (double tap, retry after a dropped connection) gives one receipt.
+    # Checked again after each lock below, since a racing first send may commit while we wait.
+    if prior := await _same_submission(db, ctx, data):
+        return prior
     client_id, order_id = data.client_id, data.order_id
     if data.invoice_id:
+        # Locked so two payments recorded at once can't together pass the invoice total.
         invoice = await db.scalar(
-            select(Invoice).where(Invoice.id == data.invoice_id, Invoice.studio_id == ctx.studio_id)
+            select(Invoice)
+            .where(Invoice.id == data.invoice_id, Invoice.studio_id == ctx.studio_id)
+            .with_for_update()
         )
         if invoice is None:
             raise UnprocessableError("Invoice not found.", code="invalid_invoice")
@@ -903,6 +920,17 @@ async def record_payment(
             raise ConflictError("This invoice is cancelled.", code="invoice_cancelled")
         if client_id and client_id != invoice.client_id:
             raise UnprocessableError("That invoice belongs to a different client.", code="client_mismatch")
+        if order_id and invoice.order_id and order_id != invoice.order_id:
+            raise UnprocessableError("That invoice is for a different booking.", code="order_mismatch")
+        if prior := await _same_submission(db, ctx, data):
+            return prior
+        due = invoice.total_paise - (await paid_by_invoice(db, [invoice.id])).get(invoice.id, 0)
+        if data.amount_paise > due:
+            raise UnprocessableError(
+                f"That's more than the {format_money(max(due, 0), ctx.studio.country)} still due on "
+                "this invoice. Record the extra without choosing the invoice.",
+                code="payments_exceed_total",
+            )
         client_id, order_id = invoice.client_id, order_id or invoice.order_id
         profile_id = data.business_profile_id or invoice.business_profile_id
     else:
@@ -916,6 +944,10 @@ async def record_payment(
         raise UnprocessableError("Choose the client who paid.", code="client_required")
     await _client(db, ctx, client_id)
     profile = await get_profile(db, ctx, profile_id)
+    receipt_number = await _next_receipt_number(db, profile.id)
+    if prior := await _same_submission(db, ctx, data):
+        profile.next_receipt_number -= 1  # give the number back; numbering stays continuous
+        return prior
     payment = Payment(
         studio_id=ctx.studio_id,
         business_profile_id=profile.id,
@@ -927,7 +959,8 @@ async def record_payment(
         paid_on=data.paid_on,
         reference=data.reference,
         notes=data.notes,
-        receipt_number=await _next_receipt_number(db, profile.id),
+        receipt_number=receipt_number,
+        submission_key=data.submission_key,
         created_by=ctx.user.id,
     )
     db.add(payment)
@@ -958,11 +991,13 @@ async def auto_link_payment(db: AsyncSession, payment: Payment) -> None:
     open invoice and the payment fits within what is still due on it."""
     invoices = list(
         await db.scalars(
-            select(Invoice).where(
+            select(Invoice)
+            .where(
                 Invoice.order_id == payment.order_id,
                 Invoice.client_id == payment.client_id,
                 Invoice.status == InvoiceStatus.ISSUED,
             )
+            .with_for_update()  # two payments at once can't both fill the same balance
         )
     )
     if len(invoices) != 1:

@@ -10,7 +10,7 @@ studio approves it, which records the payment and its receipt.
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -71,8 +71,9 @@ def plan_status(items: list[PaymentPlanItem], received: int, today: date) -> lis
     return [out[i.id] for i in sorted(items, key=lambda i: i.position)]
 
 
-async def _order(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) -> Order:
-    order = await db.scalar(select(Order).where(Order.id == order_id, Order.studio_id == ctx.studio_id))
+async def _order(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, *, lock: bool = False) -> Order:
+    query = select(Order).where(Order.id == order_id, Order.studio_id == ctx.studio_id)
+    order = await db.scalar(query.with_for_update() if lock else query)
     if order is None:
         raise NotFoundError("Booking not found.")
     return order
@@ -185,7 +186,8 @@ async def review_report(
 ) -> schemas.PaymentPlanOut:
     """Approve: records the payment (with its receipt) on the booking. Decline: nothing is recorded."""
     billing.require_manage(ctx)
-    order = await _order(db, ctx, order_id)
+    # The booking is locked so two approvals (or an approval and a report) see the same balance.
+    order = await _order(db, ctx, order_id, lock=True)
     report = await db.scalar(
         select(PaymentReport)
         .where(
@@ -203,6 +205,16 @@ async def review_report(
     if report.status != "pending":
         raise ConflictError("This payment report has already been reviewed.", code="report_reviewed")
     if decision == "approve":
+        due = order.total_amount_paise - await _received(db, order.id)
+        if order.total_amount_paise > 0 and report.amount_paise > due:
+            from app.core.region import format_money
+
+            raise ConflictError(
+                f"Approving this would take the booking past its total: only "
+                f"{format_money(max(due, 0), ctx.studio.country)} is still due. If you've already "
+                "recorded this payment, decline the report.",
+                code="report_exceeds_due",
+            )
         payment = await billing.record_payment(
             db,
             ctx,
@@ -459,6 +471,10 @@ async def submit_report(db: AsyncSession, token: str, data: schemas.PaymentRepor
     order = await linked_order(db, link)
     if order is None:
         raise NotFoundError("This link doesn't take payments.", code="not_trackable")
+    # A booking can have more than one live link: lock the booking so the balance check holds.
+    await db.execute(select(Order.id).where(Order.id == order.id).with_for_update())
+    if data.paid_on > await _studio_today(db, order.studio_id) + timedelta(days=1):
+        raise UnprocessableError("The payment date can't be in the future.", code="future_date")
     prior = await db.scalar(
         select(PaymentReport.id).where(
             PaymentReport.order_id == order.id, PaymentReport.submission_key == data.submission_key

@@ -300,6 +300,10 @@ class PaymentIn(BaseModel):
     paid_on: date
     reference: Text120 | None = None
     notes: Text500 | None = None
+    submission_key: uuid.UUID | None = Field(
+        default=None,
+        description="A random id per form; sending the same one again returns the first payment",
+    )
 
 
 class PaymentLinkIn(BaseModel):

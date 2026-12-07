@@ -281,9 +281,12 @@ class Payment(UUIDPrimaryKey, Timestamps, Base):
     receipt_number: Mapped[str] = mapped_column(String(40))
     voided_at: Mapped[datetime | None]
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # The recording form's random id: a double tap or retry returns the first payment.
+    submission_key: Mapped[uuid.UUID | None] = mapped_column()
 
     __table_args__ = (
         UniqueConstraint("business_profile_id", "receipt_number"),
+        UniqueConstraint("studio_id", "submission_key"),
         CheckConstraint("amount_paise > 0", name="amount_positive"),
         Index("ix_payments_studio_paid_on", "studio_id", "paid_on"),
     )
