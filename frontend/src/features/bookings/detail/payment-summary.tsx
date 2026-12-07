@@ -87,11 +87,12 @@ export function PaymentSummary({ booking, onMoneyTab }: { booking: S["OrderOut"]
       </>
     ) : null;
   return (
-    <Section icon={IndianRupee} id="key-figures" title="Payment" actions={actions}>
+    <Section icon={IndianRupee} tone="gold" id="key-figures" title="Payment" actions={actions}>
       <StatGroup columns={4}>
         <Stat
           featured={balance <= 0}
           icon={IndianRupee}
+          accent="gold"
           label="Total"
           hint={booking.package_name ?? undefined}
           value={formatPaise(booking.total_amount_paise)}
@@ -102,6 +103,7 @@ export function PaymentSummary({ booking, onMoneyTab }: { booking: S["OrderOut"]
           value={formatPaise(booking.paid_paise)}
           hint={pct === null ? undefined : `${pct}% of the total`}
           tone="success"
+          progress={pct === null ? undefined : { value: pct, label: "Share of the total received" }}
         />
         <Stat
           featured={balance > 0}

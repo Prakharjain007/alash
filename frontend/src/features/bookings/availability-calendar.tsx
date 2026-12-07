@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 const STATE: Record<DayState, { legend: string; cell: string; dot: string }> = {
   free: { legend: "Free", cell: "bg-success-subtle text-success", dot: "bg-success" },
   hold: { legend: "Hold (query or tentative)", cell: "bg-warning-subtle text-warning", dot: "bg-warning" },
-  booked: { legend: "Booked", cell: "bg-champagne-subtle text-burgundy", dot: "bg-burgundy" },
+  booked: { legend: "Booked", cell: "bg-rani-subtle text-rani-deep", dot: "bg-burgundy" },
   limited: { legend: "Room left", cell: "bg-info-subtle text-info", dot: "bg-info" },
   full: { legend: "Full", cell: "bg-danger-subtle text-danger", dot: "bg-danger" },
   closed: { legend: "Closed", cell: "bg-surface-sunken text-ink-soft", dot: "bg-ink-muted" },
