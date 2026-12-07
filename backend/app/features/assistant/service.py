@@ -335,9 +335,6 @@ async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession, session: A
     settings = get_settings()
     backend = settings.assistant_backend
     await rate_limit.hit(f"assistant:user:{ctx.user.id}", limit=15, window_seconds=60)
-    await rate_limit.hit(
-        f"assistant:studio:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86400
-    )
     message = body.message.strip()
     page = message.casefold().removeprefix("open ").rstrip(".")
     if message.casefold().startswith("open ") and page in WORKSPACE_PAGES:
@@ -449,6 +446,10 @@ async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession, session: A
             create=ShareByWhatsApp(kind="WhatsApp draft", document=document, number=whatsapp[3]),
         )
     else:
+        # Only model calls count toward the studio's daily AI allowance; database lookups are free.
+        await rate_limit.hit(
+            f"assistant:studio:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86400
+        )
         context = await build_context(db, ctx, message)
         today = clients.studio_today(ctx)
         # Release the read connection before waiting on the provider.
