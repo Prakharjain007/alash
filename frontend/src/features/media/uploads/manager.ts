@@ -62,8 +62,11 @@ export type UploadDeps = {
   probeEveryMs?: number;
 };
 
-const FILES_AT_ONCE = 3;
 const PARTS_AT_ONCE = 6; // across all files: enough to fill a studio's uplink
+// Most wedding JPEGs are one or two 8 MB parts, so as many files as part slots keeps every slot
+// busy, and one file's ticket/complete round trips overlap other files' bytes. The part slots
+// above still cap the bandwidth used.
+const FILES_AT_ONCE = PARTS_AT_ONCE;
 const PARTS_PER_FILE = 3;
 const KEEP_FINISHED_MS = 7 * 24 * 3600 * 1000; // so re-picking a folder skips what's done
 

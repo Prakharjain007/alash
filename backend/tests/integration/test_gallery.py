@@ -305,6 +305,36 @@ async def test_two_selectors_merge_reopen_and_deadline(make_client: ClientFactor
     assert export["queued"] == 0 and export["skipped_not_in_drive"] >= 1
 
 
+async def test_select_favourites_keeps_important_and_stops_at_the_limit(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    gallery, photos = await _gallery_with_photos(owner)  # pick limit 2
+    code = gallery["code"]
+    token = parse_qs(urlparse(gallery["selectors"][0]["link"]).query)["s"][0]
+    couple = await make_client()
+    await couple.post(f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": token})
+    ids = [p["id"] for p in photos]
+    for pid in ids:
+        await couple.put(f"/api/v1/g/{code}/favourites/{pid}", json={"on": True})
+    # the last favourite is already Important: it stays Important and counts towards the limit
+    await couple.put(f"/api/v1/g/{code}/picks/{ids[2]}", json={"mark": "important"})
+    picked = (await couple.post(f"/api/v1/g/{code}/favourites/select")).json()
+    assert picked == {"picked": 2, "skipped": 1}
+    folder = (await couple.get(f"/api/v1/g/{code}")).json()["folders"][0]["id"]
+    items = (await couple.get(f"/api/v1/g/{code}/folders/{folder}/photos")).json()["items"]
+    marks = {p["id"]: p["my_mark"] for p in items}
+    assert marks == {ids[0]: "selected", ids[1]: None, ids[2]: "important"}
+    assert (await couple.get(f"/api/v1/g/{code}")).json()["me"]["picked"] == 2
+
+    # the couple's family list counts each member's own picks (Remove doesn't count)
+    [mum] = (await couple.post(f"/api/v1/g/{code}/family", json={"name": "Mummy"})).json()
+    mum_client = await make_client()
+    mum_token = parse_qs(urlparse(mum["link"]).query)["s"][0]
+    await mum_client.post(f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": mum_token})
+    await mum_client.put(f"/api/v1/g/{code}/picks/{ids[0]}", json={"mark": "important"})
+    await mum_client.put(f"/api/v1/g/{code}/picks/{ids[1]}", json={"mark": "removed"})
+    assert [m["picked"] for m in (await couple.get(f"/api/v1/g/{code}/family")).json()] == [1]
+
+
 async def test_couple_invites_family_and_studio_sees_stalled(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
     gallery, _photos = await _gallery_with_photos(owner)
