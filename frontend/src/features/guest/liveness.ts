@@ -2,6 +2,8 @@
 
 import type { FaceLandmarker } from "@mediapipe/tasks-vision";
 
+import { SELFIE_QUALITY, selfieSize } from "./liveness-steps";
+
 /**
  * On-device liveness for the guest selfie (PRD TF1): MediaPipe Face Landmarker runs in the browser,
  * so frames never leave the phone until the two final selfies are taken.
@@ -57,14 +59,18 @@ export function readFrame(model: FaceLandmarker, video: HTMLVideoElement, at: nu
   return { faces: result.faceLandmarks.length, blink, yaw, size: Math.max(...xs) - Math.min(...xs) };
 }
 
-/** Grabs the current video frame as a JPEG (max 1280 px on the long side). */
+/** Grabs the current video frame as a JPEG (see SELFIE_EDGE for the size). */
 export function snapshot(video: HTMLVideoElement): Promise<Blob> {
-  const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(video.videoWidth * scale);
-  canvas.height = Math.round(video.videoHeight * scale);
+  const size = selfieSize(video.videoWidth, video.videoHeight);
+  canvas.width = size.width;
+  canvas.height = size.height;
   canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("capture failed"))), "image/jpeg", 0.9),
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error("capture failed"))),
+      "image/jpeg",
+      SELFIE_QUALITY,
+    ),
   );
 }

@@ -43,12 +43,21 @@ import {
 } from "../gallery/client/shared";
 import { loadLandmarker, readFrame, snapshot } from "./liveness";
 import { PART_SIZE, saveAll } from "./save-all";
-import { advance, PROMPT, START, type CheckState } from "./liveness-steps";
+import { advance, foundMessage, PROMPT, START, uploadProblem, type CheckState } from "./liveness-steps";
 
 type Event = S["GuestEvent"];
 type Photo = S["GuestPhoto"];
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+
+/** Matching two selfies takes seconds; past this the connection has likely dropped. */
+const MATCH_TIMEOUT_MS = 60_000;
+
+const photosQuery = (code: string) => ({
+  queryKey: ["guest", code, "photos"],
+  queryFn: () =>
+    call(api.GET("/api/v1/guest/{guest_code}/photos", { params: { path: { guest_code: code } } })),
+});
 
 /** The progress steps; "Your details" only when the studio asks for any. */
 function stepsFor(event: Event | undefined): string[] {
@@ -575,7 +584,16 @@ function cameraProblem(e: unknown): string {
   return "Couldn't start the camera check. Check your internet connection and try again.";
 }
 
-function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) => void }) {
+function SelfieCheck({
+  code,
+  onDone,
+  onCancel,
+}: {
+  code: string;
+  onDone: (found: number) => void;
+  /** Back to the photos already found (when retaking). */
+  onCancel?: () => void;
+}) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const frame = useRef<number>(0);
@@ -589,6 +607,10 @@ function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) =
     stream.current = null;
   }, []);
   useEffect(() => stop, [stop]);
+  // Fetch the on-device face model while the guest reads the steps, so the camera starts faster.
+  useEffect(() => {
+    loadLandmarker().catch(() => undefined);
+  }, []);
 
   async function upload(front: Blob, turn: Blob) {
     setState("uploading");
@@ -598,16 +620,19 @@ function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) =
     form.append("liveness", "passed");
     try {
       const result = await call<S["MatchOut"]>(
-        fetch(`/api/v1/guest/${code}/match`, { method: "POST", body: form, credentials: "same-origin" }).then(
-          async (response) => {
-            const body: unknown = await response.json().catch(() => undefined);
-            return response.ok ? { response, data: body as S["MatchOut"] } : { response, error: body };
-          },
-        ),
+        fetch(`/api/v1/guest/${code}/match`, {
+          method: "POST",
+          body: form,
+          credentials: "same-origin",
+          signal: AbortSignal.timeout(MATCH_TIMEOUT_MS),
+        }).then(async (response) => {
+          const body: unknown = await response.json().catch(() => undefined);
+          return response.ok ? { response, data: body as S["MatchOut"] } : { response, error: body };
+        }),
       );
       onDone(result.found);
     } catch (e) {
-      setError(message(e, "Couldn't search the photos. Try again."));
+      setError(e instanceof ApiError ? e.message : uploadProblem(e));
       setState("error");
     }
   }
@@ -721,6 +746,18 @@ function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) =
           {state === "error" ? "Try again" : "Start camera"}
         </Button>
       ) : null}
+      {onCancel && state !== "uploading" ? (
+        <Button
+          variant="ghost"
+          className="h-12 w-full text-base"
+          onClick={() => {
+            stop();
+            onCancel();
+          }}
+        >
+          Back to my photos
+        </Button>
+      ) : null}
       <p className="text-caption text-center text-[var(--g-soft)]">
         Your selfies are deleted as soon as the search finishes.
       </p>
@@ -775,11 +812,7 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
   /** What the guest wanted when we asked them to sign in; it runs once they have. */
   const [pending, setPending] = useState<"whatsapp" | "save" | null>(null);
   const prompt = useInstagramPrompt(event.instagram_url);
-  const photos = useQuery({
-    queryKey: ["guest", code, "photos"],
-    queryFn: () =>
-      call(api.GET("/api/v1/guest/{guest_code}/photos", { params: { path: { guest_code: code } } })),
-  });
+  const photos = useQuery(photosQuery(code));
 
   async function decide(photo: Photo, mine: boolean) {
     try {
@@ -1178,10 +1211,15 @@ export function GuestApp({ code }: { code: string }) {
     body = (
       <SelfieCheck
         code={code}
+        onCancel={retake ? () => setRetake(false) : undefined}
         onDone={async (found) => {
+          toast.success(foundMessage(found));
+          // The results page needs both: fetch them together rather than one after the other.
+          await Promise.all([
+            qc.invalidateQueries({ queryKey: ["guest", code], exact: true }),
+            qc.fetchQuery({ ...photosQuery(code), staleTime: 0 }),
+          ]).catch(() => undefined);
           setRetake(false);
-          toast.success(found ? `Found ${found} photos of you.` : "Search finished.");
-          await qc.invalidateQueries({ queryKey: ["guest", code] });
         }}
       />
     );

@@ -7,6 +7,7 @@ when the gallery expires or the booking is deleted (FK cascades).
 
 import asyncio
 import threading
+import time
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from datetime import UTC, datetime
 
 import numpy as np
 import structlog
-from sqlalchemy import delete, func, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -140,20 +141,45 @@ class EventIndex:
     sure: float  # this event's thresholds (calibrated, never looser than the settings)
     maybe: float
     visible_folders: tuple[uuid.UUID, ...] = ()
+    used_at: float = 0.0  # time.monotonic() of the last search
 
 
 # Most recently searched events, per process. Each entry is checked against the database before
 # use (see the stamp in event_index), so processes never serve stale results; the bound keeps
-# memory flat when many events are searched (a 20,000-face event is about 40 MB).
+# memory flat when many events are searched (a 20,000-face event is about 40 MB). Entries unused
+# for INDEX_IDLE_SECONDS are dropped too, so faceprints of an event nobody is searching (or one
+# that expired in another process) don't stay in this process's memory.
 INDEX_CACHE_EVENTS = 16
+INDEX_IDLE_SECONDS = 30 * 60
 _INDEX: OrderedDict[str, EventIndex] = OrderedDict()
+# One build per event at a time: a guest's search waits for the warm-up build (or another guest's)
+# instead of loading the same faceprints twice.
+_BUILDING: dict[str, asyncio.Lock] = {}
 
 
 def _remember_index(key: str, index: EventIndex) -> None:
+    index.used_at = time.monotonic()
     _INDEX[key] = index
     _INDEX.move_to_end(key)
     while len(_INDEX) > INDEX_CACHE_EVENTS:
         _INDEX.popitem(last=False)
+
+
+def _drop_idle_indexes(now: float | None = None) -> None:
+    cutoff = (time.monotonic() if now is None else now) - INDEX_IDLE_SECONDS
+    for key in [k for k, index in _INDEX.items() if index.used_at < cutoff]:
+        _INDEX.pop(key, None)
+
+
+def _fresh(
+    key: str, stamp: tuple[int, datetime | None, int], folders: tuple[uuid.UUID, ...]
+) -> EventIndex | None:
+    cached = _INDEX.get(key)
+    if cached and cached.stamp == stamp and cached.visible_folders == folders:
+        cached.used_at = time.monotonic()
+        _INDEX.move_to_end(key)
+        return cached
+    return None
 
 
 def same_photo_similarities(
@@ -224,6 +250,9 @@ def calibrate(
 
 
 async def event_index(db: AsyncSession, order_id: uuid.UUID) -> EventIndex:
+    """This one event's faceprints as an in-memory matrix (ADR 0012), cached per process and
+    rebuilt when the event's faces or visible folders change. Never holds another event's faces."""
+    _drop_idle_indexes()
     model = get_engine().name
     visible_folders = tuple(
         await db.scalars(
@@ -247,10 +276,28 @@ async def event_index(db: AsyncSession, order_id: uuid.UUID) -> EventIndex:
         )
     ).one()
     stamp = (int(stamp_row[0]), stamp_row[1], int(stamp_row[2]))
-    cached = _INDEX.get(str(order_id))
-    if cached and cached.stamp == stamp and cached.visible_folders == visible_folders:
-        _INDEX.move_to_end(str(order_id))
+    key = str(order_id)
+    if cached := _fresh(key, stamp, visible_folders):
         return cached
+    lock = _BUILDING.setdefault(key, asyncio.Lock())
+    try:
+        async with lock:
+            if cached := _fresh(key, stamp, visible_folders):  # built by another request meanwhile
+                return cached
+            index = await _build_index(db, eligible, stamp, visible_folders)
+            _remember_index(key, index)
+            return index
+    finally:
+        if not lock.locked() and _BUILDING.get(key) is lock:
+            _BUILDING.pop(key, None)
+
+
+async def _build_index(
+    db: AsyncSession,
+    eligible: Select[Face],
+    stamp: tuple[int, datetime | None, int],
+    visible_folders: tuple[uuid.UUID, ...],
+) -> EventIndex:
     rows = (
         await db.execute(
             eligible.with_only_columns(
@@ -270,7 +317,7 @@ async def event_index(db: AsyncSession, order_id: uuid.UUID) -> EventIndex:
         return matrix, *calibrate(matrix, photo_ids, matchable, boxes)
 
     matrix, sure, maybe = await asyncio.to_thread(build)
-    index = EventIndex(
+    return EventIndex(
         stamp=stamp,
         face_ids=[r.id for r in rows],
         photo_ids=photo_ids,
@@ -281,8 +328,17 @@ async def event_index(db: AsyncSession, order_id: uuid.UUID) -> EventIndex:
         maybe=maybe,
         visible_folders=visible_folders,
     )
-    _remember_index(str(order_id), index)
-    return index
+
+
+async def warm_event_index(order_id: uuid.UUID) -> None:
+    """Loads an event's index while the guest is still taking their selfie (it runs after the
+    consent or event-page response is sent), so the search itself only embeds and compares. The
+    index lives in this API process's memory, which is why this isn't a queue job. Best effort."""
+    try:
+        async with session_factory()() as db:
+            await event_index(db, order_id)
+    except Exception:  # a cold search still works; never fail the guest's page for this
+        log.warning("face_index_warm_failed", order_id=str(order_id), exc_info=True)
 
 
 @dataclass
@@ -489,25 +545,41 @@ async def guest_photo_ids(db: AsyncSession, guest_id: uuid.UUID) -> set[uuid.UUI
 # --- guest matching -------------------------------------------------------------------------
 
 
-async def match_selfies(db: AsyncSession, guest: Guest, order_id: uuid.UUID, selfies: list[bytes]) -> int:
-    """Embeds 1-2 selfies (front, slight turn), searches this event, stores photo matches.
-    The selfie bytes and their embeddings are discarded when this function returns."""
-    queries: list[np.ndarray] = []
+async def selfie_queries(selfies: list[bytes]) -> list[np.ndarray]:
+    """One faceprint per selfie: its largest face. Selfies whose face passes the quality gate
+    (size, sharpness, light) are used alone when there are any, so a blurred or dark second shot
+    can't add strangers' photos; otherwise the weaker shots are used as they are."""
+    clear: list[np.ndarray] = []
+    weak: list[np.ndarray] = []
     for data in selfies:
         faces = await analyze_off_loop(data) or []
         if faces:
             largest = max(faces, key=lambda f: f.box[2] * f.box[3])
-            queries.append(largest.embedding)
-    del selfies
-    if not queries:
-        raise UnprocessableError(
-            "We couldn't see a face in the selfie. Try again in good light, facing the camera.",
-            code="no_face",
-        )
-    await ensure_groups(db, order_id)
-    found = await _store_matches(db, guest, order_id, queries)
-    queries.clear()
-    return found
+            (clear if largest.matchable else weak).append(largest.embedding)
+    return clear or weak
+
+
+async def match_selfies(db: AsyncSession, guest: Guest, order_id: uuid.UUID, selfies: list[bytes]) -> int:
+    """Embeds 1-2 selfies (front, slight turn), searches this event, stores photo matches.
+    The selfies are embedded on a worker thread while this event's index loads, so the guest waits
+    for the slower of the two, not both. The selfie bytes and their embeddings are discarded when
+    this function returns, whether it succeeds or fails."""
+    embedding = asyncio.create_task(selfie_queries(list(selfies)))
+    queries: list[np.ndarray] = []
+    try:
+        await ensure_groups(db, order_id)
+        index = await event_index(db, order_id)
+        queries = await embedding
+        if not queries:
+            raise UnprocessableError(
+                "We couldn't see a face in the selfie. Try again in good light, facing the camera.",
+                code="no_face",
+            )
+        return await _store_matches(db, guest, order_id, queries, index=index)
+    finally:
+        if not embedding.done():
+            embedding.cancel()
+        queries.clear()
 
 
 async def _store_matches(
@@ -516,13 +588,14 @@ async def _store_matches(
     order_id: uuid.UUID,
     queries: list[np.ndarray],
     expansion: bool = False,
+    index: EventIndex | None = None,
 ) -> int:
     """Stores this search's photo matches; returns how many photos it found.
 
     `expansion`: the queries are the guest's own matched faces, not a selfie. Photos found this way
     only ever go to "Maybe you" (the guest confirms them), and an existing match never changes tier,
     so one wrong photo can't pull a stranger into "Your photos". Returns only the NEW photos then."""
-    index = await event_index(db, order_id)
+    index = index or await event_index(db, order_id)
     results = search(index, queries)
     visible = (
         set(
