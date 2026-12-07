@@ -303,7 +303,14 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
       </section>
 
       {can("finance.read") ? (
-        <BillingGate inline>
+        <BillingGate
+          inline
+          locked={
+            <p className="text-ink-soft text-sm">
+              Unlock billing under Bookings above to see this client&apos;s account book.
+            </p>
+          }
+        >
           <div className="space-y-8">
             <AccountBook clientId={id} />
           </div>

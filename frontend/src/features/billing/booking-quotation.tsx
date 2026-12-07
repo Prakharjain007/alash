@@ -34,6 +34,7 @@ import {
 import { QuoteMaker } from "./quote-editor";
 import { quoteProblems } from "./quote-totals";
 import { kindLabel, quoteStatus } from "./quote-status";
+import { UnlockForm } from "./billing-gate";
 import { ShareDialog } from "./share-button";
 
 /** Uploads a PDF/JPG/PNG to this booking's quotation (the first upload creates it). */
@@ -479,18 +480,8 @@ export function BookingQuotation({ booking }: { booking: S["OrderOut"] }) {
   const [makerOpen, setMakerOpen] = useState(false);
   if (!can("finance.read")) return null;
   if (lock.isPending) return null;
-  if (!unlocked)
-    return (
-      <Panel>
-        <p className="text-ink text-subsection font-semibold">Billing is locked</p>
-        <p className="text-ink-soft mt-1 text-sm">
-          <Link href="/billing" className="text-ink underline underline-offset-4">
-            Unlock billing
-          </Link>{" "}
-          to see and send this booking&apos;s quotation.
-        </p>
-      </Panel>
-    );
+  // Unlock right here, like the Money tab, instead of a trip to the Billing page and back.
+  if (!unlocked) return <UnlockForm inline />;
   const q = quotes.data?.[0];
   const canMake = can("billing.manage");
   const description =

@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -26,6 +26,7 @@ const schema = z.object({ passcode: z.string().regex(/^\d{4,8}$/, "Enter the 4 t
  */
 export function UnlockForm({ inline = false }: { inline?: boolean }) {
   const Heading = inline ? "h2" : "h1";
+  const inputId = useId();
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const form = useForm<z.infer<typeof schema>>({
@@ -61,9 +62,9 @@ export function UnlockForm({ inline = false }: { inline?: boolean }) {
         </p>
       </div>
       <div className="space-y-1.5 text-left">
-        <Label htmlFor="passcode">Passcode</Label>
+        <Label htmlFor={inputId}>Passcode</Label>
         <Input
-          id="passcode"
+          id={inputId}
           type="password"
           inputMode="numeric"
           autoComplete="off"
@@ -103,8 +104,19 @@ export function LockBillingButton() {
   );
 }
 
-/** Wraps billing pages: hides them from roles without finance access and asks for the passcode. */
-export function BillingGate({ children, inline = false }: { children: ReactNode; inline?: boolean }) {
+/**
+ * Wraps billing pages: hides them from roles without finance access and asks for the passcode.
+ * `locked` replaces the passcode form when the page already shows one elsewhere (one form per page).
+ */
+export function BillingGate({
+  children,
+  inline = false,
+  locked,
+}: {
+  children: ReactNode;
+  inline?: boolean;
+  locked?: ReactNode;
+}) {
   const can = useCan();
   const lock = useLockStatus();
   if (!can("finance.read")) {
@@ -112,6 +124,8 @@ export function BillingGate({ children, inline = false }: { children: ReactNode;
   }
   if (lock.isPending) return <RowsSkeleton rows={4} />;
   if (lock.isError) return <ErrorState error={lock.error} onRetry={() => lock.refetch()} />;
-  if (lock.data.passcode_set && !lock.data.unlocked_until) return <UnlockForm inline={inline} />;
+  if (lock.data.passcode_set && !lock.data.unlocked_until) {
+    return locked === undefined ? <UnlockForm inline={inline} /> : <>{locked}</>;
+  }
   return <>{children}</>;
 }
