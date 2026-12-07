@@ -226,7 +226,7 @@ export function DateAgenda({
                 <div
                   className={cn(
                     "flex items-center gap-3 px-4 py-3 sm:flex-col sm:items-start sm:justify-center sm:gap-1",
-                    soon ? "bg-oxblood text-paper" : "bg-champagne-subtle text-burgundy",
+                    soon ? "bg-oxblood text-paper" : "bg-rani-subtle text-rani-deep",
                   )}
                 >
                   <p className="text-5xl leading-none font-bold tabular-nums">{d.day}</p>
