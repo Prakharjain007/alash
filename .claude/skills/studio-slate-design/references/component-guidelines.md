@@ -17,14 +17,19 @@ The catalog (what exists, where) is `docs/design/COMPONENT_CATALOG.md`. This fil
 | Long create/edit | Form page with `FormSections` | A giant dialog |
 | Confirm destructive | `AlertDialog` naming the thing | `window.confirm` |
 | Status | `Badge` semantic variant (dot + word) | Coloured text |
-| Nothing to show | `EmptyState` with next step + action | "No data" |
+| Nothing to show | `EmptyState` with tone, next step + action | "No data" |
+| What to do next | `NextStep` with one primary button | Several equal buttons |
+| How far along | `ProgressMeter` / `Stat progress` + words | A bar alone |
 
 ## Component standards
 
 - Props are typed; variants are unions (`variant: "strip" | "cards"`), not booleans that combine badly.
 - Composition over configuration: pass children/slots (`actions`, `meta`) rather than adding flags.
 - Every interactive element is a real `<button>`/`<a>`/form control with an accessible name.
-- Loading: `RowsSkeleton` or skeleton in place; disable submit and show "Saving…" while pending.
+- Loading: a skeleton in the shape of what is coming (`RowsSkeleton`, `StatsSkeleton`, `CardsSkeleton`), never
+  a lone spinner; disable submit and show "Saving…" while pending.
+- Empty: `EmptyState` with the topic `tone`, what will appear here, and the one action that makes it appear.
+- Next step: when the data says what comes next, a `NextStep` card whose button is the page's primary.
 - Errors: `ErrorState` for queries (with retry), `Field` error text for inputs (from Zod or `ApiError.fields`),
   toast for mutation failures that aren't tied to a field. Switch on `ApiError.code`, never on message text.
 - Success: toast in the same words as the button ("Payment recorded"), and invalidate the narrowest query keys.

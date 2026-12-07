@@ -30,7 +30,9 @@ in the `(marketing)` route group. Template, sitemap and link map: `MARKETING_SIT
 1. The user's objective and persona (owner, manager, photographer, editor; couple; guest).
 2. Information architecture: what the page is for, what must be seen first, what is secondary.
 3. Group related information into sections; separate unrelated content.
-4. One primary action; secondary actions near the content they affect.
+4. One primary action; secondary actions near the content they affect. When the data says what comes
+   next (book → shoot → upload → share → collect), surface it as a `NextStep` card and let that button be
+   the primary.
 5. Pick the template below that fits (don't force one layout on every page).
 6. Reuse components from `COMPONENT_CATALOG.md`; apply tokens.
 7. Implement states (loading, empty, error, success), permissions, responsive behaviour.
@@ -40,9 +42,9 @@ in the `(marketing)` route group. Template, sitemap and link map: `MARKETING_SIT
 
 | Template | Structure | Used by |
 |---|---|---|
-| Dashboard | PageHeader (greeting, date) → StatGroup `cards` (≤4, one featured) → 2-column grid of Sections (main 2/3: agenda; side 1/3: attention lists) | Today |
+| Dashboard | PageHeader (date as `eyebrow`, purpose) → StatGroup `cards` (≤4, one featured, money stat `accent="gold"`) → 2-column grid of Sections (main 2/3: agenda; side 1/3: attention lists) | Today |
 | List | PageHeader (purpose, primary action) → toolbar (search, filters, tabs) → `Panel flush` Table → EmptyState / Pager | Bookings, Clients, Crew, Team, Enquiries, Billing lists |
-| Detail | PageHeader (back, meta, actions) → signature block (film strip) → StatGroup strip → SubNav tabs (`?tab=`) → Sections | Booking, Invoice, Client |
+| Detail | PageHeader (back, meta, actions; in a hero card) → signature block (film strip) → `NextStep` when there is one → StatGroup (with `progress` where it fits) → SubNav tabs (`?tab=`) → Sections | Booking, Invoice, Client |
 | Form | PageContainer `form` → FormSections → FormActions | New booking, invoice |
 | Settings | Settings layout (side list) → PageHeader → Panel per topic → FormActions | /settings/* |
 | Calendar | PageHeader → month title + controls → grid Panel; agenda list on phones | Calendar |
