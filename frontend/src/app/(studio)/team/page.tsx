@@ -197,7 +197,7 @@ export default function TeamPage() {
         description="People who sign in to this studio. Freelance crew live on the Crew page."
         actions={manage ? <Button onClick={() => setInviting(true)}>Invite member</Button> : null}
       />
-      <Section icon={Users} id="members" title="Members">
+      <Section tone="info" icon={Users} id="members" title="Members">
         {members.isPending ? <RowsSkeleton rows={3} /> : null}
         {members.isError ? <ErrorState error={members.error} onRetry={() => members.refetch()} /> : null}
         {members.data ? (
@@ -286,6 +286,7 @@ export default function TeamPage() {
 
       {manage && invitations.data && invitations.data.length > 0 ? (
         <Section
+          tone="info"
           icon={MailPlus}
           id="pending"
           title="Waiting to join"

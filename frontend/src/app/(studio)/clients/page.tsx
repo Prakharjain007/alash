@@ -204,6 +204,7 @@ export default function ClientsPage() {
         {query.data?.items.length === 0 ? (
           q || stage !== "all" ? (
             <EmptyState
+              tone="info"
               title="No clients match"
               body={
                 stage !== "all"
@@ -213,6 +214,7 @@ export default function ClientsPage() {
             />
           ) : (
             <EmptyState
+              tone="info"
               title="No clients yet"
               body="Add the families you work with. You can also add a client while creating a booking."
               action={

@@ -100,7 +100,13 @@ export function ClientBookings({ clientId, phone }: { clientId: string; phone: s
 
   if (bookings.isError) return <ErrorState error={bookings.error} onRetry={() => bookings.refetch()} />;
   if (bookings.data.items.length === 0 && loose.length === 0)
-    return <EmptyState title="No bookings yet" body="Bookings you create for this client appear here." />;
+    return (
+      <EmptyState
+        tone="info"
+        title="No bookings yet"
+        body="Bookings you create for this client appear here."
+      />
+    );
 
   const card = (b: (typeof items)[number]) => {
     const q = byOrder.get(b.id);

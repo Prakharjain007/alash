@@ -237,6 +237,7 @@ export default function CrewPage() {
         {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
         {query.data?.length === 0 ? (
           <EmptyState
+            tone="info"
             title="No crew yet"
             body="Add second shooters, videographers and drone operators so you can assign them to functions."
             action={

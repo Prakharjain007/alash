@@ -415,6 +415,7 @@ function FolderProgress({ folderId }: { folderId: string }) {
   if (s.total === 0)
     return (
       <EmptyState
+        tone="peacock"
         title="No photos in this folder yet"
         body="Upload from your computer or import from Google Drive."
       />
@@ -628,7 +629,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
         ) : null}
       </div>
       {folders.data.length === 0 ? (
-        <EmptyState title="No folders yet" body="Add a folder to start uploading photos." />
+        <EmptyState tone="peacock" title="No folders yet" body="Add a folder to start uploading photos." />
       ) : null}
       {current ? (
         <Panel className="space-y-5">

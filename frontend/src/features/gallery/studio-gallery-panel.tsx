@@ -401,6 +401,7 @@ function People({ orderId, enabled }: { orderId: string; enabled: boolean }) {
   if (!enabled)
     return (
       <EmptyState
+        tone="peacock"
         title="Selfie search is off"
         body="Turn on selfie search in Gallery settings, under Guest selfie search, to group photos by person."
       />
@@ -654,6 +655,7 @@ export function StudioGalleryPanel({
     return (
       <div className="space-y-section">
         <Section
+          tone="peacock"
           icon={ChartColumn}
           id="g-insights"
           title="Insights"
@@ -661,7 +663,13 @@ export function StudioGalleryPanel({
         >
           <Insights orderId={orderId} />
         </Section>
-        <Section icon={ScanFace} id="g-people" title="People" description="Faces found across the photos.">
+        <Section
+          tone="peacock"
+          icon={ScanFace}
+          id="g-people"
+          title="People"
+          description="Faces found across the photos."
+        >
           <People orderId={orderId} enabled={g.ai_enabled} />
         </Section>
       </div>

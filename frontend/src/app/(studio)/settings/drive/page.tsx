@@ -70,6 +70,7 @@ function Drive() {
       ) : null}
 
       <Section
+        tone="peacock"
         icon={HardDrive}
         id="connection"
         title="Connected accounts"
@@ -232,7 +233,7 @@ function Drive() {
         ) : null}
       </Section>
 
-      <Section icon={FolderTree} id="how" title="How originals are stored">
+      <Section tone="peacock" icon={FolderTree} id="how" title="How originals are stored">
         <Panel>
           <p className="text-ink-soft text-sm">
             Full-size photos and RAW files are saved in your own Google Drive, in a folder called Studio

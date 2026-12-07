@@ -49,6 +49,7 @@ export default function DeliverablesPage() {
       {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : null}
       {q.data && rows.length === 0 ? (
         <EmptyState
+          tone="peacock"
           title="Nothing to deliver"
           body="Add deliverables on a booking's Gallery tab, or from its quotation."
         />

@@ -198,6 +198,7 @@ export default function SuppliersPage() {
       {suppliers.isError ? <ErrorState error={suppliers.error} onRetry={() => suppliers.refetch()} /> : null}
       {suppliers.data?.length === 0 ? (
         <EmptyState
+          tone="gold"
           title="No suppliers yet"
           body="Add the people and shops you buy from, then pick them on expenses."
         />

@@ -99,6 +99,7 @@ export default function CrewSchedulePage() {
           ) : null}
           {people.length === 0 ? (
             <EmptyState
+              tone="info"
               title="No crew yet"
               body="Add crew members on the Crew page, then assign them to functions."
             />

@@ -136,6 +136,7 @@ export function PaymentPlanSection({ booking, manage }: { booking: S["OrderOut"]
 
   return (
     <Section
+      tone="gold"
       icon={CalendarClock}
       id="bm-plan"
       title="Payment plan"
@@ -308,6 +309,7 @@ export function PaymentPlanSection({ booking, manage }: { booking: S["OrderOut"]
         </Panel>
       ) : plan.isPending ? null : (
         <EmptyState
+          tone="gold"
           title="No payment plan"
           body="Split the total into instalments with due dates. The family sees them on their booking link and can tell you when they've paid."
         />

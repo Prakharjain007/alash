@@ -43,11 +43,12 @@ export default function ExpensesPage() {
   }
 
   return (
-    <Section>
+    <Section tone="gold">
       {query.isPending ? <RowsSkeleton /> : null}
       {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
       {query.data?.items.length === 0 ? (
         <EmptyState
+          tone="gold"
           title="No expenses yet"
           body="Add travel, rentals, crew payments and other costs with Add expense. Link them to a booking to see what each wedding cost."
         />

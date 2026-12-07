@@ -133,7 +133,7 @@ function Gst({ month, onMonth }: { month: string; onMonth: (m: string) => void }
             />
           </StatGroup>
           {q.data.output.length === 0 ? (
-            <EmptyState title="No invoices this month" body="Pick another month above." />
+            <EmptyState tone="gold" title="No invoices this month" body="Pick another month above." />
           ) : (
             <Panel flush>
               <Table>
@@ -231,7 +231,7 @@ function Monthly({ range }: { range: BillingRange }) {
   const rows = q.data.rows;
   const sum = (k: keyof S["MonthRow"]) => rows.reduce((t, r) => t + (r[k] as number), 0);
   if (rows.length === 0)
-    return <EmptyState title="Nothing in this period" body="Pick another period above." />;
+    return <EmptyState tone="gold" title="Nothing in this period" body="Pick another period above." />;
   return (
     <>
       <StatGroup>
@@ -285,7 +285,13 @@ function Dues({ range }: { range: BillingRange }) {
   if (q.isPending) return <RowsSkeleton rows={4} />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   if (q.data.rows.length === 0)
-    return <EmptyState title="Nobody owes you anything" body="Every booked booking and invoice is paid." />;
+    return (
+      <EmptyState
+        tone="gold"
+        title="Nobody owes you anything"
+        body="Every booked booking and invoice is paid."
+      />
+    );
   return (
     <>
       <StatGroup>
@@ -361,7 +367,11 @@ function Crew({ range }: { range: BillingRange }) {
   const rows = q.data.rows;
   if (rows.length === 0)
     return (
-      <EmptyState title="No crew work in this period" body="Crew assigned to booked functions show here." />
+      <EmptyState
+        tone="gold"
+        title="No crew work in this period"
+        body="Crew assigned to booked functions show here."
+      />
     );
   const sum = (k: "earned_paise" | "paid_paise" | "owed_paise") => rows.reduce((t, r) => t + r[k], 0);
   return (
@@ -417,7 +427,7 @@ function Bookings({ range }: { range: BillingRange }) {
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const rows = q.data.rows;
   if (rows.length === 0)
-    return <EmptyState title="No bookings in this period" body="Pick another period above." />;
+    return <EmptyState tone="gold" title="No bookings in this period" body="Pick another period above." />;
   const booked = rows.filter((r) => r.status === "confirmed" || r.status === "completed");
   const sum = (k: "total_paise" | "received_paise" | "balance_paise") => booked.reduce((t, r) => t + r[k], 0);
   return (

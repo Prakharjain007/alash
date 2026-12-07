@@ -84,7 +84,13 @@ export function PlanCards({
   className?: string;
 }) {
   if (sub.plans.length === 0) {
-    return <EmptyState title="No plans available" body="Plans will appear here once they're published." />;
+    return (
+      <EmptyState
+        tone="gold"
+        title="No plans available"
+        body="Plans will appear here once they're published."
+      />
+    );
   }
   return (
     <ul className={cn("grid gap-4 sm:grid-cols-2 xl:grid-cols-3", className)}>
