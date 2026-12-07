@@ -256,10 +256,15 @@ function Current({
   booking,
   q,
   onOpenMaker,
+  sharing,
+  setSharing,
 }: {
   booking: S["OrderOut"];
   q: S["QuotationOut"];
   onOpenMaker: () => void;
+  /** The share window, held by the parent so the quotation maker's Send can open it too. */
+  sharing: boolean;
+  setSharing: (open: boolean) => void;
 }) {
   const can = useCan();
   const manage = can("billing.manage");
@@ -268,7 +273,6 @@ function Current({
   const markSent = useMarkQuoteSent(q.id);
   const build = useBuildQuotation();
   const { upload, busy } = useUploadToBooking(booking);
-  const [sharing, setSharing] = useState(false);
   // A draft made in the app must be complete before it can be sent (the server checks too).
   const problems =
     q.editable && q.content
@@ -477,6 +481,7 @@ export function BookingQuotation({ booking }: { booking: S["OrderOut"] }) {
   const unlocked = Boolean(lock.data && (!lock.data.passcode_set || lock.data.unlocked_until));
   const quotes = useQuotations({ order_id: booking.id }, can("finance.read") && unlocked);
   const [makerOpen, setMakerOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
   if (!can("finance.read")) return null;
   if (lock.isPending) return null;
   if (!unlocked)
@@ -510,13 +515,25 @@ export function BookingQuotation({ booking }: { booking: S["OrderOut"] }) {
           </Panel>
         )
       ) : null}
-      {q ? <Current booking={booking} q={q} onOpenMaker={() => setMakerOpen(true)} /> : null}
+      {q ? (
+        <Current
+          booking={booking}
+          q={q}
+          onOpenMaker={() => setMakerOpen(true)}
+          sharing={sharing}
+          setSharing={setSharing}
+        />
+      ) : null}
       {canMake && q && q.editable && q.content ? (
         <QuoteMaker
           key={`${q.id}-${q.current_version}`}
           quotation={q}
           open={makerOpen}
           onOpenChange={setMakerOpen}
+          onSend={() => {
+            setMakerOpen(false);
+            setSharing(true);
+          }}
         />
       ) : null}
     </Section>
