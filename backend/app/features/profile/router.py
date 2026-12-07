@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from app.core import rate_limit
 from app.core.rate_limit import client_ip
 from app.features.auth.dependencies import DbSession
+from app.features.clients.service import studio_today
 from app.features.profile import service as profile
 from app.features.studios.dependencies import CurrentStudio
 
@@ -47,7 +48,7 @@ async def qr_svg(studio: CurrentStudio, db: DbSession) -> Response:
 async def funnel(
     studio: CurrentStudio, db: DbSession, start: date | None = None, end: date | None = None
 ) -> profile.EnquiryFunnel:
-    end = end or date.today()
+    end = end or studio_today(studio)  # the studio's own date: visits are counted on its local day
     start = start or end - timedelta(days=89)
     return await profile.funnel(db, studio, start, end)
 
