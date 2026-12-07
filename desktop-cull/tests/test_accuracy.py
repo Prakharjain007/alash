@@ -23,6 +23,30 @@ def test_evaluation_counts_missing_essential_files_and_ambiguous_ties():
     }
 
 
+def test_own_decision_metrics_count_agreement_flags_and_coverage():
+    from evaluate_accuracy import self_metrics
+
+    predictions = {
+        "a": {"label": "pick", "ai_label": "pick", "flags": [], "album": True, "final_selected": True, "burst": 1, "chapter": 1,
+              "shot": "portrait", "people": {7}},
+        "b": {"label": "pick", "ai_label": "review", "flags": ["framing"], "album": False, "burst": 1, "chapter": 1,
+              "people": {7}},
+        "c": {"label": "reject", "ai_label": "pick", "flags": ["blurred"], "album": False, "chapter": 2,
+              "people": {7}},
+        "d": {"label": None, "ai_label": "pick", "flags": [], "album": True, "final_selected": True, "chapter": 2, "shot": "detail"},
+    }
+    report = self_metrics(predictions)
+    assert report["ai_suggestion_precision"] == 0.5 and report["ai_suggestion_recall"] == 0.5
+    assert report["decided_agreement"] == 0.333 and report["rejects_ai_suggested"] == 1
+    assert report["flags"]["framing"]["among_your_picks"] == 1
+    assert report["flags"]["blurred"]["among_your_rejects"] == 1
+    final = report["final_selection"]
+    assert final["size"] == 2 and final["added_automatically"] == 2 and final["chapters_covered"] == 2
+    assert final["recurring_people_covered"] == 1 == final["recurring_people_total"]
+    assert final["shot_types"] == {"detail": 1, "portrait": 1}
+    assert report["bursts_where_you_kept_two_or_more"] == 1
+
+
 def test_extended_evaluation_distinguishes_matched_and_false_duplicate_pairs():
     labels = [
         {"path": name, "group": "scene", "duplicate_group": group, "preferred": "1", "essential": essential}

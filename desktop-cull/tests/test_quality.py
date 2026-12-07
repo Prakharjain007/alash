@@ -180,6 +180,30 @@ def test_final_selection_leaves_out_empty_frames(shoot: Catalog):
     assert "blank" not in chosen and "soft" not in chosen and "detail" in chosen and "tilted" in chosen
 
 
+def test_accuracy_report_without_labels_uses_own_decisions(shoot: Catalog, monkeypatch, capsys):
+    import evaluate_accuracy
+
+    ids = {stem: row["id"] for stem, row in rows(shoot).items()}
+    shoot.x("UPDATE photos SET label='pick' WHERE id IN (?, ?)", (ids["sharp0"], ids["detail"]))
+    shoot.x("UPDATE photos SET label='reject' WHERE id = ?", (ids["blank"],))
+    final_selection.configure(shoot, 50, True)
+    try:
+        monkeypatch.setattr("sys.argv", ["evaluate_accuracy.py", str(shoot.folder), "--engine", shoot.engine.name,
+                                         "--blind-album", "6"])
+        evaluate_accuracy.main()
+    finally:
+        shoot.x("UPDATE photos SET label=NULL")
+    output = json.loads(capsys.readouterr().out)
+    report = output["own_decisions"]
+    assert report["your_picks"] == 2 and report["your_rejects"] == 1
+    assert report["flags"]["no_subject"]["among_your_rejects"] == 1
+    assert report["final_selection"]["shot_types"].get("detail", 0) >= 1
+    assert output["blind_album"]["size"] == 6 and output["blind_album"]["your_rejects_included"] == 0
+    assert output["blind_album"]["your_picks_included"] >= 1
+    assert "sharp0" not in json.dumps(output)
+    assert shoot.q("SELECT COUNT(*) AS n FROM photos WHERE label = 'pick'")[0]["n"] == 0  # untouched by the copy
+
+
 # --- album coverage -----------------------------------------------------------------------------------
 
 
