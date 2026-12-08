@@ -150,7 +150,7 @@ server token guard and full flow; and the scene-label path with a stand-in model
 | Wedza Gallery feature | Studio Slate Cull |
 | --- | --- |
 | Verified card import plus simultaneous backup | ✅ Plus resume and a manifest. Card eject is left to the OS |
-| Tethering (USB or Wi-Fi) | ❌ Not built: needs camera SDKs. A folder-watch import is the next step |
+| Tethering (USB or Wi-Fi) | 🟡 Folder-watch tethering built: imports from the camera software's folder with the verified copy, backup, manifest and live scoring, and resumes after a restart. Camera SDK tethering is not built |
 | Multi-camera clock alignment | ✅ Automatic, with a manual pin; time zones from `OffsetTimeOriginal` |
 | AI Select: blur (eyes first), closed eyes, mid-speech, duplicates, best per burst | ✅ Plus exposure flags and a "why" on every photo |
 | Conservative, Balanced and Aggressive presets | ✅ Re-scoring is instant, with no re-analysis |
@@ -181,7 +181,7 @@ numbers only:
 
 ## 8. Next steps
 
-- A folder watcher for tethered shooting (camera software writes into a folder), and import of client album picks to RAW from the web app.
+- Import of client album picks to RAW from the web app. (The folder watcher for tethered shooting is built; camera SDK tethering stays out of scope.)
 - Package with PyInstaller for Windows and macOS, and code signing. Later, wrap the same local server in the planned Tauri 2 shell (no stack change: the engine stays Python).
 - If real profiling shows model time dominating: ONNX Runtime with DirectML or CoreML for SFace/CLIP, and INT8 where the CPU supports it.
 - Editing and retouch: a separate, larger project (recipes, masks, colour science). Not part of culling.

@@ -81,6 +81,7 @@ async function openEvent(path) {
     $("profile").value = S.summary.profile || "balanced";
     await refreshAll();
     openWorkspace("overview");
+    labelTether(await api("/api/tether").catch(() => null));
   } catch (e) { toast(e.message); }
 }
 
@@ -88,7 +89,7 @@ function renderSummary() {
   const summary = S.summary;
   $("event-header").hidden = false;
   $("layout").classList.add("has-event");
-  for (const id of ["side", "filters-btn", "undo-btn", "export-btn", "workflow-btn"]) $(id).hidden = false;
+  for (const id of ["side", "filters-btn", "undo-btn", "export-btn", "workflow-btn", "tether-btn"]) $(id).hidden = false;
   $("project").textContent = summary.name;
   $("project").title = summary.folder;
   $("project-count").textContent = `${summary.photos.toLocaleString()} photos`;
@@ -1155,6 +1156,58 @@ function ingestDialog() {
       } }, "Import")));
 }
 
+function labelTether(t) {
+  $("tether-btn").textContent = t?.running ? `Watching · ${t.ingested.toLocaleString()} imported` : "Tethered shooting";
+}
+
+function tetherDialog() {
+  const watch = el("input", { type: "text", placeholder: "C:\Users\You\Pictures\EOS Utility" });
+  const backup = el("input", { type: "text", placeholder: "Optional: F:\Backup\Weddings" });
+  const sub = el("input", { type: "text", placeholder: "Default: Tethered and today’s date" });
+  const form = el("div", {}, el("label", {}, "Camera folder (where the tether software saves)", watch),
+    el("label", {}, "Backup drive", backup), el("label", {}, "Into folder", sub));
+  const figures = el("dl", { class: "tether-figures" });
+  const picks = el("div", { class: "tether-picks", "aria-label": "Latest suggestions" });
+  const status = el("p", { class: "dialog-status", role: "status" });
+  const action = el("button", { type: "button", class: "primary" }, "Start watching");
+  let running = false, scored = -1, timer = null;
+  const waiting = el("p", { class: "hint", role: "status" });
+  const figure = (label, value) => [el("div", {}, el("dt", {}, label), el("dd", {}, value.toLocaleString()))];
+  function render(t) {
+    running = t.running;
+    labelTether(t);
+    form.hidden = running;
+    action.textContent = running ? "Stop watching" : "Start watching";
+    if (!running) { watch.value ||= t.watch || ""; backup.value ||= t.backup || ""; sub.value ||= t.subfolder || ""; }
+    figures.replaceChildren(...figure("Captured", t.seen), ...figure("Imported", t.ingested),
+      ...(t.backup ? figure("Backed up", t.backed_up) : []), ...figure("Scored", t.scored));
+    picks.replaceChildren(...(t.suggestions.length ? [el("p", { class: "hint" }, "Latest suggestions")] : []),
+      ...t.suggestions.map((p) => el("img", { src: img(p.id, "thumb"), alt: p.rel, title: p.rel, loading: "lazy" })));
+    status.textContent = t.failed.length ? `Not imported: ${t.failed[t.failed.length - 1]}` : "";
+    waiting.textContent = running && t.waiting ? `${t.waiting} still being written by the camera software` : running && t.analysing ? "Scoring new frames…" : "";
+    if (scored >= 0 && t.scored > scored) refreshAll().catch(() => {});
+    scored = t.scored;
+  }
+  async function tick() {
+    if (!$("dialog").open || !$("dialog-body").contains(action)) return;
+    try { render(await api("/api/tether")); } catch (e) { status.textContent = e.message; }
+    timer = setTimeout(tick, 1500);
+  }
+  action.onclick = async () => {
+    action.disabled = true;
+    try {
+      render(running ? await api("/api/tether", { method: "DELETE" })
+        : await api("/api/tether", { method: "POST", body: { watch: watch.value, backup: backup.value || null, subfolder: sub.value || null } }));
+    } catch (e) { status.textContent = e.message; }
+    finally { action.disabled = false; }
+  };
+  dialog(el("h2", {}, "Tethered shooting"),
+    el("p", { class: "hint" }, "Point Slate at the folder your camera software saves into. Each finished frame is copied into this event (and the backup drive), checked by checksum, then scored. The camera folder is only read."),
+    form, figures, waiting, picks, status,
+    el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: () => { clearTimeout(timer); close(); } }, "Close"), action));
+  tick();
+}
+
 async function exportDialog() {
   const files = el("select", { id: "export-format" }, el("option", { value: "both" }, "Original RAW and JPEG"),
     el("option", { value: "raw" }, "Original RAW (JPEG if no RAW)"),
@@ -1612,6 +1665,7 @@ $("open-btn").prepend(actionIcon("event"));
 $("open-btn").onclick = openDialog;
 $("empty-open").onclick = openDialog;
 $("ingest-btn").onclick = ingestDialog;
+$("tether-btn").onclick = tetherDialog;
 $("help-btn").onclick = helpDialog;
 $("undo-btn").onclick = undo;
 $("export-btn").onclick = exportDialog;

@@ -23,7 +23,8 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel, Field
 
-from cull import albums, develop, exporter, final_selection, ingest, people, pipeline, scoring, slate_web, story, timeline
+from cull import (albums, develop, exporter, final_selection, ingest, people, pipeline, scoring, slate_web, story,
+                  tether, timeline)
 from cull.catalog import Catalog
 from cull.media import discover
 
@@ -43,6 +44,7 @@ class State:
         self.gallery_job: dict = {"running": False}
         self.slate_token: str | None = None
         self.ingest_progress: dict = {"done": 0, "total": 0, "running": False, "report": None}
+        self.tether: tether.Watcher | None = None
 
 
 state = State()
@@ -131,6 +133,7 @@ def open_event(body: OpenIn) -> dict:
             raise HTTPException(409, "Wait for the gallery upload to finish before switching events.")
         if state.worker and state.worker.is_alive():
             raise HTTPException(409, "Wait for the current analysis to finish or stop it.")
+        _stop_tether(save=False)  # a watch belongs to one event; it resumes below if this event had one
         state.cat = Catalog(folder)
         state.cat.sync_sources(discover(folder))  # count new photos straight away; analysis comes later
         scoring.upgrade_exposure_buckets(state.cat)
@@ -150,6 +153,7 @@ def open_event(body: OpenIn) -> dict:
             "SELECT 1 FROM photos WHERE score IS NOT NULL AND features IS NOT NULL LIMIT 1"
         ):
             scoring.score(c, c.get("profile", "balanced"))
+        _resume_tether(c)
         items = [str(folder)] + [p for p in _recent() if p != str(folder)]
         RECENT.parent.mkdir(parents=True, exist_ok=True)
         RECENT.write_text(json.dumps(items[:10]))
@@ -1057,3 +1061,125 @@ def start_ingest(body: IngestIn) -> dict:
 @app.get("/api/ingest")
 def ingest_status() -> dict:
     return state.ingest_progress
+
+
+# --- folder-watch tethering ------------------------------------------------------------------
+
+
+class TetherIn(BaseModel):
+    watch: str = Field(min_length=1, max_length=1000)
+    backup: str | None = Field(None, max_length=1000)
+    subfolder: str | None = Field(None, max_length=120)
+
+
+def _tether_analyse(c: Catalog) -> bool:
+    """Called by the watcher when new frames landed: analyse them unless analysis is already running.
+    Never waits for the app lock (a request holding it may be stopping this watcher)."""
+    if not state.lock.acquire(blocking=False):
+        return False
+    try:
+        if state.cat is not c:
+            return True  # the event was closed; nothing to analyse here
+        if state.worker and state.worker.is_alive():
+            return False  # try again on a later check
+        state.cancel.clear()
+        progress = state.progress = pipeline.Progress()
+        eco = pipeline.on_battery()
+
+        def work() -> None:
+            try:
+                pipeline.run(c, progress, state.cancel, c.get("profile", "balanced"), eco)
+            except Exception as exc:
+                progress.stage = "error"
+                progress.message = f"Analysis stopped: {exc}"
+
+        state.worker = threading.Thread(target=work, daemon=True)
+        state.worker.start()
+        return True
+    finally:
+        state.lock.release()
+
+
+def _start_tether(c: Catalog, watch: Path, backup: Path | None, subfolder: str | None) -> tether.Watcher:
+    watcher = tether.Watcher(watch, c.folder, backup, subfolder, on_new=lambda: _tether_analyse(c))
+    watcher.start()
+    state.tether = watcher
+    c.put("tether", {"watch": str(watcher.watch), "backup": str(backup) if backup else None,
+                     "subfolder": watcher.subfolder, "active": True})
+    return watcher
+
+
+def _stop_tether(*, save: bool = True) -> None:
+    watcher, state.tether = state.tether, None
+    if watcher is None:
+        return
+    watcher.stop()
+    if save and state.cat is not None:
+        watcher.flush_analysis()  # frames imported in the last seconds still get scored
+        config = state.cat.get("tether") or {}
+        state.cat.put("tether", {**config, "active": False})
+
+
+def _resume_tether(c: Catalog) -> None:
+    """Restarts the watch an event had when the app closed; the manifest prevents double imports."""
+    config = c.get("tether") or {}
+    if not config.get("active") or not Path(config.get("watch") or "").is_dir():
+        return
+    backup = Path(config["backup"]) if config.get("backup") else None
+    try:
+        _start_tether(c, Path(config["watch"]), backup, config.get("subfolder"))
+    except (OSError, ValueError):
+        c.put("tether", {**config, "active": False})
+
+
+@app.post("/api/tether")
+def start_tether(body: TetherIn) -> dict:
+    with state.lock:
+        c = cat()
+        watch = Path(body.watch).expanduser()
+        if not watch.is_dir():
+            raise HTTPException(404, "Camera folder not found.")
+        backup = Path(body.backup).expanduser() if body.backup else None
+        if backup is not None and not backup.is_dir():
+            raise HTTPException(404, "Backup folder not found.")
+        _stop_tether(save=False)
+        try:
+            _start_tether(c, watch, backup, body.subfolder or None)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    return tether_status()
+
+
+@app.delete("/api/tether")
+def stop_tether() -> dict:
+    with state.lock:
+        _stop_tether()
+    return tether_status()
+
+
+@app.get("/api/tether")
+def tether_status() -> dict:
+    c = cat()
+    config = c.get("tether") or {}
+    watcher = state.tether
+    status = watcher.status() if watcher else tether.WatchStatus()
+    subfolder = watcher.subfolder if watcher else config.get("subfolder")
+    scored, photos, suggestions = 0, 0, []
+    if subfolder:
+        prefix = f"{subfolder}/"
+        where = "substr(p.rel, 1, ?) = ?"
+        counts = c.q(f"""SELECT COUNT(*) AS n, SUM(p.score IS NOT NULL AND {final_selection.READY}) AS scored
+                         FROM photos p WHERE {where}""", (len(prefix), prefix))[0]
+        photos, scored = counts["n"], counts["scored"] or 0
+        suggestions = [dict(r) for r in c.q(
+            f"""SELECT p.id, p.rel, p.score FROM photos p
+                WHERE {where} AND p.ai_label = 'pick' AND {final_selection.READY}
+                ORDER BY COALESCE(p.captured, 0) DESC, p.id DESC LIMIT 4""", (len(prefix), prefix))]
+    return {
+        "running": status.running, "watch": str(watcher.watch) if watcher else config.get("watch"),
+        "backup": config.get("backup"), "subfolder": subfolder,
+        "seen": status.seen, "waiting": status.waiting, "ingested": status.ingested,
+        "backed_up": status.backed_up, "photos": photos, "scored": scored,
+        "failed": status.failed[-5:], "last_capture": status.last_capture, "suggestions": suggestions,
+        "analysing": bool(state.worker and state.worker.is_alive()),
+    }
