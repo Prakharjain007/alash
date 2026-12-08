@@ -59,6 +59,15 @@ class Studio(UUIDPrimaryKey, Timestamps, Base):
     message_templates: Mapped[dict[str, str]] = mapped_column(
         JSONB, default=dict, server_default=text("'{}'::jsonb")
     )
+    # Billing: when instalment reminders become due (billing.reminders.ReminderRule as JSON; empty
+    # means the built-in rule) and whether they also go out automatically (capped per month).
+    payment_reminder_rule: Mapped[dict[str, object]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    # Saved payment plans ("30% on booking, 40% a week before, 30% on delivery"): billing.schemas.PlanPreset.
+    payment_plan_presets: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
     # Sets the currency, phone code, tax style and default time zone (app/core/region.py).
     country: Mapped[str] = mapped_column(String(2), default="IN", server_default="IN")
     # The studio's one QR code (/s/<qr_code>): lists its events that opted in. Made on first use.

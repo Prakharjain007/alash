@@ -1270,6 +1270,7 @@ async def _receipt_document(db: AsyncSession, studio_id: uuid.UUID, payment_id: 
         booking_title=title,
         notes=pay.notes,
         voided=pay.voided_at is not None,
+        payer_name=pay.payer_name,
     )
     if lay.design is not None:
         from app.features.billing.render import sheets

@@ -1152,6 +1152,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/billing/orders/{order_id}/payment-plan/preset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Plan Preset
+         * @description A saved plan worked out for this booking (amounts and dates) for the studio to check and save.
+         */
+        post: operations["billing_apply_plan_preset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/billing/orders/{order_id}/payment-reports/{report_id}": {
         parameters: {
             query?: never;
@@ -1163,9 +1183,29 @@ export interface paths {
         put?: never;
         /**
          * Review Booking Payment Report
-         * @description Approve (records the payment and its receipt) or decline the family's report.
+         * @description Approve (records the payment and its receipt, with any corrections) or decline the report.
          */
         post: operations["billing_review_booking_payment_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/orders/{order_id}/payment-reports/{report_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Booking Payment Report
+         * @description Read with AI: a draft amount, date and UTR from the report's screenshot. Nothing is saved.
+         */
+        post: operations["billing_read_booking_payment_report"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1183,6 +1223,67 @@ export interface paths {
         get: operations["billing_order_pdf"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/payment-reminder-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Payment Reminder Rule */
+        get: operations["billing_payment_reminder_rule"];
+        /**
+         * Save Payment Reminder Rule
+         * @description When instalment reminders become due, and whether they also go out automatically.
+         */
+        put: operations["billing_save_payment_reminder_rule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/payment-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ready Payment Reminders
+         * @description Every instalment reminder ready to send from the studio's own WhatsApp.
+         */
+        get: operations["billing_ready_payment_reminders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/payment-reminders/{reminder_id}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Handle Payment Reminder
+         * @description The studio sent the draft from its WhatsApp (`sent`) or chose not to (`dismiss`).
+         */
+        post: operations["billing_handle_payment_reminder"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1289,6 +1390,27 @@ export interface paths {
         put?: never;
         /** Void Payment */
         post: operations["billing_void_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/plan-presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plan Presets */
+        get: operations["billing_plan_presets"];
+        /**
+         * Save Plan Presets
+         * @description Replaces the studio's saved payment plans (up to 10).
+         */
+        put: operations["billing_save_plan_presets"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5545,6 +5667,14 @@ export interface components {
         ApplyInput: {
             /** Token */
             token: string;
+        };
+        /** ApplyPresetIn */
+        ApplyPresetIn: {
+            /**
+             * Preset Id
+             * Format: uuid
+             */
+            preset_id: string;
         };
         /**
          * Attention
@@ -9977,6 +10107,11 @@ export interface components {
              * Format: date
              */
             paid_on: string;
+            /**
+             * Payer Name
+             * @description Who paid, when not the client (e.g. the bride's father); on the receipt
+             */
+            payer_name?: string | null;
             /** Reference */
             reference?: string | null;
             /**
@@ -10033,6 +10168,8 @@ export interface components {
              * Format: date
              */
             paid_on: string;
+            /** Payer Name */
+            payer_name?: string | null;
             /** Receipt Number */
             receipt_number: string;
             /** Reference */
@@ -10053,6 +10190,11 @@ export interface components {
             planned_paise: number;
             /** Received Paise */
             received_paise: number;
+            /**
+             * Reminders
+             * @description Reminders ready to send, then the latest ones already sent
+             */
+            reminders?: components["schemas"]["PaymentReminderOut"][];
             /** Reports */
             reports: components["schemas"]["PaymentReportOut"][];
             /**
@@ -10060,6 +10202,72 @@ export interface components {
              * @description The booking total; the plan should add up to it
              */
             total_paise: number;
+        };
+        /**
+         * PaymentReminderOut
+         * @description A reminder for one instalment. A ready one is a draft the studio sends from its own WhatsApp.
+         */
+        PaymentReminderOut: {
+            /**
+             * Amount Paise
+             * @description Still due on the instalment now
+             */
+            amount_paise: number;
+            /** Client Name */
+            client_name: string;
+            /** Due On */
+            due_on: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Order Id
+             * Format: uuid
+             */
+            order_id: string;
+            /** Order Title */
+            order_title: string;
+            /**
+             * Phone
+             * @description The client's (or couple's) number for the WhatsApp draft
+             */
+            phone: string | null;
+            /**
+             * Plan Item Id
+             * Format: uuid
+             */
+            plan_item_id: string;
+            /** Plan Label */
+            plan_label: string;
+            /**
+             * Remind On
+             * Format: date
+             */
+            remind_on: string;
+            /** Sent At */
+            sent_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "sent" | "auto_sent" | "dismissed" | "stopped";
+            /**
+             * Tracking Url
+             * @description The family's booking link, when one is live
+             */
+            tracking_url: string | null;
+            /**
+             * Upi Link
+             * @description UPI link for exactly this amount (India)
+             */
+            upi_link: string | null;
+            /**
+             * When
+             * @description The rule step in words, e.g. '3 days before'
+             */
+            when: string;
         };
         /**
          * PaymentReportIn
@@ -10101,6 +10309,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Duplicate
+             * @description Set when another payment or report has the same reference (UTR)
+             */
+            duplicate?: string | null;
             /** Has Image */
             has_image: boolean;
             /**
@@ -10569,6 +10782,23 @@ export interface components {
             /** Price Placeholder */
             price_placeholder: boolean;
         };
+        /** PlanPreset */
+        PlanPreset: {
+            /**
+             * Id
+             * @description Empty when adding a new preset
+             */
+            id?: string | null;
+            /** Name */
+            name: string;
+            /** Parts */
+            parts: components["schemas"]["PresetPart"][];
+        };
+        /** PlanPresetsIn */
+        PlanPresetsIn: {
+            /** Presets */
+            presets: components["schemas"]["PlanPreset"][];
+        };
         /** PlatformPaymentOut */
         PlatformPaymentOut: {
             /** Amount Paise */
@@ -10591,6 +10821,24 @@ export interface components {
             kind: string;
             /** Status */
             status: string;
+        };
+        /** PresetPart */
+        PresetPart: {
+            /**
+             * Anchor
+             * @description booking: from the day it's applied · before_first: days before the first function · after_last: days after the last function · delivery: no fixed date
+             * @enum {string}
+             */
+            anchor: "booking" | "before_first" | "after_last" | "delivery";
+            /**
+             * Days
+             * @default 0
+             */
+            days: number;
+            /** Label */
+            label: string;
+            /** Percent */
+            percent: number;
         };
         /** ProfileIn */
         ProfileIn: {
@@ -11635,6 +11883,67 @@ export interface components {
              */
             whatsapp_url: string;
         };
+        /**
+         * ReminderRule
+         * @description When an unpaid instalment gets a reminder: days from its due date (negative = before), then
+         *     every week after the last one, `weekly_after` times. Stops once the instalment is paid.
+         */
+        ReminderRule: {
+            /**
+             * Auto Send
+             * @description Also send each reminder as a WhatsApp template message (paid, capped per month)
+             * @default false
+             */
+            auto_send: boolean;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Offsets */
+            offsets?: number[];
+            /**
+             * Weekly After
+             * @default 2
+             */
+            weekly_after: number;
+        };
+        /** ReminderRuleOut */
+        ReminderRuleOut: {
+            /**
+             * Auto Cap
+             * @description Automatic messages allowed this month on the studio's plan; 0: not offered
+             */
+            auto_cap: number;
+            /**
+             * Auto Send
+             * @description Also send each reminder as a WhatsApp template message (paid, capped per month)
+             * @default false
+             */
+            auto_send: boolean;
+            /**
+             * Auto Used
+             * @description Automatic messages sent this calendar month
+             */
+            auto_used: number;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Offsets */
+            offsets?: number[];
+            /**
+             * Weekly After
+             * @default 2
+             */
+            weekly_after: number;
+            /**
+             * Whatsapp Ready
+             * @description False while WhatsApp sending is switched off
+             */
+            whatsapp_ready: boolean;
+        };
         /** RenewalIn */
         RenewalIn: {
             /** Payer Name */
@@ -11731,6 +12040,29 @@ export interface components {
              * Format: uuid
              */
             photo_id: string;
+        };
+        /**
+         * ReviewPaymentReport
+         * @description Approve or decline the family's "I've paid". On approval the studio may correct what the
+         *     family typed (or what Read with AI drafted); the corrected values are what gets recorded.
+         */
+        ReviewPaymentReport: {
+            /** Amount Paise */
+            amount_paise?: number | null;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "decline";
+            /** Paid On */
+            paid_on?: string | null;
+            /**
+             * Payer Name
+             * @description Printed on the receipt; default: the reporter
+             */
+            payer_name?: string | null;
+            /** Reference */
+            reference?: string | null;
         };
         /** ReviewProof */
         ReviewProof: {
@@ -13207,13 +13539,28 @@ export interface components {
             title: string;
             /** Total Paise */
             total_paise: number;
+            /**
+             * Upi Amount Paise
+             * @description The exact amount upi_link asks for
+             */
+            upi_amount_paise?: number | null;
             /** Upi Id */
             upi_id: string | null;
+            /**
+             * Upi Label
+             * @description The instalment upi_link pays, if any
+             */
+            upi_label?: string | null;
             /**
              * Upi Link
              * @description UPI link for the next amount due (India)
              */
             upi_link?: string | null;
+            /**
+             * Upi Qr
+             * @description QR of upi_link as a PNG data URI
+             */
+            upi_qr?: string | null;
         };
         /** WhatsAppSenderIn */
         WhatsAppSenderIn: {
@@ -19878,6 +20225,95 @@ export interface operations {
             };
         };
     };
+    billing_apply_plan_preset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyPresetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentPlanIn"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     billing_review_booking_payment_report: {
         parameters: {
             query?: never;
@@ -19890,7 +20326,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReviewProof"];
+                "application/json": components["schemas"]["ReviewPaymentReport"];
             };
         };
         responses: {
@@ -19901,6 +20337,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaymentPlanOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_read_booking_payment_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Extraction"];
                 };
             };
             /** @description Bad Request */
@@ -19987,6 +20509,343 @@ export interface operations {
                 content: {
                     "application/pdf": unknown;
                 };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_payment_reminder_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderRuleOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_save_payment_reminder_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReminderRule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderRuleOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_ready_payment_reminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentReminderOut"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_handle_payment_reminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reminder_id: string;
+                action: "sent" | "dismiss";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bad Request */
             400: {
@@ -20595,6 +21454,176 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_plan_presets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanPreset"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_save_plan_presets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanPresetsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanPreset"][];
                 };
             };
             /** @description Bad Request */

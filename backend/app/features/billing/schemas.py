@@ -301,6 +301,9 @@ class PaymentIn(BaseModel):
     paid_on: date
     reference: Text120 | None = None
     notes: Text500 | None = None
+    payer_name: Text120 | None = Field(
+        default=None, description="Who paid, when not the client (e.g. the bride's father); on the receipt"
+    )
     submission_key: uuid.UUID | None = Field(
         default=None,
         description="A random id per form; sending the same one again returns the first payment",
@@ -324,6 +327,7 @@ class PaymentOut(BaseModel):
     paid_on: date
     reference: str | None
     notes: str | None
+    payer_name: str | None = None
     voided: bool
     created_at: datetime
 
@@ -1007,10 +1011,112 @@ class ReviewProof(BaseModel):
     decision: Literal["approve", "decline"]
 
 
+class ReviewPaymentReport(BaseModel):
+    """Approve or decline the family's "I've paid". On approval the studio may correct what the
+    family typed (or what Read with AI drafted); the corrected values are what gets recorded."""
+
+    decision: Literal["approve", "decline"]
+    amount_paise: Paise | None = None
+    paid_on: date | None = None
+    reference: Text120 | None = None
+    payer_name: Text120 | None = Field(
+        default=None, description="Printed on the receipt; default: the reporter"
+    )
+
+
 # --- payment plans and the family's tracking link -------------------------------------------
 
 PlanStatus = Literal["paid", "part_paid", "due", "overdue"]
 ReportMethod = Literal["upi", "bank_transfer", "card", "cheque", "cash", "other"]
+
+
+# --- reminders that follow the plan, and saved plans (beat-Wedza B1, B8) ----------------------
+
+ReminderOffset = Annotated[int, Field(ge=-30, le=60)]
+
+
+class ReminderRule(BaseModel):
+    """When an unpaid instalment gets a reminder: days from its due date (negative = before), then
+    every week after the last one, `weekly_after` times. Stops once the instalment is paid."""
+
+    enabled: bool = True
+    offsets: Annotated[list[ReminderOffset], Field(min_length=1, max_length=6)] = Field(
+        default_factory=lambda: [-3, 0, 3]
+    )
+    weekly_after: int = Field(default=2, ge=0, le=8)
+    auto_send: bool = Field(
+        default=False,
+        description="Also send each reminder as a WhatsApp template message (paid, capped per month)",
+    )
+
+    @field_validator("offsets")
+    @classmethod
+    def _sorted(cls, v: list[int]) -> list[int]:
+        return sorted(set(v))
+
+
+class ReminderRuleOut(ReminderRule):
+    auto_cap: int = Field(
+        description="Automatic messages allowed this month on the studio's plan; 0: not offered"
+    )
+    auto_used: int = Field(description="Automatic messages sent this calendar month")
+    whatsapp_ready: bool = Field(description="False while WhatsApp sending is switched off")
+
+
+ReminderStatus = Literal["ready", "sent", "auto_sent", "dismissed", "stopped"]
+
+
+class PaymentReminderOut(BaseModel):
+    """A reminder for one instalment. A ready one is a draft the studio sends from its own WhatsApp."""
+
+    id: uuid.UUID
+    order_id: uuid.UUID
+    order_title: str
+    client_name: str
+    phone: str | None = Field(description="The client's (or couple's) number for the WhatsApp draft")
+    plan_item_id: uuid.UUID
+    plan_label: str
+    due_on: date | None
+    remind_on: date
+    when: str = Field(description="The rule step in words, e.g. '3 days before'")
+    amount_paise: int = Field(description="Still due on the instalment now")
+    status: ReminderStatus
+    sent_at: datetime | None
+    tracking_url: str | None = Field(description="The family's booking link, when one is live")
+    upi_link: str | None = Field(description="UPI link for exactly this amount (India)")
+
+
+PresetAnchor = Literal["booking", "before_first", "after_last", "delivery"]
+
+
+class PresetPart(BaseModel):
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    percent: int = Field(ge=1, le=100)
+    anchor: PresetAnchor = Field(
+        description="booking: from the day it's applied · before_first: days before the first function "
+        "· after_last: days after the last function · delivery: no fixed date"
+    )
+    days: int = Field(default=0, ge=0, le=365)
+
+
+class PlanPreset(BaseModel):
+    id: uuid.UUID | None = Field(default=None, description="Empty when adding a new preset")
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    parts: Annotated[list[PresetPart], Field(min_length=1, max_length=12)]
+
+    @model_validator(mode="after")
+    def _adds_up(self) -> PlanPreset:
+        if sum(p.percent for p in self.parts) != 100:
+            raise ValueError("The parts must add up to 100%.")
+        return self
+
+
+class PlanPresetsIn(BaseModel):
+    presets: Annotated[list[PlanPreset], Field(max_length=10)]
+
+
+class ApplyPresetIn(BaseModel):
+    preset_id: uuid.UUID
 
 
 class PlanItemIn(BaseModel):
@@ -1045,6 +1151,9 @@ class PaymentReportOut(BaseModel):
     has_image: bool
     payment_id: uuid.UUID | None
     created_at: datetime
+    duplicate: str | None = Field(
+        default=None, description="Set when another payment or report has the same reference (UTR)"
+    )
 
 
 class PaymentPlanOut(BaseModel):
@@ -1053,6 +1162,9 @@ class PaymentPlanOut(BaseModel):
     total_paise: int = Field(description="The booking total; the plan should add up to it")
     received_paise: int
     reports: list[PaymentReportOut]
+    reminders: list[PaymentReminderOut] = Field(
+        default_factory=list, description="Reminders ready to send, then the latest ones already sent"
+    )
 
 
 class PaymentReportIn(BaseModel):
@@ -1126,6 +1238,9 @@ class WeddingTracking(BaseModel):
     reports: list[TrackReport]
     upi_id: str | None
     upi_link: str | None = Field(default=None, description="UPI link for the next amount due (India)")
+    upi_qr: str | None = Field(default=None, description="QR of upi_link as a PNG data URI")
+    upi_amount_paise: int | None = Field(default=None, description="The exact amount upi_link asks for")
+    upi_label: str | None = Field(default=None, description="The instalment upi_link pays, if any")
     bank_details: str | None
     documents: list[TrackDocument]
     deliverables: list[TrackDeliverable]

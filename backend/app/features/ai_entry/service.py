@@ -245,13 +245,30 @@ async def _claude(
 
 
 async def extract(ctx: StudioContext, data: ExtractIn) -> Extraction:
-    settings = get_settings()
-    if settings.ai_provider == "off":
+    if get_settings().ai_provider == "off":
         raise ForbiddenError("Fill with AI isn't turned on.", code="ai_off")
     ctx.require(_NEEDS[data.kind])
     image = _decode_image(data)
+    return await _run(ctx, data.kind, data.text, image, data.image_type)
+
+
+async def extract_image(ctx: StudioContext, kind: Kind, image: bytes, image_type: ImageType) -> Extraction:
+    """Reads an image the studio already holds (e.g. the family's payment screenshot), under the
+    same switch, permission and daily limit as Fill with AI."""
+    if get_settings().ai_provider == "off":
+        raise ForbiddenError("Fill with AI isn't turned on.", code="ai_off")
+    ctx.require(_NEEDS[kind])
+    if len(image) > IMAGE_MAX_BYTES:
+        raise UnprocessableError("Images must be under 5 MB.", code="image_too_large")
+    return await _run(ctx, kind, None, image, image_type)
+
+
+async def _run(
+    ctx: StudioContext, kind: Kind, text: str | None, image: bytes | None, image_type: ImageType | None
+) -> Extraction:
+    settings = get_settings()
     await rate_limit.hit(f"ai-entry:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86_400)
-    log.info("ai_entry.extract", kind=data.kind, image=image is not None, text_chars=len(data.text or ""))
+    log.info("ai_entry.extract", kind=kind, image=image is not None, text_chars=len(text or ""))
     if settings.ai_provider == "fake":
-        return _fake(data.kind)
-    return await _claude(data.kind, data.text, image, data.image_type)
+        return _fake(kind)
+    return await _claude(kind, text, image, image_type)

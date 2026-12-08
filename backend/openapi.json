@@ -202,6 +202,20 @@
         "title": "ApplyInput",
         "type": "object"
       },
+      "ApplyPresetIn": {
+        "properties": {
+          "preset_id": {
+            "format": "uuid",
+            "title": "Preset Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preset_id"
+        ],
+        "title": "ApplyPresetIn",
+        "type": "object"
+      },
       "Attention": {
         "description": "Things the platform owner should act on; each links to a Studios filter.",
         "properties": {
@@ -12317,6 +12331,19 @@
             "title": "Paid On",
             "type": "string"
           },
+          "payer_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who paid, when not the client (e.g. the bride's father); on the receipt",
+            "title": "Payer Name"
+          },
           "reference": {
             "anyOf": [
               {
@@ -12464,6 +12491,17 @@
             "title": "Paid On",
             "type": "string"
           },
+          "payer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payer Name"
+          },
           "receipt_number": {
             "title": "Receipt Number",
             "type": "string"
@@ -12537,6 +12575,14 @@
             "title": "Received Paise",
             "type": "integer"
           },
+          "reminders": {
+            "description": "Reminders ready to send, then the latest ones already sent",
+            "items": {
+              "$ref": "#/components/schemas/PaymentReminderOut"
+            },
+            "title": "Reminders",
+            "type": "array"
+          },
           "reports": {
             "items": {
               "$ref": "#/components/schemas/PaymentReportOut"
@@ -12558,6 +12604,143 @@
           "reports"
         ],
         "title": "PaymentPlanOut",
+        "type": "object"
+      },
+      "PaymentReminderOut": {
+        "description": "A reminder for one instalment. A ready one is a draft the studio sends from its own WhatsApp.",
+        "properties": {
+          "amount_paise": {
+            "description": "Still due on the instalment now",
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "order_title": {
+            "title": "Order Title",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The client's (or couple's) number for the WhatsApp draft",
+            "title": "Phone"
+          },
+          "plan_item_id": {
+            "format": "uuid",
+            "title": "Plan Item Id",
+            "type": "string"
+          },
+          "plan_label": {
+            "title": "Plan Label",
+            "type": "string"
+          },
+          "remind_on": {
+            "format": "date",
+            "title": "Remind On",
+            "type": "string"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "sent",
+              "auto_sent",
+              "dismissed",
+              "stopped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tracking_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The family's booking link, when one is live",
+            "title": "Tracking Url"
+          },
+          "upi_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UPI link for exactly this amount (India)",
+            "title": "Upi Link"
+          },
+          "when": {
+            "description": "The rule step in words, e.g. '3 days before'",
+            "title": "When",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "order_id",
+          "order_title",
+          "client_name",
+          "phone",
+          "plan_item_id",
+          "plan_label",
+          "due_on",
+          "remind_on",
+          "when",
+          "amount_paise",
+          "status",
+          "sent_at",
+          "tracking_url",
+          "upi_link"
+        ],
+        "title": "PaymentReminderOut",
         "type": "object"
       },
       "PaymentReportIn": {
@@ -12654,6 +12837,18 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "duplicate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when another payment or report has the same reference (UTR)",
+            "title": "Duplicate"
           },
           "has_image": {
             "title": "Has Image",
@@ -13982,6 +14177,61 @@
         "title": "PlanOut",
         "type": "object"
       },
+      "PlanPreset": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Empty when adding a new preset",
+            "title": "Id"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PresetPart"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "parts"
+        ],
+        "title": "PlanPreset",
+        "type": "object"
+      },
+      "PlanPresetsIn": {
+        "properties": {
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/PlanPreset"
+            },
+            "maxItems": 10,
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "presets"
+        ],
+        "title": "PlanPresetsIn",
+        "type": "object"
+      },
       "PlatformPaymentOut": {
         "properties": {
           "amount_paise": {
@@ -14032,6 +14282,47 @@
           "created_at"
         ],
         "title": "PlatformPaymentOut",
+        "type": "object"
+      },
+      "PresetPart": {
+        "properties": {
+          "anchor": {
+            "description": "booking: from the day it's applied · before_first: days before the first function · after_last: days after the last function · delivery: no fixed date",
+            "enum": [
+              "booking",
+              "before_first",
+              "after_last",
+              "delivery"
+            ],
+            "title": "Anchor",
+            "type": "string"
+          },
+          "days": {
+            "default": 0,
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "percent": {
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Percent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "percent",
+          "anchor"
+        ],
+        "title": "PresetPart",
         "type": "object"
       },
       "ProfileIn": {
@@ -16946,6 +17237,97 @@
         "title": "ReminderOut",
         "type": "object"
       },
+      "ReminderRule": {
+        "description": "When an unpaid instalment gets a reminder: days from its due date (negative = before), then\nevery week after the last one, `weekly_after` times. Stops once the instalment is paid.",
+        "properties": {
+          "auto_send": {
+            "default": false,
+            "description": "Also send each reminder as a WhatsApp template message (paid, capped per month)",
+            "title": "Auto Send",
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "offsets": {
+            "items": {
+              "maximum": 60.0,
+              "minimum": -30.0,
+              "type": "integer"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Offsets",
+            "type": "array"
+          },
+          "weekly_after": {
+            "default": 2,
+            "maximum": 8.0,
+            "minimum": 0.0,
+            "title": "Weekly After",
+            "type": "integer"
+          }
+        },
+        "title": "ReminderRule",
+        "type": "object"
+      },
+      "ReminderRuleOut": {
+        "properties": {
+          "auto_cap": {
+            "description": "Automatic messages allowed this month on the studio's plan; 0: not offered",
+            "title": "Auto Cap",
+            "type": "integer"
+          },
+          "auto_send": {
+            "default": false,
+            "description": "Also send each reminder as a WhatsApp template message (paid, capped per month)",
+            "title": "Auto Send",
+            "type": "boolean"
+          },
+          "auto_used": {
+            "description": "Automatic messages sent this calendar month",
+            "title": "Auto Used",
+            "type": "integer"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "offsets": {
+            "items": {
+              "maximum": 60.0,
+              "minimum": -30.0,
+              "type": "integer"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Offsets",
+            "type": "array"
+          },
+          "weekly_after": {
+            "default": 2,
+            "maximum": 8.0,
+            "minimum": 0.0,
+            "title": "Weekly After",
+            "type": "integer"
+          },
+          "whatsapp_ready": {
+            "description": "False while WhatsApp sending is switched off",
+            "title": "Whatsapp Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "auto_cap",
+          "auto_used",
+          "whatsapp_ready"
+        ],
+        "title": "ReminderRuleOut",
+        "type": "object"
+      },
       "RenewalIn": {
         "properties": {
           "payer_name": {
@@ -17209,6 +17591,74 @@
           "parts"
         ],
         "title": "ResumeOut",
+        "type": "object"
+      },
+      "ReviewPaymentReport": {
+        "description": "Approve or decline the family's \"I've paid\". On approval the studio may correct what the\nfamily typed (or what Read with AI drafted); the corrected values are what gets recorded.",
+        "properties": {
+          "amount_paise": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 10000000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Paise"
+          },
+          "decision": {
+            "enum": [
+              "approve",
+              "decline"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "paid_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid On"
+          },
+          "payer_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Printed on the receipt; default: the reporter",
+            "title": "Payer Name"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "ReviewPaymentReport",
         "type": "object"
       },
       "ReviewProof": {
@@ -21477,6 +21927,18 @@
             "title": "Total Paise",
             "type": "integer"
           },
+          "upi_amount_paise": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The exact amount upi_link asks for",
+            "title": "Upi Amount Paise"
+          },
           "upi_id": {
             "anyOf": [
               {
@@ -21487,6 +21949,18 @@
               }
             ],
             "title": "Upi Id"
+          },
+          "upi_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The instalment upi_link pays, if any",
+            "title": "Upi Label"
           },
           "upi_link": {
             "anyOf": [
@@ -21499,6 +21973,18 @@
             ],
             "description": "UPI link for the next amount due (India)",
             "title": "Upi Link"
+          },
+          "upi_qr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "QR of upi_link as a PNG data URI",
+            "title": "Upi Qr"
           }
         },
         "required": [
@@ -29780,9 +30266,123 @@
         ]
       }
     },
+    "/api/v1/billing/orders/{order_id}/payment-plan/preset": {
+      "post": {
+        "description": "A saved plan worked out for this booking (amounts and dates) for the studio to check and save.",
+        "operationId": "billing_apply_plan_preset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyPresetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentPlanIn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Apply Plan Preset",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/v1/billing/orders/{order_id}/payment-reports/{report_id}": {
       "post": {
-        "description": "Approve (records the payment and its receipt) or decline the family's report.",
+        "description": "Approve (records the payment and its receipt, with any corrections) or decline the report.",
         "operationId": "billing_review_booking_payment_report",
         "parameters": [
           {
@@ -29810,7 +30410,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReviewProof"
+                "$ref": "#/components/schemas/ReviewPaymentReport"
               }
             }
           },
@@ -29899,6 +30499,120 @@
           }
         },
         "summary": "Review Booking Payment Report",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/orders/{order_id}/payment-reports/{report_id}/read": {
+      "post": {
+        "description": "Read with AI: a draft amount, date and UTR from the report's screenshot. Nothing is saved.",
+        "operationId": "billing_read_booking_payment_report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Extraction"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Read Booking Payment Report",
         "tags": [
           "billing"
         ]
@@ -29998,6 +30712,403 @@
           }
         },
         "summary": "Order Pdf",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/payment-reminder-rule": {
+      "get": {
+        "operationId": "billing_payment_reminder_rule",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderRuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Payment Reminder Rule",
+        "tags": [
+          "billing"
+        ]
+      },
+      "put": {
+        "description": "When instalment reminders become due, and whether they also go out automatically.",
+        "operationId": "billing_save_payment_reminder_rule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReminderRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderRuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Save Payment Reminder Rule",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/payment-reminders": {
+      "get": {
+        "description": "Every instalment reminder ready to send from the studio's own WhatsApp.",
+        "operationId": "billing_ready_payment_reminders",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PaymentReminderOut"
+                  },
+                  "title": "Response Billing Ready Payment Reminders",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Ready Payment Reminders",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/payment-reminders/{reminder_id}/{action}": {
+      "post": {
+        "description": "The studio sent the draft from its WhatsApp (`sent`) or chose not to (`dismiss`).",
+        "operationId": "billing_handle_payment_reminder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reminder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Reminder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "sent",
+                "dismiss"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Handle Payment Reminder",
         "tags": [
           "billing"
         ]
@@ -30830,6 +31941,205 @@
           }
         },
         "summary": "Void Payment",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/plan-presets": {
+      "get": {
+        "operationId": "billing_plan_presets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlanPreset"
+                  },
+                  "title": "Response Billing Plan Presets",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Plan Presets",
+        "tags": [
+          "billing"
+        ]
+      },
+      "put": {
+        "description": "Replaces the studio's saved payment plans (up to 10).",
+        "operationId": "billing_save_plan_presets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanPresetsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlanPreset"
+                  },
+                  "title": "Response Billing Save Plan Presets",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Save Plan Presets",
         "tags": [
           "billing"
         ]
