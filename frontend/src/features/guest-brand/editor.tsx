@@ -228,24 +228,12 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
               />
               {urls.cover ? (
                 <>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Range
-                      label="Keep in view: across"
-                      value={look.focal_x}
-                      min={0}
-                      max={100}
-                      suffix="%"
-                      onChange={(v) => change({ focal_x: v })}
-                    />
-                    <Range
-                      label="Keep in view: down"
-                      value={look.focal_y}
-                      min={0}
-                      max={100}
-                      suffix="%"
-                      onChange={(v) => change({ focal_y: v })}
-                    />
-                  </div>
+                  <FocusPicker
+                    url={urls.cover}
+                    x={look.focal_x}
+                    y={look.focal_y}
+                    onChange={(focal_x, focal_y) => change({ focal_x, focal_y })}
+                  />
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Fit" htmlFor="gb-fit">
                       <NativeSelect
@@ -506,6 +494,86 @@ function Segmented<T extends string>({
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/**
+ * The part of the cover kept in view on narrow screens: drag the point on the photo, or tap where
+ * it should be. The point is a focusable control too, so arrow keys move it (Shift for 10%).
+ */
+function FocusPicker({
+  url,
+  x,
+  y,
+  onChange,
+}: {
+  url: string;
+  x: number;
+  y: number;
+  onChange: (x: number, y: number) => void;
+}) {
+  const hintId = useId();
+  const pad = useRef<HTMLDivElement>(null);
+  const clamp = (v: number) => Math.round(Math.min(100, Math.max(0, v)));
+
+  function moveTo(event: React.PointerEvent<HTMLDivElement>) {
+    const box = pad.current?.getBoundingClientRect();
+    if (!box || box.width === 0 || box.height === 0) return;
+    onChange(
+      clamp(((event.clientX - box.left) / box.width) * 100),
+      clamp(((event.clientY - box.top) / box.height) * 100),
+    );
+  }
+
+  function onKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
+    const step = event.shiftKey ? 10 : 1;
+    const moves: Record<string, [number, number]> = {
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step],
+    };
+    const move = moves[event.key];
+    if (!move) return;
+    event.preventDefault();
+    onChange(clamp(x + move[0]), clamp(y + move[1]));
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <div className="text-ink flex justify-between text-sm font-medium">
+        Keep in view
+        <span className="text-ink-muted font-normal tabular-nums">
+          {x}% across, {y}% down
+        </span>
+      </div>
+      <div
+        ref={pad}
+        className="border-line-strong relative cursor-crosshair touch-none overflow-hidden rounded-lg border select-none"
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          moveTo(event);
+        }}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) moveTo(event);
+        }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- the studio's own upload, shown as picked */}
+        <img src={url} alt="" draggable={false} className="block max-h-64 w-full object-contain" />
+        <button
+          type="button"
+          aria-label={`Focus point: ${x}% across, ${y}% down`}
+          aria-describedby={hintId}
+          onKeyDown={onKeyDown}
+          className="bg-surface/30 focus-visible:ring-burgundy border-surface shadow-overlay absolute size-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 outline-none focus-visible:ring-2"
+          style={{ left: `${x}%`, top: `${y}%` }}
+        />
+      </div>
+      <p id={hintId} className="text-ink-muted text-caption">
+        Drag the point to the part that must stay on screen, such as the couple&apos;s faces. Arrow keys move
+        it too.
+      </p>
     </div>
   );
 }

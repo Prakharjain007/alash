@@ -76,8 +76,8 @@ function Title({
 
 /**
  * The top of every guest page, in the studio's look. `cover`: the photo fills the band and the title
- * sits on a scrim at the bottom: at least 70% strong where the text is (light text at 4.5:1 even over
- * a white outfit), whatever overlay the studio chose. `framed`: the title on the page, the photo in an
+ * sits on a scrim at the bottom: where the text is it is never lighter than `scrimFloor` (light text at
+ * 4.5:1 even over a white outfit), whatever overlay the studio chose. `framed`: the title on the page, the photo in an
  * arch below. `minimal`: brand and title on the page, no photo. `full` on the welcome step; `compact`
  * while the guest is busy (selfie, results). Sizes follow the nearest @container (the page, or the
  * settings preview phone), so the preview matches a real phone.

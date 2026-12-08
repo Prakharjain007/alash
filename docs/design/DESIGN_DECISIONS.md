@@ -580,8 +580,10 @@ product's look, and kept Oxblood Editorial Luxury.
   out ink, soft text, the accent text colour and the text on the accent so each reads at 4.5:1 (3:1 for the
   accent itself on the page), and the editor says when it had to darken or lighten a colour. The browser
   repeats the same maths for the preview, and a unit test pins it to the server's output.
-- **Cover text sits on a scrim** of the page colour that is at least 70% where the title sits (the studio's
-  "darken" slider only adds to it), so light text keeps about 4.5:1 even over a white photo.
+- **Cover text sits on a scrim** of the page colour that, where the title sits, is never lighter than
+  that look needs for light text at 4.5:1 over a white photo (`scrimFloor`: 60–64% for the templates,
+  up to 70% for pale custom colours; owner 2026-12-08 found a flat 70% too dark). The studio's "darken"
+  slider only adds to it. The cover's focus point is set by dragging a point on the photo (arrow keys too).
 - **Fonts are bundled only** (the OFL set the PDFs already use, served from `/api/v1/document-fonts/`, with
   `font-display: swap`); Inter and Cormorant reuse the app's own. No Google Fonts or other CDNs. A script
   title font is used for the big title only; smaller headings and the studio name fall back to the second font.

@@ -7,8 +7,11 @@ import {
   fontFaceCss,
   fontStack,
   lookVars,
+  mix,
+  ON_SCRIM,
   palette,
   previewLook,
+  scrimFloor,
   type GuestLook,
   type GuestPalette,
 } from "@/features/guest-brand/look";
@@ -77,7 +80,8 @@ describe("templates", () => {
     expect(vars["--g-bg"]).toBe(cases.floral_blush.palette.bg);
     expect(vars["--g-button-radius"]).toBe("999px"); // pill buttons
     expect(vars["--g-overlay"]).toBe("20%"); // never under the minimum
-    expect(vars["--g-overlay-strong"]).toBe("70%"); // and strong where the title sits
+    // and strong enough where the title sits for 4.5:1 over a white photo
+    expect(vars["--g-overlay-strong"]).toBe(`${scrimFloor(palette(look).scrim)}%`);
     expect(vars["--g-heading"]).toContain('"gb-great_vibes"');
     expect(vars["--g-heading-2"]).toContain('"gb-jost"'); // script only for the big title
   });
@@ -112,5 +116,17 @@ describe("fonts", () => {
     expect(css).toContain("/api/v1/document-fonts/cinzel-latin-500-normal.woff2");
     expect(css).not.toContain("example.com");
     expect(css).not.toContain("}body{");
+  });
+});
+
+describe("scrim floor", () => {
+  it("is the least strength that keeps the title at 4.5:1 over white, for every template", () => {
+    expect(scrimFloor("#000000")).toBe(55);
+    for (const { look } of Object.values(cases)) {
+      const scrim = palette(look).scrim;
+      const floor = scrimFloor(scrim);
+      expect(contrast(ON_SCRIM, mix("#ffffff", scrim, floor / 100))).toBeGreaterThanOrEqual(4.5);
+      if (floor > 0) expect(contrast(ON_SCRIM, mix("#ffffff", scrim, (floor - 1) / 100))).toBeLessThan(4.5);
+    }
   });
 });

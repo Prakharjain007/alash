@@ -96,6 +96,17 @@ export function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+/**
+ * The least scrim strength (%) at which ON_SCRIM text still reads at 4.5:1 over a pure white photo.
+ * CSS color-mix in srgb blends the same way as mix(), so this is the worst case the page can show.
+ * A near-black scrim needs about 56%; a tinted one a little more. Never above 100.
+ */
+export function scrimFloor(scrim: string): number {
+  for (let strength = 0; strength <= 100; strength += 1)
+    if (contrast(ON_SCRIM, mix("#ffffff", scrim, strength / 100)) >= MIN_CONTRAST) return strength;
+  return 100;
+}
+
 /** fg, darker or lighter (same hue) until it reads on every background at `ratio`. */
 export function readable(fg: string, backgrounds: string[], ratio = MIN_CONTRAST): string {
   if (backgrounds.every((bg) => contrast(fg, bg) >= ratio)) return fg;
@@ -246,8 +257,8 @@ export function lookVars(p: GuestPalette, shape: Shape, overlay = 45): CSSProper
     "--g-scrim": p.scrim,
     "--g-on-scrim": ON_SCRIM,
     "--g-overlay": `${o}%`,
-    // where the title sits the scrim is never under 70% (light text at 4.5:1 over white), whatever the studio chose
-    "--g-overlay-strong": `${Math.max(o, 70)}%`,
+    // where the title sits the scrim is never lighter than this look needs for light text at 4.5:1 over white
+    "--g-overlay-strong": `${Math.max(o, scrimFloor(p.scrim))}%`,
     "--g-overlay-soft": `${Math.round(o * 0.6)}%`,
     "--g-heading": fontStack(shape.heading_font),
     // a script face is for the big title only; section headings use the body face
