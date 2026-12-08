@@ -346,11 +346,16 @@ class ExpenseIn(BaseModel):
         default=0, description="GST on the bill, inside the amount (input tax)"
     )
     bill_number: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] | None = None
+    custom_category_id: uuid.UUID | None = Field(
+        default=None, description="One of the studio's own categories; the category is then saved as other"
+    )
 
     @model_validator(mode="after")
     def _check(self) -> ExpenseIn:
         if self.crew_member_id and self.membership_id:
             raise ValueError("Pay either a crew member or a team member, not both")
+        if self.custom_category_id is not None:
+            self.category = ExpenseCategory.OTHER
         return self
 
 
@@ -371,6 +376,8 @@ class ExpenseOut(BaseModel):
     supplier_name: str | None = None
     gst_paise: int = 0
     bill_number: str | None = None
+    custom_category_id: uuid.UUID | None = None
+    custom_category_name: str | None = None
     created_at: datetime
 
 

@@ -11,7 +11,7 @@ from app.core import rate_limit
 from app.core.errors import NotFoundError
 from app.core.pagination import Page, PageParams, page_params
 from app.features.auth.dependencies import CurrentSession, DbSession, OptionalSession
-from app.features.billing import documents, gst, plan, proofs, schemas, suppliers, web_quote
+from app.features.billing import documents, gst, overheads, plan, proofs, schemas, suppliers, web_quote
 from app.features.billing import service as billing
 from app.features.billing import terms as terms_library
 from app.features.billing.models import ShareDocument
@@ -425,6 +425,58 @@ async def update_supplier(
 @router.delete("/suppliers/{supplier_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def archive_supplier(supplier_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
     await suppliers.archive_supplier(db, ctx, supplier_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/expense-categories", response_model=list[overheads.ExpenseCategoryOut])
+async def list_expense_categories(ctx: Billing, db: DbSession) -> list[overheads.ExpenseCategoryOut]:
+    """The studio's own expense categories (the built-in ones are the `ExpenseCategory` values)."""
+    return await overheads.list_categories(db, ctx)
+
+
+@router.post(
+    "/expense-categories", response_model=overheads.ExpenseCategoryOut, status_code=status.HTTP_201_CREATED
+)
+async def create_expense_category(
+    body: overheads.ExpenseCategoryIn, ctx: Billing, db: DbSession
+) -> overheads.ExpenseCategoryOut:
+    return await overheads.save_category(db, ctx, body)
+
+
+@router.put("/expense-categories/{category_id}", response_model=overheads.ExpenseCategoryOut)
+async def update_expense_category(
+    category_id: uuid.UUID, body: overheads.ExpenseCategoryIn, ctx: Billing, db: DbSession
+) -> overheads.ExpenseCategoryOut:
+    return await overheads.save_category(db, ctx, body, category_id)
+
+
+@router.delete("/expense-categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def archive_expense_category(category_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    await overheads.archive_category(db, ctx, category_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/overheads", response_model=list[overheads.OverheadOut])
+async def list_overheads(ctx: Billing, db: DbSession) -> list[overheads.OverheadOut]:
+    """Fixed monthly costs the studio-level P&L counts each month."""
+    return await overheads.list_overheads(db, ctx)
+
+
+@router.post("/overheads", response_model=overheads.OverheadOut, status_code=status.HTTP_201_CREATED)
+async def create_overhead(body: overheads.OverheadIn, ctx: Billing, db: DbSession) -> overheads.OverheadOut:
+    return await overheads.save_overhead(db, ctx, body)
+
+
+@router.put("/overheads/{overhead_id}", response_model=overheads.OverheadOut)
+async def update_overhead(
+    overhead_id: uuid.UUID, body: overheads.OverheadIn, ctx: Billing, db: DbSession
+) -> overheads.OverheadOut:
+    return await overheads.save_overhead(db, ctx, body, overhead_id)
+
+
+@router.delete("/overheads/{overhead_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_overhead(overhead_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    await overheads.delete_overhead(db, ctx, overhead_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
