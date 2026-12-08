@@ -92,7 +92,7 @@ def import_roots(card: Path, event: Path, backup: Path | None, subfolder: str | 
     return roots
 
 
-def _write_manifest(root: Path, card: Path, verified: list[dict]) -> None:
+def write_manifest(root: Path, card: Path, verified: list[dict]) -> None:
     root.mkdir(parents=True, exist_ok=True)
     manifest_file = root / "import-manifest.json"
     try:
@@ -119,6 +119,41 @@ def _write_manifest(root: Path, card: Path, verified: list[dict]) -> None:
             temp.unlink(missing_ok=True)
 
 
+def copy_one(card: Path, roots: list[Path], src: Path) -> tuple[dict, bool]:
+    """Copies one file from `card` to the same relative path under every root, verified by checksum.
+
+    A destination that already holds the same content is left alone (the identity rule: relative
+    path plus BLAKE2b). Returns the manifest entry and whether anything was written. Raises
+    `OSError` (including `FileExistsError` for a different file at the same path).
+    """
+    rel = src.relative_to(card)
+    dests = [root / rel for root in roots]
+    digest = _hash(src)
+    pending = []
+    for root, destination in zip(roots, dests):
+        if destination.is_symlink() or not destination.parent.resolve().is_relative_to(root):
+            raise OSError(f"Destination points outside the import folder: {destination.name}")
+        if not destination.exists():
+            pending.append(destination)
+        elif _hash(destination) != digest:
+            raise FileExistsError(f"A different file already exists: {destination.name}")
+    if pending:
+        _copy_verified(src, pending, digest)
+    return {"file": rel.as_posix(), "blake2b": digest, "size": src.stat().st_size}, bool(pending)
+
+
+def read_manifest(root: Path) -> dict[str, dict]:
+    """Verified entries already recorded under an import root, by relative path (empty when none)."""
+    try:
+        data = json.loads((root / "import-manifest.json").read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+    entries = data.get("files") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        return {}
+    return {e["file"]: e for e in entries if isinstance(e, dict) and isinstance(e.get("file"), str)}
+
+
 def ingest(card: Path, event: Path, backup: Path | None = None, subfolder: str | None = None,
            progress=None) -> IngestReport:
     """Copies photos and videos from `card` into `event/<subfolder>` (default: today's date and the
@@ -131,24 +166,14 @@ def ingest(card: Path, event: Path, backup: Path | None = None, subfolder: str |
     manifest = []
     for i, src in enumerate(sorted(files)):
         rel = src.relative_to(card)
-        dests = [root / rel for root in roots]
         try:
-            digest = _hash(src)
-            pending = []
-            for root, destination in zip(roots, dests):
-                if destination.is_symlink() or not destination.parent.resolve().is_relative_to(root):
-                    raise OSError(f"Destination points outside the import folder: {destination.name}")
-                if not destination.exists():
-                    pending.append(destination)
-                elif _hash(destination) != digest:
-                    raise FileExistsError(f"A different file already exists: {destination.name}")
-            if not pending:
-                report.skipped += 1
-            else:
-                _copy_verified(src, pending, digest)
+            entry, copied = copy_one(card, roots, src)
+            if copied:
                 report.copied += 1
-                report.bytes += src.stat().st_size
-            manifest.append({"file": rel.as_posix(), "blake2b": digest, "size": src.stat().st_size})
+                report.bytes += entry["size"]
+            else:
+                report.skipped += 1
+            manifest.append(entry)
         except OSError as exc:
             report.failed.append(f"{rel.as_posix()}: {exc}")
         if progress:
@@ -156,7 +181,7 @@ def ingest(card: Path, event: Path, backup: Path | None = None, subfolder: str |
     report.seconds = time.time() - t0
     for root in roots:
         try:
-            _write_manifest(root, card, manifest)
+            write_manifest(root, card, manifest)
         except (OSError, ValueError) as exc:
             report.failed.append(f"Import manifest in {root}: {exc}")
     return report

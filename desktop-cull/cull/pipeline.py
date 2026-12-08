@@ -39,6 +39,17 @@ class Progress:
     timings: dict[str, float] = field(default_factory=dict)
 
 
+def on_battery() -> bool:
+    """True when the computer reports it is running on battery (unknown counts as plugged in)."""
+    try:
+        import psutil
+
+        battery = psutil.sensors_battery()
+    except Exception:
+        return False
+    return battery is not None and not battery.power_plugged
+
+
 def plan_workers(eco: bool = False) -> int:
     """Cores minus one, at most one per 0.4 GB of free memory, halved on battery or in eco mode.
     CULL_WORKERS overrides it (benchmarks)."""
@@ -51,11 +62,9 @@ def plan_workers(eco: bool = False) -> int:
 
         free_gb = psutil.virtual_memory().available / 2**30
         n = min(n, max(1, int(free_gb / 0.4)))  # a worker peaks near 250 MB with models loaded
-        battery = psutil.sensors_battery()
-        if battery is not None and not battery.power_plugged:
-            eco = True
     except Exception:
         pass
+    eco = eco or on_battery()
     if eco:
         n = max(1, n // 2)
     return min(n, 8)

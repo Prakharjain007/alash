@@ -44,6 +44,7 @@ Selection** up to that limit. Review the other categories in their own tabs. A c
 changes that view only. **All Photos** always lists the source photos. Export uses the final list.
 
 - **Import card**: copies a card into the event (and a backup drive at the same time), checks every copy by checksum, resumes after an interruption; the card is never changed.
+- **Tethered shooting**: watches the folder your camera software saves into (EOS Utility, Nikon, Sony Imaging Edge or any other) and imports each finished frame through the same verified copy, backup and manifest as a card import, then scores it. See below.
 - **AI select**: per-burst keeper, sensitivity presets, review buckets (AI selected, Needs review, Duplicates, Blurred, Closed eyes, Mid-speech, Exposure, No subject, Framing), eye-first sharpness, compare view with eyes at full size.
 - **Subject-aware checks**: sharpness is measured on the faces or the salient subject and compared with the rest of the shoot (same camera, and same chapter once it has 30 or more frames), so a crisp subject on a soft background is kept and a soft subject is flagged as motion blur or out of focus. **No subject** collects blank and accidental frames (lens cap, floor, nothing in focus) while keeping detail shots; **Framing** collects tilted horizons and faces cut by the frame edge. Both are soft categories you can switch off under **Cull criteria**. Older catalogs are measured from their cached previews the next time the event is opened; faces and people names stay.
 - **Album picks that cover the event**: automatic Final Selection fills up function by function, chapter by chapter, then the couple, VIPs and recurring people, groups, and a mix of portrait, candid, group, detail and wide shots across the day, while near-duplicates of a photo already chosen lose value. Each automatic pick shows why it was chosen (for example "first from Haldi", "first photo of a VIP", "adds a detail shot"). **Cover every person** and **Mix shot types** switch those goals off; rebuild automatic picks to apply them. Nothing is deleted; every flag only moves a photo between categories.
@@ -55,6 +56,25 @@ changes that view only. **All Photos** always lists the source photos. Export us
 - **Resumable**: results live in `<event>/.studioslate-cull/catalog.db`; a crash or closed lid loses only photos in flight.
 
 Keyboard: arrows, Space (big view), P add to Final, X reject, U clear, 1–5 stars, 6–9 colour, C compare, B next burst, Ctrl+Z undo (returns to the photo it changed), ? help. In compare, P marks frames to keep, Enter saves and opens the next group, N skips it; X, U, stars and colours act on the frame in focus.
+
+## Tethered shooting
+
+Open the event, click **Tethered shooting** and enter the folder the camera software saves into,
+an optional backup folder and the folder name inside the event (default `Tethered <date>`). Slate
+checks the camera folder every 2 seconds (5 on battery) using only the standard library, so it works the same
+on local drives and network shares. A frame is imported when its size and time are unchanged across
+two checks, it is at least a second old, and the camera software no longer has it open. Each frame
+is copied into the event and the backup, checked by checksum and recorded in both
+`import-manifest.json` files. When half of a RAW+JPEG pair is still being written, the
+finished half waits, so pairs arrive together. New frames are analysed at most every 10 seconds
+(60 on battery, with half the workers). The dialog shows frames captured, imported, backed up and
+scored, plus the latest suggestions.
+
+The camera folder is only read, and it must be outside the event and the backup. If the app closes
+while watching, the watch resumes from the manifests when you reopen the event. Frames that were
+already imported are not copied again. A different file with an imported file's name is reported
+and never overwritten, for example after a camera counter reset. Camera SDK tethering (USB or Wi-Fi
+control from Slate) is not included; use the camera maker's software to capture.
 
 ## Finish an event
 
