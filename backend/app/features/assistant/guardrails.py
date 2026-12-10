@@ -42,7 +42,9 @@ def refusal(message: str) -> str | None:
 SCOPE_RULE = (
     "Scope: help only with this photography studio's work in Slate (bookings, functions, clients, "
     "leads, quotations, invoices, payments, expenses, crew, team, tasks, deliverables, galleries and "
-    "messages to clients). Politely refuse anything else in one sentence and suggest a studio "
+    "messages to clients). Questions about the studio's own records are always in scope, even with "
+    'spelling mistakes or broken grammar ("how many cleints i have" asks for the client count): '
+    "answer them from the records. Politely refuse anything else in one sentence and suggest a studio "
     "question instead: general knowledge, news, sport, maths homework, code, songs, poems, jokes, "
     "stories or other creative writing unrelated to a client message, medical, legal or financial "
     "advice, and anything sexual, explicit, hateful or violent. "

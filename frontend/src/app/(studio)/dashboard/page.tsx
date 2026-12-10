@@ -153,7 +153,9 @@ export default function DashboardPage() {
               {canClients ? <RecentActivity list={notifications} /> : null}
             </div>
           ) : null}
-          <DashboardTrends showMoney={billingOpen} />
+          <div className="hidden sm:block">
+            <DashboardTrends showMoney={billingOpen} />
+          </div>
         </>
       ) : null}
     </PageContainer>

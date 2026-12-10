@@ -146,7 +146,12 @@ SIMPLE_CLIENT = re.compile(
     r"(?i:add a client named) ([A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)*(?: [A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)*){0,2})"
 )
 CLIENT_COUNT = {
-    "en": re.compile(r"how many clients(?: do (?:i|we) have| are there)?|(?:total )?client count"),
+    # Typos ("cleints") and dropped words ("how many clients i have") still count.
+    "en": re.compile(
+        r"(?:how many|total|number of) (?:clients?|cleints?|clints?|clinets?|cliens?)"
+        r"(?: (?:do |have |did )?(?:i|we)(?: have| got)?| are there| in (?:my|our|the) studio)?"
+        r"|(?:total )?client count"
+    ),
     "hi": re.compile(
         r"(?:मेरे |हमारे )?कितने (?:क्लाइंट्स?|क्लायंट्स?|ग्राहक) हैं"
         r"(?:[, ]+(?:मुझे |मेरे को )?(?:नंबर |संख्या )?बताओ)?"

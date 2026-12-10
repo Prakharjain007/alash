@@ -1,10 +1,29 @@
+"use client";
+
 import { LayoutGrid, List } from "lucide-react";
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export type RecordView = "cards" | "list";
+
+// Phones always get cards: a list row squeezed to 375px reads worse than a card (2026-12-11).
+const WIDE = "(min-width: 48rem)";
+function subscribe(change: () => void) {
+  const query = window.matchMedia(WIDE);
+  query.addEventListener("change", change);
+  return () => query.removeEventListener("change", change);
+}
+
+/** True on tablets and up, where the list view is offered. False on phones and on the server. */
+export function useListAllowed() {
+  return useSyncExternalStore(
+    subscribe,
+    () => window.matchMedia(WIDE).matches,
+    () => false,
+  );
+}
 
 export function ViewToggle({
   label,
@@ -19,7 +38,7 @@ export function ViewToggle({
     <div
       role="group"
       aria-label={label}
-      className="border-line bg-surface-sunken inline-flex gap-0.5 rounded-xl border p-1"
+      className="border-line bg-surface-sunken hidden gap-0.5 rounded-xl border p-1 md:inline-flex"
     >
       <Button
         type="button"
@@ -65,6 +84,8 @@ export function RecordList({
    */
   columns?: { labels: string[]; grid: string };
 }) {
+  const listAllowed = useListAllowed();
+  view = listAllowed ? view : "cards";
   return (
     <ul
       aria-label={label}

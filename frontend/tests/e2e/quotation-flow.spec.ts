@@ -57,7 +57,7 @@ test("a query gets a quotation from the maker, survives closing midway, is sent 
   for (let i = 0; i < 3; i++)
     await maker.getByRole("button", { name: "More: Instagram reels count" }).click();
   await maker.getByRole("button", { name: "Move Instagram reels up" }).click();
-  await expect(maker.getByLabel("Deliverable 1")).toHaveValue("Instagram reels");
+  await expect(maker.getByLabel("Deliverable 1").locator(NATIVE)).toHaveValue("Instagram reels");
 
   // Complimentary items get their own list.
   await maker.getByRole("button", { name: "Add complimentary item" }).click();
@@ -106,7 +106,7 @@ test("a query gets a quotation from the maker, survives closing midway, is sent 
   // Closing midway keeps the draft.
   await page.getByRole("button", { name: "Open quotation maker" }).click();
   await expect(maker.getByLabel("Discount (₹)")).toHaveValue("25000");
-  await expect(maker.getByLabel("Deliverable 1")).toHaveValue("Instagram reels");
+  await expect(maker.getByLabel("Deliverable 1").locator(NATIVE)).toHaveValue("Instagram reels");
   await maker.getByLabel("Bride").fill("Nisha");
   await maker.getByLabel("Groom").fill("Rohan");
   await page.keyboard.press("Escape");

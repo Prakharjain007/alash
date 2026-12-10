@@ -68,7 +68,7 @@ test("billing is passcode-locked; owner raises a GST invoice and records a payme
   await page.getByRole("button", { name: "Record payment" }).first().click();
   const pay = page.getByRole("dialog");
   await pay.getByLabel("Client").locator(NATIVE).selectOption({ label: "Tara Mehta" });
-  await expect(pay.getByLabel("For booking")).not.toHaveValue("");
+  await expect(pay.getByLabel("For booking").locator(NATIVE)).not.toHaveValue("");
   await pay.getByLabel("Amount (₹)").fill("1000");
   await pay.getByRole("button", { name: "Record payment" }).click();
   await expect(page.getByText(/Payment recorded/)).toBeVisible();

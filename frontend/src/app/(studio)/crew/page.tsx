@@ -253,9 +253,12 @@ export default function CrewPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Name</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead>Mobile</TableHead>
-                  {showRate ? <TableHead className="text-right">Daily rate</TableHead> : null}
+                  <TableHead className="hidden md:table-cell">Role</TableHead>
+                  <TableHead className="hidden md:table-cell">Mobile</TableHead>
+                  <TableHead className="w-0">Contact</TableHead>
+                  {showRate ? (
+                    <TableHead className="hidden text-right sm:table-cell">Daily rate</TableHead>
+                  ) : null}
                   {writable ? (
                     <TableHead className="w-0">
                       <span className="sr-only">Actions</span>
@@ -271,17 +274,27 @@ export default function CrewPage() {
                         {m.name}
                         {m.is_active ? null : <Badge variant="neutral">Inactive</Badge>}
                       </span>
+                      {/* Phones drop the Role and Mobile columns: the role sits under the name. */}
+                      <span className="text-ink-muted text-caption block font-normal md:hidden">
+                        {m.role}
+                        {showRate && m.daily_rate_paise != null ? (
+                          <span className="sm:hidden"> · {formatPaise(m.daily_rate_paise)}/day</span>
+                        ) : null}
+                      </span>
                     </TableCell>
-                    <TableCell className="text-ink-soft">{m.role}</TableCell>
-                    <TableCell className="tabular-nums">
+                    <TableCell className="text-ink-soft hidden md:table-cell">{m.role}</TableCell>
+                    <TableCell className="hidden tabular-nums md:table-cell">
+                      {m.phone ? displayPhone(m.phone) : <span className="text-ink-muted">—</span>}
+                    </TableCell>
+                    <TableCell>
                       {m.phone ? (
-                        <PhoneActions phone={m.phone} display={displayPhone(m.phone)} name={m.name} />
+                        <PhoneActions phone={m.phone} name={m.name} className="-ml-2" />
                       ) : (
                         <span className="text-ink-muted">—</span>
                       )}
                     </TableCell>
                     {showRate ? (
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="hidden text-right tabular-nums sm:table-cell">
                         {m.daily_rate_paise == null ? (
                           <span className="text-ink-muted">—</span>
                         ) : (

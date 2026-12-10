@@ -39,7 +39,8 @@ test("a payment plan shows on the family's link; their \"I've paid\" becomes a p
   await openBookingTab(page, "Money");
   await expect(page.getByRole("heading", { name: "Reported by the family" })).toBeVisible();
   await expect(page.getByText(/UTR778899/)).toBeVisible();
-  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await page.getByRole("button", { name: "Approve and record" }).click();
   await expect(page.getByText("Payment recorded, with its receipt.")).toBeVisible();
   // ₹50,000 advance at booking + ₹25,000 reported = ₹75,000, which fills the Advance instalment.
   await expect(page.getByText("₹75,000").first()).toBeVisible();

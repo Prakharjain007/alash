@@ -84,11 +84,11 @@ test("booking wizard validates on blur and copies editable family contacts", asy
   await expect(review.getByText("₹25,000.50")).toBeVisible();
   await page.getByRole("button", { name: "Save booking" }).click();
   await expect(page).toHaveURL(/\/bookings\/[0-9a-f-]{36}$/);
-  await expect(page.getByText("Garden Hall", { exact: true })).toBeVisible();
+  await expect(page.getByText("Garden Hall", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Not set", { exact: true })).toBeVisible();
   const tabs = page.getByRole("navigation", { name: "Booking sections" });
   const strip = page.getByRole("list", { name: "Functions of Mira Sharma Wedding" });
   const [tabsBox, stripBox] = await Promise.all([tabs.boundingBox(), strip.boundingBox()]);
-  expect(stripBox!.y).toBeGreaterThan(tabsBox!.y);
-  expect(stripBox!.width).toBeCloseTo(tabsBox!.width);
+  // The function strip lives in the booking header, above the section tabs (2026-12-11).
+  expect(stripBox!.y).toBeLessThan(tabsBox!.y);
 });

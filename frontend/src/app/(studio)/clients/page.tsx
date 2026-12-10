@@ -1,6 +1,6 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { Mail, MapPin, Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -10,6 +10,7 @@ import { RecordList, ViewToggle, type RecordView } from "@/components/shared/rec
 import { PhoneActions } from "@/components/shared/phone-actions";
 import { RowActions } from "@/components/shared/row-actions";
 import { Stat, StatGroup } from "@/components/shared/stat";
+import { TONE_TILE } from "@/components/shared/tone";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import {
   AlertDialog,
@@ -38,6 +39,13 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { ApiError } from "@/lib/api/errors";
+import { cn } from "@/lib/utils";
+
+/** Up to two initials for the client's avatar tile. */
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
+}
 
 const PAGE = 25;
 
@@ -85,12 +93,13 @@ export default function ClientsPage() {
             <a
               href="/api/v1/exports/clients.xlsx"
               download
-              className={buttonVariants({ variant: "outline" })}
+              // Spreadsheets are desktop work: phones keep the header to Add client.
+              className={cn(buttonVariants({ variant: "outline" }), "hidden sm:inline-flex")}
             >
               Export to Excel
             </a>
             {writable ? (
-              <Button variant="outline" onClick={() => setImporting(true)}>
+              <Button variant="outline" className="hidden sm:inline-flex" onClick={() => setImporting(true)}>
                 Import from Excel
               </Button>
             ) : null}
@@ -233,14 +242,31 @@ export default function ClientsPage() {
               {query.data.items.map((c) => (
                 <li
                   key={c.id}
-                  className="min-w-0 group-data-[view=list]/records:grid group-data-[view=list]/records:gap-3 group-data-[view=list]/records:md:grid-cols-[1fr_1fr_1.5fr] group-data-[view=list]/records:md:items-center"
+                  className="flex min-w-0 flex-col group-data-[view=list]/records:grid group-data-[view=list]/records:gap-3 group-data-[view=list]/records:md:grid-cols-[1fr_1fr_1.5fr] group-data-[view=list]/records:md:items-center"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <h2 className="text-ink min-w-0 text-lg font-bold wrap-anywhere">
-                      <Link href={`/clients/${c.id}`} className="hover:underline">
-                        {formatDisplayName(c.full_name)}
-                      </Link>
-                    </h2>
+                  <div className="flex items-start gap-3">
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "grid size-10 shrink-0 place-items-center rounded-full text-sm font-semibold group-data-[view=list]/records:size-9",
+                        TONE_TILE.info,
+                      )}
+                    >
+                      {initials(formatDisplayName(c.full_name))}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <h2 className="text-ink text-lg leading-snug font-bold wrap-anywhere">
+                        <Link href={`/clients/${c.id}`} className="hover:underline">
+                          {formatDisplayName(c.full_name)}
+                        </Link>
+                      </h2>
+                      {c.city ? (
+                        <p className="text-ink-muted text-caption mt-0.5 flex items-center gap-1 wrap-anywhere">
+                          <MapPin aria-hidden className="size-3.5 shrink-0" />
+                          {c.city}
+                        </p>
+                      ) : null}
+                    </div>
                     {writable ? (
                       <RowActions
                         label={`Actions for ${c.full_name}`}
@@ -251,7 +277,7 @@ export default function ClientsPage() {
                       />
                     ) : null}
                   </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5 group-data-[view=list]/records:mt-0">
+                  <div className="mt-3 flex flex-wrap gap-1.5 group-data-[view=cards]/records:mb-4 group-data-[view=list]/records:mt-0">
                     {c.status === "lost" ? <Badge variant="danger">Lost</Badge> : null}
                     {c.status === "past" ? <Badge variant="neutral">Past client</Badge> : null}
                     {c.booked ? <Badge variant="success">{c.booked} booked</Badge> : null}
@@ -265,17 +291,21 @@ export default function ClientsPage() {
                       <Badge variant="neutral">No bookings</Badge>
                     ) : null}
                   </div>
-                  <div className="border-line text-ink-soft mt-4 space-y-1.5 border-t pt-3 text-sm wrap-anywhere group-data-[view=list]/records:mt-0 group-data-[view=list]/records:md:border-0 group-data-[view=list]/records:md:pt-0">
+                  {/* Contact sits at the foot of the card, so cards in a row line up. */}
+                  <div className="border-line text-ink-soft mt-auto space-y-1 border-t pt-3 text-sm group-data-[view=list]/records:mt-0 group-data-[view=list]/records:md:border-0 group-data-[view=list]/records:md:pt-0">
                     {c.phone ? (
                       <PhoneActions phone={c.phone} display={displayPhone(c.phone)} name={c.full_name} />
                     ) : null}
                     {c.email ? (
-                      <a className="block hover:underline" href={`mailto:${c.email}`}>
-                        {c.email}
+                      <a
+                        className="hover:text-ink flex min-w-0 items-center gap-1.5 hover:underline"
+                        href={`mailto:${c.email}`}
+                      >
+                        <Mail aria-hidden className="size-3.5 shrink-0" />
+                        <span className="truncate">{c.email}</span>
                       </a>
                     ) : null}
-                    {c.city ? <p>{c.city}</p> : null}
-                    {!c.phone && !c.email && !c.city ? <p>No contact details</p> : null}
+                    {!c.phone && !c.email ? <p className="text-ink-muted">No contact details</p> : null}
                   </div>
                 </li>
               ))}

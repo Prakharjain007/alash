@@ -40,7 +40,7 @@ test("someone in two studios switches between them", async ({ page, browser, req
   await switcher.locator(NATIVE).selectOption({ label: "Neha Edits (owner)" });
   await expect(editor).toHaveURL(/\/dashboard/);
   await expect(sidebar.getByText("Neha Edits", { exact: true })).toBeVisible();
-  await expect(sidebar.getByLabel("Switch studio").locator("option:checked")).toHaveText(
+  await expect(sidebar.getByLabel("Switch studio").locator(NATIVE).locator("option:checked")).toHaveText(
     "Neha Edits (owner)",
   );
 });

@@ -33,3 +33,16 @@ def test_explicit_requests_are_refused() -> None:
 )
 def test_studio_questions_pass(message: str) -> None:
     assert refusal(message) is None
+
+
+def test_client_count_survives_typos_and_dropped_words() -> None:
+    from app.features.assistant.service import CLIENT_COUNT
+
+    for message in (
+        "how many cleints i have",
+        "how many clients we have",
+        "total clients",
+        "how many clients",
+    ):
+        assert CLIENT_COUNT["en"].fullmatch(message), message
+    assert refusal("how many cleints i have") is None

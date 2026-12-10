@@ -62,8 +62,10 @@ export function PageHeader({
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 space-y-1">
           {eyebrow ? <p className="text-champagne-deep text-sm font-semibold">{eyebrow}</p> : null}
-          <h1 className="text-ink text-title font-bold text-balance wrap-anywhere">{title}</h1>
-          {description ? <p className="text-ink-soft max-w-prose text-sm">{description}</p> : null}
+          <h1 className="text-ink sm:text-title text-3xl font-bold text-balance wrap-anywhere">{title}</h1>
+          {description ? (
+            <p className="text-ink-soft hidden max-w-prose text-sm sm:block">{description}</p>
+          ) : null}
           {meta ? (
             <div className="text-ink-soft flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">{meta}</div>
           ) : null}

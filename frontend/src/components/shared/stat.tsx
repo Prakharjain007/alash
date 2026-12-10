@@ -107,8 +107,9 @@ export function Stat({
       </div>
       <dd
         className={cn(
-          "font-display relative mt-3 text-3xl leading-none font-bold tracking-tight",
-          "group-data-[variant=cards]/stats:text-figure",
+          "font-display relative mt-3 leading-none font-bold tracking-tight tabular-nums",
+          // Phones put two cards in a row: a smaller figure keeps lakh-sized amounts (₹7,67,650) whole.
+          "group-data-[variant=cards]/stats:sm:text-figure text-2xl wrap-anywhere sm:text-3xl",
           featured && "text-paper",
           !featured && tone === "default" && "text-ink",
           !featured && tone === "danger" && "text-danger",

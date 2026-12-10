@@ -331,7 +331,7 @@ export function StudioAssistant() {
       <DialogPortal>
         <DialogPrimitive.Popup
           data-slot="assistant-panel"
-          className="border-line bg-paper text-ink shadow-overlay fixed right-4 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.25rem)] z-50 flex h-[min(36rem,calc(100dvh-6rem-env(safe-area-inset-bottom)))] w-[min(27rem,calc(100%-2rem))] origin-bottom flex-col overflow-hidden rounded-2xl border outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-safe:transition-[scale,opacity] motion-safe:duration-150 sm:right-6"
+          className="border-line bg-paper text-ink shadow-overlay fixed right-4 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.25rem)] z-50 flex h-[min(36rem,calc(100dvh-6rem-env(safe-area-inset-bottom)))] w-[min(27rem,calc(100%-2rem))] origin-bottom flex-col overflow-hidden rounded-2xl border outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-safe:transition-[scale,opacity] motion-safe:duration-150 max-sm:inset-x-2 max-sm:w-auto sm:right-6"
           initialFocus={proposal ? reviewHeading : undefined}
         >
           <header className="border-line bg-surface shrink-0 border-b pb-3">
@@ -525,11 +525,16 @@ export function StudioAssistant() {
                     Review changes
                   </h3>
                   <p className="text-ink-soft mt-1 break-words">{proposal.summary}</p>
+                  <p className="text-ink-muted text-caption mt-1">
+                    Nothing is saved until you press Apply changes.
+                  </p>
                 </div>
                 <dl className="divide-line divide-y">
                   {proposal.changes.map(({ field, before, after }, index) => (
                     <div key={index} className="space-y-1.5 px-4 py-3">
-                      <dt className="text-ink font-medium break-words">{field.replaceAll("_", " ")}</dt>
+                      <dt className="text-ink font-medium break-words first-letter:uppercase">
+                        {field.replaceAll("_", " ")}
+                      </dt>
                       <dd className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2">
                         <span className="text-ink-muted min-w-0 break-words whitespace-pre-wrap">
                           <span className="mb-1 block text-xs font-semibold">Before</span>
@@ -663,7 +668,7 @@ export function StudioAssistant() {
                       type="button"
                       size="icon"
                       variant="ghost"
-                      className="text-ink-soft size-11 shrink-0 rounded-xl"
+                      className="text-ink-soft size-10 shrink-0 rounded-xl sm:size-11"
                       aria-label="Attach a photo"
                     />
                   }
@@ -687,7 +692,7 @@ export function StudioAssistant() {
                 ref={input}
                 id={questionId}
                 dir="auto"
-                className="max-h-32 min-h-11 resize-none border-transparent bg-transparent px-1 py-2.5 leading-6 shadow-none focus-visible:border-transparent focus-visible:ring-0"
+                className="max-h-32 min-h-10 min-w-0 flex-1 resize-none border-transparent bg-transparent px-1 py-2 text-sm leading-6 shadow-none placeholder:truncate focus-visible:border-transparent focus-visible:ring-0 sm:min-h-11 sm:py-2.5"
                 rows={1}
                 value={draft}
                 maxLength={2000}
@@ -695,15 +700,13 @@ export function StudioAssistant() {
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={submitOnEnter}
                 enterKeyHint="send"
-                placeholder={
-                  proposal ? "Review the proposed changes first" : "Ask a question or request a change"
-                }
+                placeholder={proposal ? "Review the changes first" : "Ask or request a change"}
               />
               <Button
                 type="button"
                 size="icon"
                 variant={voice.state === "recording" ? "destructive" : "ghost"}
-                className="size-11 rounded-xl"
+                className="size-10 shrink-0 rounded-xl sm:size-11"
                 aria-label={voice.state === "recording" ? "Stop recording" : "Record voice question"}
                 disabled={
                   pending !== null ||
@@ -724,7 +727,7 @@ export function StudioAssistant() {
                   type="button"
                   size="icon"
                   variant="outline"
-                  className="size-11 rounded-xl"
+                  className="size-10 shrink-0 rounded-xl sm:size-11"
                   aria-label="Stop answer"
                   onClick={stop}
                 >
@@ -734,7 +737,7 @@ export function StudioAssistant() {
                 <Button
                   type="submit"
                   size="icon"
-                  className="size-11 rounded-xl"
+                  className="size-10 shrink-0 rounded-xl sm:size-11"
                   aria-label="Send question"
                   disabled={!draft.trim() || pending !== null || proposal !== null || voice.state !== null}
                 >

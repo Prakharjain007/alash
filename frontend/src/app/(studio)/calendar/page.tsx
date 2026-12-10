@@ -145,12 +145,9 @@ function FunctionChip({ e, onSelect }: { e: S["CalendarEntry"]; onSelect: () => 
           : "bg-oxblood text-paper hover:bg-oxblood-hover",
       )}
     >
-      {/* Names wrap (and hyphenate) over two lines instead of cutting to "Weddin…" in narrow cells. */}
-      <span lang="en" className="line-clamp-2 font-medium break-words hyphens-auto">
-        {e.function_name}
-      </span>
-      {e.tentative ? <span className="text-ink-soft block">Tentative</span> : null}
-      <span className={cn("hidden truncate xl:block", e.tentative ? "text-ink-soft" : "text-paper/75")}>
+      {/* One line each (function, then wedding) so every day cell keeps the same height. */}
+      <span className="block truncate font-medium">{e.function_name}</span>
+      <span className={cn("block truncate", e.tentative ? "text-ink-soft" : "text-paper/75")}>
         {formatDisplayName(e.order_title)}
       </span>
     </button>
@@ -246,7 +243,7 @@ function CalendarEventCard({ entry }: { entry: S["CalendarEntry"] }) {
         </div>
       ) : null}
       {hasMoney ? (
-        <dl className="bg-champagne-subtle grid grid-cols-3 gap-1.5 rounded-lg p-2.5 text-sm">
+        <dl className="bg-champagne-subtle divide-line-strong grid grid-cols-3 divide-x rounded-lg py-2.5 text-sm [&>div]:min-w-0 [&>div]:px-2.5">
           <div>
             <dt className="text-ink-soft text-caption">
               {booking.status === "quoted" ? "Estimate" : "Booked"}
@@ -474,7 +471,11 @@ function DayPanel({
     <aside
       ref={panel}
       aria-labelledby="calendar-day-title"
-      className="border-line bg-surface-sunken shadow-card min-w-0 self-start overflow-hidden rounded-2xl border min-[900px]:sticky min-[900px]:top-4"
+      className={cn(
+        "border-line bg-surface-sunken shadow-card min-w-0 self-start overflow-hidden rounded-2xl border min-[900px]:sticky min-[900px]:top-4",
+        // Stacked under the list on narrow screens, the empty panel only adds noise until a day is picked.
+        !date && "max-[899px]:hidden",
+      )}
     >
       <header className="bg-oxblood text-paper flex items-center justify-between gap-3 px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
@@ -677,18 +678,25 @@ export default function CalendarPage() {
                   <ul className="divide-line divide-y">
                     {entries.map((e) => (
                       <li key={e.function_id} className="relative px-4 py-3">
-                        <button
-                          type="button"
-                          onClick={() => openDate(date, entries, e.function_id)}
-                          className="text-ink text-left font-medium after:absolute after:inset-0"
-                        >
-                          {e.function_name}: {formatDisplayName(e.order_title)}
-                        </button>{" "}
-                        {e.tentative ? <Badge variant="warning">Tentative</Badge> : null}
-                        <p className="text-ink-soft text-sm">
-                          {[formatTime(e.start_time), e.venue, e.crew.join(", ")]
-                            .filter(Boolean)
-                            .join(" · ") || "Time and venue not set"}
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openDate(date, entries, e.function_id)}
+                            className="text-ink min-w-0 text-left font-semibold wrap-anywhere after:absolute after:inset-0"
+                          >
+                            {e.function_name}
+                            <span className="text-ink-soft block text-sm font-normal">
+                              {formatDisplayName(e.order_title)}
+                            </span>
+                          </button>
+                          {e.tentative ? <Badge variant="warning">Tentative</Badge> : null}
+                        </div>
+                        <p className="text-ink-muted text-caption mt-1 wrap-anywhere">
+                          {[formatTime(e.start_time), e.venue].filter(Boolean).join(" · ") ||
+                            "Time and venue not set"}
+                          {e.crew.length > 0 ? (
+                            <span className="hidden sm:inline"> · {e.crew.join(", ")}</span>
+                          ) : null}
                         </p>
                       </li>
                     ))}
@@ -761,7 +769,11 @@ export default function CalendarPage() {
         </div>
 
         {allowed.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Show on the calendar">
+          <div
+            className="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0"
+            role="group"
+            aria-label="Show on the calendar"
+          >
             <span className="text-ink-soft mr-1 text-sm">Show:</span>
             {allowed.map((kind) => {
               const on = !off.has(kind);
@@ -772,7 +784,7 @@ export default function CalendarPage() {
                   aria-pressed={on}
                   onClick={() => toggle(kind)}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors",
+                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-sm whitespace-nowrap transition-colors",
                     on ? "border-ink-soft bg-surface text-ink" : "border-line bg-paper text-ink-muted",
                   )}
                 >
@@ -806,13 +818,14 @@ export default function CalendarPage() {
                     const items = itemsByDate.get(iso) ?? [];
                     const count = entries.length + items.length;
                     const isToday = iso === today;
-                    const shown = entries.slice(0, 2);
+                    // A crowded day shows two functions and folds the rest into "+N more", so rows keep one height.
+                    const shown = entries.slice(0, items.length > 0 ? 1 : 2);
                     const more = entries.length - shown.length;
                     return (
                       <div
                         key={iso}
                         className={cn(
-                          "relative min-h-[clamp(3.25rem,8.5vh,6rem)] min-w-0 space-y-0.5 p-1.5",
+                          "relative h-32 min-w-0 space-y-1 overflow-hidden p-1.5 xl:h-36",
                           openDay === iso && "ring-burgundy ring-2 ring-inset",
                           thisMonth ? "bg-surface" : "bg-paper",
                         )}
@@ -861,16 +874,16 @@ export default function CalendarPage() {
                             +{more} more
                           </button>
                         ) : null}
-                        {items.slice(0, 2).map((item, i) => (
+                        {items.slice(0, 1).map((item, i) => (
                           <LayerLine key={`${item.kind}-${item.title}-${i}`} item={item} compact />
                         ))}
-                        {items.length > 2 ? (
+                        {items.length > 1 ? (
                           <button
                             type="button"
                             onClick={() => openDate(iso, entries)}
                             className="text-ink-soft hover:text-ink text-caption relative px-1"
                           >
-                            +{items.length - 2} due
+                            +{items.length - 1} due
                           </button>
                         ) : null}
                       </div>

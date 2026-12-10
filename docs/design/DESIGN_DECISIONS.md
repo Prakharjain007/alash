@@ -616,3 +616,15 @@ product's look, and kept Oxblood Editorial Luxury.
 - **Quotation documents.** Crest (Zari) leads with the studio name at 2.1em and bold dates; invoices take
   colour from the studio accent in the summary edge, labels and table head. These are document styles
   (studio-chosen content), not app tokens.
+
+## Phones show less, cleaner (2026-12-11)
+
+- **Cards only on phones.** `RecordList` ignores the saved list view under 48rem and hides the Cards/List
+  toggle; tables that remain (crew, suppliers) drop secondary columns and fold role and rate under the name.
+- **Call and message get their own column** (`Contact`) in people tables, separate from the number.
+- **Smaller figures and titles on phones.** Stat figures are 24px (`text-2xl`) up to `sm`; page h1 is
+  `text-3xl`; page descriptions, dashboard trend charts and helper captions are hidden on phones.
+- **Calendar:** month cells have a fixed height and show at most two items plus "+N more"; money in the day
+  panel is split by dividers; the empty day panel is hidden on narrow screens until a day is picked.
+- **`cn` knows the type scale.** `lib/utils.ts` registers `text-caption`, `text-title` etc. as font sizes, so
+  merging them with a text colour no longer drops the size.

@@ -86,7 +86,7 @@ test("owner edits a function, adds crew from the picker and cancels a booking", 
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Venue").fill("Leela Palace");
   await dialog.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Leela Palace")).toBeVisible();
+  await expect(page.getByText("Leela Palace").first()).toBeVisible();
 
   // Add crew to the Wedding from the multi-select picker.
   await page.getByRole("button", { name: "Add crew to Wedding" }).click();

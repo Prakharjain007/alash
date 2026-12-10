@@ -351,7 +351,9 @@ export function NeedsAttention({
                     <Badge variant="warning">Nobody assigned yet</Badge>
                     <span className="text-ink-soft">{dateLabel(e.event_date)}</span>
                   </div>
-                  <p className="text-ink-muted text-caption mt-1">Open the booking to assign crew or team.</p>
+                  <p className="text-ink-muted text-caption mt-1 hidden sm:block">
+                    Open the booking to assign crew or team.
+                  </p>
                 </li>
               ))}
               {uncovered.length > shownUncovered.length ? (
@@ -392,7 +394,7 @@ export function NeedsAttention({
                   <Badge variant="warning">Quiet for {daysSince(s.last_activity_at)} days</Badge>
                   <span className="text-ink-soft tabular-nums">{s.picked} picked so far</span>
                 </div>
-                <p className="text-ink-muted text-caption mt-1">
+                <p className="text-ink-muted text-caption mt-1 hidden sm:block">
                   Open the booking to resend their link or a reminder.
                 </p>
               </li>
@@ -420,19 +422,19 @@ function AttentionGroup({
 }) {
   return (
     <Panel flush>
-      <div className="border-line bg-paper flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-2.5 sm:px-5">
+      <div className="border-line bg-paper flex items-center justify-between gap-3 border-b px-4 py-2.5 sm:px-5">
         <h3 className="text-ink text-subsection flex min-w-0 items-center gap-2 font-bold">
           <span className="bg-rani-subtle text-rani-deep grid size-7 shrink-0 place-items-center rounded-lg">
             <Icon className="size-4" aria-hidden />
           </span>
-          <span>{title}</span>
+          <span className="min-w-0 truncate">{title}</span>
           {count !== undefined ? (
             <span className="bg-surface-sunken text-burgundy rounded-full px-2 py-0.5 text-xs font-bold tabular-nums">
               {count}
             </span>
           ) : null}
         </h3>
-        {action}
+        {action ? <div className="shrink-0">{action}</div> : null}
       </div>
       {children}
     </Panel>
