@@ -97,7 +97,7 @@ export function Receivables() {
           featured
           label="Owed to you"
           value={formatPaise(totals.total_paise)}
-          hint={`${rows.length} bookings`}
+          hint={rows.length === 1 ? "1 booking" : `${rows.length} bookings`}
         />
         <Stat
           label="Overdue"
@@ -114,7 +114,11 @@ export function Receivables() {
           label="Due this week"
           value={formatPaise(q.data.due_this_week_paise)}
           tone={q.data.due_this_week_paise > 0 ? "warning" : "default"}
-          hint={`${q.data.due_this_week.length} instalments`}
+          hint={
+            q.data.due_this_week.length === 1
+              ? "1 payment due"
+              : `${q.data.due_this_week.length} payments due`
+          }
         />
       </StatGroup>
       <Panel flush>
