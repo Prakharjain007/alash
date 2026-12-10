@@ -1,12 +1,15 @@
 """Receivables ageing (B9), the year view (R5) and expense categories, overheads and the studio P&L (R6)."""
 
-from datetime import date, timedelta
+from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from tests.conftest import ClientFactory
 from tests.helpers import add_member, booking_payload, manual_invoicing, owner_with_studio, register
 
-TODAY = date.today()
+# Reports count days in the studio's own zone (test studios are in India), not the server's:
+# CI runs in UTC, a day behind India after 18:30 UTC.
+TODAY = datetime.now(ZoneInfo("Asia/Kolkata")).date()
 
 
 def _day(offset: int) -> str:
