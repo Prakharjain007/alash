@@ -59,6 +59,15 @@ class Studio(UUIDPrimaryKey, Timestamps, Base):
     message_templates: Mapped[dict[str, str]] = mapped_column(
         JSONB, default=dict, server_default=text("'{}'::jsonb")
     )
+    # Billing: when instalment reminders become due (billing.reminders.ReminderRule as JSON; empty
+    # means the built-in rule) and whether they also go out automatically (capped per month).
+    payment_reminder_rule: Mapped[dict[str, object]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    # Saved payment plans ("30% on booking, 40% a week before, 30% on delivery"): billing.schemas.PlanPreset.
+    payment_plan_presets: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
     # Sets the currency, phone code, tax style and default time zone (app/core/region.py).
     country: Mapped[str] = mapped_column(String(2), default="IN", server_default="IN")
     # The studio's one QR code (/s/<qr_code>): lists its events that opted in. Made on first use.
@@ -72,6 +81,11 @@ class Studio(UUIDPrimaryKey, Timestamps, Base):
     # Billing setting: marking a booking as booked creates its invoice, which then follows the
     # booking total and collects the booking's payments.
     auto_invoice_on_booking: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    # Billing setting: quotations show prices line by line ("itemised") or only the total
+    # ("total_only"); a quotation can override it and a sent version keeps its choice.
+    quote_price_display: Mapped[str] = mapped_column(
+        String(12), default="itemised", server_default="itemised"
+    )
     # Solo mode: a one-person studio doesn't see team and crew tools until it switches them on (or
     # someone joins). New studios start in it; studios made before it existed keep everything.
     solo_mode: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
@@ -89,6 +103,9 @@ class Studio(UUIDPrimaryKey, Timestamps, Base):
     __table_args__ = (
         CheckConstraint("country IN ('IN', 'US')", name="country_supported"),
         CheckConstraint("booking_next_number >= 1", name="booking_next_number_positive"),
+        CheckConstraint(
+            "quote_price_display IN ('itemised', 'total_only')", name="quote_price_display_known"
+        ),
     )
 
 

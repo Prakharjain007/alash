@@ -378,9 +378,28 @@ export function WeddingTracker({
         {tracking.balance_paise > 0 ? (
           <>
             {tracking.upi_link ? (
-              <a className={buttonVariants({ className: "h-11 w-full" })} href={tracking.upi_link}>
-                Pay with UPI
-              </a>
+              <div className="border-line space-y-3 rounded-xl border p-3">
+                <p className="text-ink text-sm">
+                  {tracking.upi_label ? `Next: ${tracking.upi_label}, ` : "Balance: "}
+                  <span className="font-semibold tabular-nums">
+                    {formatPaise(tracking.upi_amount_paise ?? tracking.balance_paise)}
+                  </span>
+                </p>
+                {tracking.upi_qr ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- an inline data URI, not a remote image
+                  <img
+                    src={tracking.upi_qr}
+                    alt={`UPI QR code to pay ${formatPaise(tracking.upi_amount_paise ?? tracking.balance_paise)}`}
+                    className="bg-surface mx-auto size-40 rounded-lg"
+                  />
+                ) : null}
+                <a className={buttonVariants({ className: "h-11 w-full" })} href={tracking.upi_link}>
+                  Pay {formatPaise(tracking.upi_amount_paise ?? tracking.balance_paise)} with UPI
+                </a>
+                <p className="text-ink-muted text-caption text-center">
+                  Scan the code with any UPI app, or tap the button on your phone.
+                </p>
+              </div>
             ) : null}
             {tracking.upi_id || tracking.bank_details ? (
               <div className="bg-surface-sunken text-ink-soft space-y-1 rounded-lg p-3 text-sm">

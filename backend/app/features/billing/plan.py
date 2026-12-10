@@ -11,15 +11,17 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, timedelta
+from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
 from app.core.errors import ConflictError, NotFoundError, UnprocessableError
+from app.features.ai_entry.service import Extraction
 from app.features.audit import service as audit
-from app.features.billing import schemas
+from app.features.billing import reminders, schemas
 from app.features.billing import service as billing
 from app.features.billing.models import (
     BusinessProfile,
@@ -101,6 +103,8 @@ async def _reports(
         .order_by(PaymentReport.created_at.desc())
         .limit(100)
     )
+    listed = list(rows)
+    dupes = await _duplicates(db, studio_id, [r for r, _ in listed if r.status == "pending"])
     return [
         schemas.PaymentReportOut(
             id=r.id,
@@ -115,9 +119,59 @@ async def _reports(
             has_image=has_image,
             payment_id=r.payment_id,
             created_at=r.created_at,
+            duplicate=dupes.get(r.id),
         )
-        for r, has_image in rows
+        for r, has_image in listed
     ]
+
+
+def _norm_ref(column: Any) -> Any:
+    return func.upper(func.replace(func.trim(column), " ", ""))
+
+
+def norm_ref(text: str | None) -> str:
+    return "".join((text or "").split()).upper()
+
+
+async def _duplicates(
+    db: AsyncSession, studio_id: uuid.UUID, reports: list[PaymentReport]
+) -> dict[uuid.UUID, str]:
+    """For each pending report with a reference (UTR), what else in the studio already has it: a
+    recorded payment (its receipt) or another report. A warning for the studio, never a block."""
+    refs = {norm_ref(r.reference) for r in reports if norm_ref(r.reference)}
+    if not refs:
+        return {}
+    payments = (
+        await db.execute(
+            select(_norm_ref(Payment.reference), Payment.receipt_number, Payment.id).where(
+                Payment.studio_id == studio_id,
+                Payment.voided_at.is_(None),
+                _norm_ref(Payment.reference).in_(refs),
+            )
+        )
+    ).all()
+    others = (
+        await db.execute(
+            select(_norm_ref(PaymentReport.reference), PaymentReport.id, PaymentReport.name).where(
+                PaymentReport.studio_id == studio_id,
+                PaymentReport.status != "declined",
+                _norm_ref(PaymentReport.reference).in_(refs),
+            )
+        )
+    ).all()
+    out: dict[uuid.UUID, str] = {}
+    for r in reports:
+        ref = norm_ref(r.reference)
+        if not ref:
+            continue
+        hit = next((num for pref, num, _pid in payments if pref == ref), None)
+        if hit is not None:
+            out[r.id] = f"Receipt {hit} already has this reference."
+            continue
+        twin = next((name for pref, rid, name in others if pref == ref and rid != r.id), None)
+        if twin is not None:
+            out[r.id] = f"Another report (by {twin}) has this reference."
+    return out
 
 
 async def _studio_today(db: AsyncSession, studio_id: uuid.UUID) -> date:
@@ -137,6 +191,7 @@ async def get_plan(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) ->
         total_paise=order.total_amount_paise,
         received_paise=received,
         reports=await _reports(db, ctx.studio_id, order.id, {i.id: i.label for i in items}),
+        reminders=await reminders.for_order(db, ctx.studio, order.id),
     )
 
 
@@ -182,9 +237,15 @@ async def save_plan(
 
 
 async def review_report(
-    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, report_id: uuid.UUID, decision: str
+    db: AsyncSession,
+    ctx: StudioContext,
+    order_id: uuid.UUID,
+    report_id: uuid.UUID,
+    data: schemas.ReviewPaymentReport,
 ) -> schemas.PaymentPlanOut:
-    """Approve: records the payment (with its receipt) on the booking. Decline: nothing is recorded."""
+    """Approve: records the payment (with its receipt) on the booking, with any corrections the
+    studio made to the family's figures. Decline: nothing is recorded."""
+    decision = data.decision
     billing.require_manage(ctx)
     # The booking is locked so two approvals (or an approval and a report) see the same balance.
     order = await _order(db, ctx, order_id, lock=True)
@@ -205,6 +266,10 @@ async def review_report(
     if report.status != "pending":
         raise ConflictError("This payment report has already been reviewed.", code="report_reviewed")
     if decision == "approve":
+        # The studio's corrections (typed, or drafted by Read with AI) are what gets recorded.
+        report.amount_paise = data.amount_paise or report.amount_paise
+        report.paid_on = data.paid_on or report.paid_on
+        report.reference = data.reference or report.reference
         due = order.total_amount_paise - await _received(db, order.id)
         if order.total_amount_paise > 0 and report.amount_paise > due:
             from app.core.region import format_money
@@ -225,6 +290,7 @@ async def review_report(
                 paid_on=report.paid_on,
                 reference=report.reference,
                 notes=f"Reported by {report.name}"[:500],
+                payer_name=data.payer_name or report.name,
             ),
             commit=False,
         )
@@ -244,6 +310,28 @@ async def review_report(
     return await get_plan(db, ctx, order.id)
 
 
+async def read_report(
+    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, report_id: uuid.UUID
+) -> Extraction:
+    """Read with AI: drafts amount, date and UTR from the family's screenshot for the studio to
+    check in the approval form. Nothing is saved; it counts against the studio's daily AI limit."""
+    from app.features.ai_entry import service as ai
+
+    billing.require_manage(ctx)
+    order = await _order(db, ctx, order_id)
+    image = await db.scalar(
+        select(PaymentReport.image).where(
+            PaymentReport.id == report_id,
+            PaymentReport.order_id == order.id,
+            PaymentReport.studio_id == ctx.studio_id,
+        )
+    )
+    if not image:
+        raise NotFoundError("This report has no screenshot to read.", code="no_screenshot")
+    # Stored screenshots are always re-encoded as JPEG (proofs.screenshot_bytes).
+    return await ai.extract_image(ctx, "payment", image, "image/jpeg")
+
+
 async def report_image(db: AsyncSession, ctx: StudioContext, report_id: uuid.UUID) -> bytes:
     billing.require_manage(ctx)
     data = await db.scalar(
@@ -254,6 +342,93 @@ async def report_image(db: AsyncSession, ctx: StudioContext, report_id: uuid.UUI
     if not data:
         raise NotFoundError("Screenshot not found.")
     return data
+
+
+# --- saved plans (presets) ---------------------------------------------------------------------
+
+
+def presets_of(studio: Studio) -> list[schemas.PlanPreset]:
+    out = []
+    for raw in studio.payment_plan_presets or []:
+        try:
+            out.append(schemas.PlanPreset.model_validate(raw))
+        except ValueError:
+            continue
+    return out
+
+
+async def get_presets(ctx: StudioContext) -> list[schemas.PlanPreset]:
+    billing.require_read(ctx)
+    return presets_of(ctx.studio)
+
+
+async def save_presets(
+    db: AsyncSession, ctx: StudioContext, data: schemas.PlanPresetsIn
+) -> list[schemas.PlanPreset]:
+    billing.require_manage(ctx)
+    kept = [p.model_copy(update={"id": p.id or uuid.uuid4()}) for p in data.presets]
+    ctx.studio.payment_plan_presets = [p.model_dump(mode="json") for p in kept]
+    audit.record(
+        db,
+        "billing.plan_presets_saved",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="studio",
+        entity_id=ctx.studio_id,
+        data={"presets": len(kept)},
+    )
+    await db.commit()
+    return kept
+
+
+def preset_items(
+    preset: schemas.PlanPreset, total_paise: int, today: date, first: date | None, last: date | None
+) -> list[schemas.PlanItemIn]:
+    """The preset's parts as instalments: whole-rupee amounts (the last part takes the remainder,
+    so they add up to the total exactly) and dates worked out from the function dates."""
+    items: list[schemas.PlanItemIn] = []
+    left = total_paise
+    for n, part in enumerate(preset.parts):
+        last_part = n == len(preset.parts) - 1
+        amount = left if last_part else total_paise * part.percent // 100 // 100 * 100
+        left -= amount
+        due: date | None
+        if part.anchor == "booking":
+            due = today + timedelta(days=part.days)
+        elif part.anchor == "before_first":
+            due = first - timedelta(days=part.days) if first else None
+            if due is not None and due < today:
+                due = today
+        elif part.anchor == "after_last":
+            due = last + timedelta(days=part.days) if last else None
+        else:
+            due = None
+        if amount > 0:
+            items.append(schemas.PlanItemIn(label=part.label, due_on=due, amount_paise=amount))
+    return items
+
+
+async def apply_preset(
+    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, preset_id: uuid.UUID
+) -> schemas.PaymentPlanIn:
+    """A preset worked out for this booking, for the studio to check and save. Nothing is saved."""
+    billing.require_manage(ctx)
+    query = select(Order).where(Order.id == order_id, Order.studio_id == ctx.studio_id)
+    order = await db.scalar(query.options(selectinload(Order.functions)))
+    if order is None:
+        raise NotFoundError("Booking not found.")
+    preset = next((p for p in presets_of(ctx.studio) if p.id == preset_id), None)
+    if preset is None:
+        raise NotFoundError("That saved plan no longer exists.", code="preset_not_found")
+    if order.total_amount_paise <= 0:
+        raise UnprocessableError("Set the booking total first.", code="plan_needs_total")
+    dates = sorted(f.event_date for f in order.functions if f.event_date is not None)
+    today = await _studio_today(db, ctx.studio_id)
+    return schemas.PaymentPlanIn(
+        items=preset_items(
+            preset, order.total_amount_paise, today, dates[0] if dates else None, dates[-1] if dates else None
+        )
+    )
 
 
 # --- the family's link -------------------------------------------------------------------------
@@ -301,7 +476,7 @@ def _time(fn: object) -> str | None:
 
 async def tracking(db: AsyncSession, link: ShareLink, order: Order) -> schemas.WeddingTracking:
     from app.features.billing.documents import _studio_today
-    from app.features.billing.upi import pay_uri
+    from app.features.billing.upi import pay_uri, qr_data_uri
     from app.features.bookings.deliverables import STATUS_LABEL, Deliverable
     from app.features.gallery.models import Gallery
 
@@ -327,10 +502,12 @@ async def tracking(db: AsyncSession, link: ShareLink, order: Order) -> schemas.W
         .limit(20)
     )
     next_due = next((p for p in plan if p.status != "paid"), None)
-    upi_amount = (next_due.amount_paise - next_due.paid_paise) if next_due else balance
-    upi_link = None
-    if profile and profile.upi_id and studio.country == "IN" and balance and upi_amount:
-        upi_link = pay_uri(profile.upi_id, profile.name, min(upi_amount, balance), order.number)
+    upi_amount = min((next_due.amount_paise - next_due.paid_paise) if next_due else balance, balance)
+    upi_link = upi_qr = None
+    if profile and profile.upi_id and studio.country == "IN" and balance and upi_amount > 0:
+        note = f"{order.number} {next_due.label}" if next_due else order.number
+        upi_link = pay_uri(profile.upi_id, profile.name, upi_amount, note)
+        upi_qr = qr_data_uri(upi_link)
 
     docs: list[schemas.TrackDocument] = []
     q = await db.scalar(
@@ -447,6 +624,9 @@ async def tracking(db: AsyncSession, link: ShareLink, order: Order) -> schemas.W
         ],
         upi_id=profile.upi_id if profile and balance else None,
         upi_link=upi_link,
+        upi_qr=upi_qr,
+        upi_amount_paise=upi_amount if upi_link else None,
+        upi_label=next_due.label if upi_link and next_due else None,
         bank_details=profile.bank_details if profile and balance else None,
         documents=docs,
         deliverables=tracked,

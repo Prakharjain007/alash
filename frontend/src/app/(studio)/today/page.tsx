@@ -11,6 +11,7 @@ import { daysBetween, hasNobody, openTasksByUrgency } from "@/features/dashboard
 import { NeedsAttention, TodaySection } from "@/features/dashboard/sections";
 import { DateAgenda, TodayMasthead } from "@/features/dashboard/today-agenda";
 import { useNextSteps, useStalledSelections } from "@/features/gallery/api";
+import { DueThisWeek } from "@/features/reports/due-this-week";
 import { useCalendar } from "@/features/studio-data";
 import { toIsoDate } from "@/lib/format";
 
@@ -18,7 +19,7 @@ const WINDOW_DAYS = 45;
 
 /**
  * Today: the working view. What is being shot today, what is coming up in the next 45 days, and
- * what needs someone to act (open tasks, functions without crew). No money and no charts: those
+ * what needs someone to act (open tasks, functions without crew, money due this week). No charts: those
  * live on the Dashboard.
  */
 export default function TodayPage() {
@@ -35,6 +36,7 @@ export default function TodayPage() {
   const stalled = useStalledSelections(canGalleries);
   const canAllBookings = can("bookings.read_all");
   const nextSteps = useNextSteps(canAllBookings);
+  const canMoney = can("billing.manage");
 
   const entries = calendar.data ?? [];
   const todays = entries.filter((e) => e.event_date === today);
@@ -75,8 +77,9 @@ export default function TodayPage() {
               isEmpty={entries.length === 0}
               canBook={canBook}
             />
-            {canClients || canBook || canGalleries ? (
-              <div className="min-w-0">
+            {canClients || canBook || canGalleries || canMoney ? (
+              <div className="min-w-0 space-y-4">
+                <DueThisWeek enabled={canMoney} />
                 <NeedsAttention
                   tasks={tasks.data ? openTasksByUrgency(tasks.data) : undefined}
                   tasksError={tasks.error}

@@ -911,6 +911,7 @@ class ReceiptData:
     booking_title: str | None
     notes: str | None
     voided: bool
+    payer_name: str | None = None
 
 
 def receipt_pdf(d: ReceiptData) -> bytes:
@@ -922,6 +923,7 @@ def receipt_pdf(d: ReceiptData) -> bytes:
     )
     rows = [
         ["Received from", d.client_name],
+        *([["Paid by", d.payer_name]] if d.payer_name and d.payer_name != d.client_name else []),
         ["Amount", rupees(d.amount_paise)],
         ["Method", d.method.replace("_", " ").capitalize()],
     ]

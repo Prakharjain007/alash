@@ -13,7 +13,7 @@ import type { S } from "@/features/studio-data";
 import { formatDate, formatPaise } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { CATEGORY_LABELS, METHOD_LABELS, useExpenses, useInvoices, useLockStatus, usePayments } from "./api";
+import { categoryLabel, METHOD_LABELS, useExpenses, useInvoices, useLockStatus, usePayments } from "./api";
 import { UnlockForm } from "./billing-gate";
 import { ExpenseDialog, PaymentDialog } from "./dialogs";
 import { PaymentStateBadge } from "./parts";
@@ -179,7 +179,7 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
                     <span className="text-base tabular-nums">{formatDate(e.spent_on)}</span>
                     <span className="text-ink-soft">
                       {" "}
-                      {CATEGORY_LABELS[e.category]}
+                      {categoryLabel(e)}
                       {e.payee_name ? `, ${e.payee_name}` : ""}
                     </span>
                   </span>

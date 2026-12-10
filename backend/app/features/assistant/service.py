@@ -966,7 +966,8 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession, session:
                     ),
                 )
                 digits = re.sub(r"[^0-9]", "", phone or "")
-                url = f"https://wa.me/{digits}?text={quote(f'{quotation.title}: {share.url}', safe='')}"
+                text = share.message or f"{quotation.title}: {share.url}"
+                url = f"https://wa.me/{digits}?text={quote(text, safe='')}"
             return ChatResponse(
                 answer="Your message is ready to review and send in WhatsApp.",
                 links=[ChatLink(label="Open WhatsApp draft", url=url)],

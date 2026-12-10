@@ -10,8 +10,19 @@ from fastapi.responses import FileResponse, RedirectResponse
 from app.core import rate_limit
 from app.core.errors import NotFoundError
 from app.core.pagination import Page, PageParams, page_params
+from app.features.ai_entry.service import Extraction
 from app.features.auth.dependencies import CurrentSession, DbSession, OptionalSession
-from app.features.billing import documents, gst, plan, proofs, schemas, suppliers, web_quote
+from app.features.billing import (
+    documents,
+    gst,
+    overheads,
+    plan,
+    proofs,
+    reminders,
+    schemas,
+    suppliers,
+    web_quote,
+)
 from app.features.billing import service as billing
 from app.features.billing import terms as terms_library
 from app.features.billing.models import ShareDocument
@@ -158,7 +169,7 @@ async def save_quote_layout_default(
 
 @router.put("/settings", response_model=schemas.BillingSettings)
 async def save_settings(
-    body: schemas.BillingSettings, ctx: Billing, db: DbSession
+    body: schemas.BillingSettingsIn, ctx: Billing, db: DbSession
 ) -> schemas.BillingSettings:
     return await billing.save_billing_settings(db, ctx, body)
 
@@ -428,6 +439,58 @@ async def archive_supplier(supplier_id: uuid.UUID, ctx: Billing, db: DbSession) 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.get("/expense-categories", response_model=list[overheads.ExpenseCategoryOut])
+async def list_expense_categories(ctx: Billing, db: DbSession) -> list[overheads.ExpenseCategoryOut]:
+    """The studio's own expense categories (the built-in ones are the `ExpenseCategory` values)."""
+    return await overheads.list_categories(db, ctx)
+
+
+@router.post(
+    "/expense-categories", response_model=overheads.ExpenseCategoryOut, status_code=status.HTTP_201_CREATED
+)
+async def create_expense_category(
+    body: overheads.ExpenseCategoryIn, ctx: Billing, db: DbSession
+) -> overheads.ExpenseCategoryOut:
+    return await overheads.save_category(db, ctx, body)
+
+
+@router.put("/expense-categories/{category_id}", response_model=overheads.ExpenseCategoryOut)
+async def update_expense_category(
+    category_id: uuid.UUID, body: overheads.ExpenseCategoryIn, ctx: Billing, db: DbSession
+) -> overheads.ExpenseCategoryOut:
+    return await overheads.save_category(db, ctx, body, category_id)
+
+
+@router.delete("/expense-categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def archive_expense_category(category_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    await overheads.archive_category(db, ctx, category_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/overheads", response_model=list[overheads.OverheadOut])
+async def list_overheads(ctx: Billing, db: DbSession) -> list[overheads.OverheadOut]:
+    """Fixed monthly costs the studio-level P&L counts each month."""
+    return await overheads.list_overheads(db, ctx)
+
+
+@router.post("/overheads", response_model=overheads.OverheadOut, status_code=status.HTTP_201_CREATED)
+async def create_overhead(body: overheads.OverheadIn, ctx: Billing, db: DbSession) -> overheads.OverheadOut:
+    return await overheads.save_overhead(db, ctx, body)
+
+
+@router.put("/overheads/{overhead_id}", response_model=overheads.OverheadOut)
+async def update_overhead(
+    overhead_id: uuid.UUID, body: overheads.OverheadIn, ctx: Billing, db: DbSession
+) -> overheads.OverheadOut:
+    return await overheads.save_overhead(db, ctx, body, overhead_id)
+
+
+@router.delete("/overheads/{overhead_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_overhead(overhead_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    await overheads.delete_overhead(db, ctx, overhead_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/expenses", response_model=Page[schemas.ExpenseOut])
 async def list_expenses(
     ctx: Billing,
@@ -535,6 +598,37 @@ async def agree_quotation(
 @router.post("/quotations/{quotation_id}/sent", response_model=schemas.QuotationOut)
 async def mark_quotation_sent(quotation_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.QuotationOut:
     return await documents.mark_sent(db, ctx, quotation_id)
+
+
+@router.post(
+    "/quotations/{quotation_id}/duplicate",
+    response_model=schemas.QuotationOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_quotation(
+    quotation_id: uuid.UUID, body: schemas.QuotationDuplicateIn, ctx: Billing, db: DbSession
+) -> schemas.QuotationOut:
+    """Copies this quotation into another booking as a new draft (returns the target's quotation).
+    The packages, prices, add-ons, design and notes are copied; the functions, dates and names come
+    from the target booking. Sent state, the family's comments and acceptance are never copied."""
+    return await documents.duplicate_quotation(db, ctx, quotation_id, body)
+
+
+@router.post("/quotations/{quotation_id}/extend", response_model=schemas.QuotationOut)
+async def extend_quotation(
+    quotation_id: uuid.UUID, body: schemas.QuotationExtendIn, ctx: Billing, db: DbSession
+) -> schemas.QuotationOut:
+    """Moves the sent quotation's "valid until" date, so the family can accept it again."""
+    return await documents.extend_quotation(db, ctx, quotation_id, body)
+
+
+@router.post("/quotations/{quotation_id}/expiry-reminder", response_model=schemas.QuoteNudgeOut)
+async def quotation_expiry_reminder(
+    quotation_id: uuid.UUID, ctx: Billing, db: DbSession
+) -> schemas.QuoteNudgeOut:
+    """A WhatsApp reminder to the family about the quotation's validity, for the studio to send
+    from its own WhatsApp (no template message)."""
+    return await documents.expiry_nudge(db, ctx, quotation_id)
 
 
 @router.get("/quotations/{quotation_id}/invoice-lines", response_model=schemas.QuoteInvoiceLines)
@@ -742,10 +836,71 @@ async def save_payment_plan(
 
 @router.post("/orders/{order_id}/payment-reports/{report_id}", response_model=schemas.PaymentPlanOut)
 async def review_booking_payment_report(
-    order_id: uuid.UUID, report_id: uuid.UUID, body: schemas.ReviewProof, ctx: Billing, db: DbSession
+    order_id: uuid.UUID,
+    report_id: uuid.UUID,
+    body: schemas.ReviewPaymentReport,
+    ctx: Billing,
+    db: DbSession,
 ) -> schemas.PaymentPlanOut:
-    """Approve (records the payment and its receipt) or decline the family's report."""
-    return await plan.review_report(db, ctx, order_id, report_id, body.decision)
+    """Approve (records the payment and its receipt, with any corrections) or decline the report."""
+    return await plan.review_report(db, ctx, order_id, report_id, body)
+
+
+@router.post("/orders/{order_id}/payment-reports/{report_id}/read", response_model=Extraction)
+async def read_booking_payment_report(
+    order_id: uuid.UUID, report_id: uuid.UUID, ctx: Billing, db: DbSession
+) -> Extraction:
+    """Read with AI: a draft amount, date and UTR from the report's screenshot. Nothing is saved."""
+    return await plan.read_report(db, ctx, order_id, report_id)
+
+
+@router.post("/orders/{order_id}/payment-plan/preset", response_model=schemas.PaymentPlanIn)
+async def apply_plan_preset(
+    order_id: uuid.UUID, body: schemas.ApplyPresetIn, ctx: Billing, db: DbSession
+) -> schemas.PaymentPlanIn:
+    """A saved plan worked out for this booking (amounts and dates) for the studio to check and save."""
+    return await plan.apply_preset(db, ctx, order_id, body.preset_id)
+
+
+@router.get("/plan-presets", response_model=list[schemas.PlanPreset])
+async def plan_presets(ctx: Billing) -> list[schemas.PlanPreset]:
+    return await plan.get_presets(ctx)
+
+
+@router.put("/plan-presets", response_model=list[schemas.PlanPreset])
+async def save_plan_presets(
+    body: schemas.PlanPresetsIn, ctx: Billing, db: DbSession
+) -> list[schemas.PlanPreset]:
+    """Replaces the studio's saved payment plans (up to 10)."""
+    return await plan.save_presets(db, ctx, body)
+
+
+@router.get("/payment-reminder-rule", response_model=schemas.ReminderRuleOut)
+async def payment_reminder_rule(ctx: Billing, db: DbSession) -> schemas.ReminderRuleOut:
+    return await reminders.get_rule(db, ctx)
+
+
+@router.put("/payment-reminder-rule", response_model=schemas.ReminderRuleOut)
+async def save_payment_reminder_rule(
+    body: schemas.ReminderRule, ctx: Billing, db: DbSession
+) -> schemas.ReminderRuleOut:
+    """When instalment reminders become due, and whether they also go out automatically."""
+    return await reminders.save_rule(db, ctx, body)
+
+
+@router.get("/payment-reminders", response_model=list[schemas.PaymentReminderOut])
+async def ready_payment_reminders(ctx: Billing, db: DbSession) -> list[schemas.PaymentReminderOut]:
+    """Every instalment reminder ready to send from the studio's own WhatsApp."""
+    return await reminders.list_ready(db, ctx)
+
+
+@router.post("/payment-reminders/{reminder_id}/{action}", status_code=status.HTTP_204_NO_CONTENT)
+async def handle_payment_reminder(
+    reminder_id: uuid.UUID, action: Literal["sent", "dismiss"], ctx: Billing, db: DbSession
+) -> Response:
+    """The studio sent the draft from its WhatsApp (`sent`) or chose not to (`dismiss`)."""
+    await reminders.mark(db, ctx, reminder_id, action)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/booking-payment-reports/{report_id}/screenshot", response_class=Response)

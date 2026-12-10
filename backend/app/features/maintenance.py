@@ -222,6 +222,13 @@ async def _gst_reminders() -> int:
         return await monthly_reminders(db)
 
 
+async def _quote_expiry_reminders() -> int:
+    from app.features.billing.documents import expiry_reminders
+
+    async with session_factory()() as db:
+        return await expiry_reminders(db)
+
+
 async def run_hourly() -> None:
     from app.features.bookings.reminders import booking_detail_reminders
     from app.features.crm.service import task_reminders
@@ -245,7 +252,15 @@ async def run_hourly() -> None:
         "old_zips": await delete_old_zips(),
         "abandoned_uploads": await abandoned_uploads(),
         "gst_reminders": await _gst_reminders(),
+        "quote_expiry_reminders": await _quote_expiry_reminders(),
     }
+    try:
+        from app.features.billing.reminders import run as payment_reminders
+
+        for key, value in (await payment_reminders()).items():
+            results[f"payment_reminders_{key}"] = value
+    except Exception:
+        log.exception("payment_reminders_failed")
     try:
         async with session_factory()() as db:
             results["search_vectors"] = await refresh_vectors(db)

@@ -26,7 +26,13 @@ import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/li
 import { cn } from "@/lib/utils";
 import { useRegion } from "@/lib/region";
 
-import { useKeepQuoteDraft, useProfiles, useSaveQuoteDraft, useTermsLibrary } from "./api";
+import {
+  useBillingSettings,
+  useKeepQuoteDraft,
+  useProfiles,
+  useSaveQuoteDraft,
+  useTermsLibrary,
+} from "./api";
 import { quoteCost, useServices } from "@/features/packages/api";
 import { useCan } from "@/features/auth/me-context";
 import { pickedTerms, QuoteTerms } from "./quote-terms";
@@ -73,6 +79,8 @@ export type Draft = {
   addOns: AddOn[];
   notes: Line[];
   validUntil: string | null;
+  /** Itemised or total-only prices; null follows the studio's billing setting. */
+  priceDisplay: S["BillingSettings"]["quote_price_display"] | null;
   /** Terms picked from the studio's library, in print order; null prints the letterhead's terms. */
   termIds: string[] | null;
   /** Kept as they were: the PDF prints the payment policy and terms from the business profile. */
@@ -157,6 +165,7 @@ export function fromContent(c: S["QuoteContent"]): Draft {
     ),
     notes: (c.notes ?? []).map((text) => ({ key: key(), text })),
     validUntil: c.valid_until ?? null,
+    priceDisplay: c.price_display ?? null,
     termIds: c.terms_snippet_ids ?? null,
     policy: { payment_terms: c.payment_terms ?? [], terms: c.terms ?? null },
     layout: layoutFrom(c.layout),
@@ -246,6 +255,7 @@ export function toContent(d: Draft): S["QuoteContent"] {
     ...d.policy,
     terms_snippet_ids: d.termIds,
     valid_until: d.validUntil,
+    price_display: d.priceDisplay,
     layout: { ...d.layout, closing_note: d.layout.closing_note?.trim() || null },
   };
 }
@@ -645,6 +655,7 @@ export function QuoteMaker({
   const defaultProfile = profiles.data?.find((x) => x.is_default) ?? profiles.data?.[0];
   const profile = profiles.data?.find((x) => x.id === draft.profileId) ?? defaultProfile;
   const library = useTermsLibrary(open);
+  const studioDisplay = useBillingSettings().data?.quote_price_display ?? "itemised";
   const noTerms =
     draft.termIds === null
       ? profiles.data && !profile?.quote_terms?.trim()
@@ -1413,6 +1424,28 @@ export function QuoteMaker({
                   placeholder="No end date"
                   onChange={(v) => set("validUntil", v || null)}
                 />
+              </Field>
+              <Field
+                label="Show prices"
+                htmlFor="qm-price-display"
+                hint="Total only shows the family one figure on the PDF, the web quote and the WhatsApp message, and the invoice gets one line."
+              >
+                <NativeSelect
+                  id="qm-price-display"
+                  value={draft.priceDisplay ?? ""}
+                  onChange={(e) =>
+                    set(
+                      "priceDisplay",
+                      (e.target.value || null) as S["BillingSettings"]["quote_price_display"] | null,
+                    )
+                  }
+                >
+                  <option value="">
+                    Studio default ({studioDisplay === "total_only" ? "total only" : "itemised"})
+                  </option>
+                  <option value="itemised">Itemised, every price line by line</option>
+                  <option value="total_only">Total only</option>
+                </NativeSelect>
               </Field>
             </Block>
 

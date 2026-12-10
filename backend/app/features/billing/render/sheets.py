@@ -19,6 +19,7 @@ def receipt_context(
     pdf._COUNTRY.set(d.letterhead.country)
     rows = [
         ("Received from", d.client_name),
+        *([("Paid by", d.payer_name)] if d.payer_name and d.payer_name != d.client_name else []),
         ("Method", pdf.METHOD_WORDS.get(d.method, d.method.replace("_", " ").capitalize())),
     ]
     if d.reference:

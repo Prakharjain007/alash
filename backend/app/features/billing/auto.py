@@ -42,7 +42,8 @@ async def _invoice_data(
     rate: float
     if content is not None:
         mode, rate = content.tax_mode, content.gst_rate
-        quoted = documents.content_lines(content)
+        total_only = documents.price_display(content, ctx.studio) == "total_only"
+        quoted = documents.content_lines(content, total_only=total_only)
         if quoted and sum(li.quantity * li.unit_price_paise for li in quoted) == order.total_amount_paise:
             lines = quoted
     else:

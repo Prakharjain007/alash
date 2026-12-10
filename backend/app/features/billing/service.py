@@ -101,14 +101,24 @@ async def lock_now(db: AsyncSession, session: AuthSession) -> None:
 
 async def billing_settings(ctx: StudioContext) -> schemas.BillingSettings:
     require_read(ctx)
-    return schemas.BillingSettings(auto_invoice_on_booking=ctx.studio.auto_invoice_on_booking)
+    return schemas.BillingSettings(
+        auto_invoice_on_booking=ctx.studio.auto_invoice_on_booking,
+        quote_price_display=price_display_of(ctx.studio),
+    )
+
+
+def price_display_of(studio: Studio) -> schemas.PriceDisplay:
+    """The studio's default for showing quotation prices (itemised unless set to total only)."""
+    return "total_only" if studio.quote_price_display == "total_only" else "itemised"
 
 
 async def save_billing_settings(
-    db: AsyncSession, ctx: StudioContext, data: schemas.BillingSettings
+    db: AsyncSession, ctx: StudioContext, data: schemas.BillingSettingsIn
 ) -> schemas.BillingSettings:
     require_manage(ctx)
     ctx.studio.auto_invoice_on_booking = data.auto_invoice_on_booking
+    if data.quote_price_display is not None:
+        ctx.studio.quote_price_display = data.quote_price_display
     audit.record(
         db,
         "billing.settings_saved",
@@ -116,7 +126,10 @@ async def save_billing_settings(
         studio_id=ctx.studio_id,
         entity_type="studio",
         entity_id=ctx.studio_id,
-        data={"auto_invoice_on_booking": data.auto_invoice_on_booking},
+        data={
+            "auto_invoice_on_booking": data.auto_invoice_on_booking,
+            "quote_price_display": ctx.studio.quote_price_display,
+        },
     )
     await db.commit()
     return await billing_settings(ctx)
@@ -882,6 +895,7 @@ async def _payment_out(db: AsyncSession, payment: Payment) -> schemas.PaymentOut
         paid_on=payment.paid_on,
         reference=payment.reference,
         notes=payment.notes,
+        payer_name=payment.payer_name,
         voided=payment.voided_at is not None,
         created_at=payment.created_at,
     )
@@ -959,6 +973,7 @@ async def record_payment(
         paid_on=data.paid_on,
         reference=data.reference,
         notes=data.notes,
+        payer_name=data.payer_name,
         receipt_number=receipt_number,
         submission_key=data.submission_key,
         created_by=ctx.user.id,
@@ -1225,6 +1240,13 @@ async def _expense_out(db: AsyncSession, e: Expense) -> schemas.ExpenseOut:
         from app.features.billing.models import Supplier
 
         supplier = await db.scalar(select(Supplier.name).where(Supplier.id == e.supplier_id))
+    custom = None
+    if e.custom_category_id:
+        from app.features.billing.models import CustomExpenseCategory
+
+        custom = await db.scalar(
+            select(CustomExpenseCategory.name).where(CustomExpenseCategory.id == e.custom_category_id)
+        )
     return schemas.ExpenseOut(
         id=e.id,
         order_id=e.order_id,
@@ -1242,6 +1264,8 @@ async def _expense_out(db: AsyncSession, e: Expense) -> schemas.ExpenseOut:
         supplier_name=supplier,
         gst_paise=e.gst_paise,
         bill_number=e.bill_number,
+        custom_category_id=e.custom_category_id,
+        custom_category_name=custom,
         created_at=e.created_at,
     )
 
@@ -1266,6 +1290,10 @@ async def _validate_expense(db: AsyncSession, ctx: StudioContext, data: schemas.
     from app.features.billing.suppliers import check_expense_supplier
 
     await check_expense_supplier(db, ctx, data.supplier_id, data.amount_paise, data.gst_paise)
+    if data.custom_category_id:
+        from app.features.billing.overheads import get_category
+
+        await get_category(db, ctx, data.custom_category_id)
 
 
 async def save_expense(
