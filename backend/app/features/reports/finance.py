@@ -408,7 +408,9 @@ async def pnl(db: AsyncSession, ctx: StudioContext, start: date, end: date) -> s
     category. Studio level only."""
     _check(ctx, start, end)
     sid = ctx.studio_id
-    keys = _months(start, end)
+    # Months that haven't happened yet would only show overheads not yet paid: stop at today.
+    end = min(end, studio_today(ctx))
+    keys = _months(start, end) if start <= end else []
 
     pay_bucket = func.to_char(Payment.paid_on, "YYYY-MM")
     received = {

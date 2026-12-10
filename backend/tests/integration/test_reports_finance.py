@@ -238,6 +238,14 @@ async def test_categories_overheads_and_studio_pnl(make_client: ClientFactory) -
         await owner.get("/api/v1/reports/pnl", params={"start": "2025-01-01", "end": "2025-04-30"})
     ).json()
     assert [r["overheads_paise"] for r in early["months"]] == [900_000, 900_000, 900_000, 0]
+    # Months still to come don't count: an overhead isn't spent before its month arrives.
+    ahead = (
+        await owner.get(
+            "/api/v1/reports/pnl",
+            params={"start": month.isoformat(), "end": (month + timedelta(days=100)).isoformat()},
+        )
+    ).json()
+    assert [r["month"] for r in ahead["months"]] == [month.isoformat()[:7]]
     x = await owner.get(
         "/api/v1/reports/pnl.xlsx", params={"start": month.isoformat(), "end": end.isoformat()}
     )
