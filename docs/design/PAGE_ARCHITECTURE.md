@@ -30,7 +30,9 @@ in the `(marketing)` route group. Template, sitemap and link map: `MARKETING_SIT
 1. The user's objective and persona (owner, manager, photographer, editor; couple; guest).
 2. Information architecture: what the page is for, what must be seen first, what is secondary.
 3. Group related information into sections; separate unrelated content.
-4. One primary action; secondary actions near the content they affect.
+4. One primary action; secondary actions near the content they affect. When the data says what comes
+   next (book → shoot → upload → share → collect), surface it as a `NextStep` card and let that button be
+   the primary.
 5. Pick the template below that fits (don't force one layout on every page).
 6. Reuse components from `COMPONENT_CATALOG.md`; apply tokens.
 7. Implement states (loading, empty, error, success), permissions, responsive behaviour.
@@ -40,13 +42,14 @@ in the `(marketing)` route group. Template, sitemap and link map: `MARKETING_SIT
 
 | Template | Structure | Used by |
 |---|---|---|
-| Dashboard | PageHeader (greeting, date) → StatGroup `cards` (≤4, one featured) → 2-column grid of Sections (main 2/3: agenda; side 1/3: attention lists) | Today |
+| Dashboard | PageHeader (date as `eyebrow`, purpose) → StatGroup `cards` (≤4, one featured, money stat `accent="gold"`) → 2-column grid of Sections (main 2/3: agenda; side 1/3: attention lists) | Today |
 | List | PageHeader (purpose, primary action) → toolbar (search, filters, tabs) → `Panel flush` Table → EmptyState / Pager | Bookings, Clients, Crew, Team, Enquiries, Billing lists |
-| Detail | PageHeader (back, meta, actions) → signature block (film strip) → StatGroup strip → SubNav tabs (`?tab=`) → Sections | Booking, Invoice, Client |
+| Detail | PageHeader (back, meta, actions; in a hero card) → signature block (film strip) → `NextStep` when there is one → StatGroup (with `progress` where it fits) → SubNav tabs (`?tab=`) → Sections | Booking, Invoice, Client |
 | Form | PageContainer `form` → FormSections → FormActions | New booking, invoice |
 | Settings | Settings layout (side list) → PageHeader → Panel per topic → FormActions | /settings/* |
 | Calendar | PageHeader → month title + controls → grid Panel; agenda list on phones | Calendar |
 | Public | Brand bar → one task per screen → sticky bottom action; 44px targets | /g, /guest, /s, /q |
+| Guest page | GuestHero in the event's look (full on the welcome step, compact after) → three-step bar → one card per step → photo grid (square, masonry or editorial) with a full-screen viewer → privacy line and "Powered by" (unless white label) | /guest/[code] |
 
 ## The seven core pages
 
@@ -101,5 +104,10 @@ exists), "Today", "Upcoming", "Mine" filters: **Data exists**. Priorities: **Nee
 
 ### Settings
 Home `/settings`: grouped rows that open a page, open in place, or open a window (2026-11-30). Pages: Studio
-profile, Plan and AI credits, Google Drive, Gallery defaults, Packages, Services and pricing, Billing and invoices, Data and privacy.
+profile, Plan and AI credits, Google Drive, Gallery defaults, Guest page, Packages, Services and pricing, Billing and invoices, Data and privacy.
 In place: Alerts and team tools, Google Drive summary. Window: Watermark. **Built.**
+
+**Guest page** (`/settings/guest-page`, needs `media.manage`; 2026-12-08): the studio's look for the selfie
+search page, with a sticky phone preview beside the form on desktop (above it on phones and tablets). The
+same editor opens for one event at `?event=<booking id>` (from the gallery's Guests group, "Guest page look"),
+with a "Use the studio's look" way back. **Built.**

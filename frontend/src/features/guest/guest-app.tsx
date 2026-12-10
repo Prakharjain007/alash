@@ -4,12 +4,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Images,
-  MessageCircle,
   RefreshCw,
   ScanSearch,
   ShieldCheck,
+  WifiOff,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -32,7 +34,6 @@ import { RegionProvider, useRegion } from "@/lib/region";
 
 import {
   ClientBackdrop,
-  ClientLabel,
   EnquireButton,
   FollowCard,
   PrivateNote,
@@ -41,14 +42,26 @@ import {
   themeStyle,
   useInstagramPrompt,
 } from "../gallery/client/shared";
+import { GuestFonts, GuestHero, guestButtons } from "../guest-brand/guest-hero";
+import { LEGACY_SHAPE, lookVars } from "../guest-brand/look";
 import { loadLandmarker, readFrame, snapshot } from "./liveness";
 import { PART_SIZE, saveAll } from "./save-all";
-import { advance, PROMPT, START, type CheckState } from "./liveness-steps";
+import { advance, foundMessage, PROMPT, START, uploadProblem, type CheckState } from "./liveness-steps";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 type Event = S["GuestEvent"];
 type Photo = S["GuestPhoto"];
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+
+/** Matching two selfies takes seconds; past this the connection has likely dropped. */
+const MATCH_TIMEOUT_MS = 60_000;
+
+const photosQuery = (code: string) => ({
+  queryKey: ["guest", code, "photos"],
+  queryFn: () =>
+    call(api.GET("/api/v1/guest/{guest_code}/photos", { params: { path: { guest_code: code } } })),
+});
 
 /** The progress steps; "Your details" only when the studio asks for any. */
 function stepsFor(event: Event | undefined): string[] {
@@ -86,45 +99,95 @@ function Steps({ current, steps }: { current: number; steps: string[] }) {
   );
 }
 
-function Shell({ event, step, children }: { event?: Event; step?: number; children: React.ReactNode }) {
+/** Cards, panels and tiles on the guest pages follow the studio's corner style. */
+const CARD = "rounded-[var(--g-radius)] border border-[var(--g-line)] bg-[var(--g-surface)]";
+
+/** Whether the phone is online; the guest pages say so instead of failing quietly on a dropped 4G link. */
+function useOnline() {
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+  return online;
+}
+
+function Shell({
+  event,
+  step,
+  hero = "compact",
+  titleAsHeading = false,
+  pending = false,
+  children,
+}: {
+  event?: Event;
+  step?: number;
+  /** full on the welcome step; compact while the guest is busy. */
+  hero?: "full" | "compact";
+  /** The hero carries the page's h1 (the welcome step). */
+  titleAsHeading?: boolean;
+  /** The event is still loading: draw the shape of the header. */
+  pending?: boolean;
+  children: React.ReactNode;
+}) {
+  const online = useOnline();
+  const look = event?.look ?? null;
+  const style = look
+    ? lookVars(look.palette, look, look.overlay)
+    : { ...themeStyle(event?.theme), ...LEGACY_SHAPE };
   return (
     <div
       className={cn(
-        "relative isolate min-h-dvh text-[var(--g-ink)]",
+        "@container relative isolate min-h-dvh text-[var(--g-ink)]",
+        "[&_h1]:[font-family:var(--g-heading)] [&_h2]:[font-family:var(--g-heading-2)]",
         // Text boxes stay light with dark text on every theme, so typing is always readable.
         "[&_input[data-slot=input]]:text-ink",
-        // Main actions take the event's accent; outline buttons sit on the theme.
-        "[&_[data-slot=button][data-variant=default]]:bg-[var(--g-accent)] [&_[data-slot=button][data-variant=default]]:bg-none [&_[data-slot=button][data-variant=default]]:text-[var(--g-on-accent)]",
-        "[&_[data-slot=button][data-variant=outline]]:border-[var(--g-line)] [&_[data-slot=button][data-variant=outline]]:bg-transparent [&_[data-slot=button][data-variant=outline]]:text-current",
+        guestButtons(look?.buttons),
       )}
-      style={themeStyle(event?.theme)}
+      style={{ ...style, fontFamily: "var(--g-body)" }}
     >
+      {look ? <GuestFonts faces={look.fonts} /> : null}
       <ClientBackdrop />
-      <header className="mx-auto flex max-w-3xl flex-col items-center gap-3 px-4 pt-7 sm:px-6">
-        {event ? (
-          <>
-            {event.studio_logo_url ? (
-              // eslint-disable-next-line @next/next/no-img-element -- signed logo URL
-              <img
-                decoding="async"
-                src={event.studio_logo_url}
-                alt={event.studio_name}
-                className="h-12 max-w-[60%] object-contain"
-              />
-            ) : (
-              <p className="text-subsection font-semibold">{event.studio_name}</p>
-            )}
-            <StudioLinkIcons
-              studioName={event.studio_name}
-              links={event.studio_links}
-              className="justify-center"
-            />
-          </>
-        ) : (
-          <div className="h-12" />
-        )}
-      </header>
+      {event ? (
+        <GuestHero
+          look={look ?? { hero: "minimal", cover_fit: "cover", focal_x: 50, focal_y: 50, cover_url: null }}
+          content={{
+            studioName: look?.display_name || event.studio_name,
+            title: look?.event_title || event.title,
+            welcome: look?.welcome,
+            logoUrl: look?.logo_url ?? event.studio_logo_url,
+          }}
+          size={hero}
+          titleAsHeading={titleAsHeading}
+        />
+      ) : pending ? (
+        <div aria-hidden className="mx-auto flex max-w-3xl flex-col items-center gap-4 px-4 pt-7">
+          <div className="h-11 w-32 animate-pulse rounded-[var(--g-radius)] bg-[var(--g-tint)]" />
+          <div className="h-9 w-64 max-w-full animate-pulse rounded-[var(--g-radius)] bg-[var(--g-tint)]" />
+        </div>
+      ) : (
+        <div className="h-8" />
+      )}
+      {event && hero === "full" && event.studio_links ? (
+        <StudioLinkIcons
+          studioName={event.studio_name}
+          links={event.studio_links}
+          className="mt-4 justify-center"
+        />
+      ) : null}
       <main id="main" className="mx-auto max-w-3xl space-y-6 px-4 pt-6 pb-28 sm:px-6">
+        {!online ? (
+          <p role="status" className={cn(CARD, "flex items-center gap-3 px-4 py-3 text-sm")}>
+            <WifiOff className="size-4 shrink-0 text-[var(--g-accent-text)]" aria-hidden />
+            You&apos;re offline. Nothing is lost; carry on when you&apos;re back online.
+          </p>
+        ) : null}
         {step !== undefined ? <Steps current={step} steps={stepsFor(event)} /> : null}
         {children}
         <PrivateNote>Your selfie is deleted right after matching</PrivateNote>
@@ -322,11 +385,10 @@ function Consent({ code, event }: { code: string; event: Event }) {
   }
   return (
     <section aria-labelledby="consent-title" className="max-w-xl space-y-5">
-      <div className="space-y-2">
-        <ClientLabel>Find your photos</ClientLabel>
-        <h1 id="consent-title" className="text-title font-semibold text-balance">
-          {event.title}
-        </h1>
+      <div className="space-y-1.5">
+        <h2 id="consent-title" className="text-section font-semibold">
+          Find your photos
+        </h2>
         <p className="text-[var(--g-soft)]">
           Take a selfie and see every photo you&apos;re in. No app and no sign-up.
         </p>
@@ -339,7 +401,7 @@ function Consent({ code, event }: { code: string; event: Event }) {
         ].map(({ icon: Icon, text }) => (
           <li
             key={text}
-            className="flex items-center gap-3 rounded-xl bg-[var(--g-tint)] px-3 py-2.5 text-sm font-medium"
+            className="flex items-center gap-3 rounded-[var(--g-radius)] bg-[var(--g-tint)] px-3 py-2.5 text-sm font-medium"
           >
             <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--g-accent)] text-[var(--g-on-accent)]">
               <Icon className="size-4.5" aria-hidden />
@@ -348,7 +410,7 @@ function Consent({ code, event }: { code: string; event: Event }) {
           </li>
         ))}
       </ol>
-      <div className="rounded-lg border border-[var(--g-line)] bg-[var(--g-surface)] p-5">
+      <div className={cn(CARD, "p-5")}>
         <ul className="list-disc space-y-3 pl-5 text-sm leading-relaxed text-[var(--g-soft)]">
           <li>
             {event.studio_name} uses your selfie only to find you in the photos from {event.title}.
@@ -374,7 +436,7 @@ function Consent({ code, event }: { code: string; event: Event }) {
       </div>
       <label
         className={cn(
-          "flex cursor-pointer items-start gap-3 rounded-lg border bg-[var(--g-surface)] p-4",
+          "flex cursor-pointer items-start gap-3 rounded-[var(--g-radius)] border bg-[var(--g-surface)] p-4",
           agree ? "border-[var(--g-accent)]" : "border-[var(--g-line)]",
         )}
       >
@@ -386,7 +448,7 @@ function Consent({ code, event }: { code: string; event: Event }) {
         />
         <span>I agree to {event.studio_name} using my selfie this way to find my photos.</span>
       </label>
-      <Button className="h-12 w-full text-base sm:w-auto sm:px-6" disabled={!agree || busy} onClick={accept}>
+      <Button className="h-12 w-full text-base sm:w-auto sm:px-8" disabled={!agree || busy} onClick={accept}>
         {busy ? "Saving…" : "Agree and continue"}
       </Button>
     </section>
@@ -575,7 +637,16 @@ function cameraProblem(e: unknown): string {
   return "Couldn't start the camera check. Check your internet connection and try again.";
 }
 
-function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) => void }) {
+function SelfieCheck({
+  code,
+  onDone,
+  onCancel,
+}: {
+  code: string;
+  onDone: (found: number) => void;
+  /** Back to the photos already found (when retaking). */
+  onCancel?: () => void;
+}) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const frame = useRef<number>(0);
@@ -589,6 +660,10 @@ function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) =
     stream.current = null;
   }, []);
   useEffect(() => stop, [stop]);
+  // Fetch the on-device face model while the guest reads the steps, so the camera starts faster.
+  useEffect(() => {
+    loadLandmarker().catch(() => undefined);
+  }, []);
 
   async function upload(front: Blob, turn: Blob) {
     setState("uploading");
@@ -598,16 +673,19 @@ function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) =
     form.append("liveness", "passed");
     try {
       const result = await call<S["MatchOut"]>(
-        fetch(`/api/v1/guest/${code}/match`, { method: "POST", body: form, credentials: "same-origin" }).then(
-          async (response) => {
-            const body: unknown = await response.json().catch(() => undefined);
-            return response.ok ? { response, data: body as S["MatchOut"] } : { response, error: body };
-          },
-        ),
+        fetch(`/api/v1/guest/${code}/match`, {
+          method: "POST",
+          body: form,
+          credentials: "same-origin",
+          signal: AbortSignal.timeout(MATCH_TIMEOUT_MS),
+        }).then(async (response) => {
+          const body: unknown = await response.json().catch(() => undefined);
+          return response.ok ? { response, data: body as S["MatchOut"] } : { response, error: body };
+        }),
       );
       onDone(result.found);
     } catch (e) {
-      setError(message(e, "Couldn't search the photos. Try again."));
+      setError(e instanceof ApiError ? e.message : uploadProblem(e));
       setState("error");
     }
   }
@@ -680,7 +758,7 @@ function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) =
           </ol>
         ) : null}
       </div>
-      <div className="relative aspect-[3/4] w-full overflow-hidden rounded-lg bg-black">
+      <div className="relative aspect-[3/4] w-full overflow-hidden rounded-[var(--g-radius)] bg-black">
         <video
           ref={video}
           playsInline
@@ -689,7 +767,11 @@ function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) =
         />
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-[12%] rounded-[50%] border-4 border-white/70"
+          className={cn(
+            "pointer-events-none absolute inset-[12%] rounded-[50%] border-4 border-white/70",
+            // while matching, the oval breathes so a slow 4G upload never looks frozen
+            state === "uploading" && "animate-pulse border-[var(--g-accent)]",
+          )}
         />
         {state !== "running" ? (
           <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-white">
@@ -721,6 +803,18 @@ function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) =
           {state === "error" ? "Try again" : "Start camera"}
         </Button>
       ) : null}
+      {onCancel && state !== "uploading" ? (
+        <Button
+          variant="ghost"
+          className="h-12 w-full text-base"
+          onClick={() => {
+            stop();
+            onCancel();
+          }}
+        >
+          Back to my photos
+        </Button>
+      ) : null}
       <p className="text-caption text-center text-[var(--g-soft)]">
         Your selfies are deleted as soon as the search finishes.
       </p>
@@ -728,58 +822,243 @@ function SelfieCheck({ code, onDone }: { code: string; onDone: (found: number) =
   );
 }
 
+type Layout = NonNullable<Event["look"]>["grid"];
+
+/** A photo's shape while it loads, so the grid doesn't jump (masonry keeps each photo's own shape). */
+const ratio = (p: Photo) => (p.width && p.height ? `${p.width} / ${p.height}` : "4 / 5");
+
 function PhotoGrid({
   photos,
   onOpen,
   children,
   wide = false,
+  layout = "square",
 }: {
   photos: Photo[];
-  onOpen: (p: Photo) => void;
+  onOpen: (index: number) => void;
   children?: (p: Photo) => React.ReactNode;
   /** Two columns on phones, for tiles that carry their own buttons. */
   wide?: boolean;
+  layout?: Layout;
 }) {
+  const shape = wide ? "square" : layout;
   return (
-    <ul className={cn("grid gap-1 sm:grid-cols-4", wide ? "grid-cols-2 gap-y-3" : "grid-cols-3")}>
-      {photos.map((p) => (
-        <li key={p.id} className="relative">
-          <button
-            type="button"
-            className="block aspect-square w-full overflow-hidden bg-[var(--g-tint)]"
-            onClick={() => onOpen(p)}
-            aria-label="Open photo"
+    <ul
+      className={cn(
+        shape === "masonry"
+          ? "columns-2 gap-2 sm:columns-3"
+          : shape === "editorial"
+            ? "grid grid-flow-dense grid-cols-2 gap-2 sm:grid-cols-3"
+            : cn("grid gap-1 sm:grid-cols-4", wide ? "grid-cols-2 gap-y-3" : "grid-cols-3"),
+      )}
+    >
+      {photos.map((p, i) => {
+        const featured = shape === "editorial" && i % 5 === 0;
+        return (
+          <li
+            key={p.id}
+            className={cn(
+              "relative",
+              shape === "masonry" && "mb-2 break-inside-avoid",
+              featured && "col-span-2 sm:row-span-2",
+            )}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element -- signed thumbnail */}
-            <img
-              decoding="async"
-              src={p.thumb_url ?? ""}
-              alt=""
-              loading="lazy"
-              className="size-full object-cover"
-            />
-          </button>
-          {children?.(p)}
-        </li>
-      ))}
+            <button
+              type="button"
+              className={cn(
+                "block w-full overflow-hidden rounded-[var(--g-photo-radius)] bg-[var(--g-tint)]",
+                shape === "square" && "aspect-square",
+                shape === "editorial" &&
+                  (featured ? "aspect-[3/2] sm:aspect-auto sm:h-full" : "aspect-[4/5]"),
+              )}
+              style={shape === "masonry" ? { aspectRatio: ratio(p) } : undefined}
+              onClick={() => onOpen(i)}
+              aria-label={`Open photo ${i + 1} of ${photos.length}`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- signed thumbnail */}
+              <img
+                decoding="async"
+                src={(featured ? p.screen_url : null) ?? p.thumb_url ?? ""}
+                alt=""
+                loading={i < 6 ? "eager" : "lazy"}
+                className="size-full object-cover"
+              />
+            </button>
+            {children?.(p)}
+          </li>
+        );
+      })}
     </ul>
+  );
+}
+
+/** The shape of the photo grid while the list loads. */
+function GridSkeleton() {
+  return (
+    <div aria-busy="true" className="space-y-3">
+      <span className="sr-only">Loading your photos…</span>
+      <div className="h-7 w-40 animate-pulse rounded-[var(--g-radius)] bg-[var(--g-tint)]" />
+      <div className="grid grid-cols-3 gap-1 sm:grid-cols-4">
+        {Array.from({ length: 9 }, (_, i) => (
+          <div
+            key={i}
+            className="aspect-square animate-pulse rounded-[var(--g-photo-radius)] bg-[var(--g-tint)]"
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Full screen, one photo at a time: swipe or arrow keys to move, Esc to close. */
+function PhotoViewer({
+  photos,
+  index,
+  onIndex,
+  onClose,
+  onDownload,
+}: {
+  photos: Photo[];
+  index: number;
+  onIndex: (i: number) => void;
+  onClose: () => void;
+  onDownload: () => void;
+}) {
+  const close = useRef<HTMLButtonElement>(null);
+  const touch = useRef<number | null>(null);
+  const photo = photos[index];
+  const go = useCallback(
+    (step: number) => {
+      const next = index + step;
+      if (next >= 0 && next < photos.length) onIndex(next);
+    },
+    [index, photos.length, onIndex],
+  );
+  useEffect(() => {
+    close.current?.focus();
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowRight") go(1);
+      else if (e.key === "ArrowLeft") go(-1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [go, onClose]);
+  if (!photo) return null;
+  const NAV = "size-11 text-white hover:bg-white/10 hover:text-white disabled:opacity-30";
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Photo"
+      className="fixed inset-0 z-50 flex flex-col bg-black/95 text-white"
+    >
+      <div className="flex items-center justify-between gap-2 p-1">
+        <p className="px-3 text-sm tabular-nums" aria-live="polite">
+          {index + 1} of {photos.length}
+        </p>
+        <div className="flex">
+          {photo.download_url ? (
+            <a
+              href={photo.download_url}
+              onClick={onDownload}
+              className={cn(buttonVariants({ variant: "ghost", size: "icon" }), NAV)}
+              aria-label="Download"
+            >
+              <Download className="size-5" aria-hidden />
+            </a>
+          ) : null}
+          <Button
+            ref={close}
+            size="icon"
+            variant="ghost"
+            className={NAV}
+            aria-label="Close"
+            onClick={onClose}
+          >
+            <X className="size-5" aria-hidden />
+          </Button>
+        </div>
+      </div>
+      <div
+        className="relative flex flex-1 touch-pan-y items-center justify-center p-2"
+        onTouchStart={(e) => {
+          touch.current = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(e) => {
+          const start = touch.current;
+          const end = e.changedTouches[0]?.clientX;
+          touch.current = null;
+          if (start !== null && end !== undefined && Math.abs(end - start) > 50) go(end < start ? 1 : -1);
+        }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- signed display copy */}
+        <img
+          key={photo.id}
+          decoding="async"
+          src={photo.display_url ?? ""}
+          srcSet={photo.screen_url ? `${photo.screen_url} 1280w, ${photo.display_url} 2048w` : undefined}
+          sizes="100vw"
+          alt=""
+          className="max-h-full max-w-full object-contain"
+        />
+        <Button
+          size="icon"
+          variant="ghost"
+          className={cn(NAV, "absolute top-1/2 left-1 hidden -translate-y-1/2 sm:inline-flex")}
+          aria-label="Previous photo"
+          disabled={index === 0}
+          onClick={() => go(-1)}
+        >
+          <ChevronLeft className="size-6" aria-hidden />
+        </Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          className={cn(NAV, "absolute top-1/2 right-1 hidden -translate-y-1/2 sm:inline-flex")}
+          aria-label="Next photo"
+          disabled={index === photos.length - 1}
+          onClick={() => go(1)}
+        >
+          <ChevronRight className="size-6" aria-hidden />
+        </Button>
+      </div>
+      {photos.length > 1 ? (
+        <div className="flex justify-between gap-2 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:hidden">
+          <Button
+            variant="ghost"
+            className={cn(NAV, "w-auto px-4")}
+            disabled={index === 0}
+            onClick={() => go(-1)}
+          >
+            <ChevronLeft className="size-5" aria-hidden /> Previous
+          </Button>
+          <Button
+            variant="ghost"
+            className={cn(NAV, "w-auto px-4")}
+            disabled={index === photos.length - 1}
+            onClick={() => go(1)}
+          >
+            Next <ChevronRight className="size-5" aria-hidden />
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
 function Results({ code, event, onRetake }: { code: string; event: Event; onRetake: () => void }) {
   const qc = useQueryClient();
-  const [open, setOpen] = useState<Photo | null>(null);
+  const [open, setOpen] = useState<{ list: "yours" | "maybe"; index: number } | null>(null);
   const [forgetting, setForgetting] = useState(false);
   const [searching, setSearching] = useState(false);
   const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
   /** What the guest wanted when we asked them to sign in; it runs once they have. */
   const [pending, setPending] = useState<"whatsapp" | "save" | null>(null);
   const prompt = useInstagramPrompt(event.instagram_url);
-  const photos = useQuery({
-    queryKey: ["guest", code, "photos"],
-    queryFn: () =>
-      call(api.GET("/api/v1/guest/{guest_code}/photos", { params: { path: { guest_code: code } } })),
-  });
+  const photos = useQuery(photosQuery(code));
 
   async function decide(photo: Photo, mine: boolean) {
     try {
@@ -878,19 +1157,32 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
           Retake selfie
         </Button>
       </div>
-      {photos.isPending ? <p className="text-sm text-[var(--g-soft)]">Loading your photos…</p> : null}
+      {photos.isPending ? <GridSkeleton /> : null}
       {photos.isError ? (
-        <p role="alert" className="text-danger text-sm">
-          {message(photos.error, "Couldn't load your photos.")}
-        </p>
+        <div role="alert" className={cn(CARD, "space-y-3 p-5")}>
+          <p>{message(photos.error, "Couldn't load your photos. Check your connection and try again.")}</p>
+          <Button variant="outline" className={TAP} onClick={() => photos.refetch()}>
+            <RefreshCw className="size-4" aria-hidden />
+            Try again
+          </Button>
+        </div>
       ) : null}
       {photos.isSuccess && !yours.length && !maybe.length ? (
-        <div className="rounded-lg border border-dashed border-[var(--g-line)] bg-[var(--g-surface)] px-5 py-10 text-center">
-          <p className="font-medium text-[var(--g-ink)]">No photos of you yet</p>
-          <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--g-soft)]">
-            We didn&apos;t find you yet. The studio may still be uploading. Try again later, or retake your
-            selfie in better light.
-          </p>
+        <div className={cn(CARD, "space-y-4 border-dashed px-5 py-10 text-center")}>
+          <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-[var(--g-tint)] text-[var(--g-accent-text)]">
+            <Images className="size-5" aria-hidden />
+          </span>
+          <div className="space-y-1">
+            <h2 className="text-section font-semibold">No photos of you yet</h2>
+            <p className="mx-auto max-w-sm text-sm text-[var(--g-soft)]">
+              The studio may still be uploading. Come back later, or take a new selfie facing the light,
+              without sunglasses.
+            </p>
+          </div>
+          <Button className="h-12 px-6 text-base" onClick={onRetake}>
+            <Camera className="size-5" aria-hidden />
+            Take a new selfie
+          </Button>
         </div>
       ) : null}
       {yours.length ? (
@@ -909,8 +1201,12 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
           <p className="sr-only" aria-live="polite">
             {saving ? `Saving photo ${saving.done} of ${saving.total}` : ""}
           </p>
-          <PhotoGrid photos={yours} onOpen={setOpen} />
-          <div className="flex flex-col gap-3 rounded-lg border border-[var(--g-line)] bg-[var(--g-surface)] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <PhotoGrid
+            photos={yours}
+            layout={event.look?.grid}
+            onOpen={(index) => setOpen({ list: "yours", index })}
+          />
+          <div className={cn(CARD, "flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between")}>
             <p className="text-sm text-[var(--g-soft)]">
               Missing some? We can look again using the photos we&apos;ve found of you. That helps with
               side-on and veiled shots.
@@ -932,7 +1228,7 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
               Tell us which ones are you. We use them to find more of your photos.
             </p>
           </div>
-          <PhotoGrid photos={maybe} onOpen={setOpen} wide>
+          <PhotoGrid photos={maybe} onOpen={(index) => setOpen({ list: "maybe", index })} wide>
             {(p) => (
               <div className="mt-1 grid grid-cols-2 gap-1">
                 <Button
@@ -959,7 +1255,10 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
       {photos.isSuccess ? (
         <section
           aria-labelledby="studio-enquiry"
-          className="flex flex-col gap-4 rounded-2xl border border-[var(--g-line)] bg-[var(--g-surface)] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6"
+          className={cn(
+            CARD,
+            "flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6",
+          )}
         >
           <div className="space-y-1">
             <h2 id="studio-enquiry" className="text-section font-semibold text-balance">
@@ -1005,7 +1304,7 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
               photos of you
             </p>
             <Button className="h-12 px-5 text-base" onClick={sendWhatsApp}>
-              <MessageCircle className="size-5" aria-hidden />
+              <WhatsAppIcon className="size-5" aria-hidden />
               Send to my WhatsApp
             </Button>
           </div>
@@ -1035,48 +1334,13 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
         </DialogContent>
       </Dialog>
       {open ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Photo"
-          className="fixed inset-0 z-50 flex flex-col bg-black/95"
-        >
-          <div className="flex justify-end p-1">
-            {open.download_url ? (
-              <a
-                href={open.download_url}
-                onClick={prompt}
-                className={cn(
-                  buttonVariants({ variant: "ghost", size: "icon" }),
-                  "size-11 text-white hover:bg-white/10 hover:text-white",
-                )}
-                aria-label="Download"
-              >
-                <Download className="size-5" aria-hidden />
-              </a>
-            ) : null}
-            <Button
-              size="icon"
-              variant="ghost"
-              className="size-11 text-white hover:bg-white/10 hover:text-white"
-              aria-label="Close"
-              onClick={() => setOpen(null)}
-            >
-              <X className="size-5" aria-hidden />
-            </Button>
-          </div>
-          <div className="flex flex-1 items-center justify-center p-2">
-            {/* eslint-disable-next-line @next/next/no-img-element -- signed display copy */}
-            <img
-              decoding="async"
-              src={open.display_url ?? ""}
-              srcSet={open.screen_url ? `${open.screen_url} 1280w, ${open.display_url} 2048w` : undefined}
-              sizes="100vw"
-              alt=""
-              className="max-h-full max-w-full object-contain"
-            />
-          </div>
-        </div>
+        <PhotoViewer
+          photos={open.list === "yours" ? yours : maybe}
+          index={open.index}
+          onIndex={(index) => setOpen({ ...open, index })}
+          onClose={() => setOpen(null)}
+          onDownload={prompt}
+        />
       ) : null}
     </div>
   );
@@ -1096,7 +1360,7 @@ function SearchReadyEmail({ code, requested }: { code: string; requested: boolea
     onSuccess: () => qc.invalidateQueries({ queryKey: ["guest", code] }),
   });
   return (
-    <div className="mb-5 rounded-lg border border-[var(--g-line)] p-4 text-sm">
+    <div className={cn(CARD, "mb-5 p-4 text-sm")}>
       <p>
         More photos are being prepared for face search. You can search now or come back when the batch is
         ready.
@@ -1145,21 +1409,45 @@ export function GuestApp({ code }: { code: string }) {
   });
   if (event.isPending)
     return (
-      <Shell>
-        <p aria-busy="true" className="text-sm text-[var(--g-soft)]">
-          Opening…
-        </p>
+      <Shell pending>
+        <div aria-busy="true" className="space-y-4">
+          <span className="sr-only">Opening…</span>
+          <div className="h-24 animate-pulse rounded-[var(--g-radius)] bg-[var(--g-tint)]" />
+          <div className="h-40 animate-pulse rounded-[var(--g-radius)] bg-[var(--g-tint)]" />
+          <div className="h-12 w-full animate-pulse rounded-[var(--g-button-radius)] bg-[var(--g-tint)] sm:w-48" />
+        </div>
       </Shell>
     );
   if (event.isError)
     return (
       <Shell>
-        <div role="alert" className="space-y-4">
-          <p className="text-[var(--g-ink)]">{message(event.error, "This event link isn't valid.")}</p>
-          <Link href="/guest" className={cn(buttonVariants({ variant: "outline" }), THEMED_OUTLINE, TAP)}>
-            Enter the event code
-          </Link>
-        </div>
+        {event.error instanceof ApiError && event.error.status > 0 ? (
+          <div role="alert" className={cn(CARD, "space-y-4 p-6 text-center")}>
+            <h1 className="text-title font-semibold">This event isn&apos;t open</h1>
+            <p className="mx-auto max-w-sm text-[var(--g-soft)]">
+              {message(event.error, "This event link isn't valid.")} Photo search closes when the gallery
+              ends.
+            </p>
+            <Link
+              href="/guest"
+              className={cn(buttonVariants({ variant: "outline" }), THEMED_OUTLINE, "h-12 px-6 text-base")}
+            >
+              Enter the event code
+            </Link>
+          </div>
+        ) : (
+          <div role="alert" className={cn(CARD, "space-y-4 p-6 text-center")}>
+            <WifiOff className="mx-auto size-8 text-[var(--g-soft)]" aria-hidden />
+            <h1 className="text-title font-semibold">Couldn&apos;t reach the event</h1>
+            <p className="mx-auto max-w-sm text-[var(--g-soft)]">
+              Check your connection, then try again. Nothing you did is lost.
+            </p>
+            <Button className="h-12 px-6 text-base" onClick={() => event.refetch()}>
+              <RefreshCw className="size-5" aria-hidden />
+              Try again
+            </Button>
+          </div>
+        )}
       </Shell>
     );
   const e = event.data;
@@ -1178,10 +1466,15 @@ export function GuestApp({ code }: { code: string }) {
     body = (
       <SelfieCheck
         code={code}
+        onCancel={retake ? () => setRetake(false) : undefined}
         onDone={async (found) => {
+          toast.success(foundMessage(found));
+          // The results page needs both: fetch them together rather than one after the other.
+          await Promise.all([
+            qc.invalidateQueries({ queryKey: ["guest", code], exact: true }),
+            qc.fetchQuery({ ...photosQuery(code), staleTime: 0 }),
+          ]).catch(() => undefined);
           setRetake(false);
-          toast.success(found ? `Found ${found} photos of you.` : "Search finished.");
-          await qc.invalidateQueries({ queryKey: ["guest", code] });
         }}
       />
     );
@@ -1191,7 +1484,7 @@ export function GuestApp({ code }: { code: string }) {
   }
   return (
     <RegionProvider country={e.studio_country}>
-      <Shell event={e} step={step}>
+      <Shell event={e} step={step} hero={step === 0 ? "full" : "compact"} titleAsHeading={step === 0}>
         {e.consented && e.indexing_pending ? (
           <SearchReadyEmail code={code} requested={e.ready_email_requested} />
         ) : null}

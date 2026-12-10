@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { advance, START, type CheckState } from "@/features/guest/liveness-steps";
+import {
+  advance,
+  foundMessage,
+  SELFIE_EDGE,
+  selfieSize,
+  START,
+  uploadProblem,
+  type CheckState,
+} from "@/features/guest/liveness-steps";
 
 const face = (blink: number, yaw: number, size = 0.4) => ({ faces: 1, blink, yaw, size });
 
@@ -45,5 +53,25 @@ describe("selfie liveness steps", () => {
   it("ignores a face that is too small or looking away", () => {
     expect(run(Array.from({ length: 10 }, () => face(0.05, 0, 0.1))).actions).toEqual([]);
     expect(run(Array.from({ length: 10 }, () => face(0.05, 0.3))).actions).toEqual([]);
+  });
+});
+
+describe("selfie upload", () => {
+  it("keeps the long side at most SELFIE_EDGE and never upscales", () => {
+    expect(selfieSize(1280, 720)).toEqual({ width: SELFIE_EDGE, height: 576 });
+    expect(selfieSize(720, 1280)).toEqual({ width: 576, height: SELFIE_EDGE });
+    expect(selfieSize(640, 480)).toEqual({ width: 640, height: 480 });
+    expect(selfieSize(0, 0)).toEqual({ width: 0, height: 0 });
+  });
+
+  it("says how many photos were found, in the right number", () => {
+    expect(foundMessage(0)).toBe("Search finished.");
+    expect(foundMessage(1)).toBe("Found 1 photo of you.");
+    expect(foundMessage(12)).toBe("Found 12 photos of you.");
+  });
+
+  it("tells a slow connection apart from other failures", () => {
+    expect(uploadProblem(new DOMException("t", "TimeoutError"))).toMatch(/took too long/);
+    expect(uploadProblem(new TypeError("Failed to fetch"))).toMatch(/Couldn't send your selfie/);
   });
 });

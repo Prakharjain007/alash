@@ -1,10 +1,29 @@
+"use client";
+
 import { LayoutGrid, List } from "lucide-react";
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export type RecordView = "cards" | "list";
+
+// Phones always get cards: a list row squeezed to 375px reads worse than a card (2026-12-11).
+const WIDE = "(min-width: 48rem)";
+function subscribe(change: () => void) {
+  const query = window.matchMedia(WIDE);
+  query.addEventListener("change", change);
+  return () => query.removeEventListener("change", change);
+}
+
+/** True on tablets and up, where the list view is offered. False on phones and on the server. */
+export function useListAllowed() {
+  return useSyncExternalStore(
+    subscribe,
+    () => window.matchMedia(WIDE).matches,
+    () => false,
+  );
+}
 
 export function ViewToggle({
   label,
@@ -19,7 +38,7 @@ export function ViewToggle({
     <div
       role="group"
       aria-label={label}
-      className="border-line bg-surface-sunken inline-flex gap-0.5 rounded-xl border p-1"
+      className="border-line bg-surface-sunken hidden gap-0.5 rounded-xl border p-1 md:inline-flex"
     >
       <Button
         type="button"
@@ -52,13 +71,21 @@ export function RecordList({
   view,
   children,
   wide = false,
+  columns,
 }: {
   label: string;
   view: RecordView;
   children: ReactNode;
   /** Wider cards (about 28rem minimum) for records with many details, such as leads. */
   wide?: boolean;
+  /**
+   * Column headings for the list view on wide screens, with the grid template the rows use, e.g.
+   * `{ labels: ["Client", "Bookings", "Contact"], grid: "md:grid-cols-[1fr_1fr_1.5fr]" }`.
+   */
+  columns?: { labels: string[]; grid: string };
 }) {
+  const listAllowed = useListAllowed();
+  view = listAllowed ? view : "cards";
   return (
     <ul
       aria-label={label}
@@ -75,6 +102,19 @@ export function RecordList({
           : "border-line bg-surface divide-line shadow-card divide-y rounded-2xl border [&>li]:px-4 [&>li]:py-4 sm:[&>li]:px-5",
       )}
     >
+      {view === "list" && columns ? (
+        <li
+          aria-hidden
+          className={cn(
+            "bg-surface-sunken text-ink-soft hidden gap-3 rounded-t-2xl !py-2.5 text-xs font-semibold md:grid",
+            columns.grid,
+          )}
+        >
+          {columns.labels.map((label) => (
+            <span key={label}>{label}</span>
+          ))}
+        </li>
+      ) : null}
       {children}
     </ul>
   );

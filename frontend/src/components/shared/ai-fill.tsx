@@ -48,13 +48,21 @@ export function AiFillButton({
   onDraft,
   label = "Fill with AI",
   submitLabel = "Fill the form",
+  open: openProp,
+  onOpenChange,
 }: {
   kind: Kind;
   onDraft: (draft: S["Extraction"]) => void;
   label?: string;
   submitLabel?: string;
+  /** Controlled from outside (e.g. an attachment menu); the built-in trigger button is then left out. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const controlled = openProp !== undefined;
+  const open = controlled ? openProp : openState;
+  const setOpen = (next: boolean) => (controlled ? onOpenChange?.(next) : setOpenState(next));
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,9 +98,11 @@ export function AiFillButton({
 
   return (
     <>
-      <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(true)}>
-        <Sparkles data-icon="inline-start" aria-hidden /> {label}
-      </Button>
+      {controlled ? null : (
+        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(true)}>
+          <Sparkles data-icon="inline-start" aria-hidden /> {label}
+        </Button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>

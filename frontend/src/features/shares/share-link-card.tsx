@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, ExternalLink, LockKeyhole, MessageCircle } from "lucide-react";
+import { Check, Copy, ExternalLink, LockKeyhole } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -11,6 +11,7 @@ import type { S } from "@/features/studio-data";
 import { formatDate } from "@/lib/format";
 
 import { lastDay } from "./local-photos";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 /** The share's link with Copy, WhatsApp and Open, and what a person opening it can do. */
 export function ShareLinkCard({ share }: { share: S["PhotoShareOut"] }) {
@@ -69,7 +70,7 @@ export function ShareLinkCard({ share }: { share: S["PhotoShareOut"] }) {
             aria-disabled={share.expired}
             className={buttonVariants({ variant: "outline" })}
           >
-            <MessageCircle aria-hidden /> WhatsApp
+            <WhatsAppIcon aria-hidden /> WhatsApp
           </a>
           <a
             href={share.link}

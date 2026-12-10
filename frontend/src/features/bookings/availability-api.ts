@@ -73,3 +73,54 @@ export function dayState(day: S["DayCount"] | undefined): DayState {
   if (day.held > 0) return "hold";
   return "free";
 }
+
+/**
+ * Which crew are already on another booking on `date` (crew id → "Function: Booking"), checked for
+ * every given crew member before anyone is picked, so pickers can say "busy" up front. Advisory
+ * only: saving still runs the server's clash check. The API takes 30 crew per item, so ids go in
+ * chunks (at most 20 items, i.e. 600 crew).
+ */
+export function useCrewBusy({
+  date,
+  crewIds,
+  excludeOrderId,
+  functionId,
+  tentative = false,
+}: {
+  date: string | null | undefined;
+  crewIds: string[];
+  excludeOrderId?: string;
+  functionId?: string;
+  tentative?: boolean;
+}): Map<string, string> {
+  const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
+  const busy = useQuery({
+    queryKey: ["crew-busy", excludeOrderId ?? null, functionId ?? null, day, tentative, crewIds.join(",")],
+    enabled: day !== null && crewIds.length > 0,
+    staleTime: 30_000,
+    queryFn: () =>
+      call(
+        api.POST("/api/v1/bookings/availability", {
+          body: {
+            exclude_order_id: excludeOrderId ?? null,
+            functions: Array.from({ length: Math.min(20, Math.ceil(crewIds.length / 30)) }, (_, i) => ({
+              function_id: functionId ?? null,
+              event_date: day,
+              date_tentative: tentative,
+              crew_ids: crewIds.slice(i * 30, i * 30 + 30),
+            })),
+          },
+        }),
+      ),
+  });
+  const found = new Map<string, string>();
+  if (day === null) return found;
+  for (const c of busy.data?.clashes ?? []) {
+    if (c.type === "crew" && c.crew_member_id && !found.has(c.crew_member_id))
+      found.set(
+        c.crew_member_id,
+        `${c.other_function_name}: ${c.other_order_title}${c.tentative ? " (query)" : ""}`,
+      );
+  }
+  return found;
+}

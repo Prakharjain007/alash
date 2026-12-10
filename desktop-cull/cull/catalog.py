@@ -96,13 +96,25 @@ class Catalog:
         self.db.executescript(SCHEMA)
         if "extra" not in {column["name"] for column in self.q("PRAGMA table_info(photo_edits)")}:
             self.db.execute("ALTER TABLE photo_edits ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'")
-        if "duplicate_of" not in {column["name"] for column in self.q("PRAGMA table_info(photos)")}:
+        photo_columns = {column["name"] for column in self.q("PRAGMA table_info(photos)")}
+        if "duplicate_of" not in photo_columns:
             self.db.execute("ALTER TABLE photos ADD COLUMN duplicate_of INTEGER")
+        if "shot" not in photo_columns:  # portrait | group | candid | detail | wide (cull/quality.py)
+            self.db.execute("ALTER TABLE photos ADD COLUMN shot TEXT")
+        if "pick_tags" not in photo_columns:  # JSON list: why Final Selection chose this photo
+            self.db.execute("ALTER TABLE photos ADD COLUMN pick_tags TEXT")
         for column in ("ai_closed REAL", "ai_talking REAL", "ai_smile REAL"):  # added for the model engines
             try:
                 self.db.execute(f"ALTER TABLE faces ADD COLUMN {column}")
             except sqlite3.OperationalError:
                 pass
+        # The big view and compare look up a photo's burst, moment and repeats on every key press.
+        self.db.executescript("""
+            CREATE INDEX IF NOT EXISTS photos_burst ON photos(burst);
+            CREATE INDEX IF NOT EXISTS photos_moment ON photos(moment);
+            CREATE INDEX IF NOT EXISTS photos_duplicate ON photos(duplicate_of);
+            CREATE INDEX IF NOT EXISTS faces_person ON faces(person_id);
+        """)
 
     # --- helpers --------------------------------------------------------------------------------
 
@@ -182,32 +194,50 @@ class Catalog:
         return added, changed
 
     def save_analysis(self, photo_id: int, result: dict, version: int) -> None:
+        self.save_results([(photo_id, result, None)], version)
+
+    def save_results(self, results: list[tuple[int, dict | None, str | None]], version: int) -> None:
+        """Saves finished photos, (photo_id, result, error) each, in one transaction: one disk sync
+        per batch instead of per photo, which matters on USB event drives."""
+        if not results:
+            return
         with self.lock:
             self.db.execute("BEGIN")
-            m = result["meta"]
-            self.db.execute(
-                """UPDATE photos SET camera=?, camera_model=?, lens=?, iso=?, exposure=?, width=?, height=?,
-                   captured=?, time_source=?, features=?, dhash=?, descriptor=?, analysed=?, error=NULL
-                   WHERE id=?""",
-                (m["camera"], m["camera_model"], m["lens"], m["iso"], m["exposure"], m["width"], m["height"],
-                 m["captured"], m["time_source"], json.dumps(result["features"]), result["dhash"],
-                 np.asarray(result["descriptor"], np.float16).tobytes(), version, photo_id),
-            )
-            self.db.execute("DELETE FROM deep WHERE photo_id=?", (photo_id,))
-            self.db.execute("DELETE FROM faces WHERE photo_id=?", (photo_id,))
-            for f in result["faces"]:
-                emb = f.get("embedding")
-                self.db.execute(
-                    """INSERT INTO faces(photo_id, box, size, confidence, blink, speech, smile, gaze_away,
-                       sharpness, embedding) VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                    (photo_id, json.dumps(f["box"]), f["size"], f["confidence"], f.get("blink"),
-                     f.get("speech"), f.get("smile"), f.get("gaze_away"), f.get("sharpness"),
-                     np.asarray(emb, np.float32).tobytes() if emb is not None else None),
-                )
+            try:
+                for photo_id, result, error in results:
+                    if error is not None or result is None:
+                        self.db.execute("UPDATE photos SET error=?, analysed=? WHERE id=?",
+                                        ((error or "Unknown error")[:300], version, photo_id))
+                    else:
+                        self._write_analysis(photo_id, result, version)
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
             self.db.execute("COMMIT")
 
+    def _write_analysis(self, photo_id: int, result: dict, version: int) -> None:
+        m = result["meta"]
+        self.db.execute(
+            """UPDATE photos SET camera=?, camera_model=?, lens=?, iso=?, exposure=?, width=?, height=?,
+               captured=?, time_source=?, features=?, dhash=?, descriptor=?, analysed=?, error=NULL
+               WHERE id=?""",
+            (m["camera"], m["camera_model"], m["lens"], m["iso"], m["exposure"], m["width"], m["height"],
+             m["captured"], m["time_source"], json.dumps(result["features"]), result["dhash"],
+             np.asarray(result["descriptor"], np.float16).tobytes(), version, photo_id),
+        )
+        self.db.execute("DELETE FROM deep WHERE photo_id=?", (photo_id,))
+        self.db.execute("DELETE FROM faces WHERE photo_id=?", (photo_id,))
+        self.db.executemany(
+            """INSERT INTO faces(photo_id, box, size, confidence, blink, speech, smile, gaze_away,
+               sharpness, embedding) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            [(photo_id, json.dumps(f["box"]), f["size"], f["confidence"], f.get("blink"),
+              f.get("speech"), f.get("smile"), f.get("gaze_away"), f.get("sharpness"),
+              np.asarray(f["embedding"], np.float32).tobytes() if f.get("embedding") is not None else None)
+             for f in result["faces"]],
+        )
+
     def save_error(self, photo_id: int, message: str, version: int) -> None:
-        self.x("UPDATE photos SET error=?, analysed=? WHERE id=?", (message[:300], version, photo_id))
+        self.save_results([(photo_id, None, message)], version)
 
     # --- decisions and undo ---------------------------------------------------------------------
 

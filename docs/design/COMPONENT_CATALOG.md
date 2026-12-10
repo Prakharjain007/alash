@@ -9,8 +9,8 @@ component only when two or more features need it, and list it here.
 |---|---|---|
 | `AppShell` (`app-shell.tsx`) | — | Oxblood sidebar, grouped nav, phone top bar + sheet. Rendered by `app/(studio)/layout.tsx` |
 | `PageContainer` (`page.tsx`) | `width: "page" \| "detail" \| "form"` | Width + `space-y` between sections |
-| `PageHeader` | `title, description?, actions?, back?: {href,label}, meta?` | The only h1. Actions: secondary first, primary last |
-| `Section` | `icon?, eyebrow?, title?, description?, actions?, id?` | h2 group. `icon` (lucide) shows a parchment tile so sections are told apart; one icon per topic. Eyebrow is a short sentence-case context label |
+| `PageHeader` | `title, description?, actions?, back?: {href,label}, meta?, eyebrow?, plain?` | The only h1. Actions: secondary first, primary last. `eyebrow` = a gold context line above the title (date, area); a rani-to-gold rule sits under it unless `plain` (inside a hero card). The back link is the breadcrumb pill |
+| `Section` | `icon?, tone?, eyebrow?, title?, description?, actions?, id?` | h2 group. `icon` (lucide) shows a tone tile (`tone`: brand bookings, gold money, peacock photos, info people) so sections are told apart; one icon per topic. Eyebrow is a short sentence-case context label |
 | `Panel` | `flush?` | The card: surface, `rounded-2xl`, 1px line, `shadow-card`; `flush` for tables/lists |
 | `SubNav` (`sub-nav.tsx`) | `items: {href,label,match?}[], label` | Tabs as links; `match: "query"` for `?tab=` |
 | Settings layout | — | `app/(studio)/settings/layout.tsx` side list |
@@ -69,7 +69,11 @@ component only when two or more features need it, and list it here.
 | `Sheet` | Side panels (notifications, phone nav, a gallery's settings). A settings sheet holds an `Accordion` of groups and saves as you go; full width on phones |
 | `AlertDialog` | Confirm destructive or irreversible actions; name the thing being changed |
 | `DropdownMenu` | Menus; `shadow-overlay` |
-| `EmptyState`, `ErrorState`, `RowsSkeleton`, `FieldError` (`states.tsx`) | Every list/section has loading, empty and error states. Empty states say what to do next; `icon` adds a blush tile above the title |
+| `EmptyState`, `ErrorState`, `RowsSkeleton`, `StatsSkeleton`, `CardsSkeleton`, `FieldError` (`states.tsx`) | Every list/section has loading, empty and error states. Skeletons take the shape of the content (rows with avatar and two lines, stat cards, record cards) and shimmer. Empty states sit on the hero wash and say what to do next; `icon` + `tone` add a tone tile, `compact` for inside a section |
+| `NextStep` (`shared/next-step.tsx`) | `icon, tone, title, body?, action?, label?`: The page's next logical step: hero wash, rani edge, tone tile, one sentence, one primary button (the header's buttons step down to outline). `BookingNextStep` (`features/bookings/detail/booking-next-step.tsx`) derives it for a booking |
+| `ProgressMeter` (`shared/progress-meter.tsx`) | `value, label, tone?, onDark?`: A labelled progressbar (rani gradient by default); always beside the figure in words |
+| `Tone`, `TONE_TILE`, `TONE_BAR` (`shared/tone.ts`) | Topic colours for tiles and bars: `brand \| gold \| peacock \| info \| success \| warning \| danger` |
+| Utilities (`globals.css`) | `bg-hero` (context cards, empty states), `bg-workspace`, `bg-sidebar`, `rule-accent`, `hover-lift` (clickable cards), `shimmer`, `glow-rani` (featured stat only) |
 | Toasts (`sonner`) | Confirm a completed action in the same words as its button ("Payment recorded") |
 
 ## Buttons
@@ -97,15 +101,25 @@ component only when two or more features need it, and list it here.
 | `WeddingTracker` | `features/billing/wedding-tracker.tsx` | The family's tracking page on a confirmed booking's link, with the "I've paid" form |
 | `WebQuote` | `features/billing/web-quote.tsx` | A sent quotation as a themed page on its link (plans in `WEB_QUOTE_PLANS` only) |
 
+## Added 2026-12-08 (guest page looks)
+
+| Component | Where | Use |
+|---|---|---|
+| `GuestHero` | `features/guest-brand/guest-hero.tsx` | The top of a guest page in the event's look: `cover` (photo behind the title, scrim), `framed` (photo in an arch) or `minimal` (title only); `full` on the welcome step, `compact` after. Container queries (`@xl:`) so it draws the same in the phone preview |
+| `GuestFonts`, `guestButtons` | same file | The look's bundled `@font-face` rules (our `/api/` only, `font-display: swap`) and the filled/outline/pill button classes |
+| `GuestPreview` | `features/guest-brand/preview.tsx` | An `inert` phone frame drawing the look being edited; photo tiles are placeholder gradients, never photos |
+| `GuestBrandEditor` | `features/guest-brand/editor.tsx` | Settings › Guest page and an event's own look: template thumbnails (radiogroup), words, cover and logo, colours with contrast notes, fonts, layout and shape, white label |
+| `Segmented`, `ImagePicker`, `ColourField` | same file | Local to the editor: a radiogroup of small buttons, an upload-or-replace picker for the cover and logo, a colour input with its hex text |
+
 ## Navigation and records
 
 | Component | Use |
 |---|---|
 | `SearchDialog` + `useSearchShortcut` (`features/search/search-dialog.tsx`) | Ctrl K / ⌘K search over records and app destinations (`destinations.ts`), filtered by capability. Opened from the sidebar's Search button |
 | `ViewToggle` + `RecordList` (`shared/record-view.tsx`) | Cards \| List switch for record lists (Bookings, Clients, Leads); the toggle is a labelled group. `wide` gives ~28rem cards for records with many details (Leads) |
-| `FilterChips` (`shared/filter-chips.tsx`) | One-of-many quick filters as pill toggles with counts (`aria-pressed`, labelled group; selected = oxblood). Leads status filter. 44px tall on phones |
+| `FilterChips` (`shared/filter-chips.tsx`) | One-of-many quick filters as pill toggles with counts (`aria-pressed`, labelled group; selected = `bg-primary` CTA gradient with its glow). Leads status filter. 44px tall on phones |
 | `LeadCard`, `LeadFilterBar` (`features/crm/leads.tsx`) | A lead with its status badge, Call/WhatsApp, an event date · asked about · source fact box, the message as a quote, and icon + label actions (Reply on WhatsApp, Turn into booking, Follow up, Add as client/Open client; Mark lost set apart on the right, undoable from the toast; Reopen when lost). Filter bar: search, received, event date, source (client-side) |
-| `StudioLoading` (`app/(studio)/loading.tsx`) | Route-level skeleton (title + `RowsSkeleton`) with a screen-reader status |
+| `StudioLoading` (`app/(studio)/loading.tsx`) | Route-level skeleton (header + `StatsSkeleton` + `RowsSkeleton`) with a screen-reader status |
 | `AssistantReply` (`features/assistant/assistant-reply.tsx`) | Markdown answer in the assistant chat (lists, GFM tables); headings render as bold text so no extra h1/h2 lands on the page |
 | `AvailabilityCalendar` (`features/bookings/availability-calendar.tsx`) | The booking wizard's function-date picker: each day labelled Free, Hold, Booked, "N left", Full or Closed from `/availability/days`; busy days stay selectable (booking surfaces only, antd) |
 | `DayWarnings` (`features/bookings/booking-review.tsx`) | Closed or full dates for a booking's functions, as a warning list; used on function cards and the review step |

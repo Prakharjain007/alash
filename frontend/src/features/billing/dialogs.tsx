@@ -38,6 +38,8 @@ import { useRegion } from "@/lib/region";
 import {
   billingKeys,
   CATEGORY_LABELS,
+  categoryFields,
+  categoryValue,
   METHOD_LABELS,
   quoteFileError,
   QUOTE_FILE_ACCEPT,
@@ -45,6 +47,7 @@ import {
   useInvoices,
   useRecordPayment,
   useRefreshBilling,
+  useExpenseCategories,
   useStates,
   useSuppliers,
 } from "./api";
@@ -82,6 +85,8 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
   const needsClient = !context.clientId && !context.orderId && !context.invoiceId;
   const clients = useClients("", 0, 100);
   const [error, setError] = useState<string | null>(null);
+  // One id per open form: a double tap or a retry after a dropped connection gives one receipt.
+  const [submissionKey] = useState(() => crypto.randomUUID());
   const form = useForm<z.infer<typeof paymentSchema>>({
     resolver: zodResolver(paymentSchema),
     defaultValues: {
@@ -113,6 +118,7 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
         paid_on: v.paid_on,
         reference: v.reference.trim() || null,
         notes: v.notes.trim() || null,
+        submission_key: submissionKey,
       });
       toast.success(`Payment recorded. Receipt ${p.receipt_number}`);
       draft.saved();
@@ -313,7 +319,7 @@ export function PaymentDialog(props: Props & { context: PaymentContext }) {
 // --- expenses -------------------------------------------------------------------------------
 
 const expenseSchema = z.object({
-  category: z.enum(["crew", "team", "travel", "food", "equipment", "printing", "office", "other"]),
+  category: z.string().min(1),
   amount,
   spent_on: z.string().min(1, "Pick a date"),
   paid_to: z.string().max(120),
@@ -336,11 +342,12 @@ function ExpenseForm({
   const suppliers = useSuppliers();
   const crew = useCrew(true);
   const members = useMembers();
+  const ownCategories = useExpenseCategories();
   const [error, setError] = useState<string | null>(null);
   const form = useForm<z.infer<typeof expenseSchema>>({
     resolver: zodResolver(expenseSchema),
     defaultValues: {
-      category: expense?.category ?? "travel",
+      category: expense ? categoryValue(expense) : "travel",
       amount: paiseToRupeesInput(expense?.amount_paise),
       spent_on: expense?.spent_on ?? toIsoDate(new Date()),
       paid_to: expense?.paid_to ?? "",
@@ -359,7 +366,7 @@ function ExpenseForm({
     setError(null);
     const body: S["ExpenseIn"] = {
       order_id: expense ? expense.order_id : (orderId ?? null),
-      category: v.category,
+      ...categoryFields(v.category),
       amount_paise: rupeesToPaise(v.amount) ?? 0,
       spent_on: v.spent_on,
       paid_to: v.paid_to.trim() || null,
@@ -439,6 +446,17 @@ function ExpenseForm({
                   {label}
                 </option>
               ))}
+              {(ownCategories.data ?? []).map((c) => (
+                <option key={c.id} value={`custom:${c.id}`}>
+                  {c.name}
+                </option>
+              ))}
+              {expense?.custom_category_id &&
+              !(ownCategories.data ?? []).some((c) => c.id === expense.custom_category_id) ? (
+                <option value={`custom:${expense.custom_category_id}`}>
+                  {expense.custom_category_name ?? "Other"}
+                </option>
+              ) : null}
             </NativeSelect>
           </Field>
           <Field label={`Amount (${symbol})`} required htmlFor="exp-amount" error={errors.amount?.message}>

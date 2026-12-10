@@ -92,6 +92,7 @@ function AccountBook({ clientId }: { clientId: string }) {
           </StatGroup>
           {ledger.data.entries.length === 0 ? (
             <EmptyState
+              tone="info"
               title="No charges or payments yet"
               body="Booked bookings, invoices and payments for this client appear here with a running balance."
             />
@@ -303,7 +304,14 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
       </section>
 
       {can("finance.read") ? (
-        <BillingGate>
+        <BillingGate
+          inline
+          locked={
+            <p className="text-ink-soft text-sm">
+              Unlock billing under Bookings above to see this client&apos;s account book.
+            </p>
+          }
+        >
           <div className="space-y-8">
             <AccountBook clientId={id} />
           </div>

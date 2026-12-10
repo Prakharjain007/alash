@@ -15,8 +15,9 @@ import {
   Square,
   UserPlus,
   Users,
+  Paperclip,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { AiFillButton } from "@/components/shared/ai-fill";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api/client";
@@ -36,6 +43,7 @@ import type { components } from "@/lib/api/schema";
 import { cn } from "@/lib/utils";
 
 import { AssistantReply } from "./assistant-reply";
+import { streamChat } from "./chat-stream";
 import { VoiceWaveform } from "./voice-waveform";
 import { useVoiceInput, type VoiceLanguage } from "./voice-input";
 
@@ -76,6 +84,7 @@ const VOICE_LANGUAGES = [
   "ml",
 ] as const satisfies readonly VoiceLanguage[];
 
+// Complete questions send on tap; prompts ending in a space need the rest typed first.
 const SUGGESTIONS = [
   { title: "Upcoming bookings", prompt: "What bookings are coming up?", icon: CalendarDays },
   { title: "Open tasks", prompt: "Which studio tasks are still open?", icon: ListTodo },
@@ -98,7 +107,12 @@ export function StudioAssistant() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [pending, setPending] = useState<"chat" | "apply" | null>(null);
+  // The answer as it is being written; replaced by the full reply when it arrives.
+  const [partial, setPartial] = useState("");
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState<string | null>(null);
+  const refocus = useRef(false);
+  const undoSend = useRef<(() => void) | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
@@ -119,13 +133,19 @@ export function StudioAssistant() {
   useEffect(() => {
     const element = list.current;
     if (element) element.scrollTop = element.scrollHeight;
-  }, [messages, open, pending, proposal, error]);
+  }, [messages, open, pending, proposal, error, partial]);
 
   useEffect(() => {
     if (open && proposal && !pending) reviewHeading.current?.focus();
   }, [open, pending, proposal]);
 
   useEffect(() => () => request.current?.abort(), []);
+
+  useEffect(() => {
+    if (pending || proposal || !refocus.current) return;
+    refocus.current = false;
+    input.current?.focus();
+  }, [pending, proposal]);
 
   useEffect(() => {
     if (!open) return;
@@ -148,25 +168,33 @@ export function StudioAssistant() {
     return () => controller.abort();
   }, [open]);
 
-  async function ask(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const message = draft.trim();
+  async function send(text: string) {
+    const message = text.trim();
     if (!message || request.current || proposal || voice.state) return;
     const controller = new AbortController();
     request.current = controller;
+    refocus.current = document.activeElement === input.current;
+    const question: Message = { from: "you", text: message };
+    // Show the question at once and free the composer while the answer loads.
+    setMessages((previous) => [...previous, question]);
+    setDraft((current) => (current.trim() === message ? "" : current));
     setError("");
+    setRetry(null);
+    setPartial("");
     setPending("chat");
+    const restore = () => {
+      setMessages((previous) => previous.filter((entry) => entry !== question));
+      setDraft((current) => current || message);
+    };
+    undoSend.current = restore;
     try {
-      const result = await call(
-        api.POST("/api/v1/assistant/chat", {
-          body: { message, language },
-          signal: controller.signal,
-        }),
-      );
+      const result = await streamChat({ message, language }, controller.signal, (text) => {
+        if (!controller.signal.aborted) setPartial((current) => current + text);
+      });
       if (controller.signal.aborted) return;
+      setPartial("");
       setMessages((previous) => [
         ...previous,
-        { from: "you", text: message },
         {
           from: "assistant",
           text: result.answer,
@@ -176,17 +204,48 @@ export function StudioAssistant() {
         },
       ]);
       setProposal(result.proposal ?? null);
-      setDraft("");
     } catch (failure) {
-      if (!controller.signal.aborted) {
-        setError(failure instanceof ApiError ? failure.message : "Couldn’t get an answer. Try again.");
+      if (controller.signal.aborted) return;
+      setPartial("");
+      restore();
+      setError(chatError(failure));
+      if (
+        !(failure instanceof ApiError) ||
+        failure.status === 0 ||
+        failure.status === 429 ||
+        failure.status >= 500
+      ) {
+        setRetry(message);
       }
     } finally {
       if (request.current === controller) {
         request.current = null;
+        undoSend.current = null;
         if (!controller.signal.aborted) setPending(null);
       }
     }
+  }
+
+  function stop() {
+    if (pending !== "chat" || !request.current) return;
+    request.current.abort();
+    request.current = null;
+    setPartial("");
+    undoSend.current?.();
+    undoSend.current = null;
+    refocus.current = true;
+    setPending(null);
+  }
+
+  function ask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void send(draft);
+  }
+
+  function submitOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
   }
 
   async function apply() {
@@ -194,6 +253,7 @@ export function StudioAssistant() {
     const controller = new AbortController();
     request.current = controller;
     setError("");
+    setRetry(null);
     setPending("apply");
     try {
       const result = await call(
@@ -224,10 +284,26 @@ export function StudioAssistant() {
   function discard() {
     setProposal(null);
     setError("");
+    setRetry(null);
   }
 
-  const visibleMessages: Message[] =
-    pending === "chat" ? [...messages, { from: "you", text: draft.trim() }] : messages;
+  function applyExtracted(extracted: components["schemas"]["Extraction"]) {
+    if (extracted.services?.services.length) {
+      setServiceOptions(extracted.services.services);
+      return;
+    }
+    const data = extracted.client ?? extracted.expense;
+    if (!data) return;
+    const fields = Object.entries(data)
+      .filter(([, value]) => value != null && value !== "")
+      .map(([key, value]) => `${key.replaceAll("_", " ")}: ${value}`)
+      .join("\n");
+    const heading = extracted.client
+      ? "Create a lead using these reviewed details."
+      : "Record an order expense using these reviewed details. Booking: ";
+    setDraft((current) => [current, heading, fields].filter(Boolean).join("\n").slice(0, 2000));
+    input.current?.focus();
+  }
 
   return (
     <Dialog
@@ -255,7 +331,7 @@ export function StudioAssistant() {
       <DialogPortal>
         <DialogPrimitive.Popup
           data-slot="assistant-panel"
-          className="border-line bg-paper text-ink shadow-overlay fixed right-4 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.25rem)] z-50 flex h-[min(36rem,calc(100dvh-6rem-env(safe-area-inset-bottom)))] w-[min(27rem,calc(100%-2rem))] origin-bottom flex-col overflow-hidden rounded-2xl border outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-safe:transition-[scale,opacity] motion-safe:duration-150 sm:right-6"
+          className="border-line bg-paper text-ink shadow-overlay fixed right-4 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.25rem)] z-50 flex h-[min(36rem,calc(100dvh-6rem-env(safe-area-inset-bottom)))] w-[min(27rem,calc(100%-2rem))] origin-bottom flex-col overflow-hidden rounded-2xl border outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-safe:transition-[scale,opacity] motion-safe:duration-150 max-sm:inset-x-2 max-sm:w-auto sm:right-6"
           initialFocus={proposal ? reviewHeading : undefined}
         >
           <header className="border-line bg-surface shrink-0 border-b pb-3">
@@ -263,9 +339,7 @@ export function StudioAssistant() {
               <span className="bg-champagne-subtle text-burgundy grid size-9 shrink-0 place-items-center rounded-full">
                 <Sparkles aria-hidden className="size-4" />
               </span>
-              <DialogTitle className="text-paper flex-1 text-base leading-tight font-bold">
-                Studio assistant
-              </DialogTitle>
+              <DialogTitle className="text-paper flex-1">Studio assistant</DialogTitle>
               <DialogClose
                 render={
                   <Button
@@ -333,8 +407,10 @@ export function StudioAssistant() {
             {messages.length === 0 && pending !== "chat" ? (
               <div className="space-y-4">
                 <div>
-                  <h3 className="text-lg font-semibold tracking-tight text-balance">How can I help?</h3>
-                  <p className="text-ink-soft mt-1 text-sm">Choose a prompt to edit before sending.</p>
+                  <h3 className="text-subsection font-semibold text-balance">How can I help?</h3>
+                  <p className="text-ink-soft mt-1 text-sm">
+                    Tap a question to ask it, or pick a request and finish typing it.
+                  </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   {SUGGESTIONS.map(({ title, prompt, icon: Icon }) => (
@@ -345,6 +421,10 @@ export function StudioAssistant() {
                       className="border-line h-auto min-h-14 w-full justify-start gap-2 rounded-xl px-2.5 py-2 text-left whitespace-normal"
                       disabled={Boolean(draft.trim()) || pending !== null || voice.state !== null}
                       onClick={() => {
+                        if (!prompt.endsWith(" ")) {
+                          void send(prompt);
+                          return;
+                        }
                         setDraft(prompt);
                         input.current?.focus();
                       }}
@@ -358,7 +438,7 @@ export function StudioAssistant() {
             ) : null}
 
             <div role="log" aria-label="Assistant conversation" className="flex flex-col gap-2.5">
-              {visibleMessages.map((message, index) => (
+              {messages.map((message, index) => (
                 <div
                   key={index}
                   className={cn(
@@ -445,11 +525,16 @@ export function StudioAssistant() {
                     Review changes
                   </h3>
                   <p className="text-ink-soft mt-1 break-words">{proposal.summary}</p>
+                  <p className="text-ink-muted text-caption mt-1">
+                    Nothing is saved until you press Apply changes.
+                  </p>
                 </div>
                 <dl className="divide-line divide-y">
                   {proposal.changes.map(({ field, before, after }, index) => (
                     <div key={index} className="space-y-1.5 px-4 py-3">
-                      <dt className="text-ink font-medium break-words">{field.replaceAll("_", " ")}</dt>
+                      <dt className="text-ink font-medium break-words first-letter:uppercase">
+                        {field.replaceAll("_", " ")}
+                      </dt>
                       <dd className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2">
                         <span className="text-ink-muted min-w-0 break-words whitespace-pre-wrap">
                           <span className="mb-1 block text-xs font-semibold">Before</span>
@@ -481,7 +566,15 @@ export function StudioAssistant() {
               </section>
             ) : null}
 
-            {pending === "chat" ? (
+            {pending === "chat" && partial ? (
+              <div
+                aria-busy="true"
+                className="border-line bg-surface mt-2.5 w-fit max-w-[92%] min-w-0 rounded-2xl rounded-bl-sm border px-3 py-2 text-sm"
+              >
+                <p className="sr-only">Studio assistant is writing</p>
+                <AssistantReply text={partial} />
+              </div>
+            ) : pending === "chat" ? (
               <p
                 role="status"
                 className="border-line bg-surface text-ink-soft mt-3 inline-block rounded-2xl rounded-bl-sm border px-3 py-2 text-sm"
@@ -490,55 +583,42 @@ export function StudioAssistant() {
               </p>
             ) : null}
             {error ? (
-              <p role="alert" className="border-destructive/40 text-destructive mt-4 rounded-lg border p-3">
-                {error}
-              </p>
+              <div
+                role="alert"
+                className="border-destructive/40 text-destructive mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3"
+              >
+                <p className="min-w-0 flex-1">{error}</p>
+                {retry ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={pending !== null || voice.state !== null}
+                    onClick={() => void send(retry)}
+                  >
+                    Try again
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
           </div>
 
           <form onSubmit={ask} className="border-line bg-surface shrink-0 space-y-2 border-t p-3">
             {!pending && !proposal && !voice.state ? (
               <>
-                <div className="flex items-center gap-2">
-                  <NativeSelect
-                    aria-label="Photo type"
-                    className="max-w-44 text-xs"
-                    value={attachmentKind}
-                    onChange={(event) => setAttachmentKind(event.target.value as AttachmentKind | "")}
-                  >
-                    <option value="">Add a photo…</option>
-                    <option value="client">Customer message</option>
-                    <option value="expense">Bill or receipt</option>
-                    <option value="services">Rate card</option>
-                  </NativeSelect>
-                  {attachmentKind ? (
-                    <AiFillButton
-                      key={attachmentKind}
-                      kind={attachmentKind}
-                      label="Attach photo"
-                      submitLabel="Extract details"
-                      onDraft={(extracted) => {
-                        if (extracted.services?.services.length) {
-                          setServiceOptions(extracted.services.services);
-                          return;
-                        }
-                        const data = extracted.client ?? extracted.expense;
-                        if (!data) return;
-                        const fields = Object.entries(data)
-                          .filter(([, value]) => value != null && value !== "")
-                          .map(([key, value]) => `${key.replaceAll("_", " ")}: ${value}`)
-                          .join("\n");
-                        const heading = extracted.client
-                          ? "Create a lead using these reviewed details."
-                          : "Record an order expense using these reviewed details. Booking: ";
-                        setDraft((current) =>
-                          [current, heading, fields].filter(Boolean).join("\n").slice(0, 2000),
-                        );
-                        input.current?.focus();
-                      }}
-                    />
-                  ) : null}
-                </div>
+                {attachmentKind ? (
+                  <AiFillButton
+                    key={attachmentKind}
+                    kind={attachmentKind}
+                    submitLabel="Extract details"
+                    open
+                    onOpenChange={(open) => !open && setAttachmentKind("")}
+                    onDraft={(extracted) => {
+                      setAttachmentKind("");
+                      applyExtracted(extracted);
+                    }}
+                  />
+                ) : null}
                 {serviceOptions.length > 0 ? (
                   <div className="max-h-24 overflow-y-auto" aria-label="Extracted services">
                     {serviceOptions.map((line, index) => (
@@ -579,7 +659,32 @@ export function StudioAssistant() {
                 {voice.state === "recording" && <VoiceWaveform stream={voice.stream} />}
               </p>
             ) : null}
-            <div className="border-line bg-paper focus-within:border-ring/60 flex items-end gap-1.5 rounded-2xl border p-1.5">
+            <div className="border-line bg-paper focus-within:border-ring/60 flex items-center gap-1 rounded-2xl border p-1.5">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  disabled={pending !== null || proposal !== null || voice.state !== null}
+                  render={
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="text-ink-soft size-10 shrink-0 rounded-xl sm:size-11"
+                      aria-label="Attach a photo"
+                    />
+                  }
+                >
+                  <Paperclip aria-hidden className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" side="top" className="w-auto min-w-48">
+                  <DropdownMenuItem onClick={() => setAttachmentKind("client")}>
+                    Customer message
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setAttachmentKind("expense")}>
+                    Bill or receipt
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setAttachmentKind("services")}>Rate card</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <label htmlFor={questionId} className="sr-only">
                 Ask the studio assistant
               </label>
@@ -587,21 +692,21 @@ export function StudioAssistant() {
                 ref={input}
                 id={questionId}
                 dir="auto"
-                className="max-h-32 min-h-11 resize-none border-transparent bg-transparent px-2 shadow-none focus-visible:border-transparent focus-visible:ring-0"
-                rows={2}
+                className="max-h-32 min-h-10 min-w-0 flex-1 resize-none border-transparent bg-transparent px-1 py-2 text-sm leading-6 shadow-none placeholder:truncate focus-visible:border-transparent focus-visible:ring-0 sm:min-h-11 sm:py-2.5"
+                rows={1}
                 value={draft}
                 maxLength={2000}
-                disabled={pending !== null || proposal !== null || voice.state !== null}
+                disabled={pending === "apply" || proposal !== null || voice.state !== null}
                 onChange={(event) => setDraft(event.target.value)}
-                placeholder={
-                  proposal ? "Review the proposed changes first" : "Ask a question or request a change"
-                }
+                onKeyDown={submitOnEnter}
+                enterKeyHint="send"
+                placeholder={proposal ? "Review the changes first" : "Ask or request a change"}
               />
               <Button
                 type="button"
                 size="icon"
                 variant={voice.state === "recording" ? "destructive" : "ghost"}
-                className="size-11 rounded-xl"
+                className="size-10 shrink-0 rounded-xl sm:size-11"
                 aria-label={voice.state === "recording" ? "Stop recording" : "Record voice question"}
                 disabled={
                   pending !== null ||
@@ -617,19 +722,39 @@ export function StudioAssistant() {
                   <Mic aria-hidden className="size-4" />
                 )}
               </Button>
-              <Button
-                type="submit"
-                size="icon"
-                className="size-11 rounded-xl"
-                aria-label="Send question"
-                disabled={!draft.trim() || pending !== null || proposal !== null || voice.state !== null}
-              >
-                <ArrowUp aria-hidden className="size-4" />
-              </Button>
+              {pending === "chat" ? (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  className="size-10 shrink-0 rounded-xl sm:size-11"
+                  aria-label="Stop answer"
+                  onClick={stop}
+                >
+                  <Square aria-hidden className="size-4" />
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  size="icon"
+                  className="size-10 shrink-0 rounded-xl sm:size-11"
+                  aria-label="Send question"
+                  disabled={!draft.trim() || pending !== null || proposal !== null || voice.state !== null}
+                >
+                  <ArrowUp aria-hidden className="size-4" />
+                </Button>
+              )}
             </div>
           </form>
         </DialogPrimitive.Popup>
       </DialogPortal>
     </Dialog>
   );
+}
+
+function chatError(failure: unknown) {
+  if (!(failure instanceof ApiError)) return "Couldn’t get an answer. Try again.";
+  if (failure.code === "rate_limited")
+    return "That’s a lot of questions at once. Wait a minute, then try again.";
+  return failure.message;
 }

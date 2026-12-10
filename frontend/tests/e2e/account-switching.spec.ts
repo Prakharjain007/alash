@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 
 import { lastMessageTo, registerOwner } from "./helpers";
 
+/** The hidden native <select> just before a styled dropdown trigger. */
+const NATIVE = "xpath=preceding-sibling::select[1]";
+
 test("someone in two studios switches between them", async ({ page, browser, request }) => {
   await registerOwner(page, { studio: "Marigold Weddings" });
 
@@ -20,7 +23,7 @@ test("someone in two studios switches between them", async ({ page, browser, req
   await page.getByRole("button", { name: "Invite member" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Email").fill(editorEmail);
-  await dialog.getByLabel("Role").selectOption("editor");
+  await dialog.getByLabel("Role").locator(NATIVE).selectOption("editor");
   await dialog.getByRole("button", { name: "Send invitation" }).click();
   await expect(page.getByText(editorEmail, { exact: true })).toBeVisible();
   const invite = await lastMessageTo(request, editorEmail, /\/invite\//);
@@ -33,11 +36,11 @@ test("someone in two studios switches between them", async ({ page, browser, req
   const sidebar = editor.locator("aside");
   await expect(sidebar.getByText("Marigold Weddings", { exact: true })).toBeVisible();
   const switcher = sidebar.getByLabel("Switch studio");
-  await expect(switcher).toHaveValue(/.+/);
-  await switcher.selectOption({ label: "Neha Edits (owner)" });
+  await expect(switcher.locator(NATIVE)).toHaveValue(/.+/);
+  await switcher.locator(NATIVE).selectOption({ label: "Neha Edits (owner)" });
   await expect(editor).toHaveURL(/\/dashboard/);
   await expect(sidebar.getByText("Neha Edits", { exact: true })).toBeVisible();
-  await expect(sidebar.getByLabel("Switch studio").locator("option:checked")).toHaveText(
+  await expect(sidebar.getByLabel("Switch studio").locator(NATIVE).locator("option:checked")).toHaveText(
     "Neha Edits (owner)",
   );
 });

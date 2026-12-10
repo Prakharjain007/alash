@@ -16,8 +16,16 @@ from app.core.config import get_settings
 from app.core.errors import ConflictError, NotFoundError, UnprocessableError
 from app.core.permissions import Capability
 from app.core.region import format_money
+from app.features.assistant import guardrails
 from app.features.assistant.context import build_context
-from app.features.assistant.provider import draft_response
+from app.features.assistant.models import AssistantExchange
+from app.features.assistant.provider import (
+    EARLIER_TURNS,
+    HISTORY_TURNS,
+    AnswerSink,
+    draft_response,
+    earlier_summary,
+)
 from app.features.assistant.schemas import (
     AddPaymentPlan,
     ApplyInput,
@@ -138,7 +146,12 @@ SIMPLE_CLIENT = re.compile(
     r"(?i:add a client named) ([A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)*(?: [A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)*){0,2})"
 )
 CLIENT_COUNT = {
-    "en": re.compile(r"how many clients(?: do (?:i|we) have| are there)?|(?:total )?client count"),
+    # Typos ("cleints") and dropped words ("how many clients i have") still count.
+    "en": re.compile(
+        r"(?:how many|total|number of) (?:clients?|cleints?|clints?|clinets?|cliens?)"
+        r"(?: (?:do |have |did )?(?:i|we)(?: have| got)?| are there| in (?:my|our|the) studio)?"
+        r"|(?:total )?client count"
+    ),
     "hi": re.compile(
         r"(?:मेरे |हमारे )?कितने (?:क्लाइंट्स?|क्लायंट्स?|ग्राहक) हैं"
         r"(?:[, ]+(?:मुझे |मेरे को )?(?:नंबर |संख्या )?बताओ)?"
@@ -331,14 +344,57 @@ async def deterministic_reply(body: ChatInput, ctx: StudioContext, db: AsyncSess
     return None
 
 
-async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession, session: AuthSession) -> ChatResponse:
+async def recent_turns(
+    db: AsyncSession, ctx: StudioContext, *, limit: int = HISTORY_TURNS, offset: int = 0
+) -> list[tuple[str, str]]:
+    """This member's latest exchanges in this studio, oldest first (`offset` skips the newest).
+
+    Keyed by membership (one per person per studio) and the membership's access version, exactly
+    like the history panel, so nothing from another studio or from before a role change is sent.
+    """
+    rows = await db.execute(
+        select(AssistantExchange.question, AssistantExchange.answer)
+        .where(
+            AssistantExchange.membership_id == ctx.membership.id,
+            AssistantExchange.access_updated_at == ctx.membership.updated_at,
+        )
+        .order_by(AssistantExchange.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return [(question, answer) for question, answer in reversed(rows.all())]
+
+
+def remember(db: AsyncSession, ctx: StudioContext, body: ChatInput, result: ChatResponse) -> bool:
+    """Queue the exchange for this member's history. Billing lookups behind the passcode are not kept."""
+    message = body.message.strip()
+    if not message or message.casefold().rstrip("?.") in OVERDUE_QUESTIONS:
+        return False
+    db.add(
+        AssistantExchange(
+            membership_id=ctx.membership.id,
+            access_updated_at=ctx.membership.updated_at,
+            question=body.message,
+            answer=result.answer,
+        )
+    )
+    return True
+
+
+async def chat(
+    body: ChatInput,
+    ctx: StudioContext,
+    db: AsyncSession,
+    session: AuthSession,
+    *,
+    on_answer: AnswerSink | None = None,
+) -> ChatResponse:
     settings = get_settings()
     backend = settings.assistant_backend
     await rate_limit.hit(f"assistant:user:{ctx.user.id}", limit=15, window_seconds=60)
-    await rate_limit.hit(
-        f"assistant:studio:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86400
-    )
     message = body.message.strip()
+    if refused := guardrails.refusal(message):
+        return ChatResponse(answer=refused)
     page = message.casefold().removeprefix("open ").rstrip(".")
     if message.casefold().startswith("open ") and page in WORKSPACE_PAGES:
         return ChatResponse(
@@ -449,10 +505,33 @@ async def chat(body: ChatInput, ctx: StudioContext, db: AsyncSession, session: A
             create=ShareByWhatsApp(kind="WhatsApp draft", document=document, number=whatsapp[3]),
         )
     else:
-        context = await build_context(db, ctx, message)
+        # Only model calls count toward the studio's daily AI allowance; database lookups are free.
+        await rate_limit.hit(
+            f"assistant:studio:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86400
+        )
+        history = await recent_turns(db, ctx)
+        # The last few turns go word for word; older ones only as a short summary.
+        earlier = (
+            earlier_summary(await recent_turns(db, ctx, limit=EARLIER_TURNS, offset=HISTORY_TURNS))
+            if len(history) == HISTORY_TURNS
+            else None
+        )
+        # A follow-up ("and her phone?") names its subject in the previous question, so that
+        # question also steers which records are retrieved, after the current one.
+        context = await build_context(db, ctx, f"{message} {history[-1][0]}" if history else message)
+        today = clients.studio_today(ctx)
         # Release the read connection before waiting on the provider.
         await db.commit()
-        draft = await draft_response(message, context, allow_edit, body.language)
+        draft = await draft_response(
+            message,
+            context,
+            allow_edit,
+            body.language,
+            today=today,
+            history=history,
+            earlier=earlier,
+            on_answer=on_answer,
+        )
     if draft.create and draft.edit:
         return ChatResponse(answer="Ask for one change at a time.")
     if draft.create:
@@ -892,7 +971,8 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession, session:
                     ),
                 )
                 digits = re.sub(r"[^0-9]", "", phone or "")
-                url = f"https://wa.me/{digits}?text={quote(f'{quotation.title}: {share.url}', safe='')}"
+                text = share.message or f"{quotation.title}: {share.url}"
+                url = f"https://wa.me/{digits}?text={quote(text, safe='')}"
             return ChatResponse(
                 answer="Your message is ready to review and send in WhatsApp.",
                 links=[ChatLink(label="Open WhatsApp draft", url=url)],

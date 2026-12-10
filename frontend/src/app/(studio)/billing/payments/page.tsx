@@ -48,11 +48,12 @@ export default function PaymentsPage() {
   }
 
   return (
-    <Section>
+    <Section tone="gold">
       {query.isPending ? <RowsSkeleton /> : null}
       {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
       {query.data?.items.length === 0 ? (
         <EmptyState
+          tone="gold"
           title="No payments yet"
           body="Record advances and instalments as clients pay. Each one gets a receipt you can download or share."
         />

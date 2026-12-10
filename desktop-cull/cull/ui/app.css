@@ -79,6 +79,12 @@ main { position: relative; overflow: hidden; display: flex; flex-direction: colu
 .analysis-settings .check { justify-content: flex-start; }
 .analysis-settings select { background: var(--panel); color: var(--ink); min-width: 0; }
 .analysis-settings :focus-visible { outline-color: #e9cdaa; }
+.criteria { border: 0; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; }
+.criteria legend { color: #fffdf9; font-size: 12px; font-weight: 600; padding: 0; margin-bottom: 4px; }
+.criteria .field-inline { color: #fffdf9; justify-content: flex-start; }
+.criteria :focus-visible { outline-color: #e9cdaa; }
+.pick-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.pick-tags span { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--pick-soft); color: var(--pick); }
 #filters-btn { display: none; }
 .progress { padding: 8px 22px; border-bottom: 1px solid var(--line); background: var(--panel); }
 #view-title { font: 600 24px/1.2 var(--display); margin: 0; }
@@ -222,6 +228,13 @@ dialog h2 { font-family: "Cormorant Garamond", Georgia, serif; font-size: 22px; 
 dialog label { display: grid; gap: 4px; color: var(--soft); font-size: 13px; }
 .dialog-status { color: var(--reject); margin: 0; }
 .dialog-status:empty { display: none; }
+.tether-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 12px; margin: 12px 0; }
+.tether-figures div { display: flex; flex-direction: column-reverse; }
+.tether-figures dt { color: var(--muted); font-size: 12px; }
+.tether-figures dd { margin: 0; font: 600 26px/1.1 var(--display); font-variant-numeric: lining-nums tabular-nums; }
+.tether-picks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tether-picks .hint { flex-basis: 100%; }
+.tether-picks img { width: 96px; height: 64px; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--line); }
 dialog .row { display: flex; gap: 8px; justify-content: flex-end; }
 dialog .opts { display: flex; gap: 12px; flex-wrap: wrap; }
 dialog .opts label { display: flex; gap: 6px; align-items: center; }

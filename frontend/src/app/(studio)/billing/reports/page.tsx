@@ -26,9 +26,25 @@ import { formatDate, formatPaise } from "@/lib/format";
 import { fillTemplate, firstName, templateFor } from "@/lib/message-templates";
 import { useRegion } from "@/lib/region";
 import { cn } from "@/lib/utils";
+import { Receivables, StudioPnl, YearView } from "@/features/reports/finance-reports";
 
-type Report = "monthly" | "dues" | "crew" | "bookings" | "gst";
+type Report = "monthly" | "receivables" | "year" | "pnl" | "dues" | "crew" | "bookings" | "gst";
 const REPORTS: { value: Report; label: string; help: string }[] = [
+  {
+    value: "receivables",
+    label: "Who owes what",
+    help: "What each booking still owes, aged by how long it has been due, and what falls due this week.",
+  },
+  {
+    value: "year",
+    label: "Year",
+    help: "This year against last, month by month and by where clients came from.",
+  },
+  {
+    value: "pnl",
+    label: "Studio income and spending",
+    help: "Money in, booking expenses and monthly overheads for the whole studio, month by month.",
+  },
   { value: "monthly", label: "Month by month", help: "Bookings, invoiced, received and spent each month." },
   { value: "dues", label: "Money owed", help: "What each client still owes today, largest first." },
   {
@@ -133,7 +149,7 @@ function Gst({ month, onMonth }: { month: string; onMonth: (m: string) => void }
             />
           </StatGroup>
           {q.data.output.length === 0 ? (
-            <EmptyState title="No invoices this month" body="Pick another month above." />
+            <EmptyState tone="gold" title="No invoices this month" body="Pick another month above." />
           ) : (
             <Panel flush>
               <Table>
@@ -231,7 +247,7 @@ function Monthly({ range }: { range: BillingRange }) {
   const rows = q.data.rows;
   const sum = (k: keyof S["MonthRow"]) => rows.reduce((t, r) => t + (r[k] as number), 0);
   if (rows.length === 0)
-    return <EmptyState title="Nothing in this period" body="Pick another period above." />;
+    return <EmptyState tone="gold" title="Nothing in this period" body="Pick another period above." />;
   return (
     <>
       <StatGroup>
@@ -285,7 +301,13 @@ function Dues({ range }: { range: BillingRange }) {
   if (q.isPending) return <RowsSkeleton rows={4} />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   if (q.data.rows.length === 0)
-    return <EmptyState title="Nobody owes you anything" body="Every booked booking and invoice is paid." />;
+    return (
+      <EmptyState
+        tone="gold"
+        title="Nobody owes you anything"
+        body="Every booked booking and invoice is paid."
+      />
+    );
   return (
     <>
       <StatGroup>
@@ -361,7 +383,11 @@ function Crew({ range }: { range: BillingRange }) {
   const rows = q.data.rows;
   if (rows.length === 0)
     return (
-      <EmptyState title="No crew work in this period" body="Crew assigned to booked functions show here." />
+      <EmptyState
+        tone="gold"
+        title="No crew work in this period"
+        body="Crew assigned to booked functions show here."
+      />
     );
   const sum = (k: "earned_paise" | "paid_paise" | "owed_paise") => rows.reduce((t, r) => t + r[k], 0);
   return (
@@ -417,7 +443,7 @@ function Bookings({ range }: { range: BillingRange }) {
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const rows = q.data.rows;
   if (rows.length === 0)
-    return <EmptyState title="No bookings in this period" body="Pick another period above." />;
+    return <EmptyState tone="gold" title="No bookings in this period" body="Pick another period above." />;
   const booked = rows.filter((r) => r.status === "confirmed" || r.status === "completed");
   const sum = (k: "total_paise" | "received_paise" | "balance_paise") => booked.reduce((t, r) => t + r[k], 0);
   return (
@@ -477,8 +503,13 @@ function ReportsBody() {
   const range = useBillingRange();
   const params = useSearchParams();
   const { gst } = useRegion();
-  const [report, setReport] = useState<Report>(params.get("tab") === "gst" && gst ? "gst" : "monthly");
+  const [report, setReport] = useState<Report>(() => {
+    const tab = params.get("tab");
+    if (tab === "gst") return gst ? "gst" : "monthly";
+    return REPORTS.some((r) => r.value === tab) ? (tab as Report) : "monthly";
+  });
   const [month, setMonth] = useState(() => params.get("month") ?? recentMonths()[1] ?? "");
+  const [year, setYear] = useState<number | null>(null);
   const shown = REPORTS.filter((r) => r.value !== "gst" || gst);
   const info = REPORTS.find((r) => r.value === report)!;
   return (
@@ -490,10 +521,13 @@ function ReportsBody() {
           </h2>
           <p className="text-ink-soft text-sm">
             {info.help}
-            {report === "dues" ? " The period above doesn't apply: it's as of today." : ""}
+            {report === "dues" || report === "receivables"
+              ? " The period above doesn't apply: it's as of today."
+              : ""}
+            {report === "year" ? " The period above doesn't apply." : ""}
           </p>
         </div>
-        {report === "gst" ? null : (
+        {report === "gst" || report === "year" ? null : (
           <a
             href={`/api/v1/reports/${report}.xlsx?start=${range.start}&end=${range.end}`}
             download
@@ -513,6 +547,9 @@ function ReportsBody() {
         </TabsList>
       </Tabs>
       {report === "monthly" ? <Monthly range={range} /> : null}
+      {report === "receivables" ? <Receivables /> : null}
+      {report === "year" ? <YearView year={year} onYear={setYear} /> : null}
+      {report === "pnl" ? <StudioPnl range={range} /> : null}
       {report === "dues" ? <Dues range={range} /> : null}
       {report === "crew" ? <Crew range={range} /> : null}
       {report === "bookings" ? <Bookings range={range} /> : null}

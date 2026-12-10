@@ -22,7 +22,7 @@ export default function InvoicesPage() {
   const [offset, setOffset] = useRangePaging(range);
   const query = useInvoices({ q, offset, start: range.start, end: range.end });
   return (
-    <Section>
+    <Section tone="gold">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Input
           type="search"
@@ -48,6 +48,7 @@ export default function InvoicesPage() {
       {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
       {query.data?.items.length === 0 ? (
         <EmptyState
+          tone="gold"
           title={q ? "No invoices match" : "No invoices yet"}
           body={
             q

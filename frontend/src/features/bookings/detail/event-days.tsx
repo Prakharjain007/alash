@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageCircle, PencilLine, UserPlus } from "lucide-react";
+import { PencilLine, UserPlus } from "lucide-react";
 
 import { RowActions } from "@/components/shared/row-actions";
 import { Badge } from "@/components/ui/badge";
@@ -11,13 +11,14 @@ import { formatDate, formatPaise, formatShortDate, formatTime, whatsappLink } fr
 import { cn } from "@/lib/utils";
 
 import { ClashList } from "../parts";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 function crewMessage(booking: S["OrderOut"], fn: S["FunctionOut"], crew?: S["CrewRef"]): string {
   const when = [
     fn.event_date
       ? formatDate(fn.event_date) + (fn.date_tentative ? " (tentative)" : "")
       : "Date to be decided",
-    formatTime(fn.start_time),
+    [formatTime(fn.start_time), formatTime(fn.end_time)].filter(Boolean).join(" to "),
   ]
     .filter(Boolean)
     .join(", ");
@@ -26,6 +27,7 @@ function crewMessage(booking: S["OrderOut"], fn: S["FunctionOut"], crew?: S["Cre
     when,
     fn.venue ? `Venue: ${fn.venue}` : "",
     fn.map_url ? `Map: ${fn.map_url}` : "",
+    crew?.role ? `Your role: ${crew.role}` : "",
     crew?.brief ? `Your brief: ${crew.brief}` : "",
     crew?.fee_paise != null ? `Your fee: ${formatPaise(crew.fee_paise)}` : "",
   ];
@@ -115,38 +117,55 @@ function FunctionItem({
             {fn.venue?.trim() || "Not set"}
           </dd>
           <dt className="text-ink-soft">Crew</dt>
-          <dd className="text-ink">
+          <dd className="text-ink min-w-0">
             {fn.crew.length === 0 ? <span className="text-warning font-medium">Unassigned</span> : null}
-            {fn.crew.map((c, i) => (
-              <span key={c.id}>
-                {i > 0 ? ", " : ""}
-                {c.name}
-                {c.fee_paise != null ? (
-                  <span className="text-ink-muted tabular-nums"> ({formatPaise(c.fee_paise)})</span>
-                ) : null}
-                {writable ? (
-                  <button
-                    type="button"
-                    onClick={() => onCrewTerms(c)}
-                    className="text-burgundy ml-1 inline-flex items-center rounded-sm align-middle hover:underline"
-                    aria-label={`Fee and brief for ${c.name} at ${fn.name}`}
-                  >
-                    <PencilLine className="size-3.5" aria-hidden />
-                  </button>
-                ) : null}
-                {c.phone ? (
-                  <a
-                    href={whatsappLink(c.phone, crewMessage(booking, fn, c))}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-success ml-1 inline-flex items-center rounded-sm align-middle hover:underline"
-                    aria-label={`Send ${fn.name} details to ${c.name} on WhatsApp`}
-                  >
-                    <MessageCircle className="size-3.5" aria-hidden />
-                  </a>
-                ) : null}
-              </span>
-            ))}
+            {/* One line per person: who, their role and brief, their fee, then send / edit. */}
+            {fn.crew.length > 0 ? (
+              <ul className="space-y-1.5">
+                {fn.crew.map((c) => (
+                  <li key={c.id} className="flex min-w-0 items-start gap-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="font-medium">{c.name}</span>
+                      <span className="text-ink-soft"> {c.role}</span>
+                      {c.brief ? (
+                        <span className="text-ink-muted block wrap-anywhere">Brief: {c.brief}</span>
+                      ) : null}
+                    </span>
+                    {c.fee_paise != null ? (
+                      <span className="text-ink-soft shrink-0 tabular-nums">{formatPaise(c.fee_paise)}</span>
+                    ) : null}
+                    {c.phone ? (
+                      <a
+                        href={whatsappLink(c.phone, crewMessage(booking, fn, c))}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-success hover:bg-success-subtle inline-flex size-6 shrink-0 items-center justify-center rounded-md"
+                        aria-label={`Send ${fn.name} details to ${c.name} on WhatsApp`}
+                        title="Send the day's details on WhatsApp"
+                      >
+                        <WhatsAppIcon className="size-4" aria-hidden />
+                      </a>
+                    ) : null}
+                    {writable ? (
+                      <button
+                        type="button"
+                        onClick={() => onCrewTerms(c)}
+                        className="text-burgundy hover:bg-champagne-subtle inline-flex size-6 shrink-0 items-center justify-center rounded-md"
+                        aria-label={`Fee and brief for ${c.name} at ${fn.name}`}
+                        title="Fee and brief"
+                      >
+                        <PencilLine className="size-4" aria-hidden />
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {fn.crew.length > 1 && fn.crew.some((c) => c.fee_paise != null) ? (
+              <p className="text-ink-soft mt-1.5 tabular-nums">
+                Crew fees: {formatPaise(fn.crew.reduce((sum, c) => sum + (c.fee_paise ?? 0), 0))}
+              </p>
+            ) : null}
           </dd>
           <dt className="text-ink-soft">Team</dt>
           <dd className="text-ink">

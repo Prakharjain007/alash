@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, MessageCircle, NotebookPen, Pencil, PhoneCall, Plus } from "lucide-react";
+import { CalendarDays, NotebookPen, Pencil, PhoneCall, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -39,7 +39,8 @@ import { CrewPickerDialog } from "./crew-picker-dialog";
 import { CrewTermsDialog, type CrewTermsTarget } from "./crew-terms-dialog";
 import { FunctionDialog } from "./function-dialog";
 import { MarkBookedDialog } from "./mark-booked-dialog";
-import { BookingFacts, eventSpan } from "./detail/booking-facts";
+import { BookingFacts, eventSpan, HeroFacts } from "./detail/booking-facts";
+import { BookingNextStep, bookingNextStep, stepHasAction } from "./detail/booking-next-step";
 import { EventDays } from "./detail/event-days";
 import { PaymentBadge, PaymentSummary } from "./detail/payment-summary";
 import { StatusBadge } from "./parts";
@@ -49,6 +50,7 @@ import { EditorsPanel } from "./editors-panel";
 import { FilmsPanel } from "@/features/gallery/films-panel";
 import { RenewalsPanel } from "@/features/gallery/renewals-panel";
 import { ShareConfirmationDialog, takeJustSaved } from "./share-confirmation-dialog";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 type Tab = "functions" | "quotation" | "photos" | "gallery" | "insights" | "money";
 
@@ -129,6 +131,9 @@ export function BookingDetail({ id }: { id: string }) {
   const nextUp = booking.functions.find((f) => f.event_date && f.event_date >= today);
   const span = eventSpan(booking);
   const hasMoney = booking.total_amount_paise !== null;
+  const step = bookingNextStep(booking, today, can);
+  // The next step's button is the page's primary action while it shows.
+  const stepLeads = stepHasAction(step);
 
   const base = `/bookings/${id}`;
   const tabs: (SubNavItem & { tab: Tab; show: boolean })[] = [
@@ -236,13 +241,14 @@ export function BookingDetail({ id }: { id: string }) {
                 Not now
               </Button>
               <Button size="sm" onClick={() => setSharing(true)}>
-                <MessageCircle className="size-4" aria-hidden /> Share now
+                <WhatsAppIcon className="size-4" aria-hidden /> Share now
               </Button>
             </div>
           </div>
         ) : null}
         <div className={`daisyui daisy-card ${styles.hero} p-5 sm:p-7`}>
           <PageHeader
+            plain
             back={{ href: "/bookings", label: "Bookings" }}
             title={formatDisplayName(booking.title)}
             meta={
@@ -278,8 +284,11 @@ export function BookingDetail({ id }: { id: string }) {
                     </Button>
                   ) : booking.status === "confirmed" ? (
                     <>
-                      <Button variant={justSaved ? "outline" : "default"} onClick={() => setSharing(true)}>
-                        <MessageCircle className="size-4" aria-hidden /> Share booking
+                      <Button
+                        variant={justSaved || stepLeads ? "outline" : "default"}
+                        onClick={() => setSharing(true)}
+                      >
+                        <WhatsAppIcon className="size-4" aria-hidden /> Share booking
                       </Button>
                       <Button variant="outline" onClick={() => setStatus("completed")}>
                         Mark completed
@@ -301,13 +310,8 @@ export function BookingDetail({ id }: { id: string }) {
               ) : null
             }
           />
+          <HeroFacts booking={booking} />
         </div>
-        <SubNav
-          prominent
-          className="[&_a]:min-h-11 [&_a]:text-sm [&_a]:font-medium [&>ul]:flex-wrap"
-          label="Booking sections"
-          items={tabs.map(({ href, label, match }) => ({ href, label, match }))}
-        />
         <FilmStrip
           size="sm"
           className="w-full"
@@ -322,9 +326,26 @@ export function BookingDetail({ id }: { id: string }) {
         />
       </div>
 
+      {step ? (
+        <BookingNextStep
+          booking={booking}
+          step={step}
+          today={today}
+          onEditDetails={() => setEditing("details")}
+        />
+      ) : null}
+
       {hasMoney ? <PaymentSummary booking={booking} onMoneyTab={tab === "money"} /> : null}
 
       <BookingLinks orderId={booking.id} bookingUrl={base} />
+
+      {/* The section tabs sit below the gallery links, right above the content they switch (2026-12-11). */}
+      <SubNav
+        prominent
+        className="[&_a]:min-h-11 [&_a]:text-sm [&_a]:font-medium [&>ul]:flex-wrap"
+        label="Booking sections"
+        items={tabs.map(({ href, label, match }) => ({ href, label, match }))}
+      />
 
       <div className="space-y-8">
         {tab === "functions" ? (

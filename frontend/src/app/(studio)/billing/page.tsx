@@ -30,19 +30,30 @@ export default function BillingOverview() {
 
   return (
     <>
-      <Section>
+      <Section tone="gold">
         {summary.isError ? <ErrorState error={summary.error} onRetry={() => summary.refetch()} /> : null}
         {summary.data ? (
           <StatGroup>
-            <Stat icon={FileText} label="Invoiced" value={formatPaise(summary.data.invoiced_paise)} />
+            <Stat
+              accent="gold"
+              icon={FileText}
+              label="Invoiced"
+              value={formatPaise(summary.data.invoiced_paise)}
+            />
             <Stat
               featured
               icon={IndianRupee}
               label="Received"
               value={formatPaise(summary.data.received_paise)}
             />
-            <Stat icon={Wallet} label="Spent" value={formatPaise(summary.data.expenses_paise)} />
             <Stat
+              accent="gold"
+              icon={Wallet}
+              label="Spent"
+              value={formatPaise(summary.data.expenses_paise)}
+            />
+            <Stat
+              accent="gold"
               icon={Hourglass}
               label="Still to collect"
               value={formatPaise(summary.data.outstanding_paise)}
@@ -55,6 +66,7 @@ export default function BillingOverview() {
       </Section>
 
       <Section
+        tone="gold"
         icon={ChartColumn}
         id="by-month"
         eyebrow="Last 12 months"
@@ -72,6 +84,7 @@ export default function BillingOverview() {
       </Section>
 
       <Section
+        tone="gold"
         icon={FileText}
         id="recent"
         title="Recent invoices"
@@ -87,6 +100,7 @@ export default function BillingOverview() {
         {recent.isError ? <ErrorState error={recent.error} onRetry={() => recent.refetch()} /> : null}
         {recent.data && items.length === 0 ? (
           <EmptyState
+            tone="gold"
             title="No invoices yet"
             body="Create an invoice for a booking or any client with New invoice. Payments and balances show up here as they come in."
           />

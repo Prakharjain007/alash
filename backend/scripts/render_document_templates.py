@@ -18,18 +18,23 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 THUMBS = ROOT.parent / "frontend" / "public" / "document-templates"
+PHOTO_THUMBS = {"chitra"}
 
 
 def main() -> None:
     import pypdfium2 as pdfium
 
+    from app.features.billing import pdf
     from app.features.billing.render.design import TEMPLATES
     from app.features.billing.render.quotation import quotation_pdf
-    from app.features.billing.render.sample import sample_quote
+    from app.features.billing.render.sample import sample_invoice, sample_quote
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--pdf", type=Path, help="also write each PDF into this folder")
-    parser.add_argument("--only", help="one template id")
+    parser.add_argument(
+        "--invoices", action="store_true", help="with --pdf, also write a long sample invoice"
+    )
+    parser.add_argument("--only", help="template ids, comma separated")
     parser.add_argument("--width", type=int, default=480, help="thumbnail width in pixels")
     args = parser.parse_args()
     THUMBS.mkdir(parents=True, exist_ok=True)
@@ -37,13 +42,17 @@ def main() -> None:
         args.pdf.mkdir(parents=True, exist_ok=True)
 
     for t in TEMPLATES:
-        if args.only and t.id != args.only:
+        if args.only and t.id not in args.only.split(","):
             continue
         started = time.perf_counter()
-        data = quotation_pdf(sample_quote(t.design))
+        # Photo-led templates show a drawn (made-up) cover photo, so the picker shows what they do.
+        data = quotation_pdf(sample_quote(t.design, cover=t.id in PHOTO_THUMBS))
         took = time.perf_counter() - started
         if args.pdf:
             (args.pdf / f"{t.id}.pdf").write_bytes(data)
+            if args.invoices:  # a long invoice, to check page breaks in the item table and totals
+                long = sample_invoice(t.design, lines=24)
+                (args.pdf / f"{t.id}-invoice.pdf").write_bytes(pdf.invoice_pdf(long))
         doc = pdfium.PdfDocument(data)
         page = doc[0]
         scale = args.width / page.get_width()

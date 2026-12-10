@@ -1,6 +1,6 @@
 "use client";
 
-import { AlarmClock, CircleCheck, Hourglass, IndianRupee, MessageCircle } from "lucide-react";
+import { AlarmClock, CircleCheck, Hourglass, IndianRupee } from "lucide-react";
 import Link from "next/link";
 
 import { Section } from "@/components/layout/page";
@@ -11,6 +11,7 @@ import { useCan } from "@/features/auth/me-context";
 import { useStudio, type S } from "@/features/studio-data";
 import { formatDate, formatPaise, whatsappLink } from "@/lib/format";
 import { fillTemplate, firstName, templateFor } from "@/lib/message-templates";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 type PaymentState = { label: string; variant: "danger" | "warning" | "success" };
 
@@ -61,7 +62,7 @@ export function RemindButton({ booking }: { booking: S["OrderOut"] }) {
       rel="noopener noreferrer"
       className={buttonVariants({ variant: "outline" })}
     >
-      <MessageCircle className="text-success size-4" aria-hidden /> Remind on WhatsApp
+      <WhatsAppIcon className="text-success size-4" aria-hidden /> Remind on WhatsApp
     </a>
   );
 }
@@ -87,11 +88,12 @@ export function PaymentSummary({ booking, onMoneyTab }: { booking: S["OrderOut"]
       </>
     ) : null;
   return (
-    <Section icon={IndianRupee} id="key-figures" title="Payment" actions={actions}>
+    <Section icon={IndianRupee} tone="gold" id="key-figures" title="Payment" actions={actions}>
       <StatGroup columns={4}>
         <Stat
           featured={balance <= 0}
           icon={IndianRupee}
+          accent="gold"
           label="Total"
           hint={booking.package_name ?? undefined}
           value={formatPaise(booking.total_amount_paise)}
@@ -102,6 +104,7 @@ export function PaymentSummary({ booking, onMoneyTab }: { booking: S["OrderOut"]
           value={formatPaise(booking.paid_paise)}
           hint={pct === null ? undefined : `${pct}% of the total`}
           tone="success"
+          progress={pct === null ? undefined : { value: pct, label: "Share of the total received" }}
         />
         <Stat
           featured={balance > 0}

@@ -291,12 +291,12 @@ def test_blur_uses_absolute_detail_and_protects_only_measurably_sharp_eyes():
     photo = {"f": {"sharpness": 100, "sharpness_global": 25, "brightness": 115},
              "faces": [{"sharpness": 22}], "eye_rank": 0.50,
              "vec": {"sharp": 0.50}, "p_blurry": None}
-    assert scoring._blur_reason(photo, profile, "hybrid") == "very low detail across frame"
+    assert scoring._blur_cause(photo, profile, "hybrid") == "very low detail across frame"
     photo["faces"][0]["sharpness"] = 180
-    assert scoring._blur_reason(photo, profile, "hybrid") is None
+    assert scoring._blur_cause(photo, profile, "hybrid") is None
     photo["faces"] = []
     photo["f"]["sharpness"] = 0
-    assert scoring._blur_reason(photo, profile, "hybrid") is None
+    assert scoring._blur_cause(photo, profile, "hybrid") is None
 
 
 def test_measured_gaussian_blur_without_camera_rank():
@@ -310,7 +310,7 @@ def test_measured_gaussian_blur_without_camera_rank():
         peak, global_detail = tile_sharpness(image)
         photo = {"f": {"sharpness": peak, "sharpness_global": global_detail, "brightness": 125},
                  "faces": [], "vec": {"sharp": 0.5}, "p_blurry": None}
-        assert scoring._blur_reason(photo, scoring.PROFILES["balanced"], "classic") == expected
+        assert scoring._blur_cause(photo, scoring.PROFILES["balanced"], "classic") == expected
 
 
 def test_different_clean_frame_in_burst_goes_to_review(tmp_path, monkeypatch):
@@ -389,3 +389,32 @@ def test_close_burst_scores_only_trigger_review_against_clean_rivals(tmp_path, m
     result = scoring.compute(cat, head=None, use_taste=False)
     assert result[1]["ai_label"] == "pick"
     assert "overexposure" in result[2]["buckets"]
+
+
+def test_fast_statistics_match_the_reference_measures() -> None:
+    from cull.analysis import _fit, _spread
+
+    rng = np.random.default_rng(3)
+    gray = rng.integers(0, 256, (683, 1024), dtype=np.uint8)
+    reference = float(np.percentile(gray, 98) - np.percentile(gray, 2))
+    assert abs(_spread(gray) - reference) <= 1
+    assert _fit((6000, 4000), 1024) == (1024, 683) and _fit((4000, 6000), 360) == (240, 360)
+    assert _fit((300, 200), 1024) == (300, 200)  # never enlarged
+
+
+def test_batched_saves_keep_results_and_errors_together(tmp_path: Path) -> None:
+    cat = Catalog(tmp_path)
+    cat.many("INSERT INTO photos(rel) VALUES(?)", [("a.jpg",), ("b.jpg",)])
+    meta = dict(camera="c", camera_model="m", lens="", iso=100, exposure="", width=6000, height=4000,
+                captured=1.0, time_source="exif")
+    result = {"meta": meta, "features": {"sharpness": 1.0}, "dhash": "00", "descriptor": np.ones(4, np.float32),
+              "faces": [{"box": [1, 2, 3, 4], "size": 60.0, "confidence": 0.9, "embedding": np.ones(128, np.float32)}]}
+    cat.save_results([(1, result, None), (2, None, "OSError: unreadable")], 7)
+    rows = {r["id"]: r for r in cat.q("SELECT id, analysed, error, width FROM photos")}
+    assert rows[1]["analysed"] == 7 and rows[1]["error"] is None and rows[1]["width"] == 6000
+    assert rows[2]["analysed"] == 7 and rows[2]["error"] == "OSError: unreadable"
+    assert len(cat.q("SELECT * FROM faces WHERE photo_id = 1")) == 1
+    with pytest.raises(KeyError):  # a bad row rolls the whole batch back
+        cat.save_results([(2, result, None), (1, {"meta": {}}, None)], 8)
+    assert [r["analysed"] for r in cat.q("SELECT analysed FROM photos ORDER BY id")] == [7, 7]
+    cat.db.close()

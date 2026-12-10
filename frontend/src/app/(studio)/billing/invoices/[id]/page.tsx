@@ -8,7 +8,6 @@ import {
   Hourglass,
   IndianRupee,
   ListOrdered,
-  MessageCircle,
 } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
@@ -50,6 +49,7 @@ import { ApiError, call } from "@/lib/api/errors";
 import { formatDate, formatPaise } from "@/lib/format";
 import { useRegion } from "@/lib/region";
 import { cn } from "@/lib/utils";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 export default function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { gst } = useRegion();
@@ -142,7 +142,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
                 </Link>
                 {inv.status === "issued" && inv.payment_state !== "paid" ? (
                   <Button variant="outline" onClick={() => void remind()}>
-                    <MessageCircle data-icon="inline-start" aria-hidden />
+                    <WhatsAppIcon data-icon="inline-start" aria-hidden />
                     Send reminder
                   </Button>
                 ) : null}
@@ -187,7 +187,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
         />
       </StatGroup>
 
-      <Section icon={ListOrdered} id="inv-items" title="Items">
+      <Section tone="gold" icon={ListOrdered} id="inv-items" title="Items">
         <Panel flush>
           <Table>
             <TableHeader>
@@ -262,10 +262,11 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
         </Panel>
       </Section>
 
-      <Section icon={Banknote} id="inv-payments" title="Payments">
+      <Section tone="gold" icon={Banknote} id="inv-payments" title="Payments">
         {payments.isPending ? <RowsSkeleton rows={2} /> : null}
         {payments.data?.items.length === 0 ? (
           <EmptyState
+            tone="gold"
             title="No payments recorded yet"
             body="Record advances and instalments against this invoice. Each payment gets its own receipt."
           />
@@ -315,7 +316,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
       </Section>
 
       {revisions.data && revisions.data.length > 0 ? (
-        <Section icon={History} id="inv-history" title="Earlier versions">
+        <Section tone="gold" icon={History} id="inv-history" title="Earlier versions">
           <Panel flush>
             <ul className="divide-line divide-y text-sm">
               {revisions.data.map((r) => (

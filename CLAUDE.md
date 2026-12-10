@@ -14,7 +14,7 @@ A web app for Indian wedding/event photography studios. It covers booking, billi
 - Product name: **Studio Slate** (final, 2026-11-12). Never copy any competitor's name, logo, copy or visual design.
 
 ### Do NOT build (rejected scope)
-Enquiry pipeline, full shoot-day details (only 1–2 POCs per wedding), profit per wedding, contract e-sign, pay-balance-to-unlock, client portal, crew accept-flow / crew logins, Hindi, per-GB or per-seat pricing, photographer mobile apps, Mac app, desktop sync. Don't add features that aren't in the PRD unless asked. (2026-11-26: an optional "Review us on Google" card is now allowed, never a gate; see `docs/research/pixaconnect-gap-plan.md`. 2026-12-01: the owner asked for a deliverables tracker with client-visible progress, follow-up tasks on enquiries and white label, so those are in scope. 2026-12-06: the owner approved payment plans (instalments with due dates), an "I've paid" report the studio approves, and the booking link as the family's tracking page; still no contracts or e-sign. The portfolio-style web quote is for the plans listed in `WEB_QUOTE_PLANS`.)
+Enquiry pipeline, full shoot-day details (only 1–2 POCs per wedding), profit per wedding, contract e-sign, pay-balance-to-unlock, client portal, crew accept-flow / crew logins, Hindi, per-GB or per-seat pricing, photographer mobile apps, Mac app, desktop sync. Don't add features that aren't in the PRD unless asked. (2026-11-26: an optional "Review us on Google" card is now allowed, never a gate; see `docs/research/pixaconnect-gap-plan.md`. 2026-12-01: the owner asked for a deliverables tracker with client-visible progress, follow-up tasks on enquiries and white label, so those are in scope. 2026-12-06: the owner approved payment plans (instalments with due dates), an "I've paid" report the studio approves, and the booking link as the family's tracking page; still no contracts or e-sign. The portfolio-style web quote is for the plans listed in `WEB_QUOTE_PLANS`. 2026-12-08: the owner approved O1–O8 in `docs/research/beat-wedza-plan.md`: studios connect their own Razorpay for client payments (we never hold money), own domain per studio (top plan, later), a booking cost sheet that never says "profit", Windows desktop culling and hand-off now (no tethering SDKs, retouch, album design or Mac), capped automatic WhatsApp messages, crew-manager and post-manager roles, a code-signing certificate, couple-consented public wedding stories.)
 
 ## Hard rules
 
@@ -115,8 +115,11 @@ Build order is slices S1–S6 in `docs/FEATURE_MAP.md`. S1–S6 are built and te
 
 ## Design (frontend)
 
-Studio Slate has one permanent identity: **Oxblood Editorial Luxury** (oxblood sidebar, rose-ivory workspace,
-espresso text, champagne used sparingly, Cormorant Garamond titles, Inter for everything operational).
+Studio Slate has one permanent identity: **Oxblood Editorial Luxury, in colour** (2026-12-08): oxblood anchor
+(sidebar, featured stat), rose-ivory workspace, espresso text, rani pink for energy (primary CTA gradient,
+active states, progress), gold for celebration and money, peacock for photos and guest AI, Cormorant Garamond
+titles (bold), Inter for everything operational. Colour comes through topic tones (`shared/tone.ts`) and the
+gradients listed in DESIGN_SYSTEM.md only; every page surfaces its next step (`NextStep`) and loads with skeletons.
 - `docs/design/` is the source of truth; tokens live in `frontend/src/app/globals.css` and must match it.
 - For any frontend work, use the project skill `studio-slate-design` (`.claude/skills/studio-slate-design/`) **and** the
   installed `frontend-design` skill. Path rules in `.claude/rules/frontend-design.md` load automatically.

@@ -1,7 +1,7 @@
 /* Shared document styles. Colours, gaps and corners come from the design's CSS variables. */
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
-body { color: var(--ink); line-height: 1.45; }
+body { color: var(--ink); line-height: 1.45; font-variant-numeric: lining-nums; }
 p { margin: 0 0 1.2mm; }
 a { color: var(--accent); text-decoration: none; }
 h1, h2, h3 { margin: 0; line-height: 1.15; color: var(--accent); }
@@ -10,6 +10,7 @@ h1, h2, h3 { margin: 0; line-height: 1.15; color: var(--accent); }
 .soft { color: var(--ink-soft); }
 .pre { white-space: pre-line; }
 .keep { break-inside: avoid; }
+p, li { orphans: 2; widows: 2; }
 .label { font-size: 0.78em; color: var(--ink-soft); margin: 2mm 0 0.5mm; }
 img.logo { max-height: 18mm; max-width: 45mm; display: block; margin-bottom: 2mm; }
 img.logo.centre { margin-left: auto; margin-right: auto; }
@@ -54,6 +55,10 @@ header.crest { text-align: center; margin-bottom: var(--gap); }
 .flourish span { flex: 1; border-top: 0.6pt solid var(--accent); }
 .flourish i { width: 2mm; height: 2mm; background: var(--accent); transform: rotate(45deg); }
 .crest-studio { font-size: 0.86em; color: var(--ink-soft); margin-top: 2mm; }
+.crest-brand { margin-bottom: 6mm; }
+.crest-brand .logo { margin-bottom: 2mm; }
+.crest-brand-name { font-size: 2.1em; letter-spacing: 0.04em; color: var(--ink); line-height: 1.1; }
+.crest-dates { font-weight: 700; color: var(--ink); font-size: 1.15em; margin-top: 1.5mm; letter-spacing: 0.02em; }
 
 /* strips: a row of labelled values between rules */
 table.strip { width: 100%; border-collapse: collapse; margin: 3mm 0; border-top: 0.6pt solid var(--line); border-bottom: 0.6pt solid var(--line); }
@@ -62,14 +67,14 @@ table.strip td { padding: 2.2mm 2mm; text-align: center; vertical-align: top; fo
 table.strip td span { display: block; font-size: 0.78em; color: var(--ink-soft); margin-bottom: 0.6mm; }
 
 /* cover */
-.cover-page { page: cover; height: 297mm; break-after: page; display: flex; flex-direction: column; background: var(--paper); }
+.cover-page { page: cover; height: var(--page-h); break-after: page; display: flex; flex-direction: column; background: var(--paper); }
 .scheme-deep .cover-page { background: var(--head); }
 .cover-photo { height: 150mm; overflow: hidden; }
 .cover-photo img { width: 100%; height: 100%; object-fit: cover; }
 .cover-text { flex: 1; text-align: center; padding: 14mm 20mm; display: flex; flex-direction: column; justify-content: center; }
 .cover-text.no-photo { padding-top: 60mm; }
 .cover-word { font-size: 0.9em; letter-spacing: 0.25em; text-transform: uppercase; color: var(--ink-soft); }
-.cover-dates { font-size: 1.2em; }
+.cover-dates { font-size: 1.2em; font-weight: 700; color: var(--ink); }
 .cover-for { color: var(--ink-soft); }
 .cover-studio { margin-top: 10mm; font-size: 1.6em; color: var(--accent); }
 header.running { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.9em; color: var(--ink-soft); }
@@ -123,7 +128,10 @@ table.figures td.fig-total span, table.figures td.fig-total strong { color: var(
 
 /* sections */
 .sec { margin-bottom: var(--gap); }
-.section-title { font-size: 1.32em; margin-bottom: 2mm; }
+.section-title { font-size: 1.32em; margin-bottom: 2mm; break-after: avoid; }
+.mini-rule { break-after: avoid; }
+ul.bullets li, ul.plain li { break-inside: avoid; }
+table.money tr { break-inside: avoid; }
 .section-title .suffix { font-family: inherit; font-size: 0.62em; color: var(--ink-soft); font-weight: 400; text-transform: none; letter-spacing: 0; }
 .mini-rule { width: 12mm; border-top: 1.2pt solid var(--accent); margin: -0.5mm 0 3mm; }
 .ornament-divider.layout-crest .section-title, .ornament-divider.layout-cover .section-title,
@@ -150,7 +158,7 @@ ul.plain li { margin-bottom: 0.6mm; }
 /* money */
 table.money { width: 100%; border-collapse: collapse; }
 table.money td { padding: 1.8mm 2mm; }
-table.money td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; width: 42mm; }
+table.money td.num { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; width: 42mm; }
 .table-lines table.money tr td { border-bottom: 0.5pt solid var(--line); }
 .table-boxed table.money td { border: 0.6pt solid var(--line); }
 .table-striped table.money tr:nth-child(odd) td { background: var(--tint); }
@@ -180,3 +188,52 @@ table.money tr.total-row td { font-size: 1.25em; font-weight: 600; padding: 2.8m
 .signature img { max-width: 50mm; max-height: 20mm; }
 .signature p { border-top: 0.6pt solid var(--ink); padding-top: 1.2mm; font-size: 0.92em; }
 .footer { margin-top: 8mm; font-size: 0.82em; color: var(--ink-soft); }
+
+/* poster: a full first page, photo edge to edge with a dark scrim, or the brand colour */
+.poster-page { page: poster; height: var(--page-h); position: relative; overflow: hidden; break-after: page;
+  background: var(--accent); color: var(--accent-ink); }
+.scheme-deep .poster-page { background: var(--head); color: var(--head-ink); }
+.poster-page.with-photo { background: #1d1a18; color: #fffaf5; }
+.poster-page h1, .poster-page .display { color: inherit; }
+.poster-photo { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+.poster-scrim { position: absolute; left: 0; right: 0; bottom: 0; height: 62%;
+  background: linear-gradient(to top, rgba(20, 14, 12, 0.86), rgba(20, 14, 12, 0)); }
+.with-photo .poster-top { background: linear-gradient(to bottom, rgba(20, 14, 12, 0.55), rgba(20, 14, 12, 0)); }
+.poster-top { position: absolute; top: 0; left: 0; right: 0; padding: 14mm 18mm 18mm; display: flex;
+  justify-content: space-between; align-items: center; font-size: 0.92em; }
+.poster-logo { max-height: 14mm; max-width: 50mm; }
+.poster-mark { font-size: 1.5em; }
+.poster-word { letter-spacing: 0.18em; text-transform: uppercase; font-size: 0.86em; }
+.poster-text { position: absolute; left: 18mm; right: 18mm; bottom: 38mm; }
+.poster-dates { font-size: 1.15em; letter-spacing: 0.06em; margin-bottom: 3mm; }
+.poster-couple { font-size: 5.4em; line-height: 1.02; margin: 0 0 4mm; }
+.poster-couple.script { font-size: 6em; font-weight: 400; }
+.poster-for { font-size: 1.1em; }
+.poster-foot { position: absolute; left: 18mm; right: 18mm; bottom: 16mm; display: flex; justify-content: space-between;
+  align-items: baseline; border-top: 0.6pt solid; padding-top: 3mm; font-size: 0.92em; }
+.poster-foot .display { font-size: 1.4em; }
+
+/* editorial: masthead, headline, facts, numbered sections */
+header.editorial { margin-bottom: var(--gap); }
+.masthead { display: flex; justify-content: space-between; align-items: center; font-size: 0.84em; color: var(--ink-soft);
+  border-top: 2.4pt solid var(--ink); border-bottom: 0.5pt solid var(--ink); padding: 1.8mm 0; }
+.masthead-studio { color: var(--ink); font-weight: 600; letter-spacing: 0.04em; }
+.masthead img.logo { display: inline; max-height: 7mm; vertical-align: middle; margin: 0 2.5mm 0 0; }
+.kicker { margin: 10mm 0 2.5mm; color: var(--accent); font-size: 1em; }
+.headline { font-size: 4.8em; line-height: 1; color: var(--ink); margin: 0 0 7mm; }
+.headline.script { font-size: 5.4em; font-weight: 400; color: var(--accent); }
+table.facts { width: 100%; border-collapse: collapse; border-top: 0.5pt solid var(--ink); border-bottom: 0.5pt solid var(--line); margin-bottom: 2.5mm; }
+table.facts td { padding: 2.6mm 4mm 2.6mm 0; vertical-align: top; font-size: 0.92em; }
+table.facts td span { display: block; font-size: 0.8em; color: var(--ink-soft); margin-bottom: 0.8mm; }
+table.facts td.facts-total { text-align: right; padding-right: 0; }
+table.facts td.facts-total strong { font-size: 1.9em; color: var(--accent); }
+.layout-editorial { counter-reset: sec; }
+.layout-editorial .intro { font-size: 1.12em; line-height: 1.5; margin-right: 30mm; }
+.layout-editorial .sec { counter-increment: sec; border-top: 0.5pt solid var(--line); padding-top: 3.5mm; }
+.layout-editorial .section-title::before { content: counter(sec, decimal-leading-zero) "  "; color: var(--accent); }
+.layout-editorial .program-name { color: var(--ink); }
+.layout-editorial .inv-head { border-top: 2.4pt solid var(--ink); padding-top: 4mm; }
+.layout-editorial .inv-number { color: var(--ink); }
+.layout-poster:not(.scheme-deep) header.band { background: var(--accent); color: var(--accent-ink); }
+.layout-poster:not(.scheme-deep) header.band h1, .layout-poster:not(.scheme-deep) header.band h2,
+.layout-poster:not(.scheme-deep) header.band .small, .layout-poster:not(.scheme-deep) header.band a { color: var(--accent-ink); }

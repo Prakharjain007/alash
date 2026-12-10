@@ -19,7 +19,8 @@ export function ShareList({ orderId, emptyBody }: { orderId?: string; emptyBody:
   const shares = useShares(orderId);
   if (shares.isPending) return <RowsSkeleton rows={3} />;
   if (shares.isError) return <ErrorState error={shares.error} onRetry={() => shares.refetch()} />;
-  if (shares.data.length === 0) return <EmptyState icon={Images} title="No shares yet" body={emptyBody} />;
+  if (shares.data.length === 0)
+    return <EmptyState tone="peacock" icon={Images} title="No shares yet" body={emptyBody} />;
   return (
     <Panel flush>
       <ul aria-label="Shares" className="divide-line divide-y">

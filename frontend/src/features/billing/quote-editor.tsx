@@ -26,7 +26,13 @@ import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/li
 import { cn } from "@/lib/utils";
 import { useRegion } from "@/lib/region";
 
-import { useKeepQuoteDraft, useProfiles, useSaveQuoteDraft, useTermsLibrary } from "./api";
+import {
+  useBillingSettings,
+  useKeepQuoteDraft,
+  useProfiles,
+  useSaveQuoteDraft,
+  useTermsLibrary,
+} from "./api";
 import { quoteCost, useServices } from "@/features/packages/api";
 import { useCan } from "@/features/auth/me-context";
 import { pickedTerms, QuoteTerms } from "./quote-terms";
@@ -52,7 +58,7 @@ type Program = {
 };
 type AddOn = { key: number; name: string; price: string; unit: string; quantity: number; included: boolean };
 type Line = { key: number; text: string };
-type Draft = {
+export type Draft = {
   profileId: string;
   title: string;
   bride: string;
@@ -73,6 +79,8 @@ type Draft = {
   addOns: AddOn[];
   notes: Line[];
   validUntil: string | null;
+  /** Itemised or total-only prices; null follows the studio's billing setting. */
+  priceDisplay: S["BillingSettings"]["quote_price_display"] | null;
   /** Terms picked from the studio's library, in print order; null prints the letterhead's terms. */
   termIds: string[] | null;
   /** Kept as they were: the PDF prints the payment policy and terms from the business profile. */
@@ -116,7 +124,7 @@ function uniqueAddOns(rows: AddOn[]): AddOn[] {
 let nextKey = 1;
 export const key = () => nextKey++;
 
-function fromContent(c: S["QuoteContent"]): Draft {
+export function fromContent(c: S["QuoteContent"]): Draft {
   return {
     profileId: c.business_profile_id ?? "",
     title: c.title,
@@ -157,6 +165,7 @@ function fromContent(c: S["QuoteContent"]): Draft {
     ),
     notes: (c.notes ?? []).map((text) => ({ key: key(), text })),
     validUntil: c.valid_until ?? null,
+    priceDisplay: c.price_display ?? null,
     termIds: c.terms_snippet_ids ?? null,
     policy: { payment_terms: c.payment_terms ?? [], terms: c.terms ?? null },
     layout: layoutFrom(c.layout),
@@ -181,8 +190,25 @@ export function withFunctionTotal(d: Draft): Draft {
 }
 const blankToNull = (v: string) => v.trim() || null;
 
+/** Moves one row of a list (deliverables, add-ons); a move off either end leaves the list as it is. */
+export function moveItem<T>(rows: T[], from: number, to: number): T[] {
+  if (from === to || to < 0 || to >= rows.length || from < 0 || from >= rows.length) return rows;
+  const list = [...rows];
+  const [moved] = list.splice(from, 1);
+  list.splice(to, 0, moved);
+  return list;
+}
+
+/** Removes a program; with per-function prices the total and the discount follow. */
+export function removeProgram(d: Draft, programKey: number): Draft {
+  return withFunctionTotal({ ...d, programs: d.programs.filter((p) => p.key !== programKey) });
+}
+
+/** A percentage to two places, halves rounded up (as the server does). */
+export const twoPlaces = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
 /** Saved form: rows without a name are left out, so a half-typed row never blocks the autosave. */
-function toContent(d: Draft): S["QuoteContent"] {
+export function toContent(d: Draft): S["QuoteContent"] {
   const noGst = d.taxMode === "none" || !Number(d.gst);
   return {
     version: 2,
@@ -213,7 +239,7 @@ function toContent(d: Draft): S["QuoteContent"] {
     package_price_paise: paise(d.price),
     discount_mode: d.discountMode,
     discount_paise: d.discountMode === "amount" ? paise(d.discountAmount) : 0,
-    discount_percent: d.discountMode === "percent" ? Number(d.discountPercent) || 0 : 0,
+    discount_percent: d.discountMode === "percent" ? twoPlaces(Number(d.discountPercent) || 0) : 0,
     gst_rate: noGst ? 0 : Math.round(Number(d.gst) * 100) / 100,
     tax_mode: noGst ? "none" : d.taxMode,
     add_ons: d.addOns
@@ -229,6 +255,7 @@ function toContent(d: Draft): S["QuoteContent"] {
     ...d.policy,
     terms_snippet_ids: d.termIds,
     valid_until: d.validUntil,
+    price_display: d.priceDisplay,
     layout: { ...d.layout, closing_note: d.layout.closing_note?.trim() || null },
   };
 }
@@ -237,7 +264,7 @@ const counted = (rows: Counted[]) =>
   rows.filter((x) => x.name.trim()).map((x) => ({ count: x.count, name: x.name.trim() }));
 
 /** Problems that stop saving (as opposed to things only needed before sending). */
-function saveError(d: Draft): string | null {
+export function saveError(d: Draft): string | null {
   if (d.price.trim() && rupeesToPaise(d.price) === null) return "Enter the package price, e.g. 170000.";
   const badFn =
     d.pricing === "per_function" &&
@@ -349,6 +376,13 @@ function TextLines({
   placeholder: string;
   addLabel: string;
 }) {
+  // A line added from the keyboard takes the focus, so a list can be typed without the mouse.
+  const [focusKey, setFocusKey] = useState<number | null>(null);
+  const addAfter = (i: number) => {
+    const line = { key: key(), text: "" };
+    setFocusKey(line.key);
+    onChange([...lines.slice(0, i + 1), line, ...lines.slice(i + 1)]);
+  };
   return (
     <div className="space-y-2">
       {lines.map((line, i) => (
@@ -357,6 +391,14 @@ function TextLines({
             aria-label={`${label} ${i + 1}`}
             placeholder={placeholder}
             value={line.text}
+            autoFocus={line.key === focusKey}
+            enterKeyHint="next"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                addAfter(i);
+              }
+            }}
             onChange={(e) =>
               onChange(lines.map((l) => (l.key === line.key ? { ...l, text: e.target.value } : l)))
             }
@@ -372,12 +414,7 @@ function TextLines({
           </Button>
         </div>
       ))}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => onChange([...lines, { key: key(), text: "" }])}
-      >
+      <Button type="button" variant="outline" size="sm" onClick={() => addAfter(lines.length - 1)}>
         <Plus className="size-4" aria-hidden /> {addLabel}
       </Button>
     </div>
@@ -408,12 +445,7 @@ export function CountedList({
   options?: readonly string[];
 }) {
   const dragFrom = useRef<number | null>(null);
-  const move = (from: number, to: number) => {
-    const list = [...rows];
-    const [moved] = list.splice(from, 1);
-    list.splice(to, 0, moved);
-    onChange(list);
-  };
+  const move = (from: number, to: number) => onChange(moveItem(rows, from, to));
   return (
     <>
       <ul className="space-y-2" aria-label={listLabel}>
@@ -505,10 +537,13 @@ export function QuoteMaker({
   quotation,
   open,
   onOpenChange,
+  onSend,
 }: {
   quotation: S["QuotationOut"];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Saves, closes the maker and opens the share window. */
+  onSend?: () => void;
 }) {
   const { symbol, gst } = useRegion();
   const taxWord = gst ? "GST" : "tax";
@@ -519,33 +554,49 @@ export function QuoteMaker({
   const [versionName, setVersionName] = useState("");
   // Content: what's quoted. Design: how the PDF looks, with the real PDF beside it.
   const [view, setView] = useState<"content" | "design">("content");
-  const [livePreview, setLivePreview] = useState(true);
+  // The live PDF sits beside the form on wide screens; on phones and tablets it would push the form away.
+  const [livePreview, setLivePreview] = useState(
+    () => typeof window === "undefined" || window.matchMedia("(min-width: 1024px)").matches,
+  );
   const [draft, setDraft] = useState<Draft>(() => fromContent(quotation.content!));
   const lastSaved = useRef(JSON.stringify(toContent(draft)));
   const [state, setState] = useState<SaveState>({ kind: "saved", at: new Date(quotation.updated_at) });
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }));
+  const draftRef = useRef(draft);
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+  // Saves run one at a time, each with the newest draft, so an older save can never land last.
+  const queue = useRef<Promise<boolean>>(Promise.resolve(true));
   const setProgram = (pk: number, patch: Partial<Program>) =>
     setDraft((d) =>
       withFunctionTotal({ ...d, programs: d.programs.map((p) => (p.key === pk ? { ...p, ...patch } : p)) }),
     );
 
   const blocked = saveError(draft);
-  const flush = useCallback(async (): Promise<boolean> => {
-    if (saveError(draft)) return false;
-    const content = toContent(draft);
-    const json = JSON.stringify(content);
-    if (json === lastSaved.current) return true;
-    setState({ kind: "saving" });
-    try {
-      await saveDraft(content);
-      lastSaved.current = json;
-      setState({ kind: "saved", at: new Date() });
-      return true;
-    } catch (e) {
-      setState({ kind: "error", message: e instanceof ApiError ? e.message : "Couldn't save the draft." });
-      return false;
-    }
-  }, [draft, saveDraft]);
+  const flush = useCallback((): Promise<boolean> => {
+    const run = queue.current.then(async () => {
+      const d = draftRef.current;
+      if (saveError(d)) return false;
+      const content = toContent(d);
+      const json = JSON.stringify(content);
+      if (json === lastSaved.current) return true;
+      setState({ kind: "saving" });
+      try {
+        await saveDraft(content);
+        lastSaved.current = json;
+        // Typing during the save leaves changes still to save; the autosave picks them up.
+        const newer = JSON.stringify(toContent(draftRef.current)) !== json;
+        setState(newer ? { kind: "pending" } : { kind: "saved", at: new Date() });
+        return true;
+      } catch (e) {
+        setState({ kind: "error", message: e instanceof ApiError ? e.message : "Couldn't save the draft." });
+        return false;
+      }
+    });
+    queue.current = run.catch(() => false);
+    return run;
+  }, [saveDraft]);
 
   // Autosave a moment after the studio stops typing.
   useEffect(() => {
@@ -604,6 +655,7 @@ export function QuoteMaker({
   const defaultProfile = profiles.data?.find((x) => x.is_default) ?? profiles.data?.[0];
   const profile = profiles.data?.find((x) => x.id === draft.profileId) ?? defaultProfile;
   const library = useTermsLibrary(open);
+  const studioDisplay = useBillingSettings().data?.quote_price_display ?? "itemised";
   const noTerms =
     draft.termIds === null
       ? profiles.data && !profile?.quote_terms?.trim()
@@ -634,7 +686,14 @@ export function QuoteMaker({
             </DialogDescription>
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span className="text-caption text-ink-soft" role="status">
+            <span className="text-ink text-sm whitespace-nowrap">
+              <span className="text-ink-soft">Total </span>
+              <span className="font-semibold tabular-nums">{formatPaise(totals.totalPaise)}</span>
+            </span>
+            <span
+              className={cn("text-caption", state.kind === "error" ? "text-danger" : "text-ink-soft")}
+              role="status"
+            >
               {state.kind === "saving"
                 ? "Saving…"
                 : state.kind === "pending"
@@ -643,6 +702,11 @@ export function QuoteMaker({
                     ? state.message
                     : `Saved ${state.at.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`}
             </span>
+            {state.kind === "error" && !blocked ? (
+              <Button type="button" variant="ghost" size="sm" onClick={() => void flush()}>
+                Try again
+              </Button>
+            ) : null}
             {naming ? (
               <form
                 className="flex items-center gap-2"
@@ -685,9 +749,22 @@ export function QuoteMaker({
                 Save as new version
               </Button>
             )}
-            <Button type="button" onClick={() => void close()}>
+            <Button type="button" variant="outline" onClick={() => void close()}>
               Save and close
             </Button>
+            {onSend ? (
+              <Button
+                type="button"
+                disabled={Boolean(blocked) || problems.length > 0}
+                title={problems.length > 0 ? `Before sending: ${problems.join(", ")}` : undefined}
+                onClick={async () => {
+                  if (await flush()) onSend();
+                  else toast.error("Couldn't save the draft, so it wasn't sent.");
+                }}
+              >
+                Send to client
+              </Button>
+            ) : null}
           </div>
         </DialogHeader>
 
@@ -841,12 +918,7 @@ export function QuoteMaker({
                         variant="ghost"
                         size="sm"
                         className="text-danger"
-                        onClick={() =>
-                          set(
-                            "programs",
-                            draft.programs.filter((x) => x.key !== p.key),
-                          )
-                        }
+                        onClick={() => setDraft((d) => removeProgram(d, p.key))}
                       >
                         Remove program
                       </Button>
@@ -1195,7 +1267,7 @@ export function QuoteMaker({
                 <div className="space-y-2">
                   <div
                     aria-hidden
-                    className="text-caption text-ink-soft hidden gap-2 px-3 sm:grid sm:grid-cols-[minmax(0,1fr)_7rem_7rem_6.5rem_8.5rem_2.5rem]"
+                    className="text-caption text-ink-soft hidden gap-2 px-3 sm:grid sm:grid-cols-[minmax(0,1fr)_7rem_7rem_6.5rem_8.5rem_7.5rem]"
                   >
                     <span>Add-on</span>
                     <span>Price ({symbol})</span>
@@ -1207,16 +1279,18 @@ export function QuoteMaker({
                   <ul className="space-y-2" aria-label="Add-ons in this quotation">
                     {draft.addOns.map((a, i) => {
                       const patch = (p: Partial<AddOn>) =>
-                        set(
-                          "addOns",
-                          draft.addOns.map((x) => (x.key === a.key ? { ...x, ...p } : x)),
-                        );
+                        setDraft((d) => ({
+                          ...d,
+                          addOns: d.addOns.map((x) => (x.key === a.key ? { ...x, ...p } : x)),
+                        }));
+                      const move = (to: number) =>
+                        setDraft((d) => ({ ...d, addOns: moveItem(d.addOns, i, to) }));
                       const taken = new Set(draft.addOns.filter((x) => x.key !== a.key).map((x) => x.name));
                       const name = a.name || "Add-on";
                       return (
                         <li
                           key={a.key}
-                          className="border-line grid gap-2 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_6.5rem_8.5rem_2.5rem] sm:items-start"
+                          className="border-line grid gap-2 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_6.5rem_8.5rem_7.5rem] sm:items-start"
                         >
                           <div className="min-w-0">
                             <label htmlFor={`qm-ao${a.key}`} className="sr-only">
@@ -1266,20 +1340,39 @@ export function QuoteMaker({
                             />
                             Family chose it
                           </label>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            aria-label={`Remove ${a.name || "add-on"}`}
-                            onClick={() =>
-                              set(
-                                "addOns",
-                                draft.addOns.filter((x) => x.key !== a.key),
-                              )
-                            }
-                          >
-                            <X className="size-4" aria-hidden />
-                          </Button>
+                          <div className="flex">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Move ${name} up`}
+                              disabled={i === 0}
+                              onClick={() => move(i - 1)}
+                            >
+                              <ArrowUp className="size-4" aria-hidden />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Move ${name} down`}
+                              disabled={i === draft.addOns.length - 1}
+                              onClick={() => move(i + 1)}
+                            >
+                              <ArrowDown className="size-4" aria-hidden />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Remove ${a.name || "add-on"}`}
+                              onClick={() =>
+                                setDraft((d) => ({ ...d, addOns: d.addOns.filter((x) => x.key !== a.key) }))
+                              }
+                            >
+                              <X className="size-4" aria-hidden />
+                            </Button>
+                          </div>
                         </li>
                       );
                     })}
@@ -1331,6 +1424,28 @@ export function QuoteMaker({
                   placeholder="No end date"
                   onChange={(v) => set("validUntil", v || null)}
                 />
+              </Field>
+              <Field
+                label="Show prices"
+                htmlFor="qm-price-display"
+                hint="Total only shows the family one figure on the PDF, the web quote and the WhatsApp message, and the invoice gets one line."
+              >
+                <NativeSelect
+                  id="qm-price-display"
+                  value={draft.priceDisplay ?? ""}
+                  onChange={(e) =>
+                    set(
+                      "priceDisplay",
+                      (e.target.value || null) as S["BillingSettings"]["quote_price_display"] | null,
+                    )
+                  }
+                >
+                  <option value="">
+                    Studio default ({studioDisplay === "total_only" ? "total only" : "itemised"})
+                  </option>
+                  <option value="itemised">Itemised, every price line by line</option>
+                  <option value="total_only">Total only</option>
+                </NativeSelect>
               </Field>
             </Block>
 

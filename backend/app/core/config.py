@@ -64,6 +64,12 @@ class Settings(BaseSettings):
     whatsapp_token: SecretStr | None = None
     whatsapp_phone_number_id: str | None = None
     whatsapp_language: str = "en"
+    # Automatic WhatsApp payment reminders (template messages, billed per send; owner decision O5,
+    # 2026-12-08): off until the studio turns them on, then capped per studio per calendar month.
+    # A plan code in auto_reminder_plan_caps gets its own cap; others get the default. 0 = not offered.
+    # Reminder drafts the studio sends from its own WhatsApp are free and never counted.
+    auto_reminder_monthly_cap: int = Field(default=30, ge=0)
+    auto_reminder_plan_caps: dict[str, int] = Field(default_factory=dict)
 
     # AI data entry (screenshots and pasted text into draft records). "fake" returns fixed drafts
     # for development and tests; "off" hides the feature; "anthropic" calls the Claude API.

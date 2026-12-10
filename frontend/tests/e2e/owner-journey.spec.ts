@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 
 import { addCrew, fillBooking, monthsFromNow, registerOwner } from "./helpers";
 
+/** The hidden native <select> just before a styled dropdown trigger. */
+const NATIVE = "xpath=preceding-sibling::select[1]";
+
 test("studio owner signs up, books a wedding and is warned about a double-booking", async ({ page }) => {
   await registerOwner(page);
   // Sign-in lands on the studio Dashboard; the day's work lives on Today.
@@ -24,7 +27,7 @@ test("studio owner signs up, books a wedding and is warned about a double-bookin
   await page.getByRole("button", { name: "Add contact" }).click();
   await page.locator("#poc-0-name").fill("Rahul Sharma");
   await page.locator("#poc-0-phone").fill("9811111111");
-  await page.locator("#poc-0-relation").selectOption({ label: "Bride's brother" });
+  await page.locator("#poc-0-relation").locator(NATIVE).selectOption({ label: "Bride's brother" });
   await page.getByRole("button", { name: "Continue to review" }).click();
   await page.getByRole("button", { name: "Save booking" }).click();
 
@@ -83,7 +86,7 @@ test("owner edits a function, adds crew from the picker and cancels a booking", 
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Venue").fill("Leela Palace");
   await dialog.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Leela Palace")).toBeVisible();
+  await expect(page.getByText("Leela Palace").first()).toBeVisible();
 
   // Add crew to the Wedding from the multi-select picker.
   await page.getByRole("button", { name: "Add crew to Wedding" }).click();

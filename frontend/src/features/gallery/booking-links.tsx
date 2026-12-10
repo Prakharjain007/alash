@@ -1,16 +1,19 @@
 "use client";
 
-import { ChevronDown, Copy, Eye, Heart, Link2, MessageCircle, QrCode, Users } from "lucide-react";
+import { ChevronDown, Copy, Eye, Heart, Link2, QrCode, Users } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { TONE_TILE } from "@/components/shared/tone";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useCan } from "@/features/auth/me-context";
+import { cn } from "@/lib/utils";
 
 import { useGallery } from "./api";
 import { ShareLinkDialog, type ShareKind } from "./share-link-dialog";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 export function BookingLinks({ orderId, bookingUrl }: { orderId: string; bookingUrl: string }) {
   const can = useCan();
@@ -19,11 +22,13 @@ export function BookingLinks({ orderId, bookingUrl }: { orderId: string; booking
 
   return (
     <details
-      className="group border-line bg-surface rounded-xl border"
+      className="group border-line bg-surface shadow-card rounded-2xl border"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary className="text-ink flex min-h-12 cursor-pointer list-none items-center gap-2.5 rounded-xl px-4 py-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
-        <Link2 className="size-4" aria-hidden />
+        <span className={cn("flex size-8 items-center justify-center rounded-lg", TONE_TILE.peacock)}>
+          <Link2 className="size-4" aria-hidden />
+        </span>
         Share gallery links
         <ChevronDown className="text-ink-muted ml-auto size-4 group-open:rotate-180" aria-hidden />
       </summary>
@@ -62,13 +67,15 @@ function SharingOptions({ orderId, bookingUrl }: { orderId: string; bookingUrl: 
       icon: Heart,
       link: couple?.link,
       description: "Lets the couple choose photos for their album.",
+      tone: "brand",
     },
     {
       kind: "view",
       title: "View-only gallery",
       icon: Eye,
       link: g.view_link,
-      description: "Lets recipients view the gallery.",
+      description: "Lets family and friends view the gallery.",
+      tone: "gold",
     },
     {
       kind: "guests",
@@ -76,6 +83,7 @@ function SharingOptions({ orderId, bookingUrl }: { orderId: string; bookingUrl: 
       icon: Users,
       link: g.guest_link,
       description: "Lets guests find their photos with a selfie.",
+      tone: "peacock",
     },
   ] as const;
 
@@ -90,14 +98,24 @@ function SharingOptions({ orderId, bookingUrl }: { orderId: string; bookingUrl: 
 
   return (
     <>
-      <ul className="border-line divide-line divide-y border-t">
-        {options.map(({ kind, title, icon: Icon, link, description }) => (
-          <li key={kind} className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-4 py-3">
-            <div className="flex min-w-0 items-start gap-2.5">
-              <Icon className="text-burgundy mt-0.5 size-4 shrink-0" aria-hidden />
-              <div className="space-y-1">
+      <ul className="border-line grid gap-3 border-t p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-3">
+        {options.map(({ kind, title, icon: Icon, link, description, tone }) => (
+          <li
+            key={kind}
+            className="border-line bg-hero shadow-card flex min-w-0 flex-col gap-3 rounded-2xl border p-4"
+          >
+            <div className="flex items-start gap-3">
+              <span
+                className={cn(
+                  "flex size-11 shrink-0 items-center justify-center rounded-xl",
+                  TONE_TILE[tone],
+                )}
+              >
+                <Icon className="size-5" aria-hidden />
+              </span>
+              <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-ink text-sm font-semibold">{title}</h3>
+                  <h3 className="text-subsection text-ink font-semibold">{title}</h3>
                   {kind === "selection" ? (
                     <Badge variant={g.published ? "success" : "neutral"}>
                       {g.published ? "Published" : "Unpublished"}
@@ -105,33 +123,26 @@ function SharingOptions({ orderId, bookingUrl }: { orderId: string; bookingUrl: 
                   ) : null}
                 </div>
                 <p className="text-ink-soft text-sm">{description}</p>
-                {kind === "guests" ? (
-                  <p className="text-ink-soft text-sm">
-                    Event code{" "}
-                    <strong className="text-ink tracking-wider tabular-nums">{g.guest_code}</strong>
-                  </p>
-                ) : null}
-                {kind === "selection" && !link ? (
-                  <Link
-                    className="text-burgundy text-sm underline"
-                    href={`${bookingUrl}?tab=gallery&step=selection`}
-                  >
-                    Set up album selection
-                  </Link>
-                ) : null}
               </div>
             </div>
+            {kind === "guests" ? (
+              <p className="text-ink-soft text-sm">
+                Event code <strong className="text-ink tracking-wider tabular-nums">{g.guest_code}</strong>
+                <span className="text-ink-muted block text-xs">
+                  Guests without a camera app type this on the guest page. It isn’t a PIN.
+                </span>
+              </p>
+            ) : null}
+            {kind === "selection" && !link ? (
+              <Link
+                className={buttonVariants({ variant: "outline", className: "mt-auto min-h-11 w-fit" })}
+                href={`${bookingUrl}?tab=gallery&step=selection`}
+              >
+                Set up album selection
+              </Link>
+            ) : null}
             {link ? (
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  className="min-h-11"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void copyLink(link, title)}
-                  aria-label={`Copy ${title} link`}
-                >
-                  <Copy data-icon="inline-start" aria-hidden /> Copy link
-                </Button>
+              <div className="mt-auto flex flex-wrap gap-2 pt-1">
                 <Button
                   className="min-h-11"
                   size="sm"
@@ -139,12 +150,21 @@ function SharingOptions({ orderId, bookingUrl }: { orderId: string; bookingUrl: 
                   onClick={() => setSharing(kind)}
                   aria-label={`Message with ${title} link`}
                 >
-                  <MessageCircle data-icon="inline-start" aria-hidden /> Message
+                  <WhatsAppIcon data-icon="inline-start" aria-hidden /> Message
+                </Button>
+                <Button
+                  className="min-h-11"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void copyLink(link, title)}
+                  aria-label={`Copy ${title} link`}
+                >
+                  <Copy data-icon="inline-start" aria-hidden /> Copy link
                 </Button>
                 {kind === "guests" ? (
                   <Link
                     href={`${bookingUrl}/poster`}
-                    className={buttonVariants({ size: "sm", variant: "outline", className: "min-h-11" })}
+                    className={buttonVariants({ size: "sm", variant: "ghost", className: "min-h-11" })}
                   >
                     <QrCode data-icon="inline-start" aria-hidden /> QR poster
                   </Link>

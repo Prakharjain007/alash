@@ -101,12 +101,18 @@ function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void 
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "text-paper/80 hover:text-paper relative flex min-h-11 items-center gap-3 rounded-md px-3 text-sm transition-colors hover:bg-white/8 md:min-h-9",
+        "group/nav text-paper/80 hover:text-paper relative flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors duration-150 hover:bg-white/8 md:min-h-9",
         active &&
-          "text-paper before:bg-champagne bg-white/14 font-semibold before:absolute before:inset-y-2 before:-left-3 before:w-0.75 before:rounded-r",
+          "text-paper before:bg-champagne bg-linear-to-r from-white/18 to-white/6 font-semibold ring-1 ring-white/10 ring-inset before:absolute before:inset-y-2 before:-left-3 before:w-1 before:rounded-r",
       )}
     >
-      <Icon className="size-4 shrink-0" aria-hidden />
+      <Icon
+        className={cn(
+          "size-4 shrink-0 transition-colors",
+          active ? "text-champagne" : "group-hover/nav:text-champagne-light",
+        )}
+        aria-hidden
+      />
       {item.label}
       <NavigationPending />
     </Link>
@@ -125,7 +131,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
     <nav aria-label="Main" className="space-y-4">
       {groups.map((group) => (
         <div key={group.label}>
-          <p className="text-paper/70 px-3 pb-1 text-xs font-medium">{group.label}</p>
+          <p className="text-champagne-light px-3 pb-1 text-xs font-semibold">{group.label}</p>
           <div className="flex flex-col gap-0.5">
             {group.items.map((item) => (
               <NavLink key={item.href} item={item} onNavigate={onNavigate} />
@@ -163,66 +169,76 @@ function SidebarBody({ onNavigate, onSearch }: { onNavigate?: () => void; onSear
   };
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-y-auto px-3 py-4">
-      <div className={cn("flex items-start justify-between gap-2 pl-1", onNavigate && "pr-12")}>
-        <Link
-          href="/dashboard"
-          onClick={onNavigate}
-          aria-label={`${me.active_studio?.name ?? "Studio"} dashboard`}
-          className="group -m-1 flex min-w-0 flex-1 items-start gap-2 rounded-lg p-1 hover:bg-white/6"
-        >
-          <StudioMark name={me.active_studio?.name ?? ""} />
-          <span className="min-w-0 flex-1">
-            <span className="text-paper font-display line-clamp-2 block text-xl leading-6 font-semibold break-words group-hover:underline group-hover:underline-offset-4">
-              {me.active_studio?.name}
-            </span>
-            <span className="text-paper/70 mt-1 block truncate text-xs">
-              {me.user.full_name ?? me.user.email ?? me.user.phone}
-            </span>
-            <span className="text-champagne-light block text-xs capitalize">{me.active_studio?.role}</span>
-          </span>
-        </Link>
-        {onNavigate ? null : (
-          <NotificationBell className="text-paper hover:text-paper -mt-1 hover:bg-white/10" />
-        )}
-      </div>
-      <StudioSwitcher />
-      {onSearch ? (
-        <Button
-          variant="ghost"
-          onClick={onSearch}
-          aria-keyshortcuts="Control+K Meta+K"
-          className="text-paper hover:text-paper justify-start border border-white/20 bg-white/8 px-3 hover:bg-white/15"
-        >
-          <Search aria-hidden />
-          Search
-          <kbd aria-hidden className="text-paper/75 ml-auto font-sans text-xs">
-            Ctrl K
-          </kbd>
-        </Button>
-      ) : null}
-      <NavLinks onNavigate={onNavigate} />
-      <div className="mt-auto rounded-lg bg-white/6 px-3 py-3">
-        <p className="text-paper text-sm font-medium">Need help?</p>
-        <p className="text-paper/70 mt-0.5 text-xs">Answers to common questions, or write to us.</p>
-        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+    // Header and navigation scroll; Settings, Sign out and the Slate lockup stay pinned at the foot.
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="scroll-on-dark flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pt-4 pb-3">
+        <div className={cn("flex items-start justify-between gap-2 pl-1", onNavigate && "pr-12")}>
           <Link
-            href="/faq"
+            href="/dashboard"
             onClick={onNavigate}
-            className="text-champagne-light hover:text-paper underline-offset-4 hover:underline"
+            aria-label={`${me.active_studio?.name ?? "Studio"} dashboard`}
+            className="group -m-1 flex min-w-0 flex-1 items-start gap-2 rounded-lg p-1 hover:bg-white/6"
           >
-            Questions and answers
+            <StudioMark name={me.active_studio?.name ?? ""} />
+            <span className="min-w-0 flex-1">
+              {/* Long names wrap to two lines; the tooltip shows the whole name. */}
+              <span
+                title={me.active_studio?.name}
+                className="text-paper font-display line-clamp-2 block text-xl leading-6 font-semibold break-words group-hover:underline group-hover:underline-offset-4"
+              >
+                {me.active_studio?.name}
+              </span>
+              <span
+                title={me.user.full_name ?? me.user.email ?? me.user.phone ?? undefined}
+                className="text-paper/70 mt-1 block truncate text-xs"
+              >
+                {me.user.full_name ?? me.user.email ?? me.user.phone}
+              </span>
+              <span className="text-champagne-light block text-xs capitalize">{me.active_studio?.role}</span>
+            </span>
           </Link>
-          <Link
-            href="/contact"
-            onClick={onNavigate}
-            className="text-champagne-light hover:text-paper underline-offset-4 hover:underline"
+          {onNavigate ? null : (
+            <NotificationBell className="text-paper hover:text-paper -mt-1 hover:bg-white/10" />
+          )}
+        </div>
+        <StudioSwitcher />
+        {onSearch ? (
+          <Button
+            variant="ghost"
+            onClick={onSearch}
+            aria-keyshortcuts="Control+K Meta+K"
+            className="text-paper hover:text-paper justify-start border border-white/20 bg-white/8 px-3 hover:bg-white/15"
           >
-            Contact support
-          </Link>
+            <Search aria-hidden />
+            Search
+            <kbd aria-hidden className="text-paper/75 ml-auto font-sans text-xs">
+              Ctrl K
+            </kbd>
+          </Button>
+        ) : null}
+        <NavLinks onNavigate={onNavigate} />
+        <div className="mt-auto rounded-lg bg-white/6 px-3 py-3">
+          <p className="text-paper text-sm font-medium">Need help?</p>
+          <p className="text-paper/70 mt-0.5 text-xs">Answers to common questions, or write to us.</p>
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+            <Link
+              href="/faq"
+              onClick={onNavigate}
+              className="text-champagne-light hover:text-paper underline-offset-4 hover:underline"
+            >
+              Questions and answers
+            </Link>
+            <Link
+              href="/contact"
+              onClick={onNavigate}
+              className="text-champagne-light hover:text-paper underline-offset-4 hover:underline"
+            >
+              Contact support
+            </Link>
+          </div>
         </div>
       </div>
-      <div className="flex flex-col gap-0.5 border-t border-white/10 pt-4">
+      <div className="flex shrink-0 flex-col gap-0.5 border-t border-white/10 px-3 pt-3 pb-4">
         <NavLink item={settings} onNavigate={onNavigate} />
         <button
           type="button"
@@ -233,7 +249,7 @@ function SidebarBody({ onNavigate, onSearch }: { onNavigate?: () => void; onSear
           <LogOut className="size-4" aria-hidden />
           {leaving ? "Signing out…" : "Sign out"}
         </button>
-        <BrandLockup onDark size="sm" className="mt-4 px-3 opacity-80" />
+        <BrandLockup onDark size="sm" className="mt-3 px-3 opacity-80" />
       </div>
     </div>
   );
@@ -246,12 +262,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   const openSearch = useCallback(() => setSearching(true), []);
   useSearchShortcut(openSearch);
   return (
-    <div className="bg-paper min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
+    <div className="bg-workspace min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
       <SearchDialog open={searching} onOpenChange={setSearching} />
-      <aside className="bg-oxblood sticky top-0 hidden h-dvh md:block">
+      <aside className="bg-sidebar sticky top-0 hidden h-dvh md:block">
         <SidebarBody onSearch={openSearch} />
       </aside>
-      <div data-dark-nav className="bg-oxblood flex items-center justify-between gap-3 px-4 py-2 md:hidden">
+      <div
+        data-dark-nav
+        className="bg-sidebar shadow-raised sticky top-0 z-30 flex items-center justify-between gap-3 px-4 py-2 md:hidden"
+      >
         <BrandLockup onDark size="sm" href="/dashboard" />
         <div className="flex items-center gap-1">
           <Button
@@ -281,7 +300,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <SheetContent
               data-dark-nav
               side="left"
-              className="bg-oxblood text-paper w-72 max-w-[85vw] border-none p-0"
+              className="bg-sidebar text-paper w-72 max-w-[85vw] border-none p-0"
             >
               <SheetTitle className="sr-only">Menu</SheetTitle>
               <SidebarBody onNavigate={() => setOpen(false)} />
@@ -294,9 +313,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         tabIndex={-1}
         className="max-w-page mx-auto w-full min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-8"
       >
-        <VerifyEmailBanner />
-        <UploadsBanner />
-        <LetterheadBanner />
+        {/* Notices sit above the page with a gap; the wrapper vanishes when none is showing. */}
+        <div className="mb-6 space-y-3 empty:hidden">
+          <VerifyEmailBanner />
+          <UploadsBanner />
+          <LetterheadBanner />
+        </div>
         {children}
       </main>
       {me.active_studio ? <StudioAssistant key={me.active_studio.id} /> : null}

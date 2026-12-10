@@ -30,10 +30,10 @@ export function FilterChips<V extends string>({
             aria-pressed={active}
             onClick={() => onChange(chip.value)}
             className={cn(
-              "focus-visible:ring-ring/50 inline-flex h-11 items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition-colors outline-none focus-visible:ring-3 sm:h-9",
+              "focus-visible:ring-ring/50 inline-flex h-11 items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition-[background-color,color,border-color,box-shadow] duration-150 outline-none focus-visible:ring-3 sm:h-9",
               active
-                ? "bg-oxblood text-paper border-oxblood"
-                : "border-line-strong bg-surface text-ink-soft hover:border-burgundy hover:text-ink",
+                ? "bg-primary text-paper shadow-cta border-transparent font-semibold"
+                : "border-line-strong bg-surface text-ink-soft hover:border-rani/40 hover:bg-champagne-subtle hover:text-rani-deep",
             )}
           >
             {chip.label}
@@ -41,7 +41,7 @@ export function FilterChips<V extends string>({
               <span
                 className={cn(
                   "min-w-5 rounded-full px-1.5 text-center text-xs leading-5 font-semibold tabular-nums",
-                  active ? "text-oxblood bg-white/90" : "bg-surface-sunken text-ink-soft",
+                  active ? "text-rani-deep bg-white/90" : "bg-surface-sunken text-ink-soft",
                 )}
               >
                 {chip.count}

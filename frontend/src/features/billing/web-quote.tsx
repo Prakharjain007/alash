@@ -43,7 +43,7 @@ export function WebQuote({ quote, pdfUrl }: { quote: Quote; pdfUrl: string }) {
     textTransform: quote.capitals ? "uppercase" : undefined,
     letterSpacing: quote.capitals ? "0.06em" : undefined,
   };
-  const banded = quote.layout === "band" || quote.layout === "cover";
+  const banded = quote.layout === "band" || quote.layout === "cover" || quote.layout === "poster";
 
   return (
     <article

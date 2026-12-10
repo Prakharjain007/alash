@@ -9,7 +9,7 @@
 </div>
 {% endmacro %}
 
-{% if design.layout == "band" %}
+{% if design.layout in ("band", "poster") %}
 <header class="band">
   <div class="band-studio">
     {% if logo %}<img class="logo" src="{{ logo }}" alt="">{% endif %}

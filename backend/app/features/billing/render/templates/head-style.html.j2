@@ -23,11 +23,18 @@ table.summary .big { font-size: 1.7em; }
 table.items { width: 100%; border-collapse: collapse; margin-bottom: var(--gap); }
 table.items th { text-align: left; font-size: 0.86em; color: var(--ink-soft); padding: 1.6mm 2mm; border-bottom: 1pt solid var(--accent); }
 table.items td { padding: 2.2mm 2mm; vertical-align: top; border-bottom: 0.5pt solid var(--line); }
-table.items .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.items .num { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
 table.items .detail { display: block; font-size: 0.84em; color: var(--ink-soft); }
 .table-boxed table.items td, .table-boxed table.items th { border: 0.6pt solid var(--line); }
 .table-striped table.items tbody tr:nth-child(odd) td { background: var(--tint); border-bottom: 0; }
 .table-open table.items td { border-bottom: 0; }
+/* Colour from the studio's accent (owner feedback 2026-12-11: invoices read flat grey). */
+table.summary { border-left: 2.4pt solid var(--accent); }
+table.summary .big { color: var(--accent); }
+.party .label { color: var(--accent); font-weight: 600; }
+.party + .party { background: var(--tint); border-color: transparent; }
+table.items thead th { background: var(--tint); color: var(--accent); font-weight: 600; }
+.table-open table.items thead th { border-bottom: 1pt solid var(--accent); }
 .cards { display: flex; gap: 5mm; margin-bottom: var(--gap); }
 .card { flex: 1; border: 0.6pt solid var(--line); background: var(--tint); border-radius: var(--radius); padding: 3mm 3.5mm; }
 .card h3 { font-size: 1.05em; margin-bottom: 1.5mm; }

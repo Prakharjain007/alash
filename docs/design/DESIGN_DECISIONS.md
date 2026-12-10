@@ -2,6 +2,32 @@
 
 Newest first. Add an entry whenever a token, component or pattern changes, with the reason.
 
+## 2026-12-08 — Vibrant colour, depth and next steps (owner request)
+- **Decision (owner):** the app felt flat and quiet. The owner asked for vibrant colour and depth, bold
+  high-contrast names, dates, statuses and amounts, an unmistakable next action on each page, expressive
+  status (progress, toasts, micro-interactions) and skeleton loaders, benchmarking a competitor for energy
+  and clarity only. Nothing was copied: no names, layouts, copy or palette.
+- **Identity kept:** oxblood stays the anchor (sidebar, featured stat, film strip); Cormorant titles (now
+  700 for h1/h2 and figures) and Inter. Client-gallery themes and quotation/invoice designs stay studio-chosen.
+- **New tokens:** `rani` #c2185b (5.9:1 white), `rani-deep` #a3154a (6.3:1 on `rani-subtle`; paper on it
+  7.3:1), `rani-subtle` #fce4ed, `peacock` #0f6b66 (6.3:1 white, 5.5:1 on its subtle), `peacock-subtle`
+  #e0f4f1, `champagne-wash` #fbf1dc. Gold brightened: `champagne` #c9a25e (7.1:1 on oxblood),
+  `champagne-light` #e2c48c (10.1:1 oxblood, 6.5:1 `oxblood-hover`). `--primary` #8c2149.
+- **Gradients (supersede "only the 2026-12-06 list"):** brand, CTA (oxblood-hover → rani-deep on every
+  primary button and selected chip), sidebar (rani and gold glows), hero wash, workspace wash, progress, rule.
+  Text on each is checked against its lighter end (all ≥ 4.5:1, listed in DESIGN_SYSTEM.md).
+- **Shadows:** `shadow-card` slightly deeper, new `shadow-raised` (featured, hover lift, phone bar) and
+  `shadow-cta` (rani glow under primary actions). All brand-tinted.
+- **Tones** (`shared/tone.ts`): brand = bookings, gold = money, peacock = photos/sharing/guest AI, info =
+  people; used by Section, Stat `accent`, EmptyState, NextStep and ProgressMeter. This supersedes "colour
+  never decoration": colour now marks topics as well as status and structure, through tone tiles only, never
+  whole coloured cards.
+- **New components:** `NextStep` (+ `BookingNextStep`: overdue money → missing details → deliver photos →
+  up next), `ProgressMeter`, Stat `progress`, `StatsSkeleton`, `CardsSkeleton`, a shaped `RowsSkeleton` and
+  a shimmer skeleton, PageHeader `eyebrow`/`plain` with a rani-to-gold rule, Badge `brand`/`peacock`.
+- **Feedback:** toasts take the status tints; buttons, chips and tabs ease colour and glow in 150–200ms;
+  clickable cards `hover-lift`; all motion-safe under `prefers-reduced-motion`.
+
 ## 2026-11-10 — Booking flow and form rules (owner requests)
 - Booking status "Quotation sent" (before booked); quotations are per booking on its Quotation tab
   (upload, send on WhatsApp, revise, create invoice); Billing → Quotations is read-only and links to the
@@ -540,3 +566,65 @@ product's look, and kept Oxblood Editorial Luxury.
   invoice keeps the look it went out with, through revisions, so the family's copy and the studio's
   reprint always match. Receipts follow their invoice; booking sheets use the current look. The invoice
   design page and its save message say so.
+
+## 2026-12-08 — Guest page looks (owner request: "background image, logo, name, fonts and stylings, multiple templates")
+
+- **The guest selfie page is studio-chosen content**, like client-gallery themes and the web quote: its
+  palette, fonts, corners and buttons come from the studio's look (or the event's own) as `--g-*` CSS
+  variables, never from app tokens. Everything around it that belongs to us (the settings editor, the code
+  entry screen) stays in Oxblood Editorial Luxury.
+- **Six templates** (Classic Ivory, Midnight Gold, Floral Blush, Minimal Mono, Royal Heritage, Mehendi
+  Garden) are starting points; every part can be changed after. Picking one keeps the studio's words and the
+  cover's framing.
+- **Readable by construction.** The studio picks a background mode and tone and an accent; the server works
+  out ink, soft text, the accent text colour and the text on the accent so each reads at 4.5:1 (3:1 for the
+  accent itself on the page), and the editor says when it had to darken or lighten a colour. The browser
+  repeats the same maths for the preview, and a unit test pins it to the server's output.
+- **Cover text sits on a scrim** of the page colour that, where the title sits, is never lighter than
+  that look needs for light text at 4.5:1 over a white photo (`scrimFloor`: 60–64% for the templates,
+  up to 70% for pale custom colours; owner 2026-12-08 found a flat 70% too dark). The studio's "darken"
+  slider only adds to it. The cover's focus point is set by dragging a point on the photo (arrow keys too).
+- **Fonts are bundled only** (the OFL set the PDFs already use, served from `/api/v1/document-fonts/`, with
+  `font-display: swap`); Inter and Cormorant reuse the app's own. No Google Fonts or other CDNs. A script
+  title font is used for the big title only; smaller headings and the studio name fall back to the second font.
+- **Radii on guest pages** follow the look's corners (sharp, soft, round) and buttons (filled, outline,
+  pill). The settings preview's phone frame uses a fixed 2.25rem outer radius so it reads as a phone; it is
+  a picture, not a card, and is `inert`.
+- **Events without a saved look keep their old gallery theme** (the legacy fallback), so nothing changes
+  for a guest until the studio saves a look.
+- **"Powered by Studio Slate" stays** unless the studio's plan allows white label and it is switched on.
+- The consent, selfie and liveness steps keep their order and wording; only their styling changed.
+
+
+## 2026-12-11 — Polish pass (owner list of 18 items)
+
+- **Dark toasts.** The workspace is light, so light toasts disappeared into it. Toasts are now `ink` with
+  paper text (well over 4.5:1) and keep their status as a 3px left edge and a tinted icon.
+- **One dropdown.** `NativeSelect` keeps its API (options as children, RHF `register`) but renders the
+  Base UI Select list in our tokens; a hidden native select keeps form posts, `reset()` and tests working.
+  The label points at the visible trigger (role combobox).
+- **Themed scrollbars.** Thin `line-strong` thumbs, burgundy on hover, champagne on the oxblood sidebar.
+- **Sidebar footer pinned.** Settings, Sign out and the Slate lockup stay at the bottom; the nav scrolls.
+- **WhatsApp buttons show the WhatsApp glyph** (`shared/whatsapp-icon.tsx`) in the button's own text
+  colour, never WhatsApp green, so the palette stays ours.
+- **Booking header facts.** Couple (Cormorant), client, dates and venue each under a small `champagne-deep`
+  label, so the hero reads in four clear columns. The section tabs moved below the gallery link cards, right
+  above the content they switch. Gallery links are cards with tone tiles: brand (selection), gold (view),
+  peacock (guest selfie).
+- **Lists in list view get column headings** (`RecordList columns`) on a parchment band.
+- **Print only the poster.** `.print-target` hides everything else on the page when printing.
+- **Quotation documents.** Crest (Zari) leads with the studio name at 2.1em and bold dates; invoices take
+  colour from the studio accent in the summary edge, labels and table head. These are document styles
+  (studio-chosen content), not app tokens.
+
+## Phones show less, cleaner (2026-12-11)
+
+- **Cards only on phones.** `RecordList` ignores the saved list view under 48rem and hides the Cards/List
+  toggle; tables that remain (crew, suppliers) drop secondary columns and fold role and rate under the name.
+- **Call and message get their own column** (`Contact`) in people tables, separate from the number.
+- **Smaller figures and titles on phones.** Stat figures are 24px (`text-2xl`) up to `sm`; page h1 is
+  `text-3xl`; page descriptions, dashboard trend charts and helper captions are hidden on phones.
+- **Calendar:** month cells have a fixed height and show at most two items plus "+N more"; money in the day
+  panel is split by dividers; the empty day panel is hidden on narrow screens until a day is picked.
+- **`cn` knows the type scale.** `lib/utils.ts` registers `text-caption`, `text-title` etc. as font sizes, so
+  merging them with a text colour no longer drops the size.

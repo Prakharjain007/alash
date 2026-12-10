@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from app.core.region import Country
 from app.features.auth.schemas import Email, Phone
 from app.features.gallery.schemas import GuestDetailsAsk, InstagramStep
+from app.features.guest_brand.schemas import GuestPageLook
 from app.features.studios.links import SocialLink
 
 
@@ -33,6 +34,9 @@ class GuestEvent(BaseModel):
     studio_phone: str | None
     studio_links: list[SocialLink] = []
     theme: str = Field(default="classic", description="The event gallery's colour theme")
+    look: GuestPageLook | None = Field(
+        default=None, description="The studio's guest page look; none: the event theme is used"
+    )
     instagram_step: InstagramStep | None = Field(
         default=None, description="Shown once after consent, before the search; a follow isn't checked"
     )
@@ -105,6 +109,8 @@ class GuestPhoto(BaseModel):
     screen_url: str | None  # the display copy scaled to 1280 px, for phones' full view
     download_url: str | None
     confirmed: bool
+    width: int | None = Field(default=None, description="So grids keep their shape while loading")
+    height: int | None = None
 
 
 class GuestPhotos(BaseModel):

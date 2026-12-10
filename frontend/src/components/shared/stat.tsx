@@ -3,19 +3,18 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
+import { ProgressMeter } from "./progress-meter";
+import { TONE_TILE, type Tone } from "./tone";
+
 /**
  * Key figures (money, counts) as large numbers.
  * - variant "cards" (default): one card per figure with a big Cormorant number; at most one
- *   `featured` (oxblood) per group, for the figure the page is about. Optional `icon` tile.
+ *   `featured` (oxblood gradient) per group, for the figure the page is about. Optional `icon` tile.
  * - variant "strip": one card divided into cells, for 4+ closely related figures that read as a set.
+ * `tone` colours the figure for status (success/warning/danger); `accent` picks the icon tile's topic
+ * colour (gold for money, peacock for photos) when the figure carries no status.
  */
-/** Icon tile colours: brand blush by default, the status colour when the figure carries one. */
-const TONE_TILE = {
-  default: "bg-champagne-subtle text-burgundy",
-  danger: "bg-danger-subtle text-danger",
-  success: "bg-success-subtle text-success",
-  warning: "bg-warning-subtle text-warning",
-} as const;
+type StatTone = "default" | "danger" | "success" | "warning";
 
 const COLUMNS = { 2: "sm:grid-cols-2", 3: "sm:grid-cols-3", 4: "sm:grid-cols-2 lg:grid-cols-4" } as const;
 
@@ -57,33 +56,49 @@ export function Stat({
   hint,
   icon: Icon,
   tone = "default",
+  accent = "brand",
   featured = false,
+  progress,
 }: {
   label: string;
   value: ReactNode;
   hint?: ReactNode;
   icon?: LucideIcon;
-  tone?: "default" | "danger" | "success" | "warning";
+  tone?: StatTone;
+  /** Topic colour of the icon tile when `tone` is default. */
+  accent?: Tone;
   featured?: boolean;
+  /** 0–100: a thin bar under the figure (e.g. share of the total received). Keep the % in `hint`. */
+  progress?: { value: number; label: string };
 }) {
+  const tile: Tone = tone === "default" ? accent : tone;
   return (
     <div
       className={cn(
         "relative min-w-0 px-5 py-4",
-        "group-data-[variant=cards]/stats:border-line group-data-[variant=cards]/stats:bg-surface group-data-[variant=cards]/stats:shadow-card group-data-[variant=cards]/stats:rounded-2xl group-data-[variant=cards]/stats:border group-data-[variant=cards]/stats:p-4 sm:group-data-[variant=cards]/stats:p-5",
+        "group-data-[variant=cards]/stats:border-line group-data-[variant=cards]/stats:bg-surface group-data-[variant=cards]/stats:shadow-card group-data-[variant=cards]/stats:overflow-hidden group-data-[variant=cards]/stats:rounded-2xl group-data-[variant=cards]/stats:border group-data-[variant=cards]/stats:p-4 sm:group-data-[variant=cards]/stats:p-5",
         featured &&
-          "group-data-[variant=cards]/stats:bg-oxblood group-data-[variant=cards]/stats:border-oxblood",
+          "group-data-[variant=cards]/stats:bg-oxblood group-data-[variant=cards]/stats:border-oxblood group-data-[variant=cards]/stats:shadow-raised",
       )}
     >
-      <div className="flex items-start justify-between gap-3">
-        <dt className={cn("text-sm font-medium", featured ? "text-paper/80" : "text-ink-soft")}>{label}</dt>
+      {featured ? (
+        // A soft rani glow in the corner of the featured card: depth, not decoration of the figure.
+        <span
+          aria-hidden
+          className="glow-rani pointer-events-none absolute -top-10 -right-10 size-32 rounded-full"
+        />
+      ) : null}
+      <div className="relative flex items-start justify-between gap-3">
+        <dt className={cn("text-sm font-medium", featured ? "text-champagne-light" : "text-ink-soft")}>
+          {label}
+        </dt>
         {Icon ? (
           <span
             aria-hidden
             className={cn(
               // Hidden on phones, where two cards share a row and the label needs the width.
               "hidden size-9 shrink-0 items-center justify-center rounded-xl sm:flex",
-              featured ? "text-champagne bg-white/10" : TONE_TILE[tone],
+              featured ? "text-champagne bg-white/10 ring-1 ring-white/15" : TONE_TILE[tile],
             )}
           >
             <Icon className="size-4" />
@@ -92,8 +107,9 @@ export function Stat({
       </div>
       <dd
         className={cn(
-          "font-display mt-3 text-3xl leading-none font-semibold tracking-tight",
-          "group-data-[variant=cards]/stats:text-figure",
+          "font-display relative mt-3 leading-none font-bold tracking-tight tabular-nums",
+          // Phones put two cards in a row: a smaller figure keeps lakh-sized amounts (₹7,67,650) whole.
+          "group-data-[variant=cards]/stats:sm:text-figure text-2xl wrap-anywhere sm:text-3xl",
           featured && "text-paper",
           !featured && tone === "default" && "text-ink",
           !featured && tone === "danger" && "text-danger",
@@ -103,8 +119,20 @@ export function Stat({
       >
         {value}
       </dd>
+      {progress ? (
+        <dd className="relative mt-3">
+          <ProgressMeter
+            value={progress.value}
+            label={progress.label}
+            tone={tone === "default" ? accent : tone}
+            onDark={featured}
+          />
+        </dd>
+      ) : null}
       {hint ? (
-        <dd className={cn("text-caption mt-2", featured ? "text-paper/70" : "text-ink-muted")}>{hint}</dd>
+        <dd className={cn("text-caption relative mt-2", featured ? "text-paper/80" : "text-ink-muted")}>
+          {hint}
+        </dd>
       ) : null}
     </div>
   );

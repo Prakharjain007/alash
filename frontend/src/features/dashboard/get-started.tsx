@@ -15,6 +15,7 @@ import {
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 
+import { ProgressMeter } from "@/components/shared/progress-meter";
 import { Panel } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { useCan, useMe } from "@/features/auth/me-context";
@@ -182,7 +183,7 @@ export function GetStarted() {
 
   return (
     <section aria-labelledby="get-started-title">
-      <Panel flush>
+      <Panel flush className="bg-hero">
         <div className="flex items-start justify-between gap-4 px-5 pt-5 sm:px-6">
           <div className="min-w-0 space-y-1">
             <h2 id="get-started-title" className="text-ink text-section font-semibold">
@@ -202,11 +203,8 @@ export function GetStarted() {
             <X aria-hidden />
           </Button>
         </div>
-        <div className="bg-line mx-5 mt-4 h-1 overflow-hidden rounded-full sm:mx-6" aria-hidden>
-          <div
-            className="bg-oxblood h-full rounded-full"
-            style={{ width: `${(done / steps.length) * 100}%` }}
-          />
+        <div className="mx-5 mt-4 sm:mx-6" aria-hidden>
+          <ProgressMeter value={(done / steps.length) * 100} label="Studio set-up done" />
         </div>
         <ol className="divide-line border-line mt-4 divide-y border-t">
           {steps.map((s) => (
@@ -221,7 +219,7 @@ export function GetStarted() {
                 aria-hidden
                 className={cn(
                   "flex size-9 shrink-0 items-center justify-center rounded-full",
-                  s.done ? "bg-success-subtle text-success" : "bg-champagne-subtle text-burgundy",
+                  s.done ? "bg-success-subtle text-success" : "bg-rani-subtle text-rani-deep",
                 )}
               >
                 {s.done ? <Check className="size-4.5" /> : <s.icon className="size-4.5" />}

@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 
 import { createBooking, openBookingTab, registerOwner } from "./helpers";
 
+/** The hidden native <select> just before a styled dropdown trigger. */
+const NATIVE = "xpath=preceding-sibling::select[1]";
+
 test("billing is passcode-locked; owner raises a GST invoice and records a payment", async ({ page }) => {
   await registerOwner(page, { studio: "Rangoli Studio" });
   const bookingUrl = await createBooking(page, "Tara Mehta");
@@ -27,17 +30,17 @@ test("billing is passcode-locked; owner raises a GST invoice and records a payme
   // GST needs the letterhead's state.
   await page.getByRole("button", { name: "Edit" }).first().click();
   const profile = page.getByRole("dialog");
-  await profile.getByLabel("State").selectOption({ label: "Maharashtra" });
+  await profile.getByLabel("State").locator(NATIVE).selectOption({ label: "Maharashtra" });
   await profile.getByRole("button", { name: "Save letterhead" }).click();
   await expect(page.getByText(/Maharashtra/).first()).toBeVisible();
 
   await page.goto("/billing/invoices/new");
 
   // ₹10,000 + 18% GST (same state, so CGST + SGST) = ₹11,800.
-  await page.getByLabel("Bill to").selectOption({ label: "Tara Mehta" });
+  await page.getByLabel("Bill to").locator(NATIVE).selectOption({ label: "Tara Mehta" });
   await page.getByLabel("Description").first().fill("Pre-wedding shoot");
   await page.getByLabel("Price (₹)").first().fill("10000");
-  await page.getByLabel("GST rate").first().selectOption("18");
+  await page.getByLabel("GST rate").first().locator(NATIVE).selectOption("18");
   await expect(page.getByText("₹11,800").first()).toBeVisible();
   await page.getByRole("button", { name: "Create invoice" }).click();
 
@@ -64,8 +67,8 @@ test("billing is passcode-locked; owner raises a GST invoice and records a payme
   await page.goto("/billing");
   await page.getByRole("button", { name: "Record payment" }).first().click();
   const pay = page.getByRole("dialog");
-  await pay.getByLabel("Client").selectOption({ label: "Tara Mehta" });
-  await expect(pay.getByLabel("For booking")).not.toHaveValue("");
+  await pay.getByLabel("Client").locator(NATIVE).selectOption({ label: "Tara Mehta" });
+  await expect(pay.getByLabel("For booking").locator(NATIVE)).not.toHaveValue("");
   await pay.getByLabel("Amount (₹)").fill("1000");
   await pay.getByRole("button", { name: "Record payment" }).click();
   await expect(page.getByText(/Payment recorded/)).toBeVisible();

@@ -195,6 +195,12 @@ class Quotation(UUIDPrimaryKey, Timestamps, Base):
     client_accepted_version: Mapped[int | None] = mapped_column(Integer)
     client_accepted_at: Mapped[datetime | None]
     client_accepted_name: Mapped[str | None] = mapped_column(String(120))
+    # Until when the family can accept the latest sent version: its "valid until", frozen when it is
+    # sent; the studio can extend it. None: no expiry (uploads, or quotations sent before this).
+    valid_until: Mapped[date | None] = mapped_column(index=True)
+    # The valid_until the studio was already reminded about (two days before), so the hourly job
+    # reminds once per date; extending the date resets it.
+    expiry_reminded_on: Mapped[date | None]
 
     versions: Mapped[list[QuotationVersion]] = relationship(
         lazy="raise",
@@ -278,12 +284,17 @@ class Payment(UUIDPrimaryKey, Timestamps, Base):
     paid_on: Mapped[date]
     reference: Mapped[str | None] = mapped_column(String(120))
     notes: Mapped[str | None] = mapped_column(String(500))
+    # Who actually paid, when not the client (the bride's father, the groom's side); on the receipt.
+    payer_name: Mapped[str | None] = mapped_column(String(120))
     receipt_number: Mapped[str] = mapped_column(String(40))
     voided_at: Mapped[datetime | None]
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # The recording form's random id: a double tap or retry returns the first payment.
+    submission_key: Mapped[uuid.UUID | None] = mapped_column()
 
     __table_args__ = (
         UniqueConstraint("business_profile_id", "receipt_number"),
+        UniqueConstraint("studio_id", "submission_key"),
         CheckConstraint("amount_paise > 0", name="amount_positive"),
         Index("ix_payments_studio_paid_on", "studio_id", "paid_on"),
     )
@@ -297,7 +308,41 @@ class ExpenseCategory(StrEnum):
     EQUIPMENT = "equipment"
     PRINTING = "printing"
     OFFICE = "office"
+    RENT = "rent"
+    SOFTWARE = "software"
+    MARKETING = "marketing"
     OTHER = "other"
+
+
+class CustomExpenseCategory(UUIDPrimaryKey, Timestamps, Base):
+    """A category the studio adds to the built-in ones (R6), such as "Studio loan" or "Props"."""
+
+    __tablename__ = "expense_categories"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(40))
+    archived: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+
+    __table_args__ = (UniqueConstraint("studio_id", "name", name="uq_expense_categories_name"),)
+
+
+class Overhead(UUIDPrimaryKey, Timestamps, Base):
+    """A fixed monthly cost (rent, software subscriptions, a salary) that the studio-level P&L counts
+    every month from `starts_on` until `ends_on`, without anyone recording it as an expense (R6)."""
+
+    __tablename__ = "overheads"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    category: Mapped[ExpenseCategory] = mapped_column(String(20))
+    custom_category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("expense_categories.id", ondelete="SET NULL")
+    )
+    amount_paise: Mapped[int] = mapped_column(BigInteger)  # per month
+    starts_on: Mapped[date]  # first day of the first month counted
+    ends_on: Mapped[date | None]  # first day of the last month counted
+
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="amount_positive"),)
 
 
 class Supplier(UUIDPrimaryKey, Timestamps, Base):
@@ -344,6 +389,10 @@ class Expense(UUIDPrimaryKey, Timestamps, Base):
     # GST on the supplier's bill, inside `amount_paise`; counts as input tax when the supplier has a GSTIN.
     gst_paise: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
     bill_number: Mapped[str | None] = mapped_column(String(40))
+    # A studio-added category (R6); `category` is then "other".
+    custom_category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("expense_categories.id", ondelete="SET NULL")
+    )
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
     __table_args__ = (
@@ -443,4 +492,29 @@ class PaymentReport(UUIDPrimaryKey, Timestamps, Base):
     __table_args__ = (
         UniqueConstraint("order_id", "submission_key"),
         CheckConstraint("amount_paise > 0", name="amount_positive"),
+    )
+
+
+class PaymentReminder(UUIDPrimaryKey, Timestamps, Base):
+    """One reminder step for an instalment, made by the hourly run when the studio's rule says it is
+    due (e.g. 3 days before, on the day, 3 days after, then weekly). "ready" is a WhatsApp draft the
+    studio sends itself (free); "auto_sent" went as a template message when the studio turned that
+    on (capped per month); "stopped" once the instalment is paid or a later step replaces it."""
+
+    __tablename__ = "payment_reminders"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
+    order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    plan_item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("payment_plan_items.id", ondelete="CASCADE"))
+    step: Mapped[int] = mapped_column(SmallInteger)
+    remind_on: Mapped[date]
+    amount_paise: Mapped[int] = mapped_column(BigInteger)  # still due when the reminder was made
+    status: Mapped[str] = mapped_column(String(12), default="ready")  # ready|sent|auto_sent|dismissed|stopped
+    sent_at: Mapped[datetime | None]
+    sent_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+    __table_args__ = (
+        UniqueConstraint("plan_item_id", "step"),
+        CheckConstraint("amount_paise > 0", name="amount_positive"),
+        Index("ix_payment_reminders_studio_status", "studio_id", "status"),
     )

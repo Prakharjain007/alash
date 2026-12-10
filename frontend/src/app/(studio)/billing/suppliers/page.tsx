@@ -198,6 +198,7 @@ export default function SuppliersPage() {
       {suppliers.isError ? <ErrorState error={suppliers.error} onRetry={() => suppliers.refetch()} /> : null}
       {suppliers.data?.length === 0 ? (
         <EmptyState
+          tone="gold"
           title="No suppliers yet"
           body="Add the people and shops you buy from, then pick them on expenses."
         />
@@ -208,7 +209,8 @@ export default function SuppliersPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Supplier</TableHead>
-                <TableHead className="hidden md:table-cell">Contact</TableHead>
+                <TableHead className="hidden md:table-cell">Mobile</TableHead>
+                <TableHead className="hidden w-0 md:table-cell">Contact</TableHead>
                 <TableHead className="hidden text-right sm:table-cell">Bills</TableHead>
                 <TableHead className="text-right">This month</TableHead>
                 <TableHead className="hidden text-right sm:table-cell">All time</TableHead>
@@ -227,11 +229,10 @@ export default function SuppliersPage() {
                     </p>
                   </TableCell>
                   <TableCell className="hidden md:table-cell">
-                    {s.phone ? (
-                      <PhoneActions phone={s.phone} display={displayPhone(s.phone)} name={s.name} />
-                    ) : (
-                      <span className="text-ink-muted">—</span>
-                    )}
+                    {s.phone ? displayPhone(s.phone) : <span className="text-ink-muted">—</span>}
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell">
+                    {s.phone ? <PhoneActions phone={s.phone} name={s.name} className="-ml-2" /> : null}
                   </TableCell>
                   <TableCell className="hidden text-right tabular-nums sm:table-cell">{s.bills}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatPaise(s.this_month_paise)}</TableCell>

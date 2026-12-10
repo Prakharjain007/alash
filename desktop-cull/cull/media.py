@@ -40,6 +40,7 @@ class Meta:
     iso: int | None = None
     exposure: str = ""
     focal: float | None = None
+    exposure_bias: float | None = None  # EXIF exposure compensation, stops
     width: int = 0
     height: int = 0
     extra: dict[str, str] = field(default_factory=dict)
@@ -130,6 +131,11 @@ def _raw_meta(path: Path) -> Meta:
     )
     iso = get("EXIF ISOSpeedRatings")
     meta.iso = int(iso) if iso and iso.isdigit() else None
+    bias = tags.get("EXIF ExposureBiasValue")
+    try:
+        meta.exposure_bias = float(bias.values[0]) if bias else None
+    except (ValueError, TypeError, ZeroDivisionError, AttributeError, IndexError):
+        pass
     return meta
 
 
@@ -151,6 +157,11 @@ def _exif_meta(image: Image.Image) -> Meta:
         meta.exposure = f"1/{round(1 / t)}" if 0 < t < 1 else f"{t:g}"
     if sub.get(37386):
         meta.focal = float(sub.get(37386))
+    try:
+        bias = sub.get(37380)
+        meta.exposure_bias = float(bias) if bias is not None else None
+    except (ValueError, TypeError, ZeroDivisionError):
+        pass
     return meta
 
 
@@ -172,7 +183,8 @@ def load(source: Source, size: int = 1280) -> tuple[Image.Image, Meta]:
         meta = _raw_meta(path)
         exif_from_thumb = image.getexif() if hasattr(image, "getexif") else None
         if exif_from_thumb and not meta.captured:
-            meta = _exif_meta(image)
+            bias, meta = meta.exposure_bias, _exif_meta(image)
+            meta.exposure_bias = bias  # the RAW's own record, as before
     else:
         image = Image.open(path)
         meta = _exif_meta(image)

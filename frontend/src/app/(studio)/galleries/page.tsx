@@ -53,7 +53,11 @@ export default function GalleriesPage() {
     return (
       <PageContainer>
         <PageHeader title="Galleries" />
-        <EmptyState title="Not available" body="Ask the studio owner for access to galleries." />
+        <EmptyState
+          tone="peacock"
+          title="Not available"
+          body="Ask the studio owner for access to galleries."
+        />
       </PageContainer>
     );
 
@@ -110,6 +114,7 @@ export default function GalleriesPage() {
         <ErrorState error={list.error} onRetry={() => list.refetch()} />
       ) : list.data.items.length === 0 ? (
         <EmptyState
+          tone="peacock"
           title={q || status ? "No galleries match" : "No galleries yet"}
           body={
             q || status

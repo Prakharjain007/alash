@@ -2,8 +2,8 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Globe, MapPin, MessageCircle, Phone, Star } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, Globe, MapPin, Phone, Star } from "lucide-react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
@@ -23,6 +23,7 @@ import { ApiError, call } from "@/lib/api/errors";
 import { formatDate, formatPaise, whatsappLink } from "@/lib/format";
 import { optionalMobile } from "@/lib/phone";
 import { cn } from "@/lib/utils";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 type Page = S["PublicStudioPage"];
 
@@ -293,12 +294,12 @@ export function EnquiryForm({ page, via, compact = false }: { page: Page; via: V
 }
 
 function Contacts({ page }: { page: Page }) {
-  const links: { href: string; label: string; icon: typeof Phone }[] = [];
+  const links: { href: string; label: string; icon: ComponentType<{ className?: string }> }[] = [];
   if (page.whatsapp)
     links.push({
       href: whatsappLink(page.whatsapp, `Hi ${page.studio_name}, I saw your page.`),
       label: "WhatsApp",
-      icon: MessageCircle,
+      icon: WhatsAppIcon,
     });
   if (page.phone) links.push({ href: `tel:${page.phone}`, label: "Call", icon: Phone });
   if (page.instagram) links.push({ href: page.instagram, label: "Instagram", icon: Globe });

@@ -15,6 +15,7 @@ const ITEMS: { href: string; label: string; needs?: Capability }[] = [
   { href: "/settings/availability", label: "Availability", needs: "bookings.write" },
   { href: "/settings/drive", label: "Google Drive" },
   { href: "/settings/gallery", label: "Gallery defaults", needs: "studio.manage" },
+  { href: "/settings/guest-page", label: "Guest page", needs: "media.manage" },
   { href: "/settings/packages", label: "Packages", needs: "studio.manage" },
   { href: "/settings/services", label: "Price list", needs: "studio.manage" },
   { href: "/settings/billing", label: "Billing and invoices", needs: "studio.manage" },
@@ -58,7 +59,15 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
           })}
         </ul>
       </nav>
-      <div className="max-w-form space-y-section min-w-0">{children}</div>
+      {/* the guest page editor sits beside its phone preview, so it gets the detail width */}
+      <div
+        className={cn(
+          "space-y-section min-w-0",
+          pathname.startsWith("/settings/guest-page") ? "max-w-detail" : "max-w-form",
+        )}
+      >
+        {children}
+      </div>
     </div>
   );
 }

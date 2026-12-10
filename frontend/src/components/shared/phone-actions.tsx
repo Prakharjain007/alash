@@ -1,7 +1,8 @@
-import { MessageCircle, Phone } from "lucide-react";
+import { Phone } from "lucide-react";
 
 import { whatsappLink } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 /**
  * A phone number with one-tap Call and WhatsApp buttons. `name` makes the buttons' labels unique
@@ -37,7 +38,7 @@ export function PhoneActions({
         aria-label={`WhatsApp${who}`}
         title="WhatsApp"
       >
-        <MessageCircle className="size-4" aria-hidden />
+        <WhatsAppIcon className="size-4" aria-hidden />
       </a>
     </span>
   );

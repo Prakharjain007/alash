@@ -2,15 +2,18 @@
 
 import asyncio
 import io
+import json
 import uuid
 import wave
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 
 from app.core import security
+from app.core.errors import ServiceUnavailableError
 from app.features.assistant import service as assistant
 from app.features.assistant import speech
 from app.features.assistant.schemas import (
@@ -23,7 +26,14 @@ from app.features.assistant.schemas import (
     NewService,
     NewTask,
 )
-from tests.helpers import ClientFactory, add_member, booking_payload, create_client_record, owner_with_studio
+from tests.helpers import (
+    ClientFactory,
+    add_member,
+    booking_payload,
+    create_client_record,
+    create_studio,
+    owner_with_studio,
+)
 
 APPLY = "/api/v1/assistant/apply"
 CHAT = "/api/v1/assistant/chat"
@@ -37,7 +47,7 @@ def enable_assistant(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def mock_edit(monkeypatch: pytest.MonkeyPatch, client_id: str, *, visible: bool = True) -> None:
-    async def draft(message, context, allow_edit, language=None):
+    async def draft(message, context, allow_edit, language=None, **_):
         assert any(row["id"] == client_id for row in context.get("clients", [])) == visible
         assert all("phone" not in row and "email" not in row for row in context.get("clients", []))
         return Draft(
@@ -69,7 +79,7 @@ async def test_creation_waits_for_confirmation_and_rejects_replay(
     owner = await owner_with_studio(make_client)
     unrelated = await owner_with_studio(make_client, email="assistant-create-other@example.com")
 
-    async def draft(*args):
+    async def draft(*args, **_):
         return Draft(answer="Created.", create=action)
 
     async def records():
@@ -179,7 +189,7 @@ async def test_question_can_retrieve_a_client_named_in_hindi(
     target = await create_client_record(owner, "सीता देवी")
     await create_client_record(owner, "सुनीता चौधरी")
 
-    async def draft(message, context, allow_edit, language):
+    async def draft(message, context, allow_edit, language, **_):
         assert language == "hi"
         assert [row["id"] for row in context["clients"]] == [target]
         return Draft(answer="सीता देवी का शहर दर्ज नहीं है।")
@@ -394,7 +404,7 @@ async def test_history_is_private_to_the_studio_member(make_client):
 async def test_enquiry_to_booking_and_plan_use_existing_services(make_client, monkeypatch):
     owner = await owner_with_studio(make_client)
 
-    async def draft(message, context, *args):
+    async def draft(message, context, *args, **_):
         if message.startswith("Create a lead"):
             return Draft(answer="Review.", create=NewLead(kind="lead", name="Asha Patel"))
         if message.startswith("Convert"):
@@ -484,3 +494,132 @@ async def test_date_block_and_quote_confirmation(make_client):
     whatsapp = await owner.post(CHAT, json={"message": "Send quote QT-MISSING on WhatsApp"})
     token = whatsapp.json()["proposal"]["token"]
     assert (await owner.post(APPLY, json={"token": token})).status_code == 404
+
+
+STREAM = "/api/v1/assistant/chat/stream"
+
+
+def sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
+    events = []
+    for block in body.strip().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines())
+        events.append((fields["event"], json.loads(fields["data"])))
+    return events
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_stream_sends_the_answer_in_pieces_then_the_final_reply(make_client, monkeypatch):
+    owner = await owner_with_studio(make_client)
+    seen_history: list[list[tuple[str, str]]] = []
+
+    async def draft(message, context, allow_edit, language=None, *, history=(), on_answer=None, **_):
+        seen_history.append(list(history))
+        answer = f"Answer to {message}"
+        if on_answer:
+            for start in range(0, len(answer), 5):
+                await on_answer(answer[start : start + 5])
+        return Draft(answer=answer)
+
+    monkeypatch.setattr(assistant, "draft_response", draft)
+    response = await owner.post(STREAM, json={"message": "Show Priya's booking"})
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-store, no-transform"
+    events = sse_events(response.text)
+    assert [name for name, _ in events[:-1]] == ["delta"] * (len(events) - 1)
+    assert "".join(data["text"] for _, data in events[:-1]) == "Answer to Show Priya's booking"
+    assert events[-1] == ("done", {**events[-1][1], "answer": "Answer to Show Priya's booking"})
+
+    # The follow-up carries the earlier turn, from the history saved by the streamed reply.
+    follow_up = await owner.post(STREAM, json={"message": "When is her Haldi?"})
+    assert sse_events(follow_up.text)[-1][0] == "done"
+    assert seen_history == [[], [("Show Priya's booking", "Answer to Show Priya's booking")]]
+    history = (await owner.get("/api/v1/assistant/history")).json()
+    assert [row["question"] for row in history] == ["Show Priya's booking", "When is her Haldi?"]
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_older_questions_go_as_a_summary_and_the_last_four_word_for_word(make_client, monkeypatch):
+    owner = await owner_with_studio(make_client)
+    seen: list[tuple[list[tuple[str, str]], str | None]] = []
+
+    async def draft(message, context, allow_edit, language=None, *, history=(), earlier=None, **_):
+        seen.append((list(history), earlier))
+        return Draft(answer=f"Answer to {message}. More detail.")
+
+    monkeypatch.setattr(assistant, "draft_response", draft)
+    for n in range(1, 8):
+        assert (await owner.post(CHAT, json={"message": f"Question {n}"})).status_code == 200
+    # Up to four earlier turns there is nothing older to summarise.
+    assert [earlier for _, earlier in seen[:5]] == [None] * 5
+    history, earlier = seen[-1]
+    assert [q for q, _ in history] == ["Question 3", "Question 4", "Question 5", "Question 6"]
+    assert history[-1] == ("Question 6", "Answer to Question 6. More detail.")
+    assert earlier == "- Q: Question 1 | A: Answer to Question 1\n- Q: Question 2 | A: Answer to Question 2"
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_memory_stays_in_its_studio(make_client, monkeypatch):
+    owner = await owner_with_studio(make_client)
+    seen_history: list[list[tuple[str, str]]] = []
+
+    async def draft(message, context, allow_edit, language=None, *, history=(), **_):
+        seen_history.append(list(history))
+        return Draft(answer=f"Answer to {message}")
+
+    monkeypatch.setattr(assistant, "draft_response", draft)
+    assert (await owner.post(CHAT, json={"message": "Private question in studio A"})).status_code == 200
+    second = await create_studio(owner, "Second Frame Studio")
+    switched = await owner.put("/api/v1/auth/active-studio", json={"studio_id": second["id"]})
+    assert switched.status_code == 200, switched.text
+    assert (await owner.post(STREAM, json={"message": "Anything in studio B?"})).status_code == 200
+    staff, _ = await add_member(owner, make_client, "assistant-memory-staff@example.com", "manager", "Mira")
+    assert (await staff.post(CHAT, json={"message": "What about the manager?"})).status_code == 200
+    assert seen_history == [[], [], []]
+
+
+@pytest.mark.usefixtures("enable_assistant")
+async def test_stream_errors_before_and_after_the_first_words(make_client, monkeypatch):
+    owner = await owner_with_studio(make_client)
+
+    async def unavailable(*args, **_):
+        raise ServiceUnavailableError("The assistant couldn't answer just now.", code="assistant_unavailable")
+
+    monkeypatch.setattr(assistant, "draft_response", unavailable)
+    before = await owner.post(STREAM, json={"message": "Summarize my week"})
+    assert before.status_code == 503
+    assert before.json()["error"]["code"] == "assistant_unavailable"
+
+    async def cut_off(message, context, allow_edit, language=None, *, on_answer=None, **_):
+        assert on_answer is not None
+        await on_answer("Your week has")
+        raise ServiceUnavailableError("The assistant couldn't answer just now.", code="assistant_unavailable")
+
+    monkeypatch.setattr(assistant, "draft_response", cut_off)
+    after = await owner.post(STREAM, json={"message": "Summarize my week"})
+    assert after.status_code == 200
+    assert sse_events(after.text) == [
+        ("delta", {"text": "Your week has"}),
+        (
+            "error",
+            {
+                "status": 503,
+                "code": "assistant_unavailable",
+                "message": "The assistant couldn't answer just now.",
+            },
+        ),
+    ]
+    assert (await owner.get("/api/v1/assistant/history")).json() == []
+
+
+async def test_stream_answers_database_questions_without_the_model(make_client, monkeypatch):
+    owner = await owner_with_studio(make_client)
+
+    async def unexpected(*args, **_):
+        pytest.fail("A client count should use the database directly")
+
+    monkeypatch.setattr(assistant, "draft_response", unexpected)
+    response = await owner.post(STREAM, json={"message": "How many clients do I have?"})
+    assert response.status_code == 200
+    [(name, data)] = sse_events(response.text)
+    assert name == "done" and "**0**" in data["answer"]

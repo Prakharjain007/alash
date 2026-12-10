@@ -1,4 +1,3 @@
-import json
 import uuid
 from urllib.parse import quote
 
@@ -97,6 +96,9 @@ async def razorpay_webhook(request: Request, db: DbSession) -> Response:
     """Verified against the raw body; each event id is processed once (ADR 0011)."""
     body = await request.body()
     await service.handle_webhook(
-        db, body, request.headers.get("x-razorpay-signature", ""), json.loads(body or b"{}")
+        db,
+        body,
+        request.headers.get("x-razorpay-signature", ""),
+        event_id=request.headers.get("x-razorpay-event-id", ""),
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

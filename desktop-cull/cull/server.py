@@ -23,7 +23,8 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel, Field
 
-from cull import albums, develop, exporter, final_selection, ingest, people, pipeline, scoring, slate_web, story, timeline
+from cull import (albums, develop, exporter, final_selection, ingest, people, pipeline, scoring, slate_web, story,
+                  tether, timeline)
 from cull.catalog import Catalog
 from cull.media import discover
 
@@ -43,6 +44,7 @@ class State:
         self.gallery_job: dict = {"running": False}
         self.slate_token: str | None = None
         self.ingest_progress: dict = {"done": 0, "total": 0, "running": False, "report": None}
+        self.tether: tether.Watcher | None = None
 
 
 state = State()
@@ -67,7 +69,9 @@ async def guard(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Content-Type-Options"] = "nosniff"
-    if path.startswith(("/api", "/img")):
+    # Review copies set their own private cache lifetime, so moving through the grid and the big
+    # view never downloads the same thumbnail or preview twice. Everything else is never stored.
+    if path.startswith("/api") or (path.startswith("/img") and "cache-control" not in response.headers):
         response.headers["Cache-Control"] = "no-store"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
@@ -131,6 +135,7 @@ def open_event(body: OpenIn) -> dict:
             raise HTTPException(409, "Wait for the gallery upload to finish before switching events.")
         if state.worker and state.worker.is_alive():
             raise HTTPException(409, "Wait for the current analysis to finish or stop it.")
+        _stop_tether(save=False)  # a watch belongs to one event; it resumes below if this event had one
         state.cat = Catalog(folder)
         state.cat.sync_sources(discover(folder))  # count new photos straight away; analysis comes later
         scoring.upgrade_exposure_buckets(state.cat)
@@ -150,6 +155,7 @@ def open_event(body: OpenIn) -> dict:
             "SELECT 1 FROM photos WHERE score IS NOT NULL AND features IS NOT NULL LIMIT 1"
         ):
             scoring.score(c, c.get("profile", "balanced"))
+        _resume_tether(c)
         items = [str(folder)] + [p for p in _recent() if p != str(folder)]
         RECENT.parent.mkdir(parents=True, exist_ok=True)
         RECENT.write_text(json.dumps(items[:10]))
@@ -204,6 +210,7 @@ def _summary(c: Catalog) -> dict:
             "final_count": selected,
             "final_limit": final_selection.limit(c),
             "final_people_first": bool(c.get("final_people_first", False)),
+            "criteria": final_selection.criteria(c),
         }
 
 
@@ -373,6 +380,29 @@ def rescore(body: AnalyseIn) -> dict:
     return summary()
 
 
+class CriteriaIn(BaseModel):
+    framing: bool | None = None
+    no_subject: bool | None = None
+    cover_people: bool | None = None
+    shot_mix: bool | None = None
+
+
+@app.put("/api/criteria")
+def set_criteria(body: CriteriaIn) -> dict:
+    """Switch cull criteria for this event. Flags update at once; album coverage applies on rebuild."""
+    c = cat()
+    with state.lock:
+        if state.worker and state.worker.is_alive():
+            raise HTTPException(409, "Wait for the analysis to finish.")
+        before = final_selection.criteria(c)
+        after = before | {key: value for key, value in body.model_dump().items() if value is not None}
+        c.put("criteria", after)
+        if c.q("SELECT 1 FROM photos WHERE score IS NOT NULL LIMIT 1") and any(
+                before[key] != after[key] for key in ("framing", "no_subject")):
+            scoring.score(c, c.get("profile", "balanced"))
+    return summary()
+
+
 @app.post("/api/learn")
 def learn() -> dict:
     """Teaches the photographer's taste from this event's picks and rejects, then rescores."""
@@ -390,7 +420,7 @@ ROW = f"""SELECT p.id, p.rel, p.raw_rel, p.camera, p.captured, p.burst, p.moment
          p.label, p.rating, p.color,
          CASE WHEN {final_selection.READY} THEN p.buckets END AS buckets,
          CASE WHEN {final_selection.READY} THEN p.reason END AS reason,
-         p.width, p.height, p.error, p.analysed,
+         p.width, p.height, p.error, p.analysed, p.shot, p.pick_tags,
          ({final_selection.READY} AND {final_selection.SELECTED}) AS final_selected,
          (SELECT COUNT(*) FROM faces f WHERE f.photo_id = p.id) AS faces
          FROM photos p WHERE {final_selection.READY}"""
@@ -399,13 +429,17 @@ ALL_ROWS = ROW.removesuffix(final_selection.READY) + "1 = 1"
 
 def _rows(sql: str, args: list) -> list[dict]:
     c = cat()
-    times = timeline.corrected_times(c)
+    # Same result as timeline.corrected_times, for the returned rows only (the big view asks for
+    # a burst at a time; reading every photo's time for it made each arrow key slow).
+    offsets = {r["camera"]: r["offset"] or 0.0 for r in c.q("SELECT camera, offset FROM cameras")}
     out = []
     for r in c.q(sql, args):
         d = dict(r)
         d["buckets"] = json.loads(d["buckets"] or "[]")
         d["final_selected"] = bool(d["final_selected"])
-        d["time"] = times.get(d["id"], d["captured"])
+        d["pick_tags"] = json.loads(d["pick_tags"] or "[]") if d["final_selected"] else []
+        ready = d["error"] is None and (d["analysed"] or 0) > 0
+        d["time"] = (d["captured"] or 0.0) + offsets.get(d["camera"], 0.0) if ready else d["captured"]
         d["name"] = Path(d["rel"]).name
         out.append(d)
     out.sort(key=lambda d: (d["time"] is None, d["time"] or 0, d["rel"]))
@@ -476,6 +510,8 @@ def photo(pid: int) -> dict:
         "buckets": json.loads(r["buckets"] or "[]") if ready else [],
         "ai_label": r["ai_label"] if ready else None, "score": r["score"] if ready else None,
         "final_selected": bool(r["final_selected"]), "analysed": r["analysed"], "error": r["error"],
+        "shot": r["shot"] if ready else None,
+        "pick_tags": json.loads(r["pick_tags"] or "[]") if r["final_selected"] else [],
     }
 
 
@@ -678,7 +714,17 @@ def undo() -> dict:
         done = c.undo()
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
-    return {"undone": done["action"] if done else None}
+    if not done:
+        return {"undone": None, "photos": []}
+    payload = done["payload"]
+    if done["action"] == "decide":
+        decisions = payload if isinstance(payload, list) else payload["photos"]
+        ids = [p["id"] for p in decisions]
+    elif done["action"] == "category_hide":
+        ids = [payload["photo_id"]]
+    else:
+        ids = []
+    return {"undone": done["action"], "photos": ids}  # the review app returns to these photos
 
 
 # --- people, cameras, chapters ----------------------------------------------------------------
@@ -1057,3 +1103,125 @@ def start_ingest(body: IngestIn) -> dict:
 @app.get("/api/ingest")
 def ingest_status() -> dict:
     return state.ingest_progress
+
+
+# --- folder-watch tethering ------------------------------------------------------------------
+
+
+class TetherIn(BaseModel):
+    watch: str = Field(min_length=1, max_length=1000)
+    backup: str | None = Field(None, max_length=1000)
+    subfolder: str | None = Field(None, max_length=120)
+
+
+def _tether_analyse(c: Catalog) -> bool:
+    """Called by the watcher when new frames landed: analyse them unless analysis is already running.
+    Never waits for the app lock (a request holding it may be stopping this watcher)."""
+    if not state.lock.acquire(blocking=False):
+        return False
+    try:
+        if state.cat is not c:
+            return True  # the event was closed; nothing to analyse here
+        if state.worker and state.worker.is_alive():
+            return False  # try again on a later check
+        state.cancel.clear()
+        progress = state.progress = pipeline.Progress()
+        eco = pipeline.on_battery()
+
+        def work() -> None:
+            try:
+                pipeline.run(c, progress, state.cancel, c.get("profile", "balanced"), eco)
+            except Exception as exc:
+                progress.stage = "error"
+                progress.message = f"Analysis stopped: {exc}"
+
+        state.worker = threading.Thread(target=work, daemon=True)
+        state.worker.start()
+        return True
+    finally:
+        state.lock.release()
+
+
+def _start_tether(c: Catalog, watch: Path, backup: Path | None, subfolder: str | None) -> tether.Watcher:
+    watcher = tether.Watcher(watch, c.folder, backup, subfolder, on_new=lambda: _tether_analyse(c))
+    watcher.start()
+    state.tether = watcher
+    c.put("tether", {"watch": str(watcher.watch), "backup": str(backup) if backup else None,
+                     "subfolder": watcher.subfolder, "active": True})
+    return watcher
+
+
+def _stop_tether(*, save: bool = True) -> None:
+    watcher, state.tether = state.tether, None
+    if watcher is None:
+        return
+    watcher.stop()
+    if save and state.cat is not None:
+        watcher.flush_analysis()  # frames imported in the last seconds still get scored
+        config = state.cat.get("tether") or {}
+        state.cat.put("tether", {**config, "active": False})
+
+
+def _resume_tether(c: Catalog) -> None:
+    """Restarts the watch an event had when the app closed; the manifest prevents double imports."""
+    config = c.get("tether") or {}
+    if not config.get("active") or not Path(config.get("watch") or "").is_dir():
+        return
+    backup = Path(config["backup"]) if config.get("backup") else None
+    try:
+        _start_tether(c, Path(config["watch"]), backup, config.get("subfolder"))
+    except (OSError, ValueError):
+        c.put("tether", {**config, "active": False})
+
+
+@app.post("/api/tether")
+def start_tether(body: TetherIn) -> dict:
+    with state.lock:
+        c = cat()
+        watch = Path(body.watch).expanduser()
+        if not watch.is_dir():
+            raise HTTPException(404, "Camera folder not found.")
+        backup = Path(body.backup).expanduser() if body.backup else None
+        if backup is not None and not backup.is_dir():
+            raise HTTPException(404, "Backup folder not found.")
+        _stop_tether(save=False)
+        try:
+            _start_tether(c, watch, backup, body.subfolder or None)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    return tether_status()
+
+
+@app.delete("/api/tether")
+def stop_tether() -> dict:
+    with state.lock:
+        _stop_tether()
+    return tether_status()
+
+
+@app.get("/api/tether")
+def tether_status() -> dict:
+    c = cat()
+    config = c.get("tether") or {}
+    watcher = state.tether
+    status = watcher.status() if watcher else tether.WatchStatus()
+    subfolder = watcher.subfolder if watcher else config.get("subfolder")
+    scored, photos, suggestions = 0, 0, []
+    if subfolder:
+        prefix = f"{subfolder}/"
+        where = "substr(p.rel, 1, ?) = ?"
+        counts = c.q(f"""SELECT COUNT(*) AS n, SUM(p.score IS NOT NULL AND {final_selection.READY}) AS scored
+                         FROM photos p WHERE {where}""", (len(prefix), prefix))[0]
+        photos, scored = counts["n"], counts["scored"] or 0
+        suggestions = [dict(r) for r in c.q(
+            f"""SELECT p.id, p.rel, p.score FROM photos p
+                WHERE {where} AND p.ai_label = 'pick' AND {final_selection.READY}
+                ORDER BY COALESCE(p.captured, 0) DESC, p.id DESC LIMIT 4""", (len(prefix), prefix))]
+    return {
+        "running": status.running, "watch": str(watcher.watch) if watcher else config.get("watch"),
+        "backup": config.get("backup"), "subfolder": subfolder,
+        "seen": status.seen, "waiting": status.waiting, "ingested": status.ingested,
+        "backed_up": status.backed_up, "photos": photos, "scored": scored,
+        "failed": status.failed[-5:], "last_capture": status.last_capture, "suggestions": suggestions,
+        "analysing": bool(state.worker and state.worker.is_alive()),
+    }

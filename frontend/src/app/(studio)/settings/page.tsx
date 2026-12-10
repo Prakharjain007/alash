@@ -14,6 +14,7 @@ import {
   MessageSquareText,
   Package,
   ReceiptText,
+  ScanFace,
   ShieldCheck,
   Smartphone,
   Store,
@@ -130,6 +131,12 @@ export default function SettingsHome() {
             icon={Images}
             title="Gallery defaults"
             summary="What every new gallery starts with: access, downloads, selection buttons"
+          />
+          <PageRow
+            href="/settings/guest-page"
+            icon={ScanFace}
+            title="Guest page"
+            summary="How the selfie search page looks: template, cover photo, colours, fonts"
           />
           <DialogRow
             icon={Droplet}
@@ -284,7 +291,7 @@ function RowBody({ icon: Icon, title, summary }: { icon: LucideIcon; title: stri
     <>
       <span
         aria-hidden
-        className="bg-champagne-subtle text-burgundy flex size-9 shrink-0 items-center justify-center rounded-lg"
+        className="bg-rani-subtle text-rani-deep flex size-9 shrink-0 items-center justify-center rounded-lg"
       >
         <Icon className="size-4.5" />
       </span>

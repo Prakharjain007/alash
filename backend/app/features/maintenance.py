@@ -93,14 +93,23 @@ async def selection_reminders(now: datetime | None = None) -> int:
 
 
 async def expire_galleries(now: datetime | None = None) -> int:
-    """Expired galleries lose their web copies and faceprints; originals stay in Drive (ADR 0005)."""
+    """Expired galleries lose their web copies and faceprints; originals stay in Drive (ADR 0005).
+    A gallery the studio unpublished before it expired is purged too: faceprints and guest data
+    never outlive the event (DPDP)."""
+    from app.features.faces.models import Face, Guest
     from app.features.faces.service import purge_gallery_faces
 
     now = now or datetime.now(UTC)
     count = 0
+    has_faces = select(Face.id).where(Face.order_id == Gallery.order_id).correlate(Gallery).exists()
+    has_guests = select(Guest.id).where(Guest.gallery_id == Gallery.id).correlate(Gallery).exists()
     async with session_factory()() as db:
         expired = list(
-            await db.scalars(select(Gallery).where(Gallery.expires_at < now, Gallery.published.is_(True)))
+            await db.scalars(
+                select(Gallery).where(
+                    Gallery.expires_at < now, Gallery.published.is_(True) | has_faces | has_guests
+                )
+            )
         )
         for gallery in expired:
             await purge_gallery_faces(db, gallery)
@@ -213,6 +222,13 @@ async def _gst_reminders() -> int:
         return await monthly_reminders(db)
 
 
+async def _quote_expiry_reminders() -> int:
+    from app.features.billing.documents import expiry_reminders
+
+    async with session_factory()() as db:
+        return await expiry_reminders(db)
+
+
 async def run_hourly() -> None:
     from app.features.bookings.reminders import booking_detail_reminders
     from app.features.crm.service import task_reminders
@@ -236,7 +252,15 @@ async def run_hourly() -> None:
         "old_zips": await delete_old_zips(),
         "abandoned_uploads": await abandoned_uploads(),
         "gst_reminders": await _gst_reminders(),
+        "quote_expiry_reminders": await _quote_expiry_reminders(),
     }
+    try:
+        from app.features.billing.reminders import run as payment_reminders
+
+        for key, value in (await payment_reminders()).items():
+            results[f"payment_reminders_{key}"] = value
+    except Exception:
+        log.exception("payment_reminders_failed")
     try:
         async with session_factory()() as db:
             results["search_vectors"] = await refresh_vectors(db)

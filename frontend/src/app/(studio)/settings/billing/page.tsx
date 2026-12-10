@@ -1,6 +1,6 @@
 "use client";
 
-import { LockKeyhole, Palette, ReceiptText, Stamp } from "lucide-react";
+import { ListOrdered, LockKeyhole, Palette, ReceiptText, Stamp } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import {
   billingKeys,
   useBillingSettings,
@@ -24,8 +25,10 @@ import {
   useSaveBillingSettings,
   useStates,
 } from "@/features/billing/api";
+import { useCan } from "@/features/auth/me-context";
 import { BillingGate } from "@/features/billing/billing-gate";
 import { ProfileDialog } from "@/features/billing/dialogs";
+import { PlanPresets, ReminderRuleSettings } from "@/features/billing/plan-settings";
 import { TermsLibrary } from "@/features/billing/terms-library";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
@@ -105,6 +108,7 @@ function AutomaticInvoices() {
   const on = settings.data?.auto_invoice_on_booking ?? false;
   return (
     <Section
+      tone="gold"
       icon={ReceiptText}
       id="automatic-invoices"
       title="Automatic invoices"
@@ -121,7 +125,7 @@ function AutomaticInvoices() {
               disabled={save.isPending}
               onCheckedChange={(v) =>
                 save.mutate(
-                  { auto_invoice_on_booking: Boolean(v) },
+                  { auto_invoice_on_booking: Boolean(v), quote_price_display: null },
                   {
                     onSuccess: (d) =>
                       toast.success(
@@ -152,6 +156,65 @@ function AutomaticInvoices() {
   );
 }
 
+const PRICE_DISPLAY_HINT: Record<S["BillingSettings"]["quote_price_display"], string> = {
+  itemised:
+    "The PDF, the web quote and the WhatsApp message list every price (functions, discount, add-ons, tax), and invoices made from the quote get one line each.",
+  total_only:
+    "The family sees one total. Chosen add-ons fold into it, optional ones say prices on request, and invoices made from the quote get a single line.",
+};
+
+function QuotationPrices() {
+  const settings = useBillingSettings();
+  const save = useSaveBillingSettings();
+  const can = useCan();
+  const value = settings.data?.quote_price_display ?? "itemised";
+  return (
+    <Section
+      tone="gold"
+      icon={ListOrdered}
+      id="quotation-prices"
+      title="Quotation prices"
+      description="How quotations show money. Each quotation can choose differently in its Design tab, and a sent version keeps its choice."
+    >
+      <Panel>
+        {settings.isPending ? <RowsSkeleton rows={1} /> : null}
+        {settings.isError ? <ErrorState error={settings.error} onRetry={() => settings.refetch()} /> : null}
+        {settings.data ? (
+          <Field label="Show prices" htmlFor="quote-price-display" hint={PRICE_DISPLAY_HINT[value]}>
+            <NativeSelect
+              id="quote-price-display"
+              className="sm:max-w-xs"
+              value={value}
+              disabled={save.isPending || !can("billing.manage")}
+              onChange={(e) =>
+                save.mutate(
+                  {
+                    auto_invoice_on_booking: settings.data.auto_invoice_on_booking,
+                    quote_price_display: e.target.value as S["BillingSettings"]["quote_price_display"],
+                  },
+                  {
+                    onSuccess: (d) =>
+                      toast.success(
+                        d.quote_price_display === "total_only"
+                          ? "Quotations now show only the total"
+                          : "Quotations now list every price",
+                      ),
+                    onError: (err) =>
+                      toast.error(err instanceof ApiError ? err.message : "Couldn't save the setting."),
+                  },
+                )
+              }
+            >
+              <option value="itemised">Itemised, every price line by line</option>
+              <option value="total_only">Total only</option>
+            </NativeSelect>
+          </Field>
+        ) : null}
+      </Panel>
+    </Section>
+  );
+}
+
 function Letterheads() {
   const { gst } = useRegion();
   const profiles = useProfiles();
@@ -161,6 +224,7 @@ function Letterheads() {
     states.data?.find((s) => s.code === code)?.name ?? "State not set";
   return (
     <Section
+      tone="gold"
       icon={Stamp}
       id="letterheads"
       title="Letterheads"
@@ -178,7 +242,11 @@ function Letterheads() {
       {profiles.isPending ? <RowsSkeleton rows={2} /> : null}
       {profiles.isError ? <ErrorState error={profiles.error} onRetry={() => profiles.refetch()} /> : null}
       {!profiles.data ? null : profiles.data.length === 0 ? (
-        <EmptyState title="No letterheads yet" body="Add one before you raise your first invoice." />
+        <EmptyState
+          tone="gold"
+          title="No letterheads yet"
+          body="Add one before you raise your first invoice."
+        />
       ) : (
         <Panel flush>
           <ul className="divide-line divide-y">
@@ -232,12 +300,16 @@ export default function BillingSettingsPage() {
         title="Billing and invoices"
         description="Letterheads for quotations, invoices and receipts, your terms library, and the passcode that guards billing pages."
       />
-      <BillingGate>
+      <BillingGate inline>
         <div className="space-y-8">
           <Letterheads />
           <TermsLibrary />
+          <QuotationPrices />
           <AutomaticInvoices />
+          <PlanPresets />
+          <ReminderRuleSettings />
           <Section
+            tone="gold"
             icon={Palette}
             id="invoice-design"
             title="Invoice design"
@@ -247,7 +319,7 @@ export default function BillingSettingsPage() {
               <InvoiceDesigner />
             </Panel>
           </Section>
-          <Section icon={LockKeyhole} id="passcode" title="Billing passcode">
+          <Section tone="gold" icon={LockKeyhole} id="passcode" title="Billing passcode">
             <Panel>
               {lock.data ? <PasscodeForm isSet={lock.data.passcode_set} /> : <RowsSkeleton rows={2} />}
             </Panel>

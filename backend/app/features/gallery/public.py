@@ -82,12 +82,19 @@ class Access:
 
 async def load(db: AsyncSession, code: str, request: Request) -> Access:
     await rate_limit.guard_lookups("gallery-code")
-    gallery = await db.scalar(select(Gallery).where(Gallery.code == code.upper()))
-    if gallery is None:
+    # Gallery and studio in one round trip: every public gallery request starts here.
+    row = (
+        await db.execute(
+            select(Gallery, Studio)
+            .join(Studio, Studio.id == Gallery.studio_id)
+            .where(Gallery.code == code.upper())
+        )
+    ).first()
+    if row is None:
         await rate_limit.count_miss("gallery-code")  # only codes that don't exist count as guesses
-    if gallery is None or not gallery.published:
+    if row is None or not row[0].published:
         raise NotFoundError("This gallery doesn't exist or isn't shared yet.", code="gallery_not_found")
-    studio = await db.get_one(Studio, gallery.studio_id)
+    gallery, studio = row
     access = Access(gallery=gallery, studio=studio, kind=None)
     payload = security.verify_signed_payload(
         get_settings().secret_key.get_secret_value(),
@@ -546,8 +553,15 @@ async def family(db: AsyncSession, code: str, request: Request) -> list[schemas.
     from app.features.gallery.service import selector_link
 
     access = await _primary(db, code, request)
-    rows = await db.scalars(
-        select(Selector)
+    # Each member's pick count in the same query (no query per member).
+    picked = (
+        select(func.count())
+        .select_from(Pick)
+        .where(Pick.selector_id == Selector.id, Pick.mark.in_([Mark.SELECTED, Mark.IMPORTANT]))
+        .scalar_subquery()
+    )
+    rows = await db.execute(
+        select(Selector, picked)
         .where(Selector.gallery_id == access.gallery.id, Selector.is_primary.is_(False))
         .order_by(Selector.created_at)
     )
@@ -556,10 +570,10 @@ async def family(db: AsyncSession, code: str, request: Request) -> list[schemas.
             id=s.id,
             name=s.name,
             link=selector_link(access.gallery, s),
-            picked=await _picked(db, s),
+            picked=int(n or 0),
             submitted=s.submitted_at is not None,
         )
-        for s in rows
+        for s, n in rows
     ]
 
 
@@ -747,19 +761,58 @@ async def set_favourite(db: AsyncSession, code: str, request: Request, photo_id:
 
 
 async def favourites_to_picks(db: AsyncSession, code: str, request: Request) -> schemas.FavouritesPicked:
-    """Marks every favourite Selected (up to the pick limit), for building the album from them."""
-    _selector_of(await load(db, code, request))
-    ids = await favourites(db, code, request)
+    """Marks every favourite Selected (up to the pick limit), for building the album from them.
+
+    One pass and one commit for the whole list, oldest favourite first. Favourites already marked
+    Selected or Important stay as they are and count as picked; photos in hidden folders are left out.
+    """
+    access = await load(db, code, request)
+    sel = _selector_of(access)
+    g = access.gallery
+    ids = list(
+        await db.scalars(
+            select(Favourite.photo_id)
+            .join(Photo, Photo.id == Favourite.photo_id)
+            .join(Folder, Folder.id == Photo.folder_id)
+            .where(Favourite.selector_id == sel.id, Photo.order_id == g.order_id, Folder.hidden.is_(False))
+            .order_by(Favourite.created_at)
+        )
+    )
+    if not ids:
+        return schemas.FavouritesPicked(picked=0, skipped=0)
+    if not selection_open(g, sel):
+        raise ConflictError("Selection is closed for this gallery.", code="selection_closed")
+    if Mark.SELECTED not in allowed_marks(g.selection_marks):
+        raise UnprocessableError("This gallery doesn't offer that choice.", code="mark_not_offered")
+    # Same lock as set_pick, so a tap at the same moment can't push past the limit.
+    await db.execute(select(Selector.id).where(Selector.id == sel.id).with_for_update())
+    existing = {
+        p.photo_id: p
+        for p in await db.scalars(
+            select(Pick).where(Pick.selector_id == sel.id, Pick.photo_id.in_(ids)).with_for_update()
+        )
+    }
+    counted = {Mark.SELECTED, Mark.IMPORTANT}
+    limit = sel.pick_limit or g.pick_limit
+    room = limit - await _picked(db, sel) if limit else None
     picked = skipped = 0
     for photo_id in ids:
-        try:
-            await set_pick(db, code, request, photo_id, schemas.PickIn(mark=Mark.SELECTED))
+        pick = existing.get(photo_id)
+        if pick is not None and pick.mark in counted:
             picked += 1
-        except ConflictError as e:
-            if e.code == "pick_limit":
-                skipped = len(ids) - picked
-                break
-            raise
+            continue
+        if room is not None and room <= 0:
+            skipped += 1
+            continue
+        if pick is None:
+            pick = Pick(selector_id=sel.id, photo_id=photo_id)
+            db.add(pick)
+        pick.mark = Mark.SELECTED
+        picked += 1
+        if room is not None:
+            room -= 1
+    sel.last_seen_at = _now()
+    await db.commit()
     return schemas.FavouritesPicked(picked=picked, skipped=skipped)
 
 

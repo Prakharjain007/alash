@@ -4,7 +4,18 @@ uploads and redirects here; rules and queries live in `guests.py`."""
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr
 
@@ -16,6 +27,7 @@ from app.features.faces import guests, schemas, service
 from app.features.faces.models import Guest
 from app.features.gallery import public
 from app.features.gallery.models import Gallery
+from app.features.guest_brand import service as guest_brand
 from app.features.studios.dependencies import CurrentStudio
 from app.features.studios.models import Studio
 
@@ -38,13 +50,24 @@ async def _guest(db: DbSession, request: Request, guest_code: str) -> tuple[Gall
     return gallery, studio, guest
 
 
+def _warm(background: BackgroundTasks, gallery: Gallery) -> None:
+    """Loads the event's faceprints after the response, while the guest gets to the selfie."""
+    if gallery.ai_enabled:
+        background.add_task(service.warm_event_index, gallery.order_id)
+
+
 @router.get("/{guest_code}", response_model=schemas.GuestEvent)
-async def event(guest_code: str, request: Request, db: DbSession) -> schemas.GuestEvent:
+async def event(
+    guest_code: str, request: Request, db: DbSession, background: BackgroundTasks
+) -> schemas.GuestEvent:
     gallery, studio = await guests.get_event(db, guest_code)
     cookie = request.cookies.get(public.guest_cookie_name(gallery.code), "")
     guest = await guests.guest_from_cookie(db, gallery, cookie)
+    if guest and guest.consent_at:
+        _warm(background, gallery)
     info = guests.event_info(gallery, studio, guest)
     info.indexing_pending = await guests.indexing_pending(db, gallery)
+    info.look = await guest_brand.page_look(db, gallery, studio)
     info.ready_email_requested = bool(guest and guest.ready_email)
     return info
 
@@ -130,7 +153,12 @@ async def google_callback(
     dependencies=[Depends(rate_limit.limit_by_ip("guest-start", limit=60, window_seconds=3600))],
 )
 async def consent(
-    guest_code: str, body: schemas.ConsentIn, request: Request, response: Response, db: DbSession
+    guest_code: str,
+    body: schemas.ConsentIn,
+    request: Request,
+    response: Response,
+    db: DbSession,
+    background: BackgroundTasks,
 ) -> Response:
     """The first step: agreeing starts the guest on this browser, with no sign-in."""
     gallery, _ = await guests.get_event(db, guest_code)
@@ -149,6 +177,7 @@ async def consent(
             cookie=public.guest_cookie_name(gallery.code),
         )
     await guests.give_consent(db, guest, True)
+    _warm(background, gallery)
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
 
@@ -174,19 +203,22 @@ async def match(
     liveness: Annotated[str, Form()],
     selfie_turn: Annotated[UploadFile | None, File()] = None,
 ) -> schemas.MatchOut:
-    gallery, _, guest = await _guest(db, request, guest_code)
+    """Selfies are read into memory, matched within this one event and dropped, on success and on
+    every error. They are never written to storage, the database or logs."""
+    uploads = [u for u in (selfie_front, selfie_turn) if u is not None]
     selfies: list[bytes] = []
-    for upload in (selfie_front, selfie_turn):
-        if upload is None:
-            continue
-        data = await upload.read(SELFIE_MAX_BYTES + 1)
-        if len(data) > SELFIE_MAX_BYTES:
-            raise PayloadTooLargeError()
-        selfies.append(data)
     try:
+        gallery, _, guest = await _guest(db, request, guest_code)
+        for upload in uploads:
+            data = await upload.read(SELFIE_MAX_BYTES + 1)
+            if len(data) > SELFIE_MAX_BYTES:
+                raise PayloadTooLargeError()
+            selfies.append(data)
         return await guests.match(db, gallery, guest, selfies, liveness)
     finally:
-        selfies.clear()  # never stored anywhere
+        selfies.clear()
+        for upload in uploads:
+            await upload.close()  # frees the request's copy now, not when the request object goes
 
 
 @router.post("/{guest_code}/confirm", status_code=status.HTTP_204_NO_CONTENT)

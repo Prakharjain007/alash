@@ -1,16 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import {
-  CalendarDays,
-  CheckCircle2,
-  FileText,
-  Images,
-  MapPin,
-  MessageCircle,
-  Phone,
-  Star,
-} from "lucide-react";
+import { CalendarDays, CheckCircle2, FileText, Images, MapPin, Phone, Star } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -21,9 +12,10 @@ import { NativeSelect } from "@/components/ui/native-select";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
-import { formatDate, formatPaise, rupeesToPaise } from "@/lib/format";
+import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 
-import { PLAN_STATUS } from "./payment-plan";
+import { PLAN_STATUS, planBadgeLabel } from "./payment-plan";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 type Tracking = S["WeddingTracking"];
 type Info = S["ShareInfo"];
@@ -86,10 +78,20 @@ function PaidForm({
   tracking: Tracking;
   onDone: (info: Info) => void;
 }) {
+  // What the family can still report: the balance less reports the studio hasn't checked yet.
+  const pending = tracking.reports
+    .filter((r) => r.status === "pending")
+    .reduce((sum, r) => sum + r.amount_paise, 0);
+  const open = Math.max(0, tracking.balance_paise - pending);
+  const suggest = (id: string) => {
+    const item = tracking.plan.find((i) => i.id === id);
+    const due = item ? Math.min(item.amount_paise - item.paid_paise, open) : open;
+    return due > 0 ? paiseToRupeesInput(due) : "";
+  };
   const next = tracking.plan.find((i) => i.status !== "paid");
   const [itemId, setItemId] = useState(next?.id ?? "");
   const [name, setName] = useState("");
-  const [amount, setAmount] = useState(next ? String((next.amount_paise - next.paid_paise) / 100) : "");
+  const [amount, setAmount] = useState(() => suggest(next?.id ?? ""));
   const [paidOn, setPaidOn] = useState(todayIso());
   const [method, setMethod] = useState<S["PaymentReportIn"]["method"]>("upi");
   const [reference, setReference] = useState("");
@@ -135,7 +137,10 @@ function PaidForm({
             id="paid-item"
             className="h-11"
             value={itemId}
-            onChange={(e) => setItemId(e.target.value)}
+            onChange={(e) => {
+              setItemId(e.target.value);
+              setAmount(suggest(e.target.value));
+            }}
           >
             {tracking.plan
               .filter((i) => i.status !== "paid")
@@ -284,7 +289,7 @@ export function WeddingTracker({
               target="_blank"
               rel="noopener noreferrer"
             >
-              <MessageCircle className="size-4" aria-hidden /> WhatsApp
+              <WhatsAppIcon className="size-4" aria-hidden /> WhatsApp
             </a>
             <a
               className={buttonVariants({ variant: "outline", className: "h-11 flex-1" })}
@@ -346,11 +351,7 @@ export function WeddingTracker({
                 </span>
                 <span className="flex flex-col items-end gap-1">
                   <span className="tabular-nums">{formatPaise(i.amount_paise)}</span>
-                  <Badge variant={PLAN_STATUS[i.status].variant}>
-                    {i.status === "part_paid"
-                      ? `${formatPaise(i.paid_paise)} paid`
-                      : PLAN_STATUS[i.status].label}
-                  </Badge>
+                  <Badge variant={PLAN_STATUS[i.status].variant}>{planBadgeLabel(i)}</Badge>
                 </span>
               </li>
             ))}
@@ -377,9 +378,28 @@ export function WeddingTracker({
         {tracking.balance_paise > 0 ? (
           <>
             {tracking.upi_link ? (
-              <a className={buttonVariants({ className: "h-11 w-full" })} href={tracking.upi_link}>
-                Pay with UPI
-              </a>
+              <div className="border-line space-y-3 rounded-xl border p-3">
+                <p className="text-ink text-sm">
+                  {tracking.upi_label ? `Next: ${tracking.upi_label}, ` : "Balance: "}
+                  <span className="font-semibold tabular-nums">
+                    {formatPaise(tracking.upi_amount_paise ?? tracking.balance_paise)}
+                  </span>
+                </p>
+                {tracking.upi_qr ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- an inline data URI, not a remote image
+                  <img
+                    src={tracking.upi_qr}
+                    alt={`UPI QR code to pay ${formatPaise(tracking.upi_amount_paise ?? tracking.balance_paise)}`}
+                    className="bg-surface mx-auto size-40 rounded-lg"
+                  />
+                ) : null}
+                <a className={buttonVariants({ className: "h-11 w-full" })} href={tracking.upi_link}>
+                  Pay {formatPaise(tracking.upi_amount_paise ?? tracking.balance_paise)} with UPI
+                </a>
+                <p className="text-ink-muted text-caption text-center">
+                  Scan the code with any UPI app, or tap the button on your phone.
+                </p>
+              </div>
             ) : null}
             {tracking.upi_id || tracking.bank_details ? (
               <div className="bg-surface-sunken text-ink-soft space-y-1 rounded-lg p-3 text-sm">

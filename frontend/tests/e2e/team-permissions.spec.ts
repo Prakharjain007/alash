@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 
 import { fillBooking, lastMessageTo, openSignUpLink, PASSWORD, registerOwner, uniqueEmail } from "./helpers";
 
+/** The hidden native <select> just before a styled dropdown trigger. */
+const NATIVE = "xpath=preceding-sibling::select[1]";
+
 test("a photographer joins by invitation and sees only their assigned work", async ({
   page,
   browser,
@@ -15,7 +18,7 @@ test("a photographer joins by invitation and sees only their assigned work", asy
   await page.getByRole("button", { name: "Invite member" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Email").fill(photographerEmail);
-  await dialog.getByLabel("Role").selectOption("photographer");
+  await dialog.getByLabel("Role").locator(NATIVE).selectOption("photographer");
   await dialog.getByRole("button", { name: "Send invitation" }).click();
   await expect(page.getByText(photographerEmail, { exact: true })).toBeVisible();
 

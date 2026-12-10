@@ -10,6 +10,7 @@ import { Field } from "@/components/shared/form-layout";
 import { FileDrop } from "@/components/shared/file-drop";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
@@ -44,6 +45,16 @@ export const LAYOUTS: { value: NonNullable<Design["layout"]>; label: string; hin
   { value: "letter", label: "Letter", hint: "Opens with a greeting, like a letter to the family." },
   { value: "summary", label: "Summary first", hint: "The total and key facts up front, details after." },
   { value: "compact", label: "One page", hint: "Tight spacing so most quotes fit on one page." },
+  {
+    value: "editorial",
+    label: "Editorial",
+    hint: "A magazine masthead, the couple as the headline and numbered sections.",
+  },
+  {
+    value: "poster",
+    label: "Poster",
+    hint: "A full first page in colour or a cover photo, names in large type.",
+  },
 ];
 
 const FONTS: { value: NonNullable<Design["heading_font"]>; label: string }[] = [
@@ -62,7 +73,7 @@ const SCRIPTS: { value: NonNullable<Design["script_font"]>; label: string }[] = 
   { value: "alex_brush", label: "Alex Brush" },
 ];
 
-/** The 24 presets; they only change when the app is deployed. */
+/** The presets; they only change when the app is deployed. */
 export function useDocumentTemplates() {
   return useQuery({
     queryKey: ["billing", "document-templates"],
@@ -267,7 +278,7 @@ export function DesignControls({
   const preset = templates.data?.find((t) => t.id === design.preset);
   const brand = design.brand ?? DEFAULT_BRAND;
   const layout = design.layout ?? "desk";
-  const usesCover = layout === "cover" || layout === "crest";
+  const usesCover = layout === "cover" || layout === "crest" || layout === "poster";
 
   return (
     <>
@@ -307,6 +318,7 @@ export function DesignControls({
           ) : null}
         </div>
         <SchemePicker design={design} onChange={onChange} />
+        <FontColours design={design} onChange={onChange} />
       </Section>
 
       <Section title="Fonts" hint="Headings, body text, and an optional script for the couple's names.">
@@ -544,5 +556,48 @@ export function DesignControls({
         </div>
       ) : null}
     </>
+  );
+}
+
+/**
+ * The studio's own colour for body text and headings (owner request 2026-12-11). They go in
+ * `colours` on top of the generated palette; the server keeps text readable (4.5:1) when it draws.
+ */
+function FontColours({ design, onChange }: { design: Design; onChange: (d: Design) => void }) {
+  const colours = design.colours ?? {};
+  const pick = (token: "ink" | "accent", value: string | null) => {
+    const next = { ...colours };
+    if (value) next[token] = value.toLowerCase();
+    else delete next[token];
+    onChange({ ...design, colours: next });
+  };
+  const rows = [
+    { token: "ink" as const, label: "Text colour", fallback: "#292421" },
+    { token: "accent" as const, label: "Heading colour", fallback: design.brand ?? DEFAULT_BRAND },
+  ];
+  return (
+    <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+      {rows.map(({ token, label, fallback }) => (
+        <div key={token} className="space-y-1.5">
+          <Label htmlFor={`dd-${token}`}>{label}</Label>
+          <div className="flex items-center gap-2">
+            <input
+              id={`dd-${token}`}
+              type="color"
+              value={colours[token] ?? fallback}
+              onChange={(e) => pick(token, e.target.value)}
+              className="border-line-strong size-10 cursor-pointer rounded-lg border bg-transparent p-1"
+            />
+            {colours[token] ? (
+              <Button type="button" variant="ghost" size="sm" onClick={() => pick(token, null)}>
+                Reset
+              </Button>
+            ) : (
+              <span className="text-ink-muted text-caption">From the palette</span>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }

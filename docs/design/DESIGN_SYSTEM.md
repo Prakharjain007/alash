@@ -1,58 +1,95 @@
-# Studio Slate design system: Oxblood Editorial Luxury
+# Studio Slate design system: Oxblood Editorial Luxury, in colour
 
 The source of truth for how Studio Slate looks. Tokens live in `frontend/src/app/globals.css` and must match
 this file. Page structure: `PAGE_ARCHITECTURE.md`. Components: `COMPONENT_CATALOG.md`. Why: `DESIGN_DECISIONS.md`.
 
-**Character:** premium, editorial, warm, photography-led, professionally structured. Minimal but never
-empty; distinctive through typography and restraint, not decoration.
+**Character:** premium, editorial, warm, photography-led, and lively: a wedding studio's working tool should
+feel like a celebration is being run from it, not like a ledger. Oxblood and Cormorant keep it recognisably
+Studio Slate; rani pink, gold and peacock bring the energy; depth comes from soft brand-tinted shadows and
+washes, never glass or neon. (2026-12-08, owner request: "vibrant colour and depth, nothing dull or flat".)
 
 ## Colour
 
-Proportion: about 60% ivory/parchment surfaces, 30% oxblood and espresso structure, 10% champagne accent.
+Proportion: about 55% ivory/white surfaces, 25% oxblood and espresso structure, 15% accent (rani, gold,
+peacock), 5% status colour.
+
+### Brand and accents
 
 | Token (Tailwind) | Hex | Role |
 |---|---|---|
-| `oxblood` | #351019 | Sidebar, primary buttons, selected chips, featured stat, active tab underline. Large fills (`bg-oxblood`, `bg-primary`) draw the brand gradient, see Gradients |
-| `oxblood-hover` | #65283d | Hover/pressed on oxblood; light end of the brand gradient; antd primary colour (paper on it 10.1:1) |
-| `burgundy` | #713f49 | Focus ring, link hover, secondary emphasis (7.8:1 on ivory) |
-| `champagne` | #b69a70 | Accent on dark (6.3:1 on oxblood, 4.1:1 on `oxblood-hover`), active-nav marker, highlighted film frame, decorative rules. **Never text on light** (2.4:1). Text on oxblood fills uses `champagne-light`; plain `champagne` is for icons, markers and rules there |
-| `champagne-deep` | #7a6238 | Champagne-coloured text on light: eyebrows, "next up" dates (5.5:1; 5.1:1 on parchment) |
-| `champagne-light` | #cab598 | Champagne-coloured text on oxblood fills: sidebar role, sidebar links, "Today" label, studio monogram (5.5:1 on `oxblood-hover`, 8.5:1 on oxblood). Never on light |
-| `champagne-subtle` | #fae9ee | Accent background (a soft rose blush), today in calendar, menu hover, light end of the booking hero |
-| `ink` (Deep Espresso) | #292421 | Primary text (14.7:1 on ivory) |
-| `ink-soft` | #5c524c | Secondary text, descriptions, table headers (7.3:1; 6.6:1 on parchment) |
-| `ink-muted` | #6b615a | Captions, hints, empty values (5.8:1; 5.3:1 on parchment) |
-| `paper` (Rose Ivory) | #fcf9f9 | Workspace background: a bright ivory with a faint rose tint, so white cards read as crisp sheets |
-| `surface` | #ffffff | Panels, cards, inputs, dialogs |
-| `surface-sunken` (Parchment) | #f5eef0 | Quiet fills, neutral badges, hover rows |
-| `line` / `line-strong` | #e0d4d8 / #cfc3b3 | Card borders and dividers (a clean rose-grey hairline; shadcn `--border` matches) / input and outline-button borders |
-| `success` / `-subtle` | #166c3b / #e4f5ea | Paid, confirmed, done (6.5:1 on white, 5.7:1 on its subtle, 5.7:1 on parchment) |
-| `warning` / `-subtle` | #8f5a00 / #fff1d6 | Balance due, unassigned, part paid (5.8:1 on white, 5.2:1 on its subtle, 5.1:1 on parchment) |
-| `danger` / `-subtle` | #b42318 / #fde9e6 | Errors, overdue, destructive, a true red distinct from oxblood (6.6:1 on white, 5.6:1 on its subtle, 5.8:1 on parchment); shadcn `--destructive` matches |
-| `info` / `-subtle` | #2459b3 / #e7effc | Neutral notices, "new" (6.7:1 on white, 5.8:1 on its subtle, 5.8:1 on parchment) |
+| `oxblood` | #351019 | The brand anchor: sidebar, featured stat, film strip structure. Large fills (`bg-oxblood`) draw the brand gradient |
+| `oxblood-hover` | #65283d | Light end of the brand gradient; antd primary colour (paper on it 10.4:1) |
+| `burgundy` | #713f49 | Focus ring, link colour, secondary emphasis (8.4:1 on white) |
+| `rani` | #c2185b | **The lively accent** (Indian wedding pink): markers, icons, progress, active underlines; text ≥ 14px (5.9:1 white, 5.6:1 paper, 5.1:1 parchment) |
+| `rani-deep` | #a3154a | Rani text on tints (6.3:1 on `rani-subtle`, 6.5:1 on blush); light end of the CTA gradient (paper on it 7.3:1) |
+| `rani-subtle` | #fce4ed | Brand tiles, `brand` badges, washes |
+| `champagne` (gold) | #c9a25e | Gold accent on dark (7.1:1 on oxblood, 4.6:1 on `oxblood-hover`), active-nav marker, next film frame (ink on it 6.4:1), rules. **Never text on light** (2.3:1) |
+| `champagne-deep` | #7a6238 | Gold-coloured text on light: eyebrows, "next up" labels (5.8:1 white, 5.5:1 paper, 5.2:1 on `champagne-wash`) |
+| `champagne-light` | #e2c48c | Gold text on oxblood fills: sidebar group labels, role, featured stat label (10.1:1 oxblood, 6.5:1 `oxblood-hover`, 5.2:1 in the sidebar's gold glow). Never on light |
+| `champagne-wash` | #fbf1dc | Pale gold: money tiles, the hero wash |
+| `champagne-subtle` (blush) | #fae9ee | Hover/highlight fills (menus, rows, outline-button hover), today in calendar |
+| `peacock` | #0f6b66 | Photos, sharing, delivery and guest AI: icons, tiles, `peacock` badges (6.3:1 white, 6.1:1 paper, 5.5:1 on its subtle; paper on it 6.1:1) |
+| `peacock-subtle` | #e0f4f1 | Peacock tiles and badges |
 
-Status colours are clear, saturated mid-tones (green, amber, red, blue) on pale tints of the same hue, so a
-badge or figure reads at a glance; badges carry a dot, text and a 15% hairline of their colour.
+### Neutrals
+
+| Token | Hex | Role |
+|---|---|---|
+| `ink` (Deep Espresso) | #292421 | Primary text (14.7:1 on ivory, 13.0:1 on `rani-subtle`) |
+| `ink-soft` | #5c524c | Secondary text, descriptions, table headers (7.3:1; 6.6:1 parchment; 6.5:1 `rani-subtle`; 6.8:1 `champagne-wash`) |
+| `ink-muted` | #6b615a | Captions, hints, empty values (5.8:1; 5.3:1 parchment; 5.1:1 `rani-subtle`) |
+| `paper` (Rose Ivory) | #fcf9f9 | Workspace background, under a faint rani/gold wash at the top (`bg-workspace`) |
+| `surface` | #ffffff | Panels, cards, inputs, dialogs |
+| `surface-sunken` (Parchment) | #f5eef0 | Quiet fills, neutral badges, table headers, skeleton base, progress track |
+| `line` / `line-strong` | #e0d4d8 / #cfc3b3 | Card borders and dividers / input and outline-button borders |
+
+### Status (unchanged hues, stronger edges)
+
+| Token | Hex | Role |
+|---|---|---|
+| `success` / `-subtle` | #166c3b / #e4f5ea | Paid, confirmed, done (6.5:1 white, 5.7:1 on its subtle) |
+| `warning` / `-subtle` | #8f5a00 / #fff1d6 | Balance due, unassigned, part paid (5.8:1 white, 5.2:1 on its subtle) |
+| `danger` / `-subtle` | #b42318 / #fde9e6 | Errors, overdue, destructive; a true red distinct from oxblood and rani (6.6:1 white, 5.6:1 on its subtle) |
+| `info` / `-subtle` | #2459b3 / #e7effc | Neutral notices, "new", people (6.7:1 white, 5.8:1 on its subtle) |
+
+Badges carry a dot, text and a 25% hairline of their colour. Toasts are dark (espresso `ink` with paper
+text) so they stand out on the light workspace; their status shows as a 3px left edge and a tinted icon
+(2026-12-11). Dropdowns are the styled list (Base UI Select inside `NativeSelect`): `rounded-xl` popover,
+`shadow-overlay`, blush highlight, burgundy check; a hidden native `<select>` carries the value for forms.
+Scrollbars are thin, `line-strong` on a clear track, burgundy on hover; champagne on the sidebar.
+
+### Accent tones (`components/shared/tone.ts`)
+
+Icon tiles, empty states, next-step cards and progress bars take a **tone**, one per topic, so areas read
+apart at a glance: `brand` (rani) = weddings and bookings · `gold` = money · `peacock` = photos, sharing,
+delivery, guest AI · `info` = people and notices · `success`/`warning`/`danger` = status only. A tile is a
+soft diagonal wash of the tone (subtle → surface) with its strong colour for the icon and a 15% ring.
+Never colour a whole card by tone; the tile, the badge or the figure carries it.
 
 `accent` is **not** a light fill in the app: the marketing `@theme` sets `--color-accent` to oxblood, so app
-components use `champagne-subtle` for hover/highlight fills (menus, select items) and never `bg-accent`.
+components use `champagne-subtle` for hover/highlight fills and never `bg-accent`.
 
-Rules: colour signals status or structure, never decoration. No glass, coloured cards or
-multi-coloured icon grids, and only the gradients listed below. Client-gallery themes (`features/gallery/client/shared.tsx`) are studio-chosen
-content and are the only place other palettes appear.
+Client-gallery themes (`features/gallery/client/shared.tsx`) and quotation/invoice document designs are
+studio-chosen content and are the only place other palettes appear.
 
-### Gradients (2026-12-06)
+### Gradients (2026-12-08)
 
-Only these. Each is one hue moving to its neighbour. There are no rainbow, glow or glass effects.
+Only these, each between neighbouring hues. No rainbow, neon, glow-on-text or glass.
 
-| Where | Value |
-|---|---|
-| Every oxblood fill (`bg-oxblood`, `bg-primary`: sidebar, phone top bar, primary buttons, selected chips, featured stat) and marketing `.tone-dark` bands and `bg-accent` | `--brand-gradient`: `linear-gradient(145deg, oxblood, oxblood-hover)`; `bg-oxblood-hover` reverses it |
-| Booking hero (`booking-surface.module.css` `.hero`) | `surface` → `champagne-subtle`, 142° |
-| Booking date tile (`.dateTile`) | `surface` → 21% `champagne` mixed into `surface`, 145° |
-| Photo scrim (unchanged) | oxblood → transparent from the bottom |
+| Token / utility | Value | Where |
+|---|---|---|
+| `--brand-gradient` (`bg-oxblood`) | 145°, oxblood → oxblood-hover | Featured stat, marketing `.tone-dark` bands, film strip accents |
+| `--cta-gradient` (`bg-primary`) | 135°, oxblood-hover → rani-deep | Primary buttons, selected chips, active prominent tab, the next FlowStep number, next date tile. Hover (`bg-primary-hover`) darkens toward oxblood. Paper text ≥ 7.3:1 on both ends |
+| `--sidebar-gradient` (`bg-sidebar`) | oxblood → oxblood-hover at 170°, a 28% rani glow top-left, a 14% gold glow bottom-right | Sidebar, phone top bar, phone nav sheet |
+| `--hero-gradient` (`bg-hero`) | white with a rani-subtle wash top-right and a champagne-wash wash bottom | Context headers (booking hero), next-step cards, empty states, Get started, Today glance |
+| `--workspace-wash` (`bg-workspace`) | paper with faint rani and gold radial washes along the top edge | The signed-in workspace behind every page |
+| `--progress-gradient` | rani-deep → rani | Progress bars (brand), active tab underlines, the next-step edge |
+| `--rule-gradient` (`rule-accent`) | rani → gold → transparent | Hairline under page headers, top edge of the booking hero |
+| `glow-rani` | 45% rani radial | Corner glow inside the featured stat card only |
+| Booking date tile (`.dateTile`) | surface → rani-subtle; next tile uses the CTA gradient | Booking surfaces |
+| Photo scrim (unchanged) | oxblood → transparent from the bottom | Over photos |
 
-Text on the gradient is checked against its lighter end (`oxblood-hover`): paper 10.1:1, `champagne-light` 5.5:1. Plain `champagne` (4.1:1 there) is for icons and markers only.
+Text on any gradient is checked against its lighter end.
 
 ### Third-party components (ADR 0015)
 
@@ -65,18 +102,21 @@ and shadow overridden by tokens. Everywhere else uses shadcn/ReUI.
 | Use | Class | Face, size/line, weight |
 |---|---|---|
 | Landing hero only | `text-hero` (sm: `text-display`) | Cormorant 64/68 (44/48), 600 |
-| Page h1, wedding names | `text-title font-semibold` (h1 gets Cormorant automatically) | Cormorant 34/40, 600 |
-| Section h2 | `text-section font-semibold` | Cormorant 24/30, 600 |
+| Page h1, wedding names | `text-title font-bold` (h1 gets Cormorant automatically) | Cormorant 34/40, 700 |
+| Section h2 | `text-section font-bold` | Cormorant 24/30, 700 |
 | Dialog/sheet titles | built into `DialogTitle`/`SheetTitle` | Cormorant 20/28, 600 |
-| Stat card numbers | built into `Stat` (`text-figure`) | Cormorant 40px, lining tabular numerals |
+| Stat card numbers (money, counts) | built into `Stat` (`text-figure`) | Cormorant 40px, 700, lining tabular numerals |
 | Big dates and figures elsewhere | `font-display text-2xl…3xl font-semibold` | Cormorant, lining tabular numerals |
 | Card titles, form section titles (h3/legend) | `text-subsection font-semibold` | Inter 15/22, 600 |
 | Body, inputs, buttons, tables, nav | `text-sm` | Inter 14/20, 400–500 |
-| Captions, hints, eyebrows | `text-caption` | Inter 12/16 |
+| Page eyebrow (date, context) | `PageHeader eyebrow` | Inter 14/20, 600, `champagne-deep` |
+| Captions, hints, section eyebrows | `text-caption` | Inter 12/16 |
 
-Cormorant only at 20px and above (thin strokes blur when small). Money and dates inside tables and
-sentences stay Inter with `tabular-nums`. No all-caps labels, no letter-spaced eyebrows, no italic or
-coloured single-word accents in headings.
+High contrast where it matters: client and wedding names, event dates, booking statuses and payment amounts
+are the boldest things on their card (Cormorant 700 for names and figures, `font-semibold` Inter for dates
+and amounts in rows, status as a badge). Cormorant only at 20px and above (thin strokes blur when small).
+Money and dates inside tables and sentences stay Inter with `tabular-nums`. No all-caps labels, no
+letter-spaced eyebrows, no italic or coloured single-word accents in headings.
 
 ## Space, shape, depth
 
@@ -87,9 +127,11 @@ coloured single-word accents in headings.
 - Radius (`--radius` 0.5rem): `rounded-2xl` cards (Panel, stat cards, form-section cards); `rounded-xl`
   popovers; `rounded-lg` inputs, selects, buttons, dialogs; `rounded-md` nav and menu items; `rounded-full`
   badges, avatars, dots.
-- Depth: cards use a 1px `border-line` plus `shadow-card`, a light, crisp oxblood-tinted lift off the page
-  (`0 1px 2px` at 5%, `0 8px 22px -14px` at 20%). `shadow-overlay` on menus, popovers, dialogs, sheets.
-  Nothing else gets a shadow.
+- Depth (2026-12-08), all brand-tinted, never grey: `shadow-card` (1px `border-line` + a soft oxblood lift,
+  `0 1px 2px` 5% and `0 10px 26px -16px` 24%) on every card; `shadow-raised` on the featured stat, the
+  phone top bar and clickable cards on hover (`hover-lift`); `shadow-cta` (a rani glow, `0 8px 18px -8px`
+  rani-deep 45%) under primary buttons, selected chips and the active prominent tab; `shadow-overlay` on
+  menus, popovers, dialogs, sheets, toasts. Nothing else gets a shadow.
 - Booking surfaces (hero, function cards, date tiles) use the scale too: `rounded-2xl` cards and `rounded-xl`
   tiles with `shadow-card` (2026-12-06 redesign; the 18px exception is gone).
 - Controls: 40px default (inputs, selects, date pickers, buttons), 36px small, 44px large and on public
@@ -99,23 +141,49 @@ coloured single-word accents in headings.
 ## Cards and figures
 
 Content is organised in cards: every table, list, form section and settings topic sits in a `Panel` or a
-`FormSection` card. Key figures are stat cards with large Cormorant numbers, an optional icon tile
-(`champagne-subtle` tile, `burgundy` icon) and at most one featured (oxblood) card per group.
+`FormSection` card. Key figures are stat cards with large bold Cormorant numbers, an optional tone tile
+(`accent`: gold for money, peacock for photos, info for people; the status colour when `tone` is set), an
+optional thin progress bar (`progress`), and at most one featured (oxblood gradient, rani corner glow) card
+per group: the figure the page is about.
+
+## Next action
+
+Every working view surfaces its next logical step (book → shoot → upload → share → collect). Where data
+says what that is, a `NextStep` card (hero wash, tone tile, rani edge, one sentence, one primary button)
+sits between the context header and the figures, and the header's other buttons step down to outline. The
+booking page derives it from the booking (overdue money, missing details, deliver photos, next function);
+the booking's Gallery tab marks its next `FlowStep` with the CTA gradient, a rani ring and a "Next step"
+badge. One primary button per view still holds.
+
+## Loading and empty
+
+Never a blank screen or a lone spinner. Loading uses skeletons in the shape of what is coming
+(`RowsSkeleton` rows with an avatar and two lines, `StatsSkeleton`, `CardsSkeleton`, the route
+`loading.tsx` header + figures + rows) with a slow light sweep (`shimmer`; still under reduced motion).
+Empty states are invitations: a tone tile, what will appear here, and the one action that makes it
+appear, on the hero wash.
 
 ## Shell
 
-Oxblood (brand-gradient) sidebar (15rem) with the studio name in Cormorant, user and role beneath, grouped navigation
-(Weddings · People · Money), Settings and Sign out pinned at the bottom; active item = lighter fill +
-champagne marker. On desktop, a Search button (Ctrl K / ⌘K) under the studio switcher opens the search dialog. Ivory workspace. Phones: oxblood top bar → sidebar in a sheet.
+Oxblood sidebar (15rem, `bg-sidebar`: brand gradient with a rani glow at the top and a gold glow at the
+foot) with the studio name in Cormorant, user and role beneath, grouped navigation (Weddings · People ·
+Money, group labels in `champagne-light`), Settings and Sign out pinned at the bottom. Active item = a
+white-to-clear fill, a 1px light ring, a gold icon and a 4px gold marker; hover turns the icon gold. On
+desktop, a Search button (Ctrl K / ⌘K) under the studio switcher opens the search dialog. Workspace =
+`bg-workspace`. Notices (verify email, uploads, letterhead) stack above the page with a 24px gap. Every page
+header carries a rani-to-gold hairline (`rule-accent`) and, on detail pages, a back link to its list as
+the breadcrumb. Phones: a sticky sidebar-gradient top bar → sidebar in a sheet.
 
 ## Motion
 
-Only in response to a person's action (menus, dialogs, toasts, expanding). No page-load entrances.
-`prefers-reduced-motion` is honoured globally.
+Only in response to a person's action (menus, dialogs, toasts, expanding, hover). 150–200ms with
+`--ease-out-soft`; progress bars ease to their value over 500ms. Primary buttons deepen and lift their
+glow on hover and press down 1px; clickable cards lift 2px (`hover-lift`, motion-safe only); tab and chip
+changes cross-fade colour. No page-load entrances. `prefers-reduced-motion` is honoured globally.
 
 ## Non-negotiables
 
 1. Never add a colour, font, radius, shadow or gradient for one feature. Extend tokens here first, with a reason in `DESIGN_DECISIONS.md`. A new UI library needs an ADR (see ADR 0015).
 2. Text contrast ≥ 4.5:1; focus ring always visible (burgundy).
-3. One primary (oxblood) button per view; secondary = outline; tertiary = ghost; destructive = `destructive`.
+3. One primary (CTA gradient) button per view; secondary = outline; tertiary = ghost; destructive = `destructive`.
 4. Labels on every control; one h1 per page; colour never the only signal (badges carry text and a dot).

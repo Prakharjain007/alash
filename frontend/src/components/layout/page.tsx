@@ -2,6 +2,7 @@ import { ChevronLeft, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { TONE_TILE, type Tone } from "@/components/shared/tone";
 import { cn } from "@/lib/utils";
 
 /**
@@ -24,26 +25,35 @@ export function PageContainer({
   return <div className={cn("space-y-section w-full", WIDTHS[width], className)}>{children}</div>;
 }
 
-/** Title row: optional back link, h1, short description, meta line, and the page's actions (primary last). */
+/**
+ * Title row: optional back link (the breadcrumb to the parent list), context eyebrow, h1, short
+ * description, meta line, and the page's actions (primary last). A rani-to-gold hairline sits under it.
+ */
 export function PageHeader({
   title,
   description,
   actions,
   back,
   meta,
+  eyebrow,
+  plain = false,
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   back?: { href: string; label: string };
   meta?: ReactNode;
+  /** Short sentence-case context above the title ("Money", "Wedding booking"). */
+  eyebrow?: ReactNode;
+  /** No accent rule (when the header already sits inside a hero card). */
+  plain?: boolean;
 }) {
   return (
-    <header className="border-line space-y-3 border-b pb-4">
+    <header className={cn("relative space-y-3", !plain && "pb-5")}>
       {back ? (
         <Link
           href={back.href}
-          className="text-ink-soft hover:text-ink -ml-1 inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-sm md:min-h-8"
+          className="text-ink-soft hover:text-rani-deep -ml-2 inline-flex min-h-11 items-center gap-1 rounded-full px-2 text-sm font-medium transition-colors md:min-h-8"
         >
           <ChevronLeft className="size-4" aria-hidden />
           {back.label}
@@ -51,14 +61,18 @@ export function PageHeader({
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 space-y-1">
-          <h1 className="text-ink text-title font-bold text-balance wrap-anywhere">{title}</h1>
-          {description ? <p className="text-ink-soft max-w-prose text-sm">{description}</p> : null}
+          {eyebrow ? <p className="text-champagne-deep text-sm font-semibold">{eyebrow}</p> : null}
+          <h1 className="text-ink sm:text-title text-3xl font-bold text-balance wrap-anywhere">{title}</h1>
+          {description ? (
+            <p className="text-ink-soft hidden max-w-prose text-sm sm:block">{description}</p>
+          ) : null}
           {meta ? (
             <div className="text-ink-soft flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">{meta}</div>
           ) : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
+      {plain ? null : <span aria-hidden className="rule-accent absolute inset-x-0 bottom-0 h-px" />}
     </header>
   );
 }
@@ -66,6 +80,7 @@ export function PageHeader({
 /** A titled group of related content on a page. Use h2 headings; actions sit on the right. */
 export function Section({
   icon: Icon,
+  tone = "brand",
   eyebrow,
   title,
   description,
@@ -76,6 +91,8 @@ export function Section({
 }: {
   /** Icon tile beside the title, so sections are told apart at a glance. One icon per topic. */
   icon?: LucideIcon;
+  /** Topic colour of the icon tile: brand (bookings), gold (money), peacock (photos), info (people). */
+  tone?: Tone;
   /** Optional short context label above the title, sentence case ("This week", "Up next"). */
   eyebrow?: ReactNode;
   title?: ReactNode;
@@ -93,18 +110,18 @@ export function Section({
     >
       {title || actions ? (
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             {Icon ? (
               <span
                 aria-hidden
-                className="text-ink-soft mt-0.5 flex size-6 shrink-0 items-center justify-center"
+                className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl", TONE_TILE[tone])}
               >
                 <Icon className="size-4.5" />
               </span>
             ) : null}
             <div className="min-w-0">
               {eyebrow ? (
-                <p className="text-champagne-deep text-caption mb-0.5 font-medium">{eyebrow}</p>
+                <p className="text-champagne-deep text-caption mb-0.5 font-semibold">{eyebrow}</p>
               ) : null}
               {title ? (
                 <h2 id={id ? `${id}-title` : undefined} className="text-ink text-section font-bold">
@@ -136,7 +153,7 @@ export function Panel({
     <div
       data-slot="panel"
       className={cn(
-        "bg-surface border-line shadow-card rounded-xl border",
+        "bg-surface border-line shadow-card rounded-2xl border",
         flush ? "overflow-hidden" : "p-4 sm:p-5",
         className,
       )}

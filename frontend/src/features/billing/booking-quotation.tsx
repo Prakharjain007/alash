@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, FilePlus2, MessageCircle, PenLine } from "lucide-react";
+import { AlertTriangle, FilePlus2, PenLine } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -31,10 +31,14 @@ import {
   useRefreshBilling,
   useReviseQuotation,
 } from "./api";
+import { DuplicateQuoteDialog } from "./duplicate-quote";
 import { QuoteMaker } from "./quote-editor";
+import { ExtendDialog, ValidityNotice } from "./quote-validity";
 import { quoteProblems } from "./quote-totals";
 import { kindLabel, quoteStatus } from "./quote-status";
+import { UnlockForm } from "./billing-gate";
 import { ShareDialog } from "./share-button";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 /** Uploads a PDF/JPG/PNG to this booking's quotation (the first upload creates it). */
 function useUploadToBooking(booking: S["OrderOut"]) {
@@ -256,10 +260,15 @@ function Current({
   booking,
   q,
   onOpenMaker,
+  sharing,
+  setSharing,
 }: {
   booking: S["OrderOut"];
   q: S["QuotationOut"];
   onOpenMaker: () => void;
+  /** The share window, held by the parent so the quotation maker's Send can open it too. */
+  sharing: boolean;
+  setSharing: (open: boolean) => void;
 }) {
   const can = useCan();
   const manage = can("billing.manage");
@@ -268,7 +277,6 @@ function Current({
   const markSent = useMarkQuoteSent(q.id);
   const build = useBuildQuotation();
   const { upload, busy } = useUploadToBooking(booking);
-  const [sharing, setSharing] = useState(false);
   // A draft made in the app must be complete before it can be sent (the server checks too).
   const problems =
     q.editable && q.content
@@ -277,6 +285,8 @@ function Current({
           packagePaise: q.content.package_price_paise ?? 0,
         })
       : [];
+  const [extending, setExtending] = useState(false);
+  const [copying, setCopying] = useState(false);
   const status = quoteStatus(q);
   const latest = q.versions[0];
   const booked = booking.status === "confirmed" || booking.status === "completed";
@@ -301,11 +311,17 @@ function Current({
             <p className="font-display text-ink text-3xl font-semibold tabular-nums">
               {formatPaise(q.totals?.total_paise ?? q.amount_paise)}
             </p>
-            {q.content?.valid_until ? (
-              <p className="text-ink-muted text-caption">Valid until {formatDate(q.content.valid_until)}</p>
+            {(q.valid_until ?? q.content?.valid_until) ? (
+              <p className="text-ink-muted text-caption">
+                Valid until{" "}
+                <span className="text-ink font-semibold">
+                  {formatDate(q.valid_until ?? q.content?.valid_until)}
+                </span>
+              </p>
             ) : null}
           </div>
         </div>
+        <ValidityNotice q={q} manage={manage} onExtend={() => setExtending(true)} />
         {q.out_of_date.length > 0 ? (
           <div
             role="status"
@@ -352,7 +368,7 @@ function Current({
               disabled={problems.length > 0}
               onClick={() => setSharing(true)}
             >
-              <MessageCircle className="size-4" aria-hidden />
+              <WhatsAppIcon className="size-4" aria-hidden />
               {latest.sent_at ? "Send to client again" : `Send version ${q.current_version} to client`}
             </Button>
             <a
@@ -406,6 +422,16 @@ function Current({
               label="More quotation actions"
               actions={[
                 {
+                  label: "Extend the valid-until date",
+                  hidden: !latest.sent_at || Boolean(q.accepted_version),
+                  onSelect: () => setExtending(true),
+                },
+                {
+                  label: "Copy to another booking",
+                  hidden: latest.kind !== "built",
+                  onSelect: () => setCopying(true),
+                },
+                {
                   label: "Mark as sent (shared another way)",
                   hidden: Boolean(latest.sent_at),
                   onSelect: () =>
@@ -451,6 +477,10 @@ function Current({
         <Versions q={q} />
       </Section>
 
+      {extending ? <ExtendDialog q={q} open onOpenChange={setExtending} /> : null}
+      {copying ? (
+        <DuplicateQuoteDialog q={q} currentOrderId={booking.id} open onOpenChange={setCopying} />
+      ) : null}
       {sharing ? (
         <ShareDialog
           type="quotation"
@@ -477,20 +507,11 @@ export function BookingQuotation({ booking }: { booking: S["OrderOut"] }) {
   const unlocked = Boolean(lock.data && (!lock.data.passcode_set || lock.data.unlocked_until));
   const quotes = useQuotations({ order_id: booking.id }, can("finance.read") && unlocked);
   const [makerOpen, setMakerOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
   if (!can("finance.read")) return null;
   if (lock.isPending) return null;
-  if (!unlocked)
-    return (
-      <Panel>
-        <p className="text-ink text-subsection font-semibold">Billing is locked</p>
-        <p className="text-ink-soft mt-1 text-sm">
-          <Link href="/billing" className="text-ink underline underline-offset-4">
-            Unlock billing
-          </Link>{" "}
-          to see and send this booking&apos;s quotation.
-        </p>
-      </Panel>
-    );
+  // Unlock right here, like the Money tab, instead of a trip to the Billing page and back.
+  if (!unlocked) return <UnlockForm inline />;
   const q = quotes.data?.[0];
   const canMake = can("billing.manage");
   const description =
@@ -510,13 +531,25 @@ export function BookingQuotation({ booking }: { booking: S["OrderOut"] }) {
           </Panel>
         )
       ) : null}
-      {q ? <Current booking={booking} q={q} onOpenMaker={() => setMakerOpen(true)} /> : null}
+      {q ? (
+        <Current
+          booking={booking}
+          q={q}
+          onOpenMaker={() => setMakerOpen(true)}
+          sharing={sharing}
+          setSharing={setSharing}
+        />
+      ) : null}
       {canMake && q && q.editable && q.content ? (
         <QuoteMaker
           key={`${q.id}-${q.current_version}`}
           quotation={q}
           open={makerOpen}
           onOpenChange={setMakerOpen}
+          onSend={() => {
+            setMakerOpen(false);
+            setSharing(true);
+          }}
         />
       ) : null}
     </Section>

@@ -72,6 +72,7 @@ def check_runtime() -> None:
     check_models()
     tkinter.Tcl()
     analysis.init_worker()
+    analysis.ensure_landmarker()  # workers load it at the first face; the release check loads it now
     missing = {"yunet", "landmarker", "sface"} - analysis._models.keys()
     if missing:
         issues = analysis._models["problems"]

@@ -43,13 +43,27 @@ export function WatermarkLook() {
   const [open, setOpen] = useState(false);
   const q = useWatermark();
   return (
-    <div className="border-line flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
-      <p className="text-ink-soft min-w-0 text-sm">
-        {q.data ? `Looks like: ${watermarkSummary(q.data.style, q.data.studio_name)}` : "Watermark look"}
-      </p>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        Design watermark
-      </Button>
+    <div className="border-line flex flex-wrap items-center gap-4 rounded-xl border p-3">
+      {q.data ? (
+        <div className="w-40 shrink-0" aria-label="Watermark preview" role="img">
+          <Preview
+            style={q.data.style}
+            studioName={q.data.studio_name}
+            logoUrl={q.data.logo_url}
+            shape="landscape"
+            photo={null}
+            compact
+          />
+        </div>
+      ) : null}
+      <div className="min-w-0 flex-1 space-y-2">
+        <p className="text-ink-soft text-sm">
+          {q.data ? `Looks like: ${watermarkSummary(q.data.style, q.data.studio_name)}` : "Watermark look"}
+        </p>
+        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+          Design watermark
+        </Button>
+      </div>
       <WatermarkDesigner open={open} onOpenChange={setOpen} />
     </div>
   );
@@ -332,12 +346,15 @@ function Preview({
   logoUrl,
   shape,
   photo,
+  compact = false,
 }: {
   style: Style;
   studioName: string;
   logoUrl: string | null;
   shape: "landscape" | "portrait";
   photo: string | null;
+  /** A small thumbnail without the "Sample photo" label. */
+  compact?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -377,6 +394,8 @@ function Preview({
       {photo ? (
         // eslint-disable-next-line @next/next/no-img-element -- a local object URL, never uploaded
         <img src={photo} alt="" className="absolute inset-0 size-full object-cover" />
+      ) : compact ? (
+        <span className="from-ink-soft to-ink absolute inset-0 bg-gradient-to-br" />
       ) : (
         <span className="text-paper/70 absolute inset-0 flex items-center justify-center text-sm">
           Sample photo

@@ -42,6 +42,7 @@ export function QuotationList({
       {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
       {query.data && items.length === 0 ? (
         <EmptyState
+          tone="gold"
           title="No quotations yet"
           body="Make or upload a quotation on a booking's Quotation tab. It shows up here too."
         />

@@ -1,6 +1,7 @@
 import { Check, ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 export type StepState = "done" | "next" | "waiting";
@@ -31,7 +32,13 @@ export function FlowStep({
   children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={id} className="bg-surface border-line shadow-card rounded-2xl border">
+    <section
+      aria-labelledby={id}
+      className={cn(
+        "bg-surface shadow-card rounded-2xl border transition-[border-color,box-shadow] duration-200",
+        state === "next" ? "border-rani/30 ring-rani/10 ring-4" : "border-line",
+      )}
+    >
       <h3>
         <button
           type="button"
@@ -45,9 +52,9 @@ export function FlowStep({
           <span
             aria-hidden
             className={cn(
-              "flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums",
-              state === "done" && "bg-success-subtle text-success",
-              state === "next" && "bg-oxblood text-paper",
+              "flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums",
+              state === "done" && "bg-success text-paper",
+              state === "next" && "bg-primary text-paper shadow-cta",
               state === "waiting" && "bg-surface-sunken text-ink-soft",
             )}
           >
@@ -62,7 +69,9 @@ export function FlowStep({
             </span>
           </span>
           {state === "next" && !open ? (
-            <span className="text-champagne-deep hidden text-sm font-medium sm:inline">Next step</span>
+            <Badge variant="brand" className="hidden sm:inline-flex">
+              Next step
+            </Badge>
           ) : null}
           <ChevronDown
             aria-hidden

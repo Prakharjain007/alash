@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -191,10 +192,26 @@ class LockStatus(BaseModel):
     unlocked_until: datetime | None
 
 
+# How quotations show money: every price line by line, or only the total (Q4).
+PriceDisplay = Literal["itemised", "total_only"]
+
+
 class BillingSettings(BaseModel):
     auto_invoice_on_booking: bool = Field(
         description="Marking a booking as booked creates its invoice, which follows the booking total "
         "and collects its payments"
+    )
+    quote_price_display: PriceDisplay = Field(
+        default="itemised",
+        description="Quotations show prices line by line (itemised) or only the total; a quotation "
+        "can override it",
+    )
+
+
+class BillingSettingsIn(BaseModel):
+    auto_invoice_on_booking: bool
+    quote_price_display: PriceDisplay | None = Field(
+        default=None, description="Leave out to keep the current choice"
     )
 
 
@@ -300,6 +317,13 @@ class PaymentIn(BaseModel):
     paid_on: date
     reference: Text120 | None = None
     notes: Text500 | None = None
+    payer_name: Text120 | None = Field(
+        default=None, description="Who paid, when not the client (e.g. the bride's father); on the receipt"
+    )
+    submission_key: uuid.UUID | None = Field(
+        default=None,
+        description="A random id per form; sending the same one again returns the first payment",
+    )
 
 
 class PaymentLinkIn(BaseModel):
@@ -319,6 +343,7 @@ class PaymentOut(BaseModel):
     paid_on: date
     reference: str | None
     notes: str | None
+    payer_name: str | None = None
     voided: bool
     created_at: datetime
 
@@ -341,11 +366,16 @@ class ExpenseIn(BaseModel):
         default=0, description="GST on the bill, inside the amount (input tax)"
     )
     bill_number: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] | None = None
+    custom_category_id: uuid.UUID | None = Field(
+        default=None, description="One of the studio's own categories; the category is then saved as other"
+    )
 
     @model_validator(mode="after")
     def _check(self) -> ExpenseIn:
         if self.crew_member_id and self.membership_id:
             raise ValueError("Pay either a crew member or a team member, not both")
+        if self.custom_category_id is not None:
+            self.category = ExpenseCategory.OTHER
         return self
 
 
@@ -366,6 +396,8 @@ class ExpenseOut(BaseModel):
     supplier_name: str | None = None
     gst_paise: int = 0
     bill_number: str | None = None
+    custom_category_id: uuid.UUID | None = None
+    custom_category_name: str | None = None
     created_at: datetime
 
 
@@ -515,7 +547,9 @@ class QuoteBlock(BaseModel):
 
 
 HexColour = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
-DocLayout = Literal["desk", "crest", "cover", "band", "margin", "letter", "summary", "compact"]
+DocLayout = Literal[
+    "desk", "crest", "cover", "band", "margin", "letter", "summary", "compact", "editorial", "poster"
+]
 DocScheme = Literal["light", "tinted", "deep", "ivory", "contrast"]
 DocFont = Literal["inter", "manrope", "jost", "cormorant", "playfair", "marcellus", "cinzel", "dm_serif"]
 DocScript = Literal["none", "great_vibes", "alex_brush"]
@@ -729,6 +763,9 @@ class QuoteContent(BaseModel):
     # terms. The text is copied into `terms` when the version is sent.
     terms_snippet_ids: Annotated[list[uuid.UUID], Field(max_length=30)] | None = None
     valid_until: date | None = None
+    # Itemised or total-only prices on the PDF, web quote, WhatsApp text and invoice lines. None
+    # follows the studio's billing setting; sending fills it in, so a sent version keeps its choice.
+    price_display: PriceDisplay | None = None
 
     @model_validator(mode="after")
     def _discount(self) -> QuoteContent:
@@ -738,12 +775,26 @@ class QuoteContent(BaseModel):
             self.package_price_paise = sum(p.price_paise or 0 for p in self.programs if not p.included)
         price = self.package_price_paise
         if self.discount_mode == "percent":
-            self.discount_paise = (2 * price * round(self.discount_percent * 100) + 10_000) // 20_000
+            self.discount_paise = (2 * price * hundredths(self.discount_percent) + 10_000) // 20_000
         else:
             if self.discount_paise > price:
                 raise ValueError("The discount can't be more than the package price")
-            self.discount_percent = round(self.discount_paise * 100 / price, 2) if price else 0
+            self.discount_percent = (
+                float(
+                    (Decimal(self.discount_paise * 100) / Decimal(price)).quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP
+                    )
+                )
+                if price
+                else 0
+            )
         return self
+
+
+def hundredths(percent: float) -> int:
+    """A percentage in hundredths, rounded half up (Python's round() rounds halves to even, the
+    maker's JavaScript rounds them up; both must agree on the discount)."""
+    return int((Decimal(str(percent)) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 class QuoteTotals(BaseModel):
@@ -768,6 +819,29 @@ class QuotationBuildIn(BaseModel):
 
 class QuotationDraftIn(BaseModel):
     content: QuoteContent
+
+
+class QuotationDuplicateIn(BaseModel):
+    """Copies a quotation into another booking as a new draft."""
+
+    order_id: uuid.UUID = Field(
+        description="The booking to copy into. Its functions, dates and names are used; the packages, "
+        "prices, add-ons, design and notes come from the quotation"
+    )
+
+
+class QuotationExtendIn(BaseModel):
+    valid_until: date = Field(description="The new last day the family can accept the sent quotation")
+
+
+class QuoteNudgeOut(BaseModel):
+    """A reminder about a quotation that is about to expire, ready to send from the studio's own
+    WhatsApp (no template message)."""
+
+    message: str
+    whatsapp_url: str
+    share_url: str
+    valid_until: date | None
 
 
 class QuotationReviseIn(BaseModel):
@@ -818,6 +892,12 @@ class QuotationOut(BaseModel):
     totals: QuoteTotals | None
     # The booking changed after the latest version was made (only for sent or uploaded versions).
     out_of_date: list[str]
+    # Until when the family can accept the sent quotation (the studio can extend it), and whether
+    # that day has passed without the quotation being accepted.
+    valid_until: date | None = None
+    expired: bool = False
+    # The price display the latest version uses: its own choice, else the studio's setting.
+    price_display: PriceDisplay = "itemised"
     created_at: datetime
     updated_at: datetime
 
@@ -853,6 +933,8 @@ class ShareOut(BaseModel):
     # What to send the client: a quotation's page with an Accept button, else the PDF itself.
     url: str
     pdf_url: str
+    # Quotations: the WhatsApp text to send with the link (prices itemised or total only).
+    message: str | None = None
     created_at: datetime
     expires_at: datetime
     open_count: int
@@ -875,6 +957,9 @@ class ShareInfo(BaseModel):
     number: str | None = None
     version: int | None = None
     can_accept: bool = False
+    # Quotations: the last day it can be accepted, and whether that has passed (Accept is then off).
+    valid_until: date | None = None
+    expired: bool = False
     accepted_version: int | None = None
     accepted_at: datetime | None = None
     accepted_name: str | None = None
@@ -986,10 +1071,112 @@ class ReviewProof(BaseModel):
     decision: Literal["approve", "decline"]
 
 
+class ReviewPaymentReport(BaseModel):
+    """Approve or decline the family's "I've paid". On approval the studio may correct what the
+    family typed (or what Read with AI drafted); the corrected values are what gets recorded."""
+
+    decision: Literal["approve", "decline"]
+    amount_paise: Paise | None = None
+    paid_on: date | None = None
+    reference: Text120 | None = None
+    payer_name: Text120 | None = Field(
+        default=None, description="Printed on the receipt; default: the reporter"
+    )
+
+
 # --- payment plans and the family's tracking link -------------------------------------------
 
 PlanStatus = Literal["paid", "part_paid", "due", "overdue"]
 ReportMethod = Literal["upi", "bank_transfer", "card", "cheque", "cash", "other"]
+
+
+# --- reminders that follow the plan, and saved plans (beat-Wedza B1, B8) ----------------------
+
+ReminderOffset = Annotated[int, Field(ge=-30, le=60)]
+
+
+class ReminderRule(BaseModel):
+    """When an unpaid instalment gets a reminder: days from its due date (negative = before), then
+    every week after the last one, `weekly_after` times. Stops once the instalment is paid."""
+
+    enabled: bool = True
+    offsets: Annotated[list[ReminderOffset], Field(min_length=1, max_length=6)] = Field(
+        default_factory=lambda: [-3, 0, 3]
+    )
+    weekly_after: int = Field(default=2, ge=0, le=8)
+    auto_send: bool = Field(
+        default=False,
+        description="Also send each reminder as a WhatsApp template message (paid, capped per month)",
+    )
+
+    @field_validator("offsets")
+    @classmethod
+    def _sorted(cls, v: list[int]) -> list[int]:
+        return sorted(set(v))
+
+
+class ReminderRuleOut(ReminderRule):
+    auto_cap: int = Field(
+        description="Automatic messages allowed this month on the studio's plan; 0: not offered"
+    )
+    auto_used: int = Field(description="Automatic messages sent this calendar month")
+    whatsapp_ready: bool = Field(description="False while WhatsApp sending is switched off")
+
+
+ReminderStatus = Literal["ready", "sent", "auto_sent", "dismissed", "stopped"]
+
+
+class PaymentReminderOut(BaseModel):
+    """A reminder for one instalment. A ready one is a draft the studio sends from its own WhatsApp."""
+
+    id: uuid.UUID
+    order_id: uuid.UUID
+    order_title: str
+    client_name: str
+    phone: str | None = Field(description="The client's (or couple's) number for the WhatsApp draft")
+    plan_item_id: uuid.UUID
+    plan_label: str
+    due_on: date | None
+    remind_on: date
+    when: str = Field(description="The rule step in words, e.g. '3 days before'")
+    amount_paise: int = Field(description="Still due on the instalment now")
+    status: ReminderStatus
+    sent_at: datetime | None
+    tracking_url: str | None = Field(description="The family's booking link, when one is live")
+    upi_link: str | None = Field(description="UPI link for exactly this amount (India)")
+
+
+PresetAnchor = Literal["booking", "before_first", "after_last", "delivery"]
+
+
+class PresetPart(BaseModel):
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    percent: int = Field(ge=1, le=100)
+    anchor: PresetAnchor = Field(
+        description="booking: from the day it's applied · before_first: days before the first function "
+        "· after_last: days after the last function · delivery: no fixed date"
+    )
+    days: int = Field(default=0, ge=0, le=365)
+
+
+class PlanPreset(BaseModel):
+    id: uuid.UUID | None = Field(default=None, description="Empty when adding a new preset")
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    parts: Annotated[list[PresetPart], Field(min_length=1, max_length=12)]
+
+    @model_validator(mode="after")
+    def _adds_up(self) -> PlanPreset:
+        if sum(p.percent for p in self.parts) != 100:
+            raise ValueError("The parts must add up to 100%.")
+        return self
+
+
+class PlanPresetsIn(BaseModel):
+    presets: Annotated[list[PlanPreset], Field(max_length=10)]
+
+
+class ApplyPresetIn(BaseModel):
+    preset_id: uuid.UUID
 
 
 class PlanItemIn(BaseModel):
@@ -1024,6 +1211,9 @@ class PaymentReportOut(BaseModel):
     has_image: bool
     payment_id: uuid.UUID | None
     created_at: datetime
+    duplicate: str | None = Field(
+        default=None, description="Set when another payment or report has the same reference (UTR)"
+    )
 
 
 class PaymentPlanOut(BaseModel):
@@ -1032,6 +1222,9 @@ class PaymentPlanOut(BaseModel):
     total_paise: int = Field(description="The booking total; the plan should add up to it")
     received_paise: int
     reports: list[PaymentReportOut]
+    reminders: list[PaymentReminderOut] = Field(
+        default_factory=list, description="Reminders ready to send, then the latest ones already sent"
+    )
 
 
 class PaymentReportIn(BaseModel):
@@ -1105,6 +1298,9 @@ class WeddingTracking(BaseModel):
     reports: list[TrackReport]
     upi_id: str | None
     upi_link: str | None = Field(default=None, description="UPI link for the next amount due (India)")
+    upi_qr: str | None = Field(default=None, description="QR of upi_link as a PNG data URI")
+    upi_amount_paise: int | None = Field(default=None, description="The exact amount upi_link asks for")
+    upi_label: str | None = Field(default=None, description="The instalment upi_link pays, if any")
     bank_details: str | None
     documents: list[TrackDocument]
     deliverables: list[TrackDeliverable]

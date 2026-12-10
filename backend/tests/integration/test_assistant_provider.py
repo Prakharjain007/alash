@@ -1,10 +1,14 @@
 import json
+from collections.abc import AsyncIterator
+from types import SimpleNamespace
+from typing import Any
 
+import anthropic
 import httpx
 import pytest
 from pydantic import SecretStr
 
-from app.core.errors import ConflictError
+from app.core.errors import ServiceUnavailableError
 from app.features.assistant import provider as assistant
 
 
@@ -70,10 +74,95 @@ async def test_ollama_structured_multilingual_reply(monkeypatch, done_reason):
     )
     records = {"clients": [{"id": client_id, "title": "Alina", "city": "Pune"}]}
     if done_reason == "length":
-        with pytest.raises(ConflictError) as error:
+        with pytest.raises(ServiceUnavailableError) as error:
             await assistant.draft_response("Alina का शहर मुंबई करें।", records, True, "hi")
         assert error.value.code == "assistant_unavailable"
     else:
         draft = await assistant.draft_response("Alina का शहर मुंबई करें।", records, True, "hi")
         assert draft.answer == "बदलाव की पुष्टि करें।"
         assert draft.edit and draft.edit.value == "मुंबई"
+
+
+class _FakeStream:
+    """Stands in for the SDK's beta message stream: yields text pieces, then the final message."""
+
+    def __init__(self, pieces: list[str], stop_reason: str) -> None:
+        self.pieces, self.stop_reason = pieces, stop_reason
+
+    async def __aenter__(self) -> _FakeStream:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+    @property
+    async def text_stream(self) -> AsyncIterator[str]:
+        for piece in self.pieces:
+            yield piece
+
+    async def get_final_message(self) -> SimpleNamespace:
+        text = SimpleNamespace(type="text", text="".join(self.pieces))
+        return SimpleNamespace(stop_reason=self.stop_reason, content=[text])
+
+
+def _fake_anthropic(
+    monkeypatch: pytest.MonkeyPatch, pieces: list[str], stop_reason: str = "end_turn"
+) -> list[dict[str, Any]]:
+    """Replaces the Anthropic client with one that streams `pieces`; returns the captured requests."""
+    calls: list[dict[str, Any]] = []
+
+    class Messages:
+        def stream(self, **kwargs: Any) -> _FakeStream:
+            calls.append(kwargs)
+            return _FakeStream(pieces, stop_reason)
+
+    class Client:
+        def __init__(self, **kwargs: Any) -> None:
+            self.beta = SimpleNamespace(messages=Messages())
+
+        async def __aenter__(self) -> Client:
+            return self
+
+        async def __aexit__(self, *exc: object) -> None:
+            return None
+
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", Client)
+    settings = assistant.get_settings().model_copy(
+        update={"assistant_provider": "anthropic", "anthropic_api_key": SecretStr("test-key")}
+    )
+    monkeypatch.setattr(assistant, "get_settings", lambda: settings)
+    return calls
+
+
+async def test_anthropic_streams_the_answer_and_sends_earlier_turns(monkeypatch):
+    reply = json.dumps({"answer": "Her Haldi is on 12 Dec.", "edit": None, "create": None})
+    calls = _fake_anthropic(monkeypatch, [reply[:14], reply[14:20], reply[20:]])
+    pieces: list[str] = []
+
+    async def on_answer(text: str) -> None:
+        pieces.append(text)
+
+    draft = await assistant.draft_response(
+        "When is her Haldi?",
+        {},
+        False,
+        history=[("Show Priya's booking", "Priya has a booking in December.")],
+        on_answer=on_answer,
+    )
+    assert draft.answer == "Her Haldi is on 12 Dec."
+    assert "".join(pieces) == draft.answer and len(pieces) > 1
+    (request,) = calls
+    assert request["model"] == "claude-opus-5-5"
+    assert request["betas"] == ["server-side-fallback-2026-07-01"]
+    assert request["fallbacks"] == "default"
+    assert request["output_config"] == {"effort": "low"}
+    assert [message["role"] for message in request["messages"]] == ["user", "assistant", "user"]
+    assert json.loads(request["messages"][0]["content"]) == {"question": "Show Priya's booking"}
+    assert json.loads(request["messages"][-1]["content"])["question"] == "When is her Haldi?"
+
+
+async def test_anthropic_incomplete_stream_is_unavailable(monkeypatch):
+    _fake_anthropic(monkeypatch, ['{"answer": "Half'], stop_reason="max_tokens")
+    with pytest.raises(ServiceUnavailableError) as error:
+        await assistant.draft_response("Summarize", {}, False)
+    assert error.value.code == "assistant_unavailable"

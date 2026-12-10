@@ -9,12 +9,15 @@ The cascade keeps cheap work for every photo and expensive work only where it ma
 4. Only for faces big enough to judge: MediaPipe Face Landmarker (Apache-2.0) on the face crop for
    eye closure, open mouth (mid-speech), smile and gaze, plus sharpness measured on the eyes.
 5. Only for faces big enough to recognise: SFace (Apache-2.0) 128-d embedding for People.
+6. Subject, framing and emptiness statistics (cull/quality.py): face or salient-region sharpness,
+   motion on the subject, faces cut by the frame edge, horizon tilt, blank frames. No model weights.
 """
 
 from __future__ import annotations
 
 import math
 import os
+import threading
 
 # MediaPipe / TensorFlow Lite log a banner per worker; keep the console readable.
 os.environ.setdefault("GLOG_minloglevel", "2")
@@ -25,7 +28,8 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from cull.media import Source, exposure_bias, load
+from cull import quality
+from cull.media import Source, load
 
 VERSION = 4  # 4: JPEG review copies at 1500 px
 MODELS = Path(__file__).resolve().parent.parent / "models"
@@ -41,10 +45,15 @@ EYE_LEFT = [33, 133, 159, 145, 160, 144, 158, 153]
 EYE_RIGHT = [362, 263, 386, 374, 385, 380, 387, 373]
 
 _models: dict[str, object] = {}
+_landmarker_lock = threading.Lock()
 
 
-def init_worker(threads: int = 1) -> None:
+def init_worker(threads: int = 1, warm: bool = True) -> None:
     """Per-process model loading. Keep OpenCV single-threaded: parallelism comes from processes.
+
+    MediaPipe is not loaded before the first photo: importing it and building the Face Landmarker is
+    most of a worker's start-up time. A background thread loads it while the worker decodes its first
+    photos, and `ensure_landmarker` waits for it only when a face big enough to judge turns up.
 
     Never raises: a worker whose initializer fails is restarted forever by the pool and the scan
     hangs. A model that can't load is skipped (and noted), and analysis carries on without it."""
@@ -65,21 +74,41 @@ def init_worker(threads: int = 1) -> None:
         except Exception as exc:
             _models["problems"].append(f"face recognition: {exc}")  # type: ignore[attr-defined]
     task = MODELS / "face_landmarker.task"
-    if task.exists() and engine.mediapipe and os.environ.get("CULL_NO_LANDMARKS") != "1":
-        try:
-            from mediapipe.tasks.python import BaseOptions
-            from mediapipe.tasks.python.vision import FaceLandmarker, FaceLandmarkerOptions, RunningMode
+    _models["landmarker_wanted"] = task.exists() and engine.mediapipe and os.environ.get("CULL_NO_LANDMARKS") != "1"
+    if _models["landmarker_wanted"] and warm:
+        threading.Thread(target=ensure_landmarker, name="landmarker-warm-up", daemon=True).start()
 
-            options = FaceLandmarkerOptions(
-                base_options=BaseOptions(model_asset_path=str(task)),
-                running_mode=RunningMode.IMAGE,
-                num_faces=1,
-                output_face_blendshapes=True,
-                min_face_detection_confidence=0.3,
-            )
-            _models["landmarker"] = FaceLandmarker.create_from_options(options)
-        except Exception as exc:
-            _models["problems"].append(f"eye and mouth checks: {exc}")  # type: ignore[attr-defined]
+
+def ensure_landmarker() -> bool:
+    """Loads the MediaPipe Face Landmarker once per worker; False when it is off or failed to load.
+    A failure is noted once and not retried, so one bad install costs one attempt per worker."""
+    if "landmarker" in _models:
+        return True
+    with _landmarker_lock:  # the warm-up thread may be loading it right now
+        if "landmarker" in _models:
+            return True
+        if not _models.pop("landmarker_wanted", False):
+            return False
+        return _load_landmarker()
+
+
+def _load_landmarker() -> bool:
+    try:
+        from mediapipe.tasks.python import BaseOptions
+        from mediapipe.tasks.python.vision import FaceLandmarker, FaceLandmarkerOptions, RunningMode
+
+        options = FaceLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(MODELS / "face_landmarker.task")),
+            running_mode=RunningMode.IMAGE,
+            num_faces=1,
+            output_face_blendshapes=True,
+            min_face_detection_confidence=0.3,
+        )
+        _models["landmarker"] = FaceLandmarker.create_from_options(options)
+    except Exception as exc:
+        _models.setdefault("problems", []).append(f"eye and mouth checks: {exc}")  # type: ignore[attr-defined]
+        return False
+    return True
 
 
 # --- image statistics ------------------------------------------------------------------------------
@@ -142,15 +171,20 @@ def descriptor(rgb: np.ndarray) -> np.ndarray:
 # --- faces --------------------------------------------------------------------------------------------
 
 
-def _detect(bgr: np.ndarray) -> np.ndarray:
-    """YuNet on a padded square copy; returns rows in `bgr` coordinates (box, 5 landmarks, score)."""
-    h, w = bgr.shape[:2]
+def _detect(rgb: np.ndarray) -> np.ndarray:
+    """YuNet at DETECT px on the long edge; returns rows in `rgb` coordinates (box, 5 landmarks, score).
+
+    The detector runs at the frame's own aspect ratio: a padded square spends a third of its time on
+    black bars in a 3:2 frame. Only the small copy is converted to BGR."""
+    h, w = rgb.shape[:2]
     scale = DETECT / max(h, w)
-    small = cv2.resize(bgr, (max(1, round(w * scale)), max(1, round(h * scale))), interpolation=cv2.INTER_AREA)
-    pad = np.zeros((DETECT, DETECT, 3), np.uint8)
-    pad[: small.shape[0], : small.shape[1]] = small
+    size = (max(1, round(w * scale)), max(1, round(h * scale)))
+    small = cv2.cvtColor(cv2.resize(rgb, size, interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2BGR)
     det = _models["yunet"]
-    _, faces = det.detect(pad)  # type: ignore[attr-defined]
+    if _models.get("yunet_size") != size:
+        det.setInputSize(size)  # type: ignore[attr-defined]
+        _models["yunet_size"] = size
+    _, faces = det.detect(small)  # type: ignore[attr-defined]
     if faces is None:
         return np.zeros((0, 15), np.float32)
     faces = faces.copy()
@@ -204,18 +238,20 @@ def _expressions(rgb: np.ndarray, box: tuple[int, int, int, int]) -> dict:
 
 
 def faces_in(rgb: np.ndarray) -> list[dict]:
-    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-    rows = _detect(bgr)
+    rows = _detect(rgb)
     order = np.argsort(-(rows[:, 2] * rows[:, 3])) if len(rows) else []
+    bgr: np.ndarray | None = None  # full-size BGR only when a face is big enough to recognise
     out = []
     for i in list(order)[:MAX_FACES]:
         row = rows[i]
         x, y, w, h = (int(round(v)) for v in row[:4])
         size = float(max(w, h))
         face = {"box": [x, y, w, h], "size": size, "confidence": float(row[14])}
-        if size >= MIN_FACE_JUDGE and "landmarker" in _models:
+        if size >= MIN_FACE_JUDGE and ensure_landmarker():
             face.update(_expressions(rgb, (x, y, w, h)))
         if size >= MIN_FACE_RECOGNISE and "sface" in _models:
+            if bgr is None:
+                bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
             aligned = _models["sface"].alignCrop(bgr, row)  # type: ignore[attr-defined]
             emb = _models["sface"].feature(aligned).flatten()  # type: ignore[attr-defined]
             face["embedding"] = (emb / (np.linalg.norm(emb) + 1e-6)).astype(np.float32)
@@ -247,7 +283,22 @@ def exposure_histogram(gray: np.ndarray, face_boxes: list[list[int]], frame_size
     return result
 
 
-def analyse(task: tuple[int, str, str | None, str]) -> tuple[int, dict | None, str | None]:
+def _fit(size: tuple[int, int], limit: int) -> tuple[int, int]:
+    """`size` scaled to at most `limit` px on the long edge (never enlarged)."""
+    w, h = size
+    scale = min(1.0, limit / max(w, h))
+    return max(1, round(w * scale)), max(1, round(h * scale))
+
+
+def _spread(gray: np.ndarray) -> float:
+    """2nd to 98th percentile of luminance, read from the histogram (no sort of the pixels)."""
+    cum = cv2.calcHist([gray], [0], None, [256], [0, 256]).ravel().cumsum()
+    last = gray.size - 1
+    low, high = (int(np.searchsorted(cum, q * last, side="right")) for q in (0.02, 0.98))
+    return float(high - low)
+
+
+def analyse(task:tuple[int, str, str | None, str]) -> tuple[int, dict | None, str | None]:
     """Worker entry: (photo_id, path, raw path, cache dir) -> (photo_id, result, error)."""
     photo_id, path, raw, cache = task
     try:
@@ -255,13 +306,12 @@ def analyse(task: tuple[int, str, str | None, str]) -> tuple[int, dict | None, s
         cache_dir = Path(cache)
         # JPEG review copies: several times faster to encode than WebP, and browsers decode them fast.
         image.save(cache_dir / f"{photo_id}-preview.jpg", "JPEG", quality=84, optimize=False)
-        thumb = image.copy()
-        thumb.thumbnail((THUMB, THUMB), Image.Resampling.BILINEAR)
+        # One resize chain, no copies: preview -> 1024 px working copy -> thumbnail.
+        work = image.resize(_fit(image.size, 1024), Image.Resampling.BILINEAR, reducing_gap=2.0)
+        thumb = work.resize(_fit(work.size, THUMB), Image.Resampling.BILINEAR, reducing_gap=2.0)
         thumb.save(cache_dir / f"{photo_id}-thumb.jpg", "JPEG", quality=78)
 
         rgb = np.asarray(image)
-        work = image.copy()
-        work.thumbnail((1024, 1024), Image.Resampling.BILINEAR)
         work_rgb = np.asarray(work)
         gray = cv2.cvtColor(work_rgb, cv2.COLOR_RGB2GRAY)
         peak, overall = tile_sharpness(gray)
@@ -271,12 +321,14 @@ def analyse(task: tuple[int, str, str | None, str]) -> tuple[int, dict | None, s
             "sharpness_global": overall,
             "motion": motion_blur(gray),
             "brightness": mean,
-            "contrast": float(np.percentile(gray, 98) - np.percentile(gray, 2)),
+            "contrast": _spread(gray),
             "noise": noise_sigma(gray),
         }
         faces = faces_in(rgb) if "yunet" in _models else []
-        features.update(exposure_histogram(gray, [face["box"] for face in faces], image.size))
-        features["exposure_bias"] = exposure_bias(Path(path))
+        boxes = [face["box"] for face in faces]
+        features.update(exposure_histogram(gray, boxes, image.size))
+        features.update(quality.measure(gray, boxes, image.size))  # subject, framing, emptiness
+        features["exposure_bias"] = meta.exposure_bias
         return photo_id, {
             "meta": {
                 "camera": meta.camera,

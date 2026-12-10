@@ -38,6 +38,15 @@
         ],
         "createdAt": "2026-12-05T22:10:45.004Z",
         "reason": "Claude: lines 161-162 draw the left and right edges of a full outline box around the PDF total row (with top and bottom borders on line 160), not a one-sided accent tab"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "frontend/src/app/globals.css"
+        ],
+        "createdAt": "2026-12-10T20:32:29.338Z",
+        "reason": "Design system decision 2026-12-11 (DESIGN_SYSTEM.md, Status): dark toasts show status as a 3px left edge plus a tinted icon, since colour alone can't carry status on the espresso toast"
       }
     ]
   }

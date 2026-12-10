@@ -36,17 +36,23 @@ owner's go-ahead. Never fake data, never add a control that does nothing.
 ## The rules that matter most
 
 - **Tokens only.** Colours, fonts, radii, shadows and widths come from `frontend/src/app/globals.css`
-  (`oxblood`, `ink`, `paper`, `surface`, `surface-sunken`, `champagne(-deep/-subtle)`, `burgundy`,
+  (`oxblood`, `rani(-deep/-subtle)`, `peacock(-subtle)`, `ink`, `paper`, `surface`, `surface-sunken`,
+  `champagne(-deep/-light/-wash/-subtle)`, `burgundy`,
   semantic `success|warning|danger|info`). No hex values or new fonts in feature code. If the system truly
   lacks something, extend the tokens and record why in `DESIGN_DECISIONS.md`.
 - **Type:** Cormorant Garamond (`font-display`; h1/h2 automatically) for titles, wedding names, big dates
   and figures at 20px+. Inter for everything operational: nav, forms, tables, labels, inline money.
-- **Champagne is a whisper:** accents on oxblood, markers, the highlighted film frame. Never as text on light
-  (use `champagne-deep`). One oxblood primary button per view.
+- **Lively, through the system (2026-12-08):** oxblood is the anchor; rani pink is the energy (primary
+  buttons via the CTA gradient, active states, progress); gold (`champagne`) celebrates (featured, markers,
+  money tiles); peacock marks photos, sharing and guest AI. Pick a topic **tone** for icon tiles, empty states
+  and next-step cards (`components/shared/tone.ts`) instead of colouring by hand. Gold is never text on light
+  (use `champagne-deep`). One primary button per view.
+- **Always show the next step:** a `NextStep` card, a FlowStep marked next, or a primary action that is
+  obviously it. Skeletons in the shape of the content while loading; empty states that invite the action.
 - **Reuse before you build:** PageHeader, Section, Panel, SubNav, StatGroup/Stat, Table in Panel flush,
   RowActions, FormSections/Field/FormActions, Dialog, EmptyState/ErrorState/RowsSkeleton, Badge. Details
   and code in `references/component-guidelines.md`.
-- **Avoid generic SaaS:** no gradients beyond the listed ones in `DESIGN_SYSTEM.md` (brand gradient on oxblood fills, booking hero), no glass, coloured cards, multi-colour icon grids, all-caps eyebrows, italic one-word accents, decorative charts, page-load animations.
+- **Avoid generic SaaS:** only the gradients listed in `DESIGN_SYSTEM.md` (brand, CTA, sidebar, hero wash, workspace wash, progress, rule), no glass, neon or glow on text, no whole cards filled with a tone colour, no all-caps eyebrows, italic one-word accents, decorative charts or page-load animations.
 - **Engineering:** App Router; Server Components by default and `"use client"` at the leaf; TanStack Query
   for server state via `features/*/api.ts` hooks and `api` + `call()`; React Hook Form + Zod for validated
   forms; never hand-write API types; keep business rules in FastAPI; small components; no dead code; no new

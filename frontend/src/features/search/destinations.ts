@@ -174,6 +174,13 @@ const DESTINATIONS = [
     needs: "studio.manage",
   },
   {
+    title: "Guest page",
+    subtitle: "Design the selfie search page guests see",
+    href: "/settings/guest-page",
+    aliases: "guest page selfie face search theme template cover logo fonts colours branding",
+    needs: "media.manage",
+  },
+  {
     title: "Packages",
     subtitle: "Manage booking packages",
     href: "/settings/packages",

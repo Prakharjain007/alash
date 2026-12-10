@@ -432,3 +432,74 @@ async def test_upi_qr_and_whatsapp_payment_reminder(make_client: ClientFactory) 
     assert settled["upi_link"] is None and settled["bank_details"] is None
     done = await owner.post(f"/api/v1/billing/invoices/{inv['id']}/reminder")
     assert done.status_code == 409 and done.json()["error"]["code"] == "nothing_due"
+
+
+async def test_payment_recording_is_idempotent_and_stays_within_the_invoice(
+    make_client: ClientFactory,
+) -> None:
+    import asyncio
+    import uuid
+
+    owner = await owner_with_studio(make_client)
+    _, client_id = await _setup(owner)
+    booking = (await owner.post("/api/v1/bookings", json=booking_payload(client_id))).json()
+    second = booking_payload(client_id, title="Second wedding", acknowledge_clashes=True)
+    other = (await owner.post("/api/v1/bookings", json=second)).json()
+    assert "id" in other, other
+    invoice = (
+        await owner.post(
+            "/api/v1/billing/invoices",
+            json={
+                "client_id": client_id,
+                "order_id": booking["id"],
+                "issue_date": "2026-11-10",
+                "lines": [{"description": "Album", "unit_price_paise": 1_000_000}],
+            },
+        )
+    ).json()
+    base = {"amount_paise": 400_000, "method": "upi", "paid_on": "2026-11-12"}
+
+    # A double tap (two sends of the same form at once) gives one payment and one receipt.
+    key = str(uuid.uuid4())
+    first, second = await asyncio.gather(
+        owner.post(
+            "/api/v1/billing/payments", json={**base, "invoice_id": invoice["id"], "submission_key": key}
+        ),
+        owner.post(
+            "/api/v1/billing/payments", json={**base, "invoice_id": invoice["id"], "submission_key": key}
+        ),
+    )
+    assert first.status_code == second.status_code == 201, (first.text, second.text)
+    assert first.json()["id"] == second.json()["id"]
+    assert first.json()["receipt_number"] == second.json()["receipt_number"]
+    # The receipt number given back by the retry is reused: numbering stays continuous.
+    nxt = await owner.post("/api/v1/billing/payments", json={**base, "client_id": client_id})
+    assert int(nxt.json()["receipt_number"][-4:]) == int(first.json()["receipt_number"][-4:]) + 1
+    await owner.post(f"/api/v1/billing/payments/{nxt.json()['id']}/void")
+
+    # More than is due on the invoice is refused (the rest goes on the client's account).
+    due = invoice["total_paise"] - 400_000
+    over = await owner.post(
+        "/api/v1/billing/payments", json={**base, "invoice_id": invoice["id"], "amount_paise": due + 1}
+    )
+    assert over.status_code == 422 and over.json()["error"]["code"] == "payments_exceed_total"
+    # An invoice and a booking that don't belong together are refused.
+    mismatch = await owner.post(
+        "/api/v1/billing/payments",
+        json={**base, "invoice_id": invoice["id"], "order_id": other["id"], "amount_paise": 100},
+    )
+    assert mismatch.status_code == 422 and mismatch.json()["error"]["code"] == "order_mismatch"
+    # Two payments at once that each fit but together don't: one is refused.
+    half = due // 2 + 1
+    both = await asyncio.gather(
+        *(
+            owner.post(
+                "/api/v1/billing/payments",
+                json={**base, "invoice_id": invoice["id"], "amount_paise": half},
+            )
+            for _ in range(2)
+        )
+    )
+    assert sorted(r.status_code for r in both) == [201, 422]
+    state = (await owner.get(f"/api/v1/billing/invoices/{invoice['id']}")).json()
+    assert state["paid_paise"] == 400_000 + half and state["payment_state"] == "partial"

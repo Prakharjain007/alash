@@ -229,6 +229,7 @@ export function TaskList({
       {tasks.isError ? <ErrorState error={tasks.error} onRetry={() => tasks.refetch()} /> : null}
       {tasks.data?.length === 0 ? (
         <EmptyState
+          tone="info"
           title="No tasks"
           body={
             compact

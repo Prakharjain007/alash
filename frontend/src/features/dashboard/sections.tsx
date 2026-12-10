@@ -17,9 +17,11 @@ import type { ReactNode } from "react";
 
 import { Panel, Section } from "@/components/layout/page";
 import { ErrorState, RowsSkeleton } from "@/components/shared/states";
+import { TONE_TILE } from "@/components/shared/tone";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import type { useInvoices, useLockStatus } from "@/features/billing/api";
+import { UnlockForm } from "@/features/billing/billing-gate";
 import type { useNotifications } from "@/features/crm/api";
 import type { S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
@@ -51,13 +53,13 @@ function dateLabel(iso: string) {
 /** One line on the Dashboard about the day, linking to the Today page where the detail lives. */
 export function TodayGlance({ todays, next }: { todays: S["CalendarEntry"][]; next?: S["CalendarEntry"] }) {
   return (
-    <Panel className="flex flex-wrap items-center justify-between gap-3 py-4 sm:py-4">
+    <Panel className="bg-hero flex flex-wrap items-center justify-between gap-3 py-4 sm:py-4">
       <div className="flex min-w-0 items-center gap-3">
         <span
           aria-hidden
-          className="bg-champagne-subtle text-burgundy flex size-9 shrink-0 items-center justify-center rounded-xl"
+          className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", TONE_TILE.gold)}
         >
-          <Sun className="size-4.5" />
+          <Sun className="size-5" />
         </span>
         <p className="text-ink min-w-0 text-sm">
           {todays.length > 0 ? (
@@ -349,7 +351,9 @@ export function NeedsAttention({
                     <Badge variant="warning">Nobody assigned yet</Badge>
                     <span className="text-ink-soft">{dateLabel(e.event_date)}</span>
                   </div>
-                  <p className="text-ink-muted text-caption mt-1">Open the booking to assign crew or team.</p>
+                  <p className="text-ink-muted text-caption mt-1 hidden sm:block">
+                    Open the booking to assign crew or team.
+                  </p>
                 </li>
               ))}
               {uncovered.length > shownUncovered.length ? (
@@ -390,7 +394,7 @@ export function NeedsAttention({
                   <Badge variant="warning">Quiet for {daysSince(s.last_activity_at)} days</Badge>
                   <span className="text-ink-soft tabular-nums">{s.picked} picked so far</span>
                 </div>
-                <p className="text-ink-muted text-caption mt-1">
+                <p className="text-ink-muted text-caption mt-1 hidden sm:block">
                   Open the booking to resend their link or a reminder.
                 </p>
               </li>
@@ -418,19 +422,19 @@ function AttentionGroup({
 }) {
   return (
     <Panel flush>
-      <div className="border-line bg-paper flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-2.5 sm:px-5">
+      <div className="border-line bg-paper flex items-center justify-between gap-3 border-b px-4 py-2.5 sm:px-5">
         <h3 className="text-ink text-subsection flex min-w-0 items-center gap-2 font-bold">
-          <span className="bg-champagne-subtle text-burgundy grid size-7 shrink-0 place-items-center rounded-lg">
+          <span className="bg-rani-subtle text-rani-deep grid size-7 shrink-0 place-items-center rounded-lg">
             <Icon className="size-4" aria-hidden />
           </span>
-          <span>{title}</span>
+          <span className="min-w-0 truncate">{title}</span>
           {count !== undefined ? (
             <span className="bg-surface-sunken text-burgundy rounded-full px-2 py-0.5 text-xs font-bold tabular-nums">
               {count}
             </span>
           ) : null}
         </h3>
-        {action}
+        {action ? <div className="shrink-0">{action}</div> : null}
       </div>
       {children}
     </Panel>
@@ -471,15 +475,8 @@ export function UnpaidInvoices({
       {lock.isPending ? <RowsSkeleton rows={2} /> : null}
       {lock.isError ? <ErrorState error={lock.error} onRetry={() => lock.refetch()} /> : null}
       {locked ? (
-        <Panel>
-          <p className="text-ink font-medium">Billing is locked</p>
-          <p className="text-ink-soft mt-1 text-sm">
-            <Link href="/billing" className="text-ink underline underline-offset-4">
-              Unlock billing
-            </Link>{" "}
-            to see what clients still owe.
-          </p>
-        </Panel>
+        // Unlocking here also brings back the To collect figure above.
+        <UnlockForm inline />
       ) : (
         <>
           {invoices.isPending && !lock.isPending && !lock.isError ? <RowsSkeleton rows={3} /> : null}

@@ -18,6 +18,8 @@ const BUCKETS = [
   ["closed_eyes", "Closed eyes"],
   ["mid_speech", "Possible mid-speech"],
   ["exposure", "Exposure"],
+  ["no_subject", "No subject"],
+  ["framing", "Framing"],
   ["undecided", "Uncategorized"],
   ["my_reject", "My rejects"],
 ];
@@ -27,7 +29,8 @@ const deliveryTarget = (summary) => summary.final_limit === NO_DELIVERY_TARGET ?
 
 const EXPOSURE_BUCKETS = [["overexposure", "Overexposed"], ["underexposure", "Underexposed"]];
 const REVIEW_BUCKETS = new Set([...BUCKETS.slice(2), ...EXPOSURE_BUCKETS].map(([key]) => key));
-const FLAG_TEXT = { blurred: "Soft", closed_eyes: "Eyes", mid_speech: "Possible speech", overexposure: "Overexposed", underexposure: "Underexposed", duplicate: "Dup" };
+const FLAG_TEXT = { blurred: "Soft", closed_eyes: "Eyes", mid_speech: "Possible speech", overexposure: "Overexposed", underexposure: "Underexposed", duplicate: "Dup", no_subject: "No subject", framing: "Framing" };
+const SHOT_TEXT = { portrait: "Portrait", group: "Group", candid: "Candid", detail: "Detail", wide: "Wide" };
 const COLORS = { red: "#c2473b", yellow: "#d39b2a", green: "#5f9e4f", blue: "#4a7bbf", purple: "#8a5bb5" };
 
 const S = { summary: null, photos: [], index: 0, view: "grid", filter: { bucket: "final" }, people: [], chapters: [], cameras: [], compare: [], cmpIndex: 0, detail: null, poll: null };
@@ -79,8 +82,10 @@ async function openEvent(path) {
     $("empty").hidden = true;
     $("analyse-btn").disabled = false;
     $("profile").value = S.summary.profile || "balanced";
+    renderCriteria();
     await refreshAll();
     openWorkspace("overview");
+    labelTether(await api("/api/tether").catch(() => null));
   } catch (e) { toast(e.message); }
 }
 
@@ -88,7 +93,7 @@ function renderSummary() {
   const summary = S.summary;
   $("event-header").hidden = false;
   $("layout").classList.add("has-event");
-  for (const id of ["side", "filters-btn", "undo-btn", "export-btn", "workflow-btn"]) $(id).hidden = false;
+  for (const id of ["side", "filters-btn", "undo-btn", "export-btn", "workflow-btn", "tether-btn"]) $(id).hidden = false;
   $("project").textContent = summary.name;
   $("project").title = summary.folder;
   $("project-count").textContent = `${summary.photos.toLocaleString()} photos`;
@@ -102,9 +107,15 @@ function renderSummary() {
   renderBuckets();
 }
 
+function renderCriteria() {
+  const criteria = S.summary?.criteria || {};
+  for (const box of $("criteria").querySelectorAll("[data-criterion]")) box.checked = criteria[box.dataset.criterion] !== false;
+}
+
 async function refreshAll() {
   S.summary = await api("/api/summary");
   renderSummary();
+  renderCriteria();
   [S.people, S.chapters, S.cameras] = await Promise.all([api("/api/people"), api("/api/chapters"), api("/api/cameras")]);
   renderPeople(); renderChapters(); renderCameras(); renderFinalChapters();
   await loadPhotos();
@@ -345,19 +356,35 @@ async function removeFromCategory(photo, bucket) {
   } catch (e) { toast(e.message); }
 }
 
+// Everything a tile shows. A tile whose signature is unchanged is kept as it is.
+function tileSignature(p) {
+  return JSON.stringify([p.id, p.name, p.label, p.rating, p.color, p.final_selected, p.ai_label, p.buckets,
+    p.reason, p.error, p.analysed, p.shot, p.pick_tags, S.filter.bucket]);
+}
+
+function markTile(node, i) {
+  node.dataset.i = i;
+  node.classList.toggle("selected", i === S.index);
+  node.querySelector(".tile-media")?.setAttribute("tabindex", i === S.index ? "0" : "-1");
+}
+
 function tile(p, i) {
   const badges = [];
   if (p.ai_label === "pick") badges.push(el("span", { class: "badge ai" }, "AI"));
   if (p.ai_label === "review") badges.push(el("span", { class: "badge rev" }, "Review"));
   for (const b of p.buckets) if (FLAG_TEXT[b]) badges.push(el("span", { class: "badge flag" }, FLAG_TEXT[b]));
   if (/VIP/.test(p.reason || "")) badges.push(el("span", { class: "badge vip" }, "VIP"));
+  // Handlers read the tile's current position, so renderGrid can reuse an unchanged tile (and its
+  // loaded thumbnail) when photos before it come and go.
   const node = el("div", {
     class: `tile${i === S.index ? " selected" : ""}${p.label ? " " + p.label : ""}`, "data-slot": "card", tabindex: "-1", "data-i": i, "data-photo-id": p.id,
-    onclick: () => select(i),
+    "data-sig": tileSignature(p),
+    title: [SHOT_TEXT[p.shot], p.reason, p.pick_tags?.length ? "In Final: " + p.pick_tags.join(", ") : ""].filter(Boolean).join(" · ") || null,
+    onclick: () => select(Number(node.dataset.i)),
   },
     el("button", { type: "button", class: "tile-media", tabindex: i === S.index ? "0" : "-1",
       "aria-label": `${reviewable(p) ? "Preview" : "Select"} ${p.name}`,
-      onclick: (event) => { event.stopPropagation(); select(i); if (reviewable(p)) showView("loupe", true); } },
+      onclick: (event) => { event.stopPropagation(); select(Number(node.dataset.i)); if (reviewable(p)) showView("loupe", true); } },
       reviewable(p) ? el("img", { src: img(p.id, "thumb"), alt: p.name, loading: "lazy", decoding: "async" })
         : el("span", { class: "file-status", title: p.error || null }, p.error ? "Unreadable file" : "Waiting for analysis"),
       p.final_selected && (S.filter.bucket !== "final" || p.label === "pick")
@@ -379,6 +406,8 @@ function renderGrid() {
     return;
   }
   const nodes = [];
+  const existing = new Map();
+  for (const node of grid.querySelectorAll(".tile")) existing.set(node.dataset.photoId, node);
   const grouped = S.filter.bucket === "final" && S.filter.chapter === undefined && $("final-group").value === "chapter" && S.chapters.length > 0;
   const chapterNames = new Map(S.chapters.map((chapter) => [chapter.id, chapter.name]));
   const chapterCounts = new Map();
@@ -390,11 +419,17 @@ function renderGrid() {
       nodes.push(el("div", { class: "shortlist-chapter" }, el("h3", {}, chapterNames.get(p.chapter) || "Unassigned"),
         el("span", { class: "muted" }, `${chapterCounts.get(p.chapter)} selected`)));
     }
-    nodes.push(tile(p, i));
+    const kept = existing.get(String(p.id));
+    if (kept && kept.dataset.sig === tileSignature(p)) {
+      markTile(kept, i);
+      nodes.push(kept);
+    } else nodes.push(tile(p, i));
   });
+  const focusedTile = document.activeElement?.closest?.(".tile");
   const content = document.createDocumentFragment();
   for (const node of nodes) content.append(node);
   grid.replaceChildren(content);
+  if (focusedTile && focusedTile.isConnected) focusedTile.querySelector(".tile-media")?.focus({ preventScroll: true });
   updateReviewControls();
   if (!S.photos.length) {
     const message = S.filter.bucket === "final"
@@ -411,7 +446,11 @@ function renderGrid() {
 
 function updateTile(i) {
   const old = document.querySelector(`.tile[data-i="${i}"]`);
-  if (old && S.photos[i]) old.replaceWith(tile(S.photos[i], i));
+  if (!old || !S.photos[i]) return;
+  const focused = old.contains(document.activeElement);
+  const fresh = tile(S.photos[i], i);
+  old.replaceWith(fresh);
+  if (focused) fresh.querySelector(".tile-media")?.focus({ preventScroll: true });
 }
 
 function feedbackActions(photo) {
@@ -450,7 +489,12 @@ function select(i) {
   const prev = S.index;
   S.index = Math.max(0, Math.min(S.photos.length - 1, i));
   const wasOnPhoto = document.activeElement?.classList.contains("tile-media");
-  if (prev !== S.index) { updateTile(prev); updateTile(S.index); }
+  if (prev !== S.index) {
+    for (const i of [prev, S.index]) {
+      const node = document.querySelector(`.tile[data-i="${i}"]`);
+      if (node) markTile(node, i);
+    }
+  }
   const tile = document.querySelector(`.tile[data-i="${S.index}"]`);
   if (wasOnPhoto) tile?.querySelector(".tile-media").focus({ preventScroll: true });
   tile?.scrollIntoView({ block: "nearest" });
@@ -500,14 +544,22 @@ async function renderLoupe() {
     $("eyes").hidden = true;
     return;
   }
+  // Show the review copy at once; the details follow. Keep the image when only the details
+  // changed (after a decision), so the big view never flickers.
+  let big = stage.querySelector("img");
+  if (big?.dataset.photoId !== String(p.id)) {
+    big?.remove();
+    $("boxes").replaceChildren();
+    big = el("img", { src: img(p.id, "preview"), alt: p.name, "data-photo-id": p.id });
+    stage.prepend(big);
+  }
+  prefetchNeighbours();
   const d = await api(`/api/photo/${p.id}`);
   if (S.photos[S.index]?.id !== p.id || S.view !== "loupe") return;
   S.detail = d;
-  stage.querySelector("img")?.remove();
-  $("boxes").replaceChildren();
-  const big = el("img", { src: img(p.id, "preview"), alt: p.name });
-  stage.prepend(big);
-  big.onload = () => drawBoxes(big, d);
+  const shown = big;
+  if (shown.complete && shown.naturalWidth) drawBoxes(shown, d);
+  else shown.onload = () => drawBoxes(shown, d);
   const f = d.features || {};
   const histogram = typeof f.luminance_median === "number"
     ? el("div", { class: "hint" },
@@ -521,7 +573,9 @@ async function renderLoupe() {
     el("h3", {}, p.name),
     el("div", { class: "source-path" }, el("span", {}, "File path"), el("div", {}, sourcePath)),
     el("div", { class: "why" }, d.ai_label === "pick" ? "Suggested keeper" : d.ai_label === "review" ? "Best of its burst, but check it" : "Not suggested",
-      d.reason ? el("div", { class: "muted" }, d.reason) : null),
+      d.reason ? el("div", { class: "muted" }, d.reason) : null,
+      d.pick_tags?.length ? el("div", { class: "pick-tags", "aria-label": "Why it is in Final Selection" },
+        ...d.pick_tags.map((tag) => el("span", {}, tag))) : null),
     d.score != null ? el("details", {}, el("summary", {}, "What Slate checked"),
       el("div", { class: "hint" }, "Ranking score " + Number(d.score).toFixed(2)),
       histogram,
@@ -536,6 +590,7 @@ async function renderLoupe() {
       el("dt", {}, "Burst"), el("dd", {}, `${d.burst.indexOf(p.id) + 1} of ${d.burst.length}`),
       el("dt", {}, "Same moment"), el("dd", {}, `${d.moment.length} frames`),
       el("dt", {}, "Faces"), el("dd", {}, String(d.faces.length)),
+      el("dt", {}, "Shot"), el("dd", {}, SHOT_TEXT[d.shot] || "—"),
       el("dt", {}, "Sharpness"), el("dd", {}, f.sharpness ? Math.round(f.sharpness).toString() : "—"),
       el("dt", {}, "RAW"), el("dd", {}, d.raw_rel ? "Yes" : "No")),
     finalActions(p),
@@ -546,6 +601,15 @@ async function renderLoupe() {
   $("eyes").replaceChildren(...faces.map((x) => el("figure", {},
     el("img", { src: faceImg(x.id, true), alt: "Eyes" }),
     el("figcaption", {}, `${x.person || "Face"}${x.vip ? " ★" : ""} · ${x.blink == null ? "eyes not checked" : x.blink >= 0.5 ? "closed-eye cue" : "no closed-eye cue"}`))));
+}
+
+// Warm the browser cache with the next and previous review copies, so arrow keys show the next
+// photo without waiting for it.
+function prefetchNeighbours() {
+  for (const i of [S.index + 1, S.index - 1, S.index + 2]) {
+    const photo = S.photos[i];
+    if (photo && reviewable(photo)) new Image().src = img(photo.id, "preview");
+  }
 }
 
 function drawBoxes(image, d) {
@@ -625,7 +689,8 @@ function renderCompare() {
       el("div", { class: "eyes" }, c.faces.filter((x) => x.size >= 40).slice(0, 4).map((x) => el("img", { src: faceImg(x.id, true), alt: "Eyes" }))),
       el("div", { class: "foot" }, el("span", {}, c.ai_label === "pick" ? "AI pick" : c.ai_label === "review" ? "Check" : ""),
         el("span", { class: "muted" }, c.reason || ""),
-        c.final_selected ? el("span", {}, label === "pick" ? "Manual pick" : "In Final") : null));
+        c.final_selected ? el("span", {}, label === "pick" ? "Manual pick" : "In Final")
+          : label === "reject" ? el("span", {}, "Rejected") : null));
   }));
   updateBattlePicks();
 }
@@ -954,10 +1019,19 @@ async function decide(change, ids) {
 }
 
 async function undo() {
-  const r = await api("/api/undo", { method: "POST" });
-  toast(r.undone === "export" ? `Export undone: ${r.moved} files moved to the project bin` : r.undone ? "Undone" : "Nothing to undo");
+  let r;
+  try { r = await api("/api/undo", { method: "POST" }); } catch (error) { toast(error.message); return; }
   await refreshAll();
   if (S.workspace) openWorkspace(S.workspace);
+  // Return to the photo the undone change was about, so the next key acts on it again.
+  const ids = r.photos || [];
+  const at = S.photos.findIndex((photo) => ids.includes(photo.id));
+  if (at >= 0 && S.view !== "workspace") select(at);
+  const name = ids.length === 1 && at >= 0 ? ` on ${S.photos[at].name}` : ids.length > 1 ? ` on ${ids.length} photos` : "";
+  const what = { decide: `Undid the last decision${name}`, category_hide: "Returned the photo to its category",
+    final_configure: "Restored the previous Final Selection settings" };
+  toast(r.undone === "export" ? `Export undone: ${r.moved} files moved to the project bin`
+    : r.undone ? what[r.undone] || "Undone" : "Nothing to undo");
 }
 
 // --- analysis --------------------------------------------------------------------------------
@@ -979,6 +1053,7 @@ function analysisControls(running) {
   if ($("workflow-analyse")) $("workflow-analyse").disabled = running || !S.summary?.photos;
   $("analyse-btn").textContent = running ? "Stop analysis" : "Analyse";
   for (const id of ["profile", "eco", "learn-btn", "sync-btn", "selection-limit-btn", "rebuild-final", "priority-people"]) $(id).disabled = running;
+  for (const box of $("criteria").querySelectorAll("[data-criterion]")) box.disabled = running;
   if (!S.people.length) $("priority-people").disabled = true;
 }
 
@@ -1153,6 +1228,58 @@ function ingestDialog() {
           tick();
         } catch (e) { status.textContent = e.message; }
       } }, "Import")));
+}
+
+function labelTether(t) {
+  $("tether-btn").textContent = t?.running ? `Watching · ${t.ingested.toLocaleString()} imported` : "Tethered shooting";
+}
+
+function tetherDialog() {
+  const watch = el("input", { type: "text", placeholder: "C:\Users\You\Pictures\EOS Utility" });
+  const backup = el("input", { type: "text", placeholder: "Optional: F:\Backup\Weddings" });
+  const sub = el("input", { type: "text", placeholder: "Default: Tethered and today’s date" });
+  const form = el("div", {}, el("label", {}, "Camera folder (where the tether software saves)", watch),
+    el("label", {}, "Backup drive", backup), el("label", {}, "Into folder", sub));
+  const figures = el("dl", { class: "tether-figures" });
+  const picks = el("div", { class: "tether-picks", "aria-label": "Latest suggestions" });
+  const status = el("p", { class: "dialog-status", role: "status" });
+  const action = el("button", { type: "button", class: "primary" }, "Start watching");
+  let running = false, scored = -1, timer = null;
+  const waiting = el("p", { class: "hint", role: "status" });
+  const figure = (label, value) => [el("div", {}, el("dt", {}, label), el("dd", {}, value.toLocaleString()))];
+  function render(t) {
+    running = t.running;
+    labelTether(t);
+    form.hidden = running;
+    action.textContent = running ? "Stop watching" : "Start watching";
+    if (!running) { watch.value ||= t.watch || ""; backup.value ||= t.backup || ""; sub.value ||= t.subfolder || ""; }
+    figures.replaceChildren(...figure("Captured", t.seen), ...figure("Imported", t.ingested),
+      ...(t.backup ? figure("Backed up", t.backed_up) : []), ...figure("Scored", t.scored));
+    picks.replaceChildren(...(t.suggestions.length ? [el("p", { class: "hint" }, "Latest suggestions")] : []),
+      ...t.suggestions.map((p) => el("img", { src: img(p.id, "thumb"), alt: p.rel, title: p.rel, loading: "lazy" })));
+    status.textContent = t.failed.length ? `Not imported: ${t.failed[t.failed.length - 1]}` : "";
+    waiting.textContent = running && t.waiting ? `${t.waiting} still being written by the camera software` : running && t.analysing ? "Scoring new frames…" : "";
+    if (scored >= 0 && t.scored > scored) refreshAll().catch(() => {});
+    scored = t.scored;
+  }
+  async function tick() {
+    if (!$("dialog").open || !$("dialog-body").contains(action)) return;
+    try { render(await api("/api/tether")); } catch (e) { status.textContent = e.message; }
+    timer = setTimeout(tick, 1500);
+  }
+  action.onclick = async () => {
+    action.disabled = true;
+    try {
+      render(running ? await api("/api/tether", { method: "DELETE" })
+        : await api("/api/tether", { method: "POST", body: { watch: watch.value, backup: backup.value || null, subfolder: sub.value || null } }));
+    } catch (e) { status.textContent = e.message; }
+    finally { action.disabled = false; }
+  };
+  dialog(el("h2", {}, "Tethered shooting"),
+    el("p", { class: "hint" }, "Point Slate at the folder your camera software saves into. Each finished frame is copied into this event (and the backup drive), checked by checksum, then scored. The camera folder is only read."),
+    form, figures, waiting, picks, status,
+    el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: () => { clearTimeout(timer); close(); } }, "Close"), action));
+  tick();
 }
 
 async function exportDialog() {
@@ -1517,6 +1644,7 @@ document.addEventListener("keydown", (e) => {
   if ((k === " " || k === "Enter") && active?.closest(".viewer-toolbar")) return;
   if (k.startsWith("Arrow")) e.preventDefault();
   if (S.view === "compare") {
+    // Compare has its own P, Enter and N; X, U, stars and colours fall through to the frame in focus.
     if (k === "ArrowRight") selectFrame(S.cmpIndex + 1);
     else if (k === "ArrowLeft") selectFrame(S.cmpIndex - 1);
     else if (lower === "p") {
@@ -1526,7 +1654,7 @@ document.addEventListener("keydown", (e) => {
       renderCompare();
     } else if (k === "Enter" && !active?.closest("button")) advanceBattle(true);
     else if (lower === "n") advanceBattle(false);
-    return;
+    if (k.startsWith("Arrow") || k === "Enter" || lower === "p" || lower === "n") return;
   } else {
     if (k === "ArrowRight") select(S.index + 1);
     else if (k === "ArrowLeft") select(S.index - 1);
@@ -1612,6 +1740,7 @@ $("open-btn").prepend(actionIcon("event"));
 $("open-btn").onclick = openDialog;
 $("empty-open").onclick = openDialog;
 $("ingest-btn").onclick = ingestDialog;
+$("tether-btn").onclick = tetherDialog;
 $("help-btn").onclick = helpDialog;
 $("undo-btn").onclick = undo;
 $("export-btn").onclick = exportDialog;
@@ -1639,6 +1768,17 @@ $("profile").onchange = async () => {
   toast(`Sensitivity: ${$("profile").value}`);
   await refreshAll();
 };
+for (const box of $("criteria").querySelectorAll("[data-criterion]")) {
+  box.onchange = async () => {
+    if (!S.summary) return;
+    try {
+      S.summary = await api("/api/criteria", { method: "PUT", body: { [box.dataset.criterion]: box.checked } });
+      renderCriteria();
+      await refreshAll();
+      toast(`${box.parentElement.textContent.trim()}: ${box.checked ? "on" : "off"}`);
+    } catch (e) { box.checked = !box.checked; toast(e.message); }
+  };
+}
 $("learn-btn").onclick = async () => {
   try {
     const r = await api("/api/learn", { method: "POST" });

@@ -176,6 +176,7 @@ export default function LeadsPage() {
       {leads.isError ? <ErrorState error={leads.error} onRetry={() => leads.refetch()} /> : null}
       {leads.data?.length === 0 ? (
         <EmptyState
+          tone="info"
           icon={Inbox}
           title="No leads yet"
           body="Share your studio page, or wait for the Enquire button in galleries and guest pages. New enquiries also show in the bell."
@@ -213,6 +214,7 @@ export default function LeadsPage() {
             </RecordList>
           ) : (
             <EmptyState
+              tone="info"
               title="No leads match"
               body="Try another status or clear the filters to see every enquiry."
             />

@@ -97,15 +97,18 @@ class PublicDeliverable(BaseModel):
     link: str | None
 
 
-def _today() -> date:
-    return datetime.now(UTC).date()
+def _today(ctx: StudioContext) -> date:
+    """The studio's own date: a deliverable due yesterday in India is late even while UTC is still on it."""
+    from app.features.clients.service import studio_today
+
+    return studio_today(ctx)
 
 
-def _late(d: Deliverable) -> bool:
-    return bool(d.due_on and d.due_on < _today() and d.status not in ("ready", "delivered"))
+def _late(d: Deliverable, today: date) -> bool:
+    return bool(d.due_on and d.due_on < today and d.status not in ("ready", "delivered"))
 
 
-async def _outs(db: AsyncSession, rows: list[Deliverable]) -> list[DeliverableOut]:
+async def _outs(db: AsyncSession, rows: list[Deliverable], today: date) -> list[DeliverableOut]:
     orders = (
         {
             oid: (title, number)
@@ -140,7 +143,7 @@ async def _outs(db: AsyncSession, rows: list[Deliverable]) -> list[DeliverableOu
             assignee_membership_id=d.assignee_membership_id,
             assignee_name=names.get(d.assignee_membership_id) if d.assignee_membership_id else None,
             due_on=d.due_on,
-            late=_late(d),
+            late=_late(d, today),
             link=d.link,
             internal_note=d.internal_note,
             client_note=d.client_note,
@@ -182,7 +185,9 @@ async def list_for_order(db: AsyncSession, ctx: StudioContext, order_id: uuid.UU
     if not _can_see_all(ctx):
         query = query.where(Deliverable.assignee_membership_id == ctx.membership.id)
     return await _outs(
-        db, list(await db.scalars(query.order_by(Deliverable.position, Deliverable.created_at)))
+        db,
+        list(await db.scalars(query.order_by(Deliverable.position, Deliverable.created_at))),
+        _today(ctx),
     )
 
 
@@ -201,7 +206,7 @@ async def board(
     if not include_delivered:
         query = query.where(Deliverable.status != "delivered")
     rows = list(await db.scalars(query.order_by(Deliverable.due_on.asc().nulls_last()).limit(limit)))
-    outs = await _outs(db, rows)
+    outs = await _outs(db, rows, _today(ctx))
     return sorted(outs, key=lambda d: (not d.late, d.due_on or date.max))
 
 
@@ -286,7 +291,7 @@ async def update(
     )
     await db.commit()
     await db.refresh(d)
-    return (await _outs(db, [d]))[0]
+    return (await _outs(db, [d], _today(ctx)))[0]
 
 
 async def remove(db: AsyncSession, ctx: StudioContext, deliverable_id: uuid.UUID) -> None:
