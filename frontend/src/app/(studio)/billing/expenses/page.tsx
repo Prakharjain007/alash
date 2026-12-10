@@ -9,7 +9,7 @@ import { RowActions } from "@/components/shared/row-actions";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/features/auth/me-context";
-import { CATEGORY_LABELS, METHOD_LABELS, useExpenses, useRefreshBilling } from "@/features/billing/api";
+import { categoryLabel, METHOD_LABELS, useExpenses, useRefreshBilling } from "@/features/billing/api";
 import { ExpenseDialog } from "@/features/billing/dialogs";
 import { useBillingRange, useRangePaging } from "@/features/billing/date-range";
 import { Pager, TABLE_FIGURE } from "@/features/billing/parts";
@@ -75,7 +75,7 @@ export default function ExpensesPage() {
                 {query.data.items.map((e) => (
                   <TableRow key={e.id}>
                     <TableCell className="text-ink-soft">{formatDate(e.spent_on)}</TableCell>
-                    <TableCell className="text-ink">{CATEGORY_LABELS[e.category]}</TableCell>
+                    <TableCell className="text-ink">{categoryLabel(e)}</TableCell>
                     <TableCell>
                       {e.payee_name ?? "—"}
                       <span className="text-ink-muted text-caption block">{METHOD_LABELS[e.method]}</span>
@@ -95,7 +95,7 @@ export default function ExpensesPage() {
                     {manage ? (
                       <TableCell className="text-right">
                         <RowActions
-                          label={`Actions for ${CATEGORY_LABELS[e.category]} on ${formatDate(e.spent_on)}`}
+                          label={`Actions for ${categoryLabel(e)} on ${formatDate(e.spent_on)}`}
                           actions={[
                             { label: "Edit", onSelect: () => setDialog({ open: true, expense: e }) },
                             { label: "Delete", destructive: true, onSelect: () => remove(e) },
