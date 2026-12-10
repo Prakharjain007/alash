@@ -308,7 +308,41 @@ class ExpenseCategory(StrEnum):
     EQUIPMENT = "equipment"
     PRINTING = "printing"
     OFFICE = "office"
+    RENT = "rent"
+    SOFTWARE = "software"
+    MARKETING = "marketing"
     OTHER = "other"
+
+
+class CustomExpenseCategory(UUIDPrimaryKey, Timestamps, Base):
+    """A category the studio adds to the built-in ones (R6), such as "Studio loan" or "Props"."""
+
+    __tablename__ = "expense_categories"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(40))
+    archived: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+
+    __table_args__ = (UniqueConstraint("studio_id", "name", name="uq_expense_categories_name"),)
+
+
+class Overhead(UUIDPrimaryKey, Timestamps, Base):
+    """A fixed monthly cost (rent, software subscriptions, a salary) that the studio-level P&L counts
+    every month from `starts_on` until `ends_on`, without anyone recording it as an expense (R6)."""
+
+    __tablename__ = "overheads"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    category: Mapped[ExpenseCategory] = mapped_column(String(20))
+    custom_category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("expense_categories.id", ondelete="SET NULL")
+    )
+    amount_paise: Mapped[int] = mapped_column(BigInteger)  # per month
+    starts_on: Mapped[date]  # first day of the first month counted
+    ends_on: Mapped[date | None]  # first day of the last month counted
+
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="amount_positive"),)
 
 
 class Supplier(UUIDPrimaryKey, Timestamps, Base):
@@ -355,6 +389,10 @@ class Expense(UUIDPrimaryKey, Timestamps, Base):
     # GST on the supplier's bill, inside `amount_paise`; counts as input tax when the supplier has a GSTIN.
     gst_paise: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
     bill_number: Mapped[str | None] = mapped_column(String(40))
+    # A studio-added category (R6); `category` is then "other".
+    custom_category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("expense_categories.id", ondelete="SET NULL")
+    )
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
     __table_args__ = (

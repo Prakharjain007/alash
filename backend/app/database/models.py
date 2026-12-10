@@ -7,10 +7,12 @@ from app.features.audit.models import AuditLog
 from app.features.auth.models import AuthSession, AuthToken, OtpCode, User
 from app.features.billing.models import (
     BusinessProfile,
+    CustomExpenseCategory,
     Expense,
     Invoice,
     InvoiceLine,
     InvoiceRevision,
+    Overhead,
     Payment,
     PaymentReminder,
     Quotation,
@@ -62,6 +64,7 @@ __all__ = [
     "BusinessProfile",
     "Client",
     "CrewMember",
+    "CustomExpenseCategory",
     "DayLimit",
     "Deliverable",
     "DriveConnection",
@@ -92,6 +95,7 @@ __all__ = [
     "OrderContact",
     "OrderEditor",
     "OtpCode",
+    "Overhead",
     "Payment",
     "PaymentEvent",
     "PaymentReminder",

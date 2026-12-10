@@ -1240,6 +1240,13 @@ async def _expense_out(db: AsyncSession, e: Expense) -> schemas.ExpenseOut:
         from app.features.billing.models import Supplier
 
         supplier = await db.scalar(select(Supplier.name).where(Supplier.id == e.supplier_id))
+    custom = None
+    if e.custom_category_id:
+        from app.features.billing.models import CustomExpenseCategory
+
+        custom = await db.scalar(
+            select(CustomExpenseCategory.name).where(CustomExpenseCategory.id == e.custom_category_id)
+        )
     return schemas.ExpenseOut(
         id=e.id,
         order_id=e.order_id,
@@ -1257,6 +1264,8 @@ async def _expense_out(db: AsyncSession, e: Expense) -> schemas.ExpenseOut:
         supplier_name=supplier,
         gst_paise=e.gst_paise,
         bill_number=e.bill_number,
+        custom_category_id=e.custom_category_id,
+        custom_category_name=custom,
         created_at=e.created_at,
     )
 
@@ -1281,6 +1290,10 @@ async def _validate_expense(db: AsyncSession, ctx: StudioContext, data: schemas.
     from app.features.billing.suppliers import check_expense_supplier
 
     await check_expense_supplier(db, ctx, data.supplier_id, data.amount_paise, data.gst_paise)
+    if data.custom_category_id:
+        from app.features.billing.overheads import get_category
+
+        await get_category(db, ctx, data.custom_category_id)
 
 
 async def save_expense(

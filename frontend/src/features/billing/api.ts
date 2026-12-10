@@ -445,8 +445,52 @@ export const CATEGORY_LABELS: Record<S["ExpenseCategory"], string> = {
   equipment: "Equipment rental",
   printing: "Printing and albums",
   office: "Office",
+  rent: "Rent",
+  software: "Software",
+  marketing: "Marketing",
   other: "Other",
 };
+
+/** An expense's or overhead's category as people read it: the studio's own name, else ours. */
+export function categoryLabel(item: {
+  category: S["ExpenseCategory"];
+  custom_category_name?: string | null;
+}): string {
+  return item.custom_category_name || CATEGORY_LABELS[item.category];
+}
+
+/** The category picker's value: a built-in key, or "custom:<id>" for one of the studio's own. */
+export function categoryValue(item: {
+  category: S["ExpenseCategory"];
+  custom_category_id?: string | null;
+}): string {
+  return item.custom_category_id ? `custom:${item.custom_category_id}` : item.category;
+}
+
+/** Splits a picker value back into what the API takes. */
+export function categoryFields(value: string): {
+  category: S["ExpenseCategory"];
+  custom_category_id: string | null;
+} {
+  if (value.startsWith("custom:")) return { category: "other", custom_category_id: value.slice(7) };
+  return { category: value as S["ExpenseCategory"], custom_category_id: null };
+}
+
+export function useExpenseCategories(enabled = true) {
+  return useQuery({
+    queryKey: ["billing", "expense-categories"],
+    queryFn: () => call(api.GET("/api/v1/billing/expense-categories")),
+    enabled,
+  });
+}
+
+export function useOverheads(enabled = true) {
+  return useQuery({
+    queryKey: ["billing", "overheads"],
+    queryFn: () => call(api.GET("/api/v1/billing/overheads")),
+    enabled,
+  });
+}
 
 export const PAYMENT_STATE_LABELS: Record<S["InvoiceSummary"]["payment_state"], string> = {
   unpaid: "Unpaid",

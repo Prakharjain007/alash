@@ -6,6 +6,7 @@ charge nothing). Each also downloads as Excel."""
 import io
 import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import date
 from typing import Any
 
@@ -264,7 +265,7 @@ def _rupees(paise: int) -> float:
     return round(paise / 100, 2)
 
 
-def _xlsx(title: str, headers: list[str], rows: list[list[object]]) -> bytes:
+def _xlsx(title: str, headers: list[str], rows: Sequence[Sequence[object]]) -> bytes:
     wb = Workbook()
     ws = wb.active
     assert ws is not None
@@ -286,6 +287,12 @@ def _xlsx(title: str, headers: list[str], rows: list[list[object]]) -> bytes:
 async def xlsx(
     db: AsyncSession, ctx: StudioContext, name: schemas.ReportName, start: date, end: date
 ) -> bytes:
+    if name in ("receivables", "pnl"):
+        from app.features.reports import finance
+
+        if name == "receivables":
+            return await finance.receivables_xlsx(db, ctx)
+        return await finance.pnl_xlsx(db, ctx, start, end)
     if name == "monthly":
         m = await monthly(db, ctx, start, end)
         return _xlsx(

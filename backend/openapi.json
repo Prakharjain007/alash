@@ -172,6 +172,46 @@
         "title": "ActiveStudioRequest",
         "type": "object"
       },
+      "Ageing": {
+        "description": "Money still owed, by how long it has been overdue.",
+        "properties": {
+          "d0_30_paise": {
+            "default": 0,
+            "description": "Up to 30 days overdue",
+            "title": "D0 30 Paise",
+            "type": "integer"
+          },
+          "d31_60_paise": {
+            "default": 0,
+            "title": "D31 60 Paise",
+            "type": "integer"
+          },
+          "d61_90_paise": {
+            "default": 0,
+            "title": "D61 90 Paise",
+            "type": "integer"
+          },
+          "d90_plus_paise": {
+            "default": 0,
+            "description": "More than 90 days overdue",
+            "title": "D90 Plus Paise",
+            "type": "integer"
+          },
+          "not_due_paise": {
+            "default": 0,
+            "description": "Not yet due, or no due date",
+            "title": "Not Due Paise",
+            "type": "integer"
+          },
+          "total_paise": {
+            "default": 0,
+            "title": "Total Paise",
+            "type": "integer"
+          }
+        },
+        "title": "Ageing",
+        "type": "object"
+      },
       "AgreeIn": {
         "properties": {
           "version": {
@@ -4140,6 +4180,102 @@
         "title": "DueRow",
         "type": "object"
       },
+      "DueSoon": {
+        "properties": {
+          "amount_paise": {
+            "description": "Still to pay on this instalment",
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "balance_paise": {
+            "description": "Everything still owed on the booking",
+            "title": "Balance Paise",
+            "type": "integer"
+          },
+          "charged_paise": {
+            "title": "Charged Paise",
+            "type": "integer"
+          },
+          "client_id": {
+            "format": "uuid",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "due_on": {
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
+          "invoice_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Id"
+          },
+          "label": {
+            "description": "The instalment label, the invoice number, or Balance",
+            "title": "Label",
+            "type": "string"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "received_paise": {
+            "title": "Received Paise",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "invoice_id",
+          "title",
+          "client_id",
+          "client_name",
+          "phone",
+          "label",
+          "due_on",
+          "amount_paise",
+          "charged_paise",
+          "received_paise",
+          "balance_paise"
+        ],
+        "title": "DueSoon",
+        "type": "object"
+      },
       "DuesReport": {
         "properties": {
           "rows": {
@@ -4501,10 +4637,47 @@
           "equipment",
           "printing",
           "office",
+          "rent",
+          "software",
+          "marketing",
           "other"
         ],
         "title": "ExpenseCategory",
         "type": "string"
+      },
+      "ExpenseCategoryIn": {
+        "properties": {
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ExpenseCategoryIn",
+        "type": "object"
+      },
+      "ExpenseCategoryOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ExpenseCategoryOut",
+        "type": "object"
       },
       "ExpenseDraft": {
         "properties": {
@@ -4658,6 +4831,19 @@
             ],
             "title": "Crew Member Id"
           },
+          "custom_category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One of the studio's own categories; the category is then saved as other",
+            "title": "Custom Category Id"
+          },
           "gst_paise": {
             "default": 0,
             "description": "GST on the bill, inside the amount (input tax)",
@@ -4780,6 +4966,29 @@
               }
             ],
             "title": "Crew Member Id"
+          },
+          "custom_category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Category Id"
+          },
+          "custom_category_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Category Name"
           },
           "gst_paise": {
             "default": 0,
@@ -11234,6 +11443,137 @@
         "title": "OutputRow",
         "type": "object"
       },
+      "OverheadIn": {
+        "properties": {
+          "amount_paise": {
+            "description": "Per month",
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000000000.0,
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ExpenseCategory",
+            "default": "other"
+          },
+          "custom_category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Category Id"
+          },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Any day in the last month counted; empty = ongoing",
+            "title": "Ends On"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "starts_on": {
+            "description": "Any day in the first month counted",
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "amount_paise",
+          "starts_on"
+        ],
+        "title": "OverheadIn",
+        "type": "object"
+      },
+      "OverheadOut": {
+        "properties": {
+          "amount_paise": {
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ExpenseCategory"
+          },
+          "custom_category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Category Id"
+          },
+          "custom_category_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Category Name"
+          },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends On"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "starts_on": {
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "category",
+          "custom_category_id",
+          "custom_category_name",
+          "amount_paise",
+          "starts_on",
+          "ends_on"
+        ],
+        "title": "OverheadOut",
+        "type": "object"
+      },
       "Overview": {
         "properties": {
           "active_30d": {
@@ -14323,6 +14663,137 @@
         "title": "PlatformPaymentOut",
         "type": "object"
       },
+      "PnlCategory": {
+        "properties": {
+          "key": {
+            "description": "A built-in category (\"rent\") or \"custom:<id>\"",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "total_paise": {
+            "title": "Total Paise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "total_paise"
+        ],
+        "title": "PnlCategory",
+        "type": "object"
+      },
+      "PnlMonth": {
+        "properties": {
+          "by_category": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Spent per category key, expenses and overheads together",
+            "title": "By Category",
+            "type": "object"
+          },
+          "expenses_paise": {
+            "description": "Recorded expenses",
+            "title": "Expenses Paise",
+            "type": "integer"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "net_paise": {
+            "description": "Received minus spent",
+            "title": "Net Paise",
+            "type": "integer"
+          },
+          "overheads_paise": {
+            "description": "Fixed monthly overheads",
+            "title": "Overheads Paise",
+            "type": "integer"
+          },
+          "received_paise": {
+            "title": "Received Paise",
+            "type": "integer"
+          },
+          "spent_paise": {
+            "title": "Spent Paise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "received_paise",
+          "expenses_paise",
+          "overheads_paise",
+          "spent_paise",
+          "net_paise",
+          "by_category"
+        ],
+        "title": "PnlMonth",
+        "type": "object"
+      },
+      "PnlReport": {
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/PnlCategory"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "monthly_overhead_paise": {
+            "description": "Overheads counted in the current month",
+            "title": "Monthly Overhead Paise",
+            "type": "integer"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/PnlMonth"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "net_paise": {
+            "title": "Net Paise",
+            "type": "integer"
+          },
+          "received_paise": {
+            "title": "Received Paise",
+            "type": "integer"
+          },
+          "spent_paise": {
+            "title": "Spent Paise",
+            "type": "integer"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "months",
+          "categories",
+          "received_paise",
+          "spent_paise",
+          "net_paise",
+          "monthly_overhead_paise"
+        ],
+        "title": "PnlReport",
+        "type": "object"
+      },
       "PresetPart": {
         "properties": {
           "anchor": {
@@ -17272,6 +17743,180 @@
         "title": "ReadyEmail",
         "type": "object"
       },
+      "ReceivableRow": {
+        "properties": {
+          "basis": {
+            "description": "Due dates come from the payment plan, the invoices, or the first function date",
+            "enum": [
+              "plan",
+              "invoice",
+              "booking"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "charged_paise": {
+            "title": "Charged Paise",
+            "type": "integer"
+          },
+          "client_id": {
+            "format": "uuid",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "d0_30_paise": {
+            "default": 0,
+            "description": "Up to 30 days overdue",
+            "title": "D0 30 Paise",
+            "type": "integer"
+          },
+          "d31_60_paise": {
+            "default": 0,
+            "title": "D31 60 Paise",
+            "type": "integer"
+          },
+          "d61_90_paise": {
+            "default": 0,
+            "title": "D61 90 Paise",
+            "type": "integer"
+          },
+          "d90_plus_paise": {
+            "default": 0,
+            "description": "More than 90 days overdue",
+            "title": "D90 Plus Paise",
+            "type": "integer"
+          },
+          "days_overdue": {
+            "default": 0,
+            "title": "Days Overdue",
+            "type": "integer"
+          },
+          "invoice_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for an invoice that isn't on a booking",
+            "title": "Invoice Id"
+          },
+          "not_due_paise": {
+            "default": 0,
+            "description": "Not yet due, or no due date",
+            "title": "Not Due Paise",
+            "type": "integer"
+          },
+          "oldest_due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Earliest overdue date still unpaid",
+            "title": "Oldest Due On"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "received_paise": {
+            "title": "Received Paise",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total_paise": {
+            "default": 0,
+            "title": "Total Paise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "order_id",
+          "title",
+          "client_id",
+          "client_name",
+          "phone",
+          "basis",
+          "charged_paise",
+          "received_paise"
+        ],
+        "title": "ReceivableRow",
+        "type": "object"
+      },
+      "ReceivablesReport": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "due_this_week": {
+            "description": "Instalments due today and in the next 6 days",
+            "items": {
+              "$ref": "#/components/schemas/DueSoon"
+            },
+            "title": "Due This Week",
+            "type": "array"
+          },
+          "due_this_week_paise": {
+            "title": "Due This Week Paise",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ReceivableRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/Ageing"
+          }
+        },
+        "required": [
+          "as_of",
+          "rows",
+          "totals",
+          "due_this_week",
+          "due_this_week_paise"
+        ],
+        "title": "ReceivablesReport",
+        "type": "object"
+      },
       "RefundIn": {
         "properties": {
           "amount_paise": {
@@ -19024,6 +19669,40 @@
           "url"
         ],
         "title": "SocialLink",
+        "type": "object"
+      },
+      "SourceRow": {
+        "properties": {
+          "booked_paise": {
+            "title": "Booked Paise",
+            "type": "integer"
+          },
+          "bookings": {
+            "title": "Bookings",
+            "type": "integer"
+          },
+          "last_booked_paise": {
+            "title": "Last Booked Paise",
+            "type": "integer"
+          },
+          "last_bookings": {
+            "title": "Last Bookings",
+            "type": "integer"
+          },
+          "source": {
+            "description": "Where the client came from, as recorded on the client",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "bookings",
+          "booked_paise",
+          "last_bookings",
+          "last_booked_paise"
+        ],
+        "title": "SourceRow",
         "type": "object"
       },
       "StaffRef": {
@@ -22279,6 +22958,156 @@
           "connected"
         ],
         "title": "WhatsAppSenderOut",
+        "type": "object"
+      },
+      "YearMonth": {
+        "properties": {
+          "booked_paise": {
+            "title": "Booked Paise",
+            "type": "integer"
+          },
+          "bookings": {
+            "title": "Bookings",
+            "type": "integer"
+          },
+          "label": {
+            "description": "Month name, \"Apr\"",
+            "title": "Label",
+            "type": "string"
+          },
+          "last_booked_paise": {
+            "title": "Last Booked Paise",
+            "type": "integer"
+          },
+          "last_bookings": {
+            "title": "Last Bookings",
+            "type": "integer"
+          },
+          "last_month": {
+            "description": "\"2025-04\"",
+            "title": "Last Month",
+            "type": "string"
+          },
+          "last_received_paise": {
+            "title": "Last Received Paise",
+            "type": "integer"
+          },
+          "received_paise": {
+            "title": "Received Paise",
+            "type": "integer"
+          },
+          "this_month": {
+            "description": "\"2026-04\"",
+            "title": "This Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "this_month",
+          "last_month",
+          "bookings",
+          "booked_paise",
+          "received_paise",
+          "last_bookings",
+          "last_booked_paise",
+          "last_received_paise"
+        ],
+        "title": "YearMonth",
+        "type": "object"
+      },
+      "YearReport": {
+        "properties": {
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Indian studios use the financial year (April to March); others the calendar year",
+            "enum": [
+              "financial",
+              "calendar"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "\"FY 2026-27\" or \"2026\"",
+            "title": "Label",
+            "type": "string"
+          },
+          "last": {
+            "$ref": "#/components/schemas/YearTotals"
+          },
+          "last_label": {
+            "title": "Last Label",
+            "type": "string"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/YearMonth"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRow"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "this": {
+            "$ref": "#/components/schemas/YearTotals"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "last_label",
+          "start",
+          "end",
+          "months",
+          "this",
+          "last",
+          "sources"
+        ],
+        "title": "YearReport",
+        "type": "object"
+      },
+      "YearTotals": {
+        "properties": {
+          "average_paise": {
+            "description": "Booked value divided by bookings",
+            "title": "Average Paise",
+            "type": "integer"
+          },
+          "booked_paise": {
+            "title": "Booked Paise",
+            "type": "integer"
+          },
+          "bookings": {
+            "title": "Bookings",
+            "type": "integer"
+          },
+          "received_paise": {
+            "title": "Received Paise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bookings",
+          "booked_paise",
+          "received_paise",
+          "average_paise"
+        ],
+        "title": "YearTotals",
         "type": "object"
       },
       "ZipOut": {
@@ -27670,6 +28499,408 @@
         ]
       }
     },
+    "/api/v1/billing/expense-categories": {
+      "get": {
+        "description": "The studio's own expense categories (the built-in ones are the `ExpenseCategory` values).",
+        "operationId": "billing_list_expense_categories",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExpenseCategoryOut"
+                  },
+                  "title": "Response Billing List Expense Categories",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "List Expense Categories",
+        "tags": [
+          "billing"
+        ]
+      },
+      "post": {
+        "operationId": "billing_create_expense_category",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpenseCategoryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseCategoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Create Expense Category",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/expense-categories/{category_id}": {
+      "delete": {
+        "operationId": "billing_archive_expense_category",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Category Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Archive Expense Category",
+        "tags": [
+          "billing"
+        ]
+      },
+      "put": {
+        "operationId": "billing_update_expense_category",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Category Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpenseCategoryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseCategoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Update Expense Category",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/v1/billing/expenses": {
       "get": {
         "operationId": "billing_list_expenses",
@@ -30888,6 +32119,408 @@
           }
         },
         "summary": "Order Pdf",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/overheads": {
+      "get": {
+        "description": "Fixed monthly costs the studio-level P&L counts each month.",
+        "operationId": "billing_list_overheads",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OverheadOut"
+                  },
+                  "title": "Response Billing List Overheads",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "List Overheads",
+        "tags": [
+          "billing"
+        ]
+      },
+      "post": {
+        "operationId": "billing_create_overhead",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverheadIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverheadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Create Overhead",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/overheads/{overhead_id}": {
+      "delete": {
+        "operationId": "billing_delete_overhead",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "overhead_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Overhead Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Delete Overhead",
+        "tags": [
+          "billing"
+        ]
+      },
+      "put": {
+        "operationId": "billing_update_overhead",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "overhead_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Overhead Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverheadIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverheadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Update Overhead",
         "tags": [
           "billing"
         ]
@@ -56107,9 +57740,430 @@
         ]
       }
     },
+    "/api/v1/reports/pnl": {
+      "get": {
+        "description": "The studio's monthly P&L: received minus expenses and fixed overheads, by category.",
+        "operationId": "reports_pnl",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PnlReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Pnl",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/api/v1/reports/receivables": {
+      "get": {
+        "description": "Money still owed per booking, aged 0-30, 31-60, 61-90 and 90+ days overdue, with what falls due\nthis week.",
+        "operationId": "reports_receivables",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivablesReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Receivables",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/api/v1/reports/year": {
+      "get": {
+        "description": "This year against last: the financial year (April to March) for Indian studios, else the\ncalendar year. `year` is the year it starts in; empty = the current one.",
+        "operationId": "reports_year",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YearReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Year",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/api/v1/reports/year.xlsx": {
+      "get": {
+        "operationId": "reports_year_xlsx",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Year Xlsx",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
     "/api/v1/reports/{name}.xlsx": {
       "get": {
-        "description": "A report as an Excel file (the dues report ignores the dates: it's as of today).",
+        "description": "A report as an Excel file (dues and receivables ignore the dates: they're as of today).",
         "operationId": "reports_export",
         "parameters": [
           {
@@ -56121,7 +58175,9 @@
                 "monthly",
                 "dues",
                 "crew",
-                "bookings"
+                "bookings",
+                "receivables",
+                "pnl"
               ],
               "title": "Name",
               "type": "string"
