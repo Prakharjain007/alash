@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 
 import { registerOwner } from "./helpers";
 
+/** The hidden native <select> just before a styled dropdown trigger. */
+const NATIVE = "xpath=preceding-sibling::select[1]";
+
 test("booking wizard validates on blur and copies editable family contacts", async ({ page }) => {
   await registerOwner(page);
   await page.goto("/bookings/new");
@@ -36,7 +39,7 @@ test("booking wizard validates on blur and copies editable family contacts", asy
   await expect(page.getByLabel("Booking name")).toHaveValue("Mira Sharma wedding");
   await page.getByRole("button", { name: "Continue to functions" }).click();
   await expect(page.getByRole("heading", { name: "Dates, venues and crew" })).toBeFocused();
-  await page.getByLabel("Function name", { exact: true }).selectOption({ label: "Wedding" });
+  await page.getByLabel("Function name", { exact: true }).locator(NATIVE).selectOption({ label: "Wedding" });
   await page.locator("#fn-0-date").fill("letters");
   await expect(page.locator("#fn-0-date")).toHaveValue("");
   await page.locator("#fn-0-date").fill("31/02/2030");
@@ -47,7 +50,11 @@ test("booking wizard validates on blur and copies editable family contacts", asy
   await expect(page.getByRole("checkbox", { name: "Date is tentative" })).toBeChecked();
   await page.locator("#fn-0-start").fill("10:15 am");
   await page.getByRole("button", { name: "Add function" }).click();
-  await page.getByLabel("Function name", { exact: true }).nth(1).selectOption({ label: "Haldi" });
+  await page
+    .getByLabel("Function name", { exact: true })
+    .nth(1)
+    .locator(NATIVE)
+    .selectOption({ label: "Haldi" });
   await page.locator("#fn-1-date").fill("08/12/2030");
   await page.locator("#fn-1-start").fill("10:15 am");
   await expect(page.getByText(/Schedule overlap with/)).toHaveCount(2);

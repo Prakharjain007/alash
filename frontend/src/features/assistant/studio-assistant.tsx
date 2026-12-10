@@ -15,6 +15,7 @@ import {
   Square,
   UserPlus,
   Users,
+  Paperclip,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
@@ -28,6 +29,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api/client";
@@ -278,6 +285,24 @@ export function StudioAssistant() {
     setProposal(null);
     setError("");
     setRetry(null);
+  }
+
+  function applyExtracted(extracted: components["schemas"]["Extraction"]) {
+    if (extracted.services?.services.length) {
+      setServiceOptions(extracted.services.services);
+      return;
+    }
+    const data = extracted.client ?? extracted.expense;
+    if (!data) return;
+    const fields = Object.entries(data)
+      .filter(([, value]) => value != null && value !== "")
+      .map(([key, value]) => `${key.replaceAll("_", " ")}: ${value}`)
+      .join("\n");
+    const heading = extracted.client
+      ? "Create a lead using these reviewed details."
+      : "Record an order expense using these reviewed details. Booking: ";
+    setDraft((current) => [current, heading, fields].filter(Boolean).join("\n").slice(0, 2000));
+    input.current?.focus();
   }
 
   return (
@@ -576,46 +601,19 @@ export function StudioAssistant() {
           <form onSubmit={ask} className="border-line bg-surface shrink-0 space-y-2 border-t p-3">
             {!pending && !proposal && !voice.state ? (
               <>
-                <div className="flex items-center gap-2">
-                  <NativeSelect
-                    aria-label="Photo type"
-                    className="max-w-44 text-xs"
-                    value={attachmentKind}
-                    onChange={(event) => setAttachmentKind(event.target.value as AttachmentKind | "")}
-                  >
-                    <option value="">Add a photo…</option>
-                    <option value="client">Customer message</option>
-                    <option value="expense">Bill or receipt</option>
-                    <option value="services">Rate card</option>
-                  </NativeSelect>
-                  {attachmentKind ? (
-                    <AiFillButton
-                      key={attachmentKind}
-                      kind={attachmentKind}
-                      label="Attach photo"
-                      submitLabel="Extract details"
-                      onDraft={(extracted) => {
-                        if (extracted.services?.services.length) {
-                          setServiceOptions(extracted.services.services);
-                          return;
-                        }
-                        const data = extracted.client ?? extracted.expense;
-                        if (!data) return;
-                        const fields = Object.entries(data)
-                          .filter(([, value]) => value != null && value !== "")
-                          .map(([key, value]) => `${key.replaceAll("_", " ")}: ${value}`)
-                          .join("\n");
-                        const heading = extracted.client
-                          ? "Create a lead using these reviewed details."
-                          : "Record an order expense using these reviewed details. Booking: ";
-                        setDraft((current) =>
-                          [current, heading, fields].filter(Boolean).join("\n").slice(0, 2000),
-                        );
-                        input.current?.focus();
-                      }}
-                    />
-                  ) : null}
-                </div>
+                {attachmentKind ? (
+                  <AiFillButton
+                    key={attachmentKind}
+                    kind={attachmentKind}
+                    submitLabel="Extract details"
+                    open
+                    onOpenChange={(open) => !open && setAttachmentKind("")}
+                    onDraft={(extracted) => {
+                      setAttachmentKind("");
+                      applyExtracted(extracted);
+                    }}
+                  />
+                ) : null}
                 {serviceOptions.length > 0 ? (
                   <div className="max-h-24 overflow-y-auto" aria-label="Extracted services">
                     {serviceOptions.map((line, index) => (
@@ -656,7 +654,32 @@ export function StudioAssistant() {
                 {voice.state === "recording" && <VoiceWaveform stream={voice.stream} />}
               </p>
             ) : null}
-            <div className="border-line bg-paper focus-within:border-ring/60 flex items-end gap-1.5 rounded-2xl border p-1.5">
+            <div className="border-line bg-paper focus-within:border-ring/60 flex items-center gap-1 rounded-2xl border p-1.5">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  disabled={pending !== null || proposal !== null || voice.state !== null}
+                  render={
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="text-ink-soft size-11 shrink-0 rounded-xl"
+                      aria-label="Attach a photo"
+                    />
+                  }
+                >
+                  <Paperclip aria-hidden className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" side="top" className="w-auto min-w-48">
+                  <DropdownMenuItem onClick={() => setAttachmentKind("client")}>
+                    Customer message
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setAttachmentKind("expense")}>
+                    Bill or receipt
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setAttachmentKind("services")}>Rate card</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <label htmlFor={questionId} className="sr-only">
                 Ask the studio assistant
               </label>
@@ -664,8 +687,8 @@ export function StudioAssistant() {
                 ref={input}
                 id={questionId}
                 dir="auto"
-                className="max-h-32 min-h-11 resize-none border-transparent bg-transparent px-2 shadow-none focus-visible:border-transparent focus-visible:ring-0"
-                rows={2}
+                className="max-h-32 min-h-11 resize-none border-transparent bg-transparent px-1 py-2.5 leading-6 shadow-none focus-visible:border-transparent focus-visible:ring-0"
+                rows={1}
                 value={draft}
                 maxLength={2000}
                 disabled={pending === "apply" || proposal !== null || voice.state !== null}

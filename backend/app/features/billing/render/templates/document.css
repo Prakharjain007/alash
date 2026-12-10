@@ -55,6 +55,10 @@ header.crest { text-align: center; margin-bottom: var(--gap); }
 .flourish span { flex: 1; border-top: 0.6pt solid var(--accent); }
 .flourish i { width: 2mm; height: 2mm; background: var(--accent); transform: rotate(45deg); }
 .crest-studio { font-size: 0.86em; color: var(--ink-soft); margin-top: 2mm; }
+.crest-brand { margin-bottom: 6mm; }
+.crest-brand .logo { margin-bottom: 2mm; }
+.crest-brand-name { font-size: 2.1em; letter-spacing: 0.04em; color: var(--ink); line-height: 1.1; }
+.crest-dates { font-weight: 700; color: var(--ink); font-size: 1.15em; margin-top: 1.5mm; letter-spacing: 0.02em; }
 
 /* strips: a row of labelled values between rules */
 table.strip { width: 100%; border-collapse: collapse; margin: 3mm 0; border-top: 0.6pt solid var(--line); border-bottom: 0.6pt solid var(--line); }
@@ -70,7 +74,7 @@ table.strip td span { display: block; font-size: 0.78em; color: var(--ink-soft);
 .cover-text { flex: 1; text-align: center; padding: 14mm 20mm; display: flex; flex-direction: column; justify-content: center; }
 .cover-text.no-photo { padding-top: 60mm; }
 .cover-word { font-size: 0.9em; letter-spacing: 0.25em; text-transform: uppercase; color: var(--ink-soft); }
-.cover-dates { font-size: 1.2em; }
+.cover-dates { font-size: 1.2em; font-weight: 700; color: var(--ink); }
 .cover-for { color: var(--ink-soft); }
 .cover-studio { margin-top: 10mm; font-size: 1.6em; color: var(--accent); }
 header.running { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.9em; color: var(--ink-soft); }

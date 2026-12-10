@@ -1,16 +1,6 @@
 "use client";
 
-import {
-  Ban,
-  CalendarPlus,
-  Clock,
-  Globe,
-  MessageCircle,
-  RotateCcw,
-  Search,
-  UserPlus,
-  UserRound,
-} from "lucide-react";
+import { Ban, CalendarPlus, Clock, Globe, RotateCcw, Search, UserPlus, UserRound } from "lucide-react";
 import Link from "next/link";
 
 import { PhoneActions } from "@/components/shared/phone-actions";
@@ -23,6 +13,7 @@ import { VIA_LABEL, type Via } from "@/features/profile/api";
 import type { S } from "@/features/studio-data";
 import { formatDate, formatDateTime, toIsoDate, whatsappLink } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 export type Lead = S["LeadOut"];
 export type LeadStatus = S["LeadUpdate"]["status"];
@@ -300,7 +291,7 @@ export function LeadCard({
             rel="noopener noreferrer"
             className={cn(buttonVariants({ variant: "outline", size: "sm" }), action, "[&_svg]:text-success")}
           >
-            <MessageCircle aria-hidden />
+            <WhatsAppIcon aria-hidden />
             Reply on WhatsApp
           </a>
         ) : null}

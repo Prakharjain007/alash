@@ -49,6 +49,11 @@
 {# crest: centred, the couple first #}
 {% macro crest_header() %}
 <header class="crest">
+  {# The studio leads the first page, large and centred (owner feedback 2026-12-11: it was a footnote). #}
+  <div class="crest-brand">
+    {% if cover or design.ornament == "monogram" %}{{ logo_img("logo centre") }}{% endif %}
+    <p class="crest-brand-name display">{{ d.letterhead.name }}</p>
+  </div>
   {% if cover %}<div class="crest-photo"><img src="{{ cover }}" alt=""></div>
   {% elif design.ornament == "monogram" %}<div class="monogram display">{{ monogram }}</div>
   {% else %}{{ logo_img("logo centre") }}{% endif %}
@@ -57,7 +62,8 @@
   {% else %}
     <h1 class="couple display">{{ d.client_name }}</h1>
   {% endif %}
-  <p class="crest-sub">{{ d.title }}{% if dates %} · {{ dates }}{% endif %}</p>
+  <p class="crest-sub">{{ d.title }}</p>
+  {% if dates %}<p class="crest-dates">{{ dates }}</p>{% endif %}
   {% if design.ornament != "none" %}<div class="flourish"><span></span><i></i><span></span></div>{% endif %}
   <table class="strip">
     <tr>
@@ -65,7 +71,7 @@
       {% for k, v in meta %}<td><span>{{ k }}</span>{{ v }}</td>{% endfor %}
     </tr>
   </table>
-  <p class="crest-studio"><strong>{{ d.letterhead.name }}</strong>{% for line in contact %} · {{ line }}{% endfor %}</p>
+  <p class="crest-studio">{% for line in contact %}{% if not loop.first %} · {% endif %}{{ line }}{% endfor %}</p>
   {% if links %}<p class="crest-studio">{% for label, text, url in links %}{% if not loop.first %} · {% endif %}<a href="{{ url }}">{{ text }}</a>{% endfor %}</p>{% endif %}
 </header>
 {% endmacro %}

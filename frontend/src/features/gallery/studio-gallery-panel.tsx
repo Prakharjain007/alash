@@ -1,16 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  ChartColumn,
-  Copy,
-  MessageCircle,
-  RefreshCw,
-  ScanFace,
-  Settings2,
-  Star,
-  UserPlus,
-} from "lucide-react";
+import { ChartColumn, Copy, RefreshCw, ScanFace, Settings2, Star, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -47,6 +38,7 @@ import {
   type SettingsGroup,
 } from "./gallery-settings";
 import { MergedPicks, pickCounts, SelectionProgress, usePicks } from "./selection-panel";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 function copy(text: string, what: string) {
   void navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`));
@@ -98,7 +90,7 @@ function GalleryStatus({
         rel="noopener noreferrer"
         href={wa(couple.phone ?? clientPhone, selectionMessage(g, couple.link))}
       >
-        <MessageCircle className="size-4" aria-hidden /> Send to the couple
+        <WhatsAppIcon className="size-4" aria-hidden /> Send to the couple
       </a>
     );
 
@@ -270,7 +262,7 @@ function Selectors({
               rel="noopener noreferrer"
               href={wa(couple.phone ?? clientPhone, message(couple.link))}
             >
-              <MessageCircle className="size-4" aria-hidden /> Send on WhatsApp
+              <WhatsAppIcon className="size-4" aria-hidden /> Send on WhatsApp
             </a>
             {secondPhone ? (
               <a
@@ -279,7 +271,7 @@ function Selectors({
                 rel="noopener noreferrer"
                 href={wa(secondPhone, message(couple.link))}
               >
-                <MessageCircle className="size-4" aria-hidden /> Send to second number
+                <WhatsAppIcon className="size-4" aria-hidden /> Send to second number
               </a>
             ) : null}
           </div>
@@ -319,7 +311,7 @@ function Selectors({
                   rel="noopener noreferrer"
                   href={wa(s.phone, message(s.link))}
                 >
-                  <MessageCircle className="size-3.5" aria-hidden /> WhatsApp
+                  <WhatsAppIcon className="size-3.5" aria-hidden /> WhatsApp
                 </a>
               )}
               <RowActions

@@ -12,6 +12,14 @@ vi.mock("@/lib/api/client", () => ({ api: { GET: vi.fn(), POST: vi.fn() } }));
 type Reply = components["schemas"]["ChatResponse"];
 
 /** A readable body that sends each chunk in turn, the way the streaming chat route does. */
+/** The hidden native select behind the styled "Reply in" dropdown. */
+function replyIn() {
+  const el = screen.getByRole("combobox", { name: "Reply in" })
+    .previousElementSibling as HTMLSelectElement | null;
+  if (!el) throw new Error("Reply in select not found");
+  return el;
+}
+
 function body(...chunks: string[]) {
   const encoder = new TextEncoder();
   return new ReadableStream<Uint8Array>({
@@ -78,7 +86,7 @@ it("shows the edit diff and applies only after an explicit confirmation", async 
     </QueryClientProvider>,
   );
   await user.click(screen.getByRole("button", { name: "Studio assistant" }));
-  await user.selectOptions(screen.getByRole("combobox", { name: "Reply in" }), "hinglish");
+  await user.selectOptions(replyIn(), "hinglish");
   await user.type(screen.getByRole("textbox", { name: "Ask the studio assistant" }), "Move Alina to Mumbai");
   await user.click(screen.getByRole("button", { name: "Send question" }));
 
@@ -119,7 +127,7 @@ it("aborts pending work when the studio changes and discards a late response", a
   await user.click(screen.getByRole("button", { name: "Studio assistant" }));
   await user.type(screen.getByRole("textbox", { name: "Ask the studio assistant" }), "List tasks");
   await user.click(screen.getByRole("button", { name: "Send question" }));
-  expect(screen.getByRole("combobox", { name: "Reply in" })).toBeDisabled();
+  expect(replyIn()).toBeDisabled();
   const options = post.mock.calls[0]?.[1] as RequestInit | undefined;
   const signal = options?.signal;
   expect(signal?.aborted).toBe(false);
@@ -129,7 +137,7 @@ it("aborts pending work when the studio changes and discards a late response", a
   await act(async () => finish(streamed({ answer: "Private tasks" })));
   await user.click(screen.getByRole("button", { name: "Studio assistant" }));
   expect(screen.queryByText("Private tasks")).not.toBeInTheDocument();
-  expect(screen.getByRole("combobox", { name: "Reply in" })).toHaveValue("auto");
+  expect(replyIn()).toHaveValue("auto");
 });
 
 it("fills an editable suggestion without sending or overwriting a draft", async () => {

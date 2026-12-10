@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, MessageCircle } from "lucide-react";
+import { Copy } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -19,6 +19,7 @@ import { useMe } from "@/features/auth/me-context";
 import { useStudio, type S } from "@/features/studio-data";
 import { formatDate, formatPaise, formatTime, whatsappLink } from "@/lib/format";
 import { fillTemplate, firstName, templateFor } from "@/lib/message-templates";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 const JUST_SAVED_KEY = "studio-slate:share-booking";
 
@@ -129,7 +130,7 @@ function RecipientRow({ r, onChange }: { r: Recipient; onChange: (message: strin
             aria-label={`Send to ${r.name} on WhatsApp`}
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
-            <MessageCircle data-icon="inline-start" aria-hidden /> WhatsApp
+            <WhatsAppIcon data-icon="inline-start" aria-hidden /> WhatsApp
           </a>
         </div>
       </div>

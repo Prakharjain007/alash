@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Download,
   Images,
-  MessageCircle,
   RefreshCw,
   ScanSearch,
   ShieldCheck,
@@ -48,6 +47,7 @@ import { LEGACY_SHAPE, lookVars } from "../guest-brand/look";
 import { loadLandmarker, readFrame, snapshot } from "./liveness";
 import { PART_SIZE, saveAll } from "./save-all";
 import { advance, foundMessage, PROMPT, START, uploadProblem, type CheckState } from "./liveness-steps";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 type Event = S["GuestEvent"];
 type Photo = S["GuestPhoto"];
@@ -1304,7 +1304,7 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
               photos of you
             </p>
             <Button className="h-12 px-5 text-base" onClick={sendWhatsApp}>
-              <MessageCircle className="size-5" aria-hidden />
+              <WhatsAppIcon className="size-5" aria-hidden />
               Send to my WhatsApp
             </Button>
           </div>

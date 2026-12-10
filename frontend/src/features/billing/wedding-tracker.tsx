@@ -1,16 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import {
-  CalendarDays,
-  CheckCircle2,
-  FileText,
-  Images,
-  MapPin,
-  MessageCircle,
-  Phone,
-  Star,
-} from "lucide-react";
+import { CalendarDays, CheckCircle2, FileText, Images, MapPin, Phone, Star } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +15,7 @@ import { ApiError, call } from "@/lib/api/errors";
 import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 
 import { PLAN_STATUS, planBadgeLabel } from "./payment-plan";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 type Tracking = S["WeddingTracking"];
 type Info = S["ShareInfo"];
@@ -297,7 +289,7 @@ export function WeddingTracker({
               target="_blank"
               rel="noopener noreferrer"
             >
-              <MessageCircle className="size-4" aria-hidden /> WhatsApp
+              <WhatsAppIcon className="size-4" aria-hidden /> WhatsApp
             </a>
             <a
               className={buttonVariants({ variant: "outline", className: "h-11 flex-1" })}

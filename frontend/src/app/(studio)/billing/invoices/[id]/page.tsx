@@ -8,7 +8,6 @@ import {
   Hourglass,
   IndianRupee,
   ListOrdered,
-  MessageCircle,
 } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
@@ -50,6 +49,7 @@ import { ApiError, call } from "@/lib/api/errors";
 import { formatDate, formatPaise } from "@/lib/format";
 import { useRegion } from "@/lib/region";
 import { cn } from "@/lib/utils";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 export default function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { gst } = useRegion();
@@ -142,7 +142,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
                 </Link>
                 {inv.status === "issued" && inv.payment_state !== "paid" ? (
                   <Button variant="outline" onClick={() => void remind()}>
-                    <MessageCircle data-icon="inline-start" aria-hidden />
+                    <WhatsAppIcon data-icon="inline-start" aria-hidden />
                     Send reminder
                   </Button>
                 ) : null}

@@ -112,3 +112,82 @@ export function BookingFacts({ booking }: { booking: S["OrderOut"] }) {
     </Section>
   );
 }
+
+/** The functions' venues, without repeats. */
+function venues(booking: S["OrderOut"]): string[] {
+  return booking.functions
+    .map((f) => f.venue?.trim() ?? "")
+    .filter((v, i, all) => v && all.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === i);
+}
+
+/**
+ * The booking's key facts in the header (owner request 2026-12-11): the couple, the client, the dates and
+ * the venue, each under a small label so they read apart instead of running together.
+ */
+export function HeroFacts({ booking }: { booking: S["OrderOut"] }) {
+  const can = useCan();
+  const span = eventSpan(booking);
+  const couple = [booking.bride_name, booking.groom_name].filter((v) => v?.trim()).join(" & ");
+  const places = venues(booking);
+  const { client } = booking;
+  return (
+    <dl className="border-line/70 mt-5 grid grid-cols-1 gap-x-6 gap-y-4 border-t pt-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="min-w-0 space-y-1">
+        <dt className="text-champagne-deep text-caption font-semibold">Couple</dt>
+        <dd className="font-display text-ink text-xl leading-6 font-bold wrap-anywhere">
+          {couple || <span className="text-ink-muted font-sans text-sm font-normal">Not added yet</span>}
+        </dd>
+      </div>
+      <div className="min-w-0 space-y-1">
+        <dt className="text-champagne-deep text-caption font-semibold">Client</dt>
+        <dd className="text-ink text-sm font-semibold wrap-anywhere">
+          {can("clients.read") ? (
+            <Link href={`/clients/${client.id}`} className="hover:underline hover:underline-offset-4">
+              {client.full_name}
+            </Link>
+          ) : (
+            client.full_name
+          )}
+          {can("clients.read") && client.phone ? (
+            <span className="text-ink-soft block font-normal tabular-nums">{displayPhone(client.phone)}</span>
+          ) : null}
+        </dd>
+      </div>
+      <div className="min-w-0 space-y-1">
+        <dt className="text-champagne-deep text-caption font-semibold">When</dt>
+        <dd className="text-ink text-sm font-semibold tabular-nums">
+          {span ? (
+            <>
+              {span.text}
+              <span className="text-ink-soft block font-normal">
+                {booking.functions.length} {booking.functions.length === 1 ? "function" : "functions"} ·{" "}
+                {span.days} {span.days === 1 ? "day" : "days"}
+              </span>
+            </>
+          ) : (
+            <span className="text-warning">Dates to be decided</span>
+          )}
+        </dd>
+      </div>
+      <div className="min-w-0 space-y-1">
+        <dt className="text-champagne-deep text-caption font-semibold">
+          {places.length > 1 ? "Venues" : "Venue"}
+        </dt>
+        <dd className="text-ink text-sm font-semibold wrap-anywhere">
+          {places.length ? (
+            <>
+              {places[0]}
+              {places.length > 1 ? (
+                <span className="text-ink-soft block font-normal">
+                  +{places.length - 1} more: {places.slice(1).join(", ")}
+                </span>
+              ) : null}
+            </>
+          ) : (
+            <span className="text-ink-muted font-normal">Not added yet</span>
+          )}
+        </dd>
+      </div>
+    </dl>
+  );
+}

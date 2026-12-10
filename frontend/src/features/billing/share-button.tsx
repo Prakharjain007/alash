@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link2, MessageCircle } from "lucide-react";
+import { Link2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -14,6 +14,7 @@ import { ApiError, call } from "@/lib/api/errors";
 import { formatDate } from "@/lib/format";
 
 import { billingKeys } from "./api";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 type DocType = S["ShareDocument"];
 
@@ -74,7 +75,7 @@ function ShareBody({
         target="_blank"
         rel="noopener noreferrer"
       >
-        <MessageCircle className="size-4" aria-hidden /> Send on WhatsApp
+        <WhatsAppIcon className="size-4" aria-hidden /> Send on WhatsApp
       </a>
       <p className="text-ink-soft text-sm">
         Opened {link.data.open_count} {link.data.open_count === 1 ? "time" : "times"}

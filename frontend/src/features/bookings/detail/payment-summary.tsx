@@ -1,6 +1,6 @@
 "use client";
 
-import { AlarmClock, CircleCheck, Hourglass, IndianRupee, MessageCircle } from "lucide-react";
+import { AlarmClock, CircleCheck, Hourglass, IndianRupee } from "lucide-react";
 import Link from "next/link";
 
 import { Section } from "@/components/layout/page";
@@ -11,6 +11,7 @@ import { useCan } from "@/features/auth/me-context";
 import { useStudio, type S } from "@/features/studio-data";
 import { formatDate, formatPaise, whatsappLink } from "@/lib/format";
 import { fillTemplate, firstName, templateFor } from "@/lib/message-templates";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 type PaymentState = { label: string; variant: "danger" | "warning" | "success" };
 
@@ -61,7 +62,7 @@ export function RemindButton({ booking }: { booking: S["OrderOut"] }) {
       rel="noopener noreferrer"
       className={buttonVariants({ variant: "outline" })}
     >
-      <MessageCircle className="text-success size-4" aria-hidden /> Remind on WhatsApp
+      <WhatsAppIcon className="text-success size-4" aria-hidden /> Remind on WhatsApp
     </a>
   );
 }

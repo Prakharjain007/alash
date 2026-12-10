@@ -95,7 +95,7 @@ const BLOCK_KINDS: { kind: Block["kind"]; label: string; icon: typeof Heading }[
   { kind: "text", label: "Text", icon: Pilcrow },
   { kind: "divider", label: "Divider", icon: Minus },
   { kind: "spacer", label: "Space", icon: MoveVertical },
-  { kind: "image", label: "Image", icon: ImageIcon },
+  { kind: "image", label: "Photo", icon: ImageIcon },
 ];
 const KIND_LABEL = Object.fromEntries(BLOCK_KINDS.map((b) => [b.kind, b.label])) as Record<
   Block["kind"],
@@ -491,7 +491,7 @@ export function QuoteDesigner({
 
       <Group
         title="Sections and blocks, in print order"
-        hint="Rename a heading, hide what you don't need, move things up or down, or add your own heading, text, divider, space or image. Empty sections never print."
+        hint="Rename a heading, hide what you don't need, move things up or down, or add your own heading, text, divider, space or photo (PNG or JPG up to 2 MB). Empty sections never print."
       >
         <ol className="border-line divide-line divide-y rounded-lg border">
           {layout.order.map((item, i) => {

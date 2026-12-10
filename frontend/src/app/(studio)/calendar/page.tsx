@@ -163,9 +163,15 @@ function CalendarEventCard({ entry }: { entry: S["CalendarEntry"] }) {
   const [edit, setEdit] = useState<"function" | "booking" | "contacts" | null>(null);
   const booking = query.data;
   const fn = booking?.functions.find((f) => f.id === entry.function_id);
+  // Every number with the person it belongs to (owner request 2026-12-11: names, not bare numbers).
   const phones = [
-    ...new Set([booking?.couple_phone, booking?.couple_phone_2, booking?.client.phone].filter(Boolean)),
-  ];
+    { phone: booking?.client.phone, name: booking?.client.full_name, role: "Client" },
+    { phone: booking?.couple_phone, name: booking?.bride_name, role: "Couple" },
+    { phone: booking?.couple_phone_2, name: booking?.groom_name, role: "Other partner" },
+  ].filter(
+    (c, i, all): c is { phone: string; name: string | null | undefined; role: string } =>
+      !!c.phone && all.findIndex((x) => x.phone === c.phone) === i,
+  );
   const dates = booking?.functions.flatMap((f) => (f.event_date ? [f.event_date] : [])).sort() ?? [];
   const firstDate = dates[0];
   const lastDate = dates.at(-1);
@@ -322,9 +328,11 @@ function CalendarEventCard({ entry }: { entry: S["CalendarEntry"] }) {
         ) : !phones.length && !booking?.client.email && !booking?.contacts.length ? (
           <p className="text-ink-soft">No contact details available.</p>
         ) : null}
-        {phones.map((phone) => (
-          <a key={phone} className="block underline" href={`tel:${phone}`}>
-            {phone}
+        {phones.map((c) => (
+          <a key={c.phone} className="block break-words" href={`tel:${c.phone}`}>
+            <span className="text-ink font-semibold">{c.name?.trim() || c.role}</span>
+            {c.name?.trim() ? <span className="text-ink-soft"> · {c.role}</span> : null}
+            <span className="text-burgundy block tabular-nums underline">{c.phone}</span>
           </a>
         ))}
         {booking?.client.email ? (
@@ -333,9 +341,10 @@ function CalendarEventCard({ entry }: { entry: S["CalendarEntry"] }) {
           </a>
         ) : null}
         {booking?.contacts.map((contact) => (
-          <a key={contact.id} className="block break-words underline" href={`tel:${contact.phone}`}>
-            {contact.name}
-            {contact.relation ? ` · ${contact.relation}` : ""} · {contact.phone}
+          <a key={contact.id} className="block break-words" href={`tel:${contact.phone}`}>
+            <span className="text-ink font-semibold">{contact.name}</span>
+            {contact.relation ? <span className="text-ink-soft"> · {contact.relation}</span> : null}
+            <span className="text-burgundy block tabular-nums underline">{contact.phone}</span>
           </a>
         ))}
         {canEdit && booking ? (

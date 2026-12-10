@@ -152,7 +152,7 @@ export default function ClientsPage() {
           >
             <TabsList
               aria-label="Clients by booking stage"
-              className="max-w-full flex-wrap justify-start gap-1.5 bg-transparent p-0 group-data-horizontal/tabs:h-auto"
+              className="max-w-full flex-wrap justify-start gap-1.5 bg-transparent p-0 ring-0 group-data-horizontal/tabs:h-auto"
             >
               <TabsTrigger
                 className="border-line bg-surface text-ink-soft data-active:bg-oxblood data-active:text-paper h-auto min-h-11 flex-none rounded-full px-3 data-active:font-bold sm:min-h-9"
@@ -225,7 +225,11 @@ export default function ClientsPage() {
         ) : null}
         {query.data && query.data.items.length > 0 ? (
           <>
-            <RecordList label="Clients" view={view}>
+            <RecordList
+              label="Clients"
+              view={view}
+              columns={{ labels: ["Client", "Bookings", "Contact"], grid: "md:grid-cols-[1fr_1fr_1.5fr]" }}
+            >
               {query.data.items.map((c) => (
                 <li
                   key={c.id}

@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageCircle, PencilLine, UserPlus } from "lucide-react";
+import { PencilLine, UserPlus } from "lucide-react";
 
 import { RowActions } from "@/components/shared/row-actions";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +11,7 @@ import { formatDate, formatPaise, formatShortDate, formatTime, whatsappLink } fr
 import { cn } from "@/lib/utils";
 
 import { ClashList } from "../parts";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 function crewMessage(booking: S["OrderOut"], fn: S["FunctionOut"], crew?: S["CrewRef"]): string {
   const when = [
@@ -142,7 +143,7 @@ function FunctionItem({
                         aria-label={`Send ${fn.name} details to ${c.name} on WhatsApp`}
                         title="Send the day's details on WhatsApp"
                       >
-                        <MessageCircle className="size-4" aria-hidden />
+                        <WhatsAppIcon className="size-4" aria-hidden />
                       </a>
                     ) : null}
                     {writable ? (

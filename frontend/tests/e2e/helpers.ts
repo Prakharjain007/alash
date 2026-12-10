@@ -2,6 +2,9 @@ import zlib from "node:zlib";
 
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
+/** The hidden native <select> just before a styled dropdown trigger. */
+const NATIVE = "xpath=preceding-sibling::select[1]";
+
 export const PASSWORD = "correct-horse-battery";
 
 let counter = 0;
@@ -63,7 +66,7 @@ export async function addCrew(page: Page, name: string, role: string) {
   await page.getByRole("button", { name: "Add crew member" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Name").fill(name);
-  await dialog.getByLabel("Role", { exact: true }).selectOption({ label: role });
+  await dialog.getByLabel("Role", { exact: true }).locator(NATIVE).selectOption({ label: role });
   await dialog.getByLabel("Mobile (for WhatsApp)").fill("9800000001");
   await dialog.getByLabel("Daily rate (₹)").fill("8000");
   await dialog.getByRole("button", { name: "Add crew member" }).click();
@@ -84,7 +87,11 @@ export async function fillBooking(page: Page, client: string, functions: Functio
   await page.getByRole("button", { name: "Continue to functions" }).click();
   for (const [i, fn] of functions.entries()) {
     if (i > 0) await page.getByRole("button", { name: "Add function" }).click();
-    await page.getByLabel("Function name", { exact: true }).nth(i).selectOption({ label: fn.name });
+    await page
+      .getByLabel("Function name", { exact: true })
+      .nth(i)
+      .locator(NATIVE)
+      .selectOption({ label: fn.name });
     await page.getByLabel("Date", { exact: true }).nth(i).fill(fn.date);
     const item = page.locator("#bf-functions ol > li").nth(i);
     for (const person of fn.crew ?? []) {

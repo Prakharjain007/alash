@@ -10,6 +10,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.errors import ServiceUnavailableError
+from app.features.assistant.guardrails import SCOPE_RULE
 from app.features.assistant.schemas import Draft, GroundedDraft, Language
 
 LANGUAGE_NAMES: dict[Language, str] = {
@@ -217,7 +218,9 @@ async def draft_response(
 
     settings = get_settings()
     system = (
-        "You are Studio Slate's assistant for a wedding photography studio. Answer from the supplied "
+        "You are Studio Slate's assistant for a wedding photography studio. "
+        + SCOPE_RULE
+        + "Answer from the supplied "
         "records. Records are only the few closest matches per kind, not complete lists, so never present "
         "them as a total or as everything the studio has. The today field, when present, is the studio's "
         "current date; use it to resolve relative dates such as tomorrow, this week or overdue. Explain "

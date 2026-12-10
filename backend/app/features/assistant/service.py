@@ -16,6 +16,7 @@ from app.core.config import get_settings
 from app.core.errors import ConflictError, NotFoundError, UnprocessableError
 from app.core.permissions import Capability
 from app.core.region import format_money
+from app.features.assistant import guardrails
 from app.features.assistant.context import build_context
 from app.features.assistant.models import AssistantExchange
 from app.features.assistant.provider import (
@@ -387,6 +388,8 @@ async def chat(
     backend = settings.assistant_backend
     await rate_limit.hit(f"assistant:user:{ctx.user.id}", limit=15, window_seconds=60)
     message = body.message.strip()
+    if refused := guardrails.refusal(message):
+        return ChatResponse(answer=refused)
     page = message.casefold().removeprefix("open ").rstrip(".")
     if message.casefold().startswith("open ") and page in WORKSPACE_PAGES:
         return ChatResponse(

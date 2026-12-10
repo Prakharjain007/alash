@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, FilePlus2, MessageCircle, PenLine } from "lucide-react";
+import { AlertTriangle, FilePlus2, PenLine } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -36,6 +36,7 @@ import { quoteProblems } from "./quote-totals";
 import { kindLabel, quoteStatus } from "./quote-status";
 import { UnlockForm } from "./billing-gate";
 import { ShareDialog } from "./share-button";
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 /** Uploads a PDF/JPG/PNG to this booking's quotation (the first upload creates it). */
 function useUploadToBooking(booking: S["OrderOut"]) {
@@ -357,7 +358,7 @@ function Current({
               disabled={problems.length > 0}
               onClick={() => setSharing(true)}
             >
-              <MessageCircle className="size-4" aria-hidden />
+              <WhatsAppIcon className="size-4" aria-hidden />
               {latest.sent_at ? "Send to client again" : `Send version ${q.current_version} to client`}
             </Button>
             <a

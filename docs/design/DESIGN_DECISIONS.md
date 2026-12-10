@@ -595,3 +595,24 @@ product's look, and kept Oxblood Editorial Luxury.
 - **"Powered by Studio Slate" stays** unless the studio's plan allows white label and it is switched on.
 - The consent, selfie and liveness steps keep their order and wording; only their styling changed.
 
+
+## 2026-12-11 — Polish pass (owner list of 18 items)
+
+- **Dark toasts.** The workspace is light, so light toasts disappeared into it. Toasts are now `ink` with
+  paper text (well over 4.5:1) and keep their status as a 3px left edge and a tinted icon.
+- **One dropdown.** `NativeSelect` keeps its API (options as children, RHF `register`) but renders the
+  Base UI Select list in our tokens; a hidden native select keeps form posts, `reset()` and tests working.
+  The label points at the visible trigger (role combobox).
+- **Themed scrollbars.** Thin `line-strong` thumbs, burgundy on hover, champagne on the oxblood sidebar.
+- **Sidebar footer pinned.** Settings, Sign out and the Slate lockup stay at the bottom; the nav scrolls.
+- **WhatsApp buttons show the WhatsApp glyph** (`shared/whatsapp-icon.tsx`) in the button's own text
+  colour, never WhatsApp green, so the palette stays ours.
+- **Booking header facts.** Couple (Cormorant), client, dates and venue each under a small `champagne-deep`
+  label, so the hero reads in four clear columns. The section tabs moved below the gallery link cards, right
+  above the content they switch. Gallery links are cards with tone tiles: brand (selection), gold (view),
+  peacock (guest selfie).
+- **Lists in list view get column headings** (`RecordList columns`) on a parchment band.
+- **Print only the poster.** `.print-target` hides everything else on the page when printing.
+- **Quotation documents.** Crest (Zari) leads with the studio name at 2.1em and bold dates; invoices take
+  colour from the studio accent in the summary edge, labels and table head. These are document styles
+  (studio-chosen content), not app tokens.

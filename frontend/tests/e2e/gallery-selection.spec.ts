@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 
 import { createBooking, gallerySettings, openBookingTab, registerOwner, solidPng } from "./helpers";
 
+/** The hidden native <select> just before a styled dropdown trigger. */
+const NATIVE = "xpath=preceding-sibling::select[1]";
+
 test("owner uploads and shares a gallery; the couple picks photos and submits", async ({ page, browser }) => {
   await registerOwner(page);
   const bookingUrl = await createBooking(page, "Meera Joshi");
@@ -90,7 +93,7 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
   await expect(couple.getByText(/^2\s*picked$/)).toBeVisible();
 
   // Filter to my picks, then submit.
-  await couple.getByLabel("Show").selectOption("selected");
+  await couple.getByLabel("Show").locator(NATIVE).selectOption("selected");
   await expect(couple.getByRole("button", { name: /Open IMG_000/ })).toHaveCount(1);
   await couple.getByRole("button", { name: "Submit selection" }).click();
   await couple.getByRole("alertdialog").getByRole("button", { name: "Submit selection" }).click();

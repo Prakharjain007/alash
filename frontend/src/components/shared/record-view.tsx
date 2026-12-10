@@ -52,12 +52,18 @@ export function RecordList({
   view,
   children,
   wide = false,
+  columns,
 }: {
   label: string;
   view: RecordView;
   children: ReactNode;
   /** Wider cards (about 28rem minimum) for records with many details, such as leads. */
   wide?: boolean;
+  /**
+   * Column headings for the list view on wide screens, with the grid template the rows use, e.g.
+   * `{ labels: ["Client", "Bookings", "Contact"], grid: "md:grid-cols-[1fr_1fr_1.5fr]" }`.
+   */
+  columns?: { labels: string[]; grid: string };
 }) {
   return (
     <ul
@@ -75,6 +81,19 @@ export function RecordList({
           : "border-line bg-surface divide-line shadow-card divide-y rounded-2xl border [&>li]:px-4 [&>li]:py-4 sm:[&>li]:px-5",
       )}
     >
+      {view === "list" && columns ? (
+        <li
+          aria-hidden
+          className={cn(
+            "bg-surface-sunken text-ink-soft hidden gap-3 rounded-t-2xl !py-2.5 text-xs font-semibold md:grid",
+            columns.grid,
+          )}
+        >
+          {columns.labels.map((label) => (
+            <span key={label}>{label}</span>
+          ))}
+        </li>
+      ) : null}
       {children}
     </ul>
   );

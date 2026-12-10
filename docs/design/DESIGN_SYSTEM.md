@@ -52,8 +52,11 @@ peacock), 5% status colour.
 | `danger` / `-subtle` | #b42318 / #fde9e6 | Errors, overdue, destructive; a true red distinct from oxblood and rani (6.6:1 white, 5.6:1 on its subtle) |
 | `info` / `-subtle` | #2459b3 / #e7effc | Neutral notices, "new", people (6.7:1 white, 5.8:1 on its subtle) |
 
-Badges carry a dot, text and a 25% hairline of their colour; toasts wear their status tint (sonner rich
-colours mapped to these tokens).
+Badges carry a dot, text and a 25% hairline of their colour. Toasts are dark (espresso `ink` with paper
+text) so they stand out on the light workspace; their status shows as a 3px left edge and a tinted icon
+(2026-12-11). Dropdowns are the styled list (Base UI Select inside `NativeSelect`): `rounded-xl` popover,
+`shadow-overlay`, blush highlight, burgundy check; a hidden native `<select>` carries the value for forms.
+Scrollbars are thin, `line-strong` on a clear track, burgundy on hover; champagne on the sidebar.
 
 ### Accent tones (`components/shared/tone.ts`)
 
