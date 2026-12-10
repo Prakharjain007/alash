@@ -195,6 +195,12 @@ class Quotation(UUIDPrimaryKey, Timestamps, Base):
     client_accepted_version: Mapped[int | None] = mapped_column(Integer)
     client_accepted_at: Mapped[datetime | None]
     client_accepted_name: Mapped[str | None] = mapped_column(String(120))
+    # Until when the family can accept the latest sent version: its "valid until", frozen when it is
+    # sent; the studio can extend it. None: no expiry (uploads, or quotations sent before this).
+    valid_until: Mapped[date | None] = mapped_column(index=True)
+    # The valid_until the studio was already reminded about (two days before), so the hourly job
+    # reminds once per date; extending the date resets it.
+    expiry_reminded_on: Mapped[date | None]
 
     versions: Mapped[list[QuotationVersion]] = relationship(
         lazy="raise",

@@ -27,7 +27,10 @@ async def _invoices(owner: Api, order_id: str) -> list[dict]:  # type: ignore[ty
 async def test_booked_booking_gets_an_invoice_with_its_advance(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
     await _gst_letterhead(owner)
-    assert (await owner.get("/api/v1/billing/settings")).json() == {"auto_invoice_on_booking": True}
+    assert (await owner.get("/api/v1/billing/settings")).json() == {
+        "auto_invoice_on_booking": True,
+        "quote_price_display": "itemised",
+    }
     client_id = await create_client_record(owner)
     booking = (await owner.post("/api/v1/bookings", json=booking_payload(client_id))).json()
 
@@ -117,7 +120,7 @@ async def test_queries_wait_and_cancelled_bookings_cancel(make_client: ClientFac
 async def test_studio_can_turn_it_off(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
     res = await owner.put("/api/v1/billing/settings", json={"auto_invoice_on_booking": False})
-    assert res.status_code == 200 and res.json() == {"auto_invoice_on_booking": False}
+    assert res.status_code == 200 and res.json()["auto_invoice_on_booking"] is False
     client_id = await create_client_record(owner)
     booking = (await owner.post("/api/v1/bookings", json=booking_payload(client_id))).json()
     assert await _invoices(owner, booking["id"]) == []

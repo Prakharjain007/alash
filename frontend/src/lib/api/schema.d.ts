@@ -1516,6 +1516,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/billing/quotations/{quotation_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Duplicate Quotation
+         * @description Copies this quotation into another booking as a new draft (returns the target's quotation).
+         *     The packages, prices, add-ons, design and notes are copied; the functions, dates and names come
+         *     from the target booking. Sent state, the family's comments and acceptance are never copied.
+         */
+        post: operations["billing_duplicate_quotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/quotations/{quotation_id}/expiry-reminder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Quotation Expiry Reminder
+         * @description A WhatsApp reminder to the family about the quotation's validity, for the studio to send
+         *     from its own WhatsApp (no template message).
+         */
+        post: operations["billing_quotation_expiry_reminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/quotations/{quotation_id}/extend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extend Quotation
+         * @description Moves the sent quotation's "valid until" date, so the family can accept it again.
+         */
+        post: operations["billing_extend_quotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/billing/quotations/{quotation_id}/invoice-lines": {
         parameters: {
             query?: never;
@@ -5648,6 +5711,23 @@ export interface components {
              * @description Marking a booking as booked creates its invoice, which follows the booking total and collects its payments
              */
             auto_invoice_on_booking: boolean;
+            /**
+             * Quote Price Display
+             * @description Quotations show prices line by line (itemised) or only the total; a quotation can override it
+             * @default itemised
+             * @enum {string}
+             */
+            quote_price_display: "itemised" | "total_only";
+        };
+        /** BillingSettingsIn */
+        BillingSettingsIn: {
+            /** Auto Invoice On Booking */
+            auto_invoice_on_booking: boolean;
+            /**
+             * Quote Price Display
+             * @description Leave out to keep the current choice
+             */
+            quote_price_display?: ("itemised" | "total_only") | null;
         };
         /** Body_assistant_transcribe */
         Body_assistant_transcribe: {
@@ -11075,6 +11155,27 @@ export interface components {
             content: components["schemas"]["QuoteContent"];
         };
         /**
+         * QuotationDuplicateIn
+         * @description Copies a quotation into another booking as a new draft.
+         */
+        QuotationDuplicateIn: {
+            /**
+             * Order Id
+             * Format: uuid
+             * @description The booking to copy into. Its functions, dates and names are used; the packages, prices, add-ons, design and notes come from the quotation
+             */
+            order_id: string;
+        };
+        /** QuotationExtendIn */
+        QuotationExtendIn: {
+            /**
+             * Valid Until
+             * Format: date
+             * @description The new last day the family can accept the sent quotation
+             */
+            valid_until: string;
+        };
+        /**
          * QuotationIn
          * @description An uploaded quotation (PDF, JPG or PNG).
          */
@@ -11130,6 +11231,11 @@ export interface components {
             /** Editable */
             editable: boolean;
             /**
+             * Expired
+             * @default false
+             */
+            expired: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -11142,6 +11248,12 @@ export interface components {
             order_id: string | null;
             /** Out Of Date */
             out_of_date: string[];
+            /**
+             * Price Display
+             * @default itemised
+             * @enum {string}
+             */
+            price_display: "itemised" | "total_only";
             /** Title */
             title: string;
             totals: components["schemas"]["QuoteTotals"] | null;
@@ -11150,6 +11262,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Valid Until */
+            valid_until?: string | null;
             /** Versions */
             versions: components["schemas"]["QuotationVersionOut"][];
         };
@@ -11347,6 +11461,8 @@ export interface components {
             package_price_paise: number;
             /** Payment Terms */
             payment_terms?: string[];
+            /** Price Display */
+            price_display?: ("itemised" | "total_only") | null;
             /**
              * Pricing
              * @default package
@@ -11525,6 +11641,21 @@ export interface components {
         QuoteLayoutDefault: {
             /** @description New quotations start with this design; null goes back to ours */
             layout?: components["schemas"]["QuoteLayout"] | null;
+        };
+        /**
+         * QuoteNudgeOut
+         * @description A reminder about a quotation that is about to expire, ready to send from the studio's own
+         *     WhatsApp (no template message).
+         */
+        QuoteNudgeOut: {
+            /** Message */
+            message: string;
+            /** Share Url */
+            share_url: string;
+            /** Valid Until */
+            valid_until: string | null;
+            /** Whatsapp Url */
+            whatsapp_url: string;
         };
         /**
          * QuoteProgram
@@ -11995,6 +12126,11 @@ export interface components {
              */
             comments: components["schemas"]["QuoteCommentOut"][];
             document_type: components["schemas"]["ShareDocument"];
+            /**
+             * Expired
+             * @default false
+             */
+            expired: boolean;
             /** Number */
             number?: string | null;
             /** Payment Summary */
@@ -12008,6 +12144,8 @@ export interface components {
             tracking?: components["schemas"]["WeddingTracking"] | null;
             /** Upi Link */
             upi_link?: string | null;
+            /** Valid Until */
+            valid_until?: string | null;
             /** Version */
             version?: number | null;
             web_quote?: components["schemas"]["WebQuote"] | null;
@@ -12043,6 +12181,8 @@ export interface components {
             id: string;
             /** Last Opened At */
             last_opened_at: string | null;
+            /** Message */
+            message?: string | null;
             /** Open Count */
             open_count: number;
             /** Pdf Url */
@@ -22051,6 +22191,269 @@ export interface operations {
             };
         };
     };
+    billing_duplicate_quotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotationDuplicateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotationOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_quotation_expiry_reminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteNudgeOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billing_extend_quotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotationExtendIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotationOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     billing_quotation_invoice_lines: {
         parameters: {
             query?: never;
@@ -22666,7 +23069,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BillingSettings"];
+                "application/json": components["schemas"]["BillingSettingsIn"];
             };
         };
         responses: {

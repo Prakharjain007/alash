@@ -10,7 +10,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import structlog
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -386,6 +386,7 @@ async def _quotation_out(db: AsyncSession, q: Quotation) -> schemas.QuotationOut
         out_of_date = (_changes(frozen, booking) if frozen else []) or [
             "The booking changed after this quotation"
         ]
+    studio = await db.get_one(Studio, q.studio_id)
     versions = [
         schemas.QuotationVersionOut(
             version=v.version,
@@ -419,8 +420,28 @@ async def _quotation_out(db: AsyncSession, q: Quotation) -> schemas.QuotationOut
         content=content,
         totals=quote_totals(content) if content else None,
         out_of_date=out_of_date,
+        valid_until=q.valid_until if _latest_sent(q) else (content.valid_until if content else None),
+        expired=is_expired(q, _studio_today(studio)),
+        price_display=price_display(content, studio) if content else billing.price_display_of(studio),
         created_at=q.created_at,
         updated_at=q.updated_at,
+    )
+
+
+def price_display(content: schemas.QuoteContent, studio: Studio) -> schemas.PriceDisplay:
+    """Itemised or total-only: the quotation's own choice, else the studio's billing setting."""
+    return content.price_display or billing.price_display_of(studio)
+
+
+def is_expired(q: Quotation, today: date) -> bool:
+    """The sent quotation's validity has passed and nobody has accepted it yet."""
+    sent = _latest_sent(q)
+    return (
+        sent is not None
+        and q.valid_until is not None
+        and q.valid_until < today
+        and q.accepted_version is None
+        and q.client_accepted_version != sent.version
     )
 
 
@@ -607,6 +628,7 @@ async def _copied_content(
         )
     old = schemas.QuoteContent.model_validate(built[-1].content)
     services = {p.name.casefold(): p.services for p in old.programs}
+    prices = {p.name.casefold(): (p.price_paise, p.included) for p in old.programs}
     merged = start.model_dump()
     merged.update(
         old.model_dump(
@@ -623,6 +645,8 @@ async def _copied_content(
                 "notes",
                 "terms_snippet_ids",
                 "layout",
+                "pricing",
+                "price_display",
             }
         )
     )
@@ -630,10 +654,18 @@ async def _copied_content(
     merged["package_price_paise"] = start.package_price_paise or old.package_price_paise
     if merged["discount_mode"] == "amount" and merged["discount_paise"] > merged["package_price_paise"]:
         merged["discount_paise"] = 0  # a bigger discount than this booking's price can't carry over
-    merged["programs"] = [
-        {**p.model_dump(), "services": [x.model_dump() for x in services.get(p.name.casefold(), p.services)]}
-        for p in start.programs
-    ]
+    merged["programs"] = []
+    for p in start.programs:
+        key = p.name.casefold()
+        price, included = prices.get(key, (p.price_paise, p.included))
+        merged["programs"].append(
+            {
+                **p.model_dump(),
+                "services": [x.model_dump() for x in services.get(key, p.services)],
+                "price_paise": price,
+                "included": included,
+            }
+        )
     return schemas.QuoteContent.model_validate(merged)
 
 
@@ -770,6 +802,9 @@ async def _freeze_sent(db: AsyncSession, q: Quotation) -> None:
     if latest.sent_at is not None:
         return
     booking = await _booking(db, q.studio_id, q.order_id)
+    studio = await db.get_one(Studio, q.studio_id)
+    q.valid_until = None
+    q.expiry_reminded_on = None
     if latest.kind == QuoteKind.BUILT:
         content = _content_of(latest)
         if content is not None:
@@ -785,6 +820,9 @@ async def _freeze_sent(db: AsyncSession, q: Quotation) -> None:
                 db, q.studio_id, content, await _quote_profile(db, q.studio_id, content)
             )
             content = _with_frozen_colours(content)
+            # The sent version keeps the price display it was sent with, whatever the setting later.
+            content = content.model_copy(update={"price_display": price_display(content, studio)})
+            q.valid_until = content.valid_until
             latest.content = content.model_dump(mode="json")
             latest.total_paise = quote_totals(content).total_paise
     if booking is not None:
@@ -829,7 +867,7 @@ async def invoice_lines(
         raise UnprocessableError(
             "This quotation was uploaded, so it has no items to copy.", code="quotation_not_itemised"
         )
-    lines = content_lines(content)
+    lines = content_lines(content, total_only=price_display(content, ctx.studio) == "total_only")
     if not lines:
         raise UnprocessableError("The quotation has no price to invoice.", code="quotation_not_itemised")
     return schemas.QuoteInvoiceLines(tax_mode=content.tax_mode, lines=lines)
@@ -854,12 +892,19 @@ async def order_quote_content(
     return q.id, agreed_content(q)
 
 
-def content_lines(content: schemas.QuoteContent) -> list[schemas.LineIn]:
-    """Invoice lines for a quotation: the package (after the discount) and each chosen add-on."""
+def content_lines(content: schemas.QuoteContent, *, total_only: bool = False) -> list[schemas.LineIn]:
+    """Invoice lines for a quotation: the package (after the discount) and each chosen add-on.
+    A total-only quotation becomes one line for the whole amount, as the family saw it."""
     rate = content.gst_rate if content.tax_mode != TaxMode.NONE else 0
     names = ", ".join(p.name for p in content.programs)
     package = f"{content.title}" + (f" ({names})" if names else "")
     lines: list[schemas.LineIn] = []
+    if total_only:
+        net = content.package_price_paise - content.discount_paise
+        net += sum(a.amount_paise for a in content.add_ons if a.included)
+        if net > 0:
+            lines.append(schemas.LineIn(description=package[:300], unit_price_paise=net, gst_rate=rate))
+        return lines
     if content.pricing == "per_function" and not content.discount_paise:
         # One line per priced function, so the invoice matches the quotation.
         for p in content.programs:
@@ -1390,6 +1435,17 @@ async def _quote_data(
     from app.features.studios.models import Studio
 
     studio = await db.get_one(Studio, studio_id)
+    total_only = price_display(content, studio) == "total_only"
+    valid_until = content.valid_until
+    if v.sent_at is not None and q.valid_until is not None:
+        # The family's latest sent version shows the date the studio may have extended.
+        newest_sent = await db.scalar(
+            select(func.max(QuotationVersion.version)).where(
+                QuotationVersion.quotation_id == q.id, QuotationVersion.sent_at.is_not(None)
+            )
+        )
+        if newest_sent == v.version:
+            valid_until = q.valid_until
     brand_color = studio.brand_color
     if profile is not None:
         letterhead = await _letterhead(db, profile)
@@ -1416,7 +1472,7 @@ async def _quote_data(
         groom_name=content.groom_name,
         version=v.version,
         issued_on=(v.sent_at or v.created_at).date(),
-        valid_until=content.valid_until,
+        valid_until=valid_until,
         intro=content.intro,
         programs=[
             pdf.QuoteProgramData(
@@ -1427,7 +1483,7 @@ async def _quote_data(
                 note=p.note,
                 price=(
                     ("Included" if p.included else pdf.rupees(p.price_paise or 0))
-                    if content.pricing == "per_function"
+                    if content.pricing == "per_function" and not total_only
                     else None
                 ),
             )
@@ -1455,6 +1511,10 @@ async def _quote_data(
             {d for p in content.programs for d in (p.event_date, p.end_date) if d is not None}
         ),
     )
+    if total_only:
+        # Only the total: no line prices, add-ons folded into it, no separate discount.
+        data.layout.show_line_prices = False
+        data.layout.show_discount = False
     return data
 
 
@@ -1652,7 +1712,12 @@ async def create_share(db: AsyncSession, ctx: StudioContext, data: schemas.Share
         )
         await db.commit()
         await db.refresh(link)
-    return _share_out(link)
+    out = _share_out(link)
+    if data.document_type == ShareDocument.QUOTATION:
+        out.message = await _quote_share_message(
+            db, ctx.studio, await _load_quotation(db, ctx, data.document_id), out.url
+        )
+    return out
 
 
 async def list_shares(
@@ -1834,7 +1899,9 @@ async def share_info(db: AsyncSession, token: str) -> schemas.ShareInfo:
         if sent is not None:
             info.version = sent.version
             info.pdf_url = f"{_pdf_url(token)}?version={sent.version}"
-            info.can_accept = q.client_accepted_version != sent.version
+            info.valid_until = q.valid_until
+            info.expired = is_expired(q, _studio_today(studio))
+            info.can_accept = q.client_accepted_version != sent.version and not info.expired
             from app.features.billing import web_quote
 
             if await web_quote.allowed(db, studio.id):
@@ -1937,6 +2004,8 @@ async def accept_share(db: AsyncSession, token: str, name: str) -> schemas.Share
         raise ConflictError(
             "This quotation hasn't been sent yet. Ask the studio to send it first.", code="quotation_not_sent"
         )
+    if is_expired(q, _studio_today(await db.get_one(Studio, q.studio_id))):
+        raise ConflictError("This quote has expired. Ask the studio to renew it.", code="quotation_expired")
     if q.client_accepted_version != sent.version:
         q.client_accepted_version = sent.version
         q.client_accepted_at = _now()
@@ -2085,3 +2154,239 @@ async def payment_reminder(
     return schemas.ReminderOut(
         message=message, whatsapp_url=whatsapp_url, share_url=share.url, balance_paise=balance
     )
+
+
+# --- WhatsApp text, validity and copying (Q4, Q9, Q12) ----------------------------------------
+
+
+def _wa_money(paise: int, country: str) -> str:
+    """Money as a WhatsApp message shows it ("₹2,50,000")."""
+    from app.core.region import format_money
+    from app.features.billing import web_quote
+
+    return web_quote._money(format_money(paise, country), country)
+
+
+def _first_name(name: str | None) -> str:
+    return (name or "").strip().split(" ")[0] or "there"
+
+
+def _wa_link(phone: str | None, message: str) -> str:
+    from urllib.parse import quote
+
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    return (
+        f"https://wa.me/{digits}?text={quote(message)}" if digits else f"https://wa.me/?text={quote(message)}"
+    )
+
+
+def quote_message_lines(
+    content: schemas.QuoteContent, display: schemas.PriceDisplay, country: str
+) -> list[str]:
+    """The price lines of a quotation's WhatsApp text: every price when itemised, else the total."""
+    from app.core.region import format_rate
+
+    totals = quote_totals(content)
+    lines: list[str] = []
+    if display == "itemised":
+        if content.pricing == "per_function":
+            for p in content.programs:
+                if p.included:
+                    lines.append(f"- {p.name}: included")
+                elif p.price_paise:
+                    lines.append(f"- {p.name}: {_wa_money(p.price_paise, country)}")
+        else:
+            lines.append(f"- Package: {_wa_money(totals.package_paise, country)}")
+        if totals.discount_paise:
+            lines.append(f"- Discount: -{_wa_money(totals.discount_paise, country)}")
+        for a in content.add_ons:
+            if a.included and a.amount_paise:
+                lines.append(f"- {a.name}: {_wa_money(a.amount_paise, country)}")
+        if content.tax_mode == TaxMode.EXCLUSIVE and content.gst_rate and totals.gst_paise:
+            tax = "GST" if region_of(country).gst else "Tax"
+            lines.append(f"- {tax} {format_rate(content.gst_rate)}%: {_wa_money(totals.gst_paise, country)}")
+    lines.append(f"Total: {_wa_money(totals.total_paise, country)}")
+    return lines
+
+
+async def _quote_share_message(db: AsyncSession, studio: Studio, q: Quotation, url: str) -> str:
+    """What the studio sends with the quotation link: a greeting, the prices as the quotation shows
+    them (itemised or total only), the validity and the link."""
+    client = await db.get_one(Client, q.client_id)
+    sent = _latest_sent(q)
+    content = _content_of(sent) if sent is not None else None
+    lines = [f"Hi {_first_name(client.full_name)}, here is your quotation from {studio.name}: {q.title}."]
+    if content is not None:
+        lines += quote_message_lines(content, price_display(content, studio), studio.country)
+    if q.valid_until:
+        lines.append(f"Valid until {pdf.fmt_date(q.valid_until)}.")
+    lines.append(f"View and accept it here: {url}")
+    return "\n".join(lines)
+
+
+async def extend_quotation(
+    db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID, data: schemas.QuotationExtendIn
+) -> schemas.QuotationOut:
+    """Gives the family more time to accept the sent quotation (also after it expired)."""
+    billing.require_manage(ctx)
+    q = await _load_quotation(db, ctx, quotation_id, lock=True)
+    if _latest_sent(q) is None:
+        raise UnprocessableError(
+            "Send the quotation first; a draft's validity is set in the quotation maker.",
+            code="quotation_not_sent",
+        )
+    if data.valid_until < _studio_today(ctx.studio):
+        raise UnprocessableError("Choose today or a later date.", code="invalid_valid_until")
+    old = q.valid_until
+    q.valid_until = data.valid_until
+    q.expiry_reminded_on = None
+    q.updated_at = _now()
+    _audit(
+        db,
+        ctx,
+        "quotation.extended",
+        q,
+        valid_until=data.valid_until.isoformat(),
+        previous=old.isoformat() if old else None,
+    )
+    await db.commit()
+    return await _quotation_out(db, await _load_quotation(db, ctx, q.id))
+
+
+async def expiry_nudge(
+    db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID
+) -> schemas.QuoteNudgeOut:
+    """A friendly WhatsApp reminder to the family that the quotation is about to expire (or has),
+    sent from the studio's own WhatsApp, so it costs nothing."""
+    billing.require_manage(ctx)
+    q = await _load_quotation(db, ctx, quotation_id)
+    if _latest_sent(q) is None:
+        raise ConflictError("Send the quotation first.", code="quotation_not_sent")
+    client = await db.get_one(Client, q.client_id)
+    share = await create_share(
+        db, ctx, schemas.ShareIn(document_type=ShareDocument.QUOTATION, document_id=q.id)
+    )
+    if q.valid_until and q.valid_until < _studio_today(ctx.studio):
+        when = f"expired on {pdf.fmt_date(q.valid_until)}. Tell us if you'd like it renewed"
+    elif q.valid_until:
+        when = f"is valid until {pdf.fmt_date(q.valid_until)}"
+    else:
+        when = "is waiting for you"
+    message = "\n".join(
+        [
+            f"Hi {_first_name(client.full_name)}, a gentle reminder from {ctx.studio.name}: "
+            f"your quotation {q.title} {when}.",
+            f"View and accept it here: {share.url}",
+            "Happy to answer any questions. Thank you!",
+        ]
+    )
+    _audit(db, ctx, "quotation.reminder", q)
+    await db.commit()
+    return schemas.QuoteNudgeOut(
+        message=message,
+        whatsapp_url=_wa_link(client.phone, message),
+        share_url=share.url,
+        valid_until=q.valid_until,
+    )
+
+
+async def expiry_reminders(db: AsyncSession, now: datetime | None = None) -> int:
+    """Hourly: tells the studio two days before a sent quotation expires unaccepted. Once per
+    validity date (extending it allows another reminder). The studio sends the WhatsApp itself."""
+    from app.features.notifications.service import notify
+
+    now = now or _now()
+    utc_today = now.date()
+    rows = await db.scalars(
+        select(Quotation)
+        .where(
+            Quotation.valid_until.is_not(None),
+            Quotation.valid_until >= utc_today - timedelta(days=1),
+            Quotation.valid_until <= utc_today + timedelta(days=3),
+            Quotation.accepted_version.is_(None),
+            Quotation.expiry_reminded_on.is_(None) | (Quotation.expiry_reminded_on != Quotation.valid_until),
+        )
+        .options(selectinload(Quotation.versions))
+        .limit(500)
+    )
+    reminded = 0
+    for q in list(rows):
+        studio = await db.get_one(Studio, q.studio_id)
+        try:
+            today = now.astimezone(ZoneInfo(studio.timezone)).date()
+        except Exception:  # an unknown zone falls back to UTC
+            today = utc_today
+        assert q.valid_until is not None
+        days = (q.valid_until - today).days
+        latest = _latest_sent(q)
+        if latest is None or not 0 <= days <= 2 or q.client_accepted_version == latest.version:
+            continue
+        when = {0: "today", 1: "tomorrow"}.get(days, f"on {pdf.fmt_date(q.valid_until)}")
+        notify(
+            db,
+            q.studio_id,
+            "quotation_expiring",
+            f"{q.title} expires {when}",
+            "The family hasn't accepted it yet. Send them a reminder on WhatsApp (a message is "
+            "ready on the booking's Money tab), or extend the date.",
+            f"/bookings/{q.order_id}?tab=money" if q.order_id else "/billing",
+        )
+        q.expiry_reminded_on = q.valid_until
+        reminded += 1
+    await db.commit()
+    return reminded
+
+
+async def duplicate_quotation(
+    db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID, data: schemas.QuotationDuplicateIn
+) -> schemas.QuotationOut:
+    """Copies a quotation into another booking as a new draft: its packages, prices, add-ons,
+    design, notes and terms, with the target booking's functions, dates and names. Nothing about
+    sending, the family's comments or acceptance is copied."""
+    billing.require_manage(ctx)
+    source = await _load_quotation(db, ctx, quotation_id)  # 404 for another studio's
+    booking = await _booking(db, ctx.studio_id, data.order_id)
+    if booking is None:
+        raise NotFoundError("Booking not found.")
+    existing = await _order_quotation(db, ctx, data.order_id)
+    if existing is not None and existing.id == source.id:
+        raise UnprocessableError("Choose a different booking to copy into.", code="same_booking")
+    if existing is not None:
+        latest = _latest(existing)
+        if latest.kind == QuoteKind.BUILT and latest.sent_at is None:
+            raise ConflictError(
+                "That booking already has a draft quotation. Edit it there, or send it first.",
+                code="quotation_draft_open",
+            )
+    content = await _copied_content(db, ctx, source.id, await _starting_content(db, ctx, booking))
+    totals = quote_totals(content)
+    version = QuotationVersion(
+        kind=QuoteKind.BUILT,
+        content=content.model_dump(mode="json"),
+        total_paise=totals.total_paise,
+        uploaded_by=ctx.user.id,
+        booking_stamp=booking.stamp,
+        note=f"Copied from {source.number or source.title}"[:300],
+    )
+    if existing is None:
+        profile = await billing.default_profile(db, ctx)
+        q = Quotation(
+            studio_id=ctx.studio_id,
+            client_id=booking.order.client_id,
+            order_id=booking.order.id,
+            number=await billing.next_quote_number(db, profile.id),
+            title=content.title,
+            amount_paise=totals.total_paise or None,
+        )
+        version.version = 1
+        q.versions = [version]
+        db.add(q)
+        await db.flush()
+    else:
+        q = existing
+        version.version = _latest(q).version + 1
+        q.versions.append(version)
+        q.updated_at = _now()
+    _audit(db, ctx, "quotation.duplicated", q, source_id=str(source.id), version=version.version)
+    await db.commit()
+    return await _quotation_out(db, await _load_quotation(db, ctx, q.id))

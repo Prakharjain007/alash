@@ -519,12 +519,51 @@
             "description": "Marking a booking as booked creates its invoice, which follows the booking total and collects its payments",
             "title": "Auto Invoice On Booking",
             "type": "boolean"
+          },
+          "quote_price_display": {
+            "default": "itemised",
+            "description": "Quotations show prices line by line (itemised) or only the total; a quotation can override it",
+            "enum": [
+              "itemised",
+              "total_only"
+            ],
+            "title": "Quote Price Display",
+            "type": "string"
           }
         },
         "required": [
           "auto_invoice_on_booking"
         ],
         "title": "BillingSettings",
+        "type": "object"
+      },
+      "BillingSettingsIn": {
+        "properties": {
+          "auto_invoice_on_booking": {
+            "title": "Auto Invoice On Booking",
+            "type": "boolean"
+          },
+          "quote_price_display": {
+            "anyOf": [
+              {
+                "enum": [
+                  "itemised",
+                  "total_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Leave out to keep the current choice",
+            "title": "Quote Price Display"
+          }
+        },
+        "required": [
+          "auto_invoice_on_booking"
+        ],
+        "title": "BillingSettingsIn",
         "type": "object"
       },
       "Body_assistant_transcribe": {
@@ -15525,6 +15564,37 @@
         "title": "QuotationDraftIn",
         "type": "object"
       },
+      "QuotationDuplicateIn": {
+        "description": "Copies a quotation into another booking as a new draft.",
+        "properties": {
+          "order_id": {
+            "description": "The booking to copy into. Its functions, dates and names are used; the packages, prices, add-ons, design and notes come from the quotation",
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "title": "QuotationDuplicateIn",
+        "type": "object"
+      },
+      "QuotationExtendIn": {
+        "properties": {
+          "valid_until": {
+            "description": "The new last day the family can accept the sent quotation",
+            "format": "date",
+            "title": "Valid Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "valid_until"
+        ],
+        "title": "QuotationExtendIn",
+        "type": "object"
+      },
       "QuotationIn": {
         "description": "An uploaded quotation (PDF, JPG or PNG).",
         "properties": {
@@ -15688,6 +15758,11 @@
             "title": "Editable",
             "type": "boolean"
           },
+          "expired": {
+            "default": false,
+            "title": "Expired",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -15731,6 +15806,15 @@
             "title": "Out Of Date",
             "type": "array"
           },
+          "price_display": {
+            "default": "itemised",
+            "enum": [
+              "itemised",
+              "total_only"
+            ],
+            "title": "Price Display",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -15749,6 +15833,18 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
           },
           "versions": {
             "items": {
@@ -16252,6 +16348,21 @@
             "title": "Payment Terms",
             "type": "array"
           },
+          "price_display": {
+            "anyOf": [
+              {
+                "enum": [
+                  "itemised",
+                  "total_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Display"
+          },
           "pricing": {
             "default": "package",
             "enum": [
@@ -16642,6 +16753,43 @@
           }
         },
         "title": "QuoteLayoutDefault",
+        "type": "object"
+      },
+      "QuoteNudgeOut": {
+        "description": "A reminder about a quotation that is about to expire, ready to send from the studio's own\nWhatsApp (no template message).",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "share_url": {
+            "title": "Share Url",
+            "type": "string"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          },
+          "whatsapp_url": {
+            "title": "Whatsapp Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "whatsapp_url",
+          "share_url",
+          "valid_until"
+        ],
+        "title": "QuoteNudgeOut",
         "type": "object"
       },
       "QuoteProgram": {
@@ -17913,6 +18061,11 @@
           "document_type": {
             "$ref": "#/components/schemas/ShareDocument"
           },
+          "expired": {
+            "default": false,
+            "title": "Expired",
+            "type": "boolean"
+          },
           "number": {
             "anyOf": [
               {
@@ -17967,6 +18120,18 @@
               }
             ],
             "title": "Upi Link"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
           },
           "version": {
             "anyOf": [
@@ -18041,6 +18206,17 @@
               }
             ],
             "title": "Last Opened At"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
           },
           "open_count": {
             "title": "Open Count",
@@ -32525,6 +32701,338 @@
         ]
       }
     },
+    "/api/v1/billing/quotations/{quotation_id}/duplicate": {
+      "post": {
+        "description": "Copies this quotation into another booking as a new draft (returns the target's quotation).\nThe packages, prices, add-ons, design and notes are copied; the functions, dates and names come\nfrom the target booking. Sent state, the family's comments and acceptance are never copied.",
+        "operationId": "billing_duplicate_quotation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotationDuplicateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Duplicate Quotation",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/quotations/{quotation_id}/expiry-reminder": {
+      "post": {
+        "description": "A WhatsApp reminder to the family about the quotation's validity, for the studio to send\nfrom its own WhatsApp (no template message).",
+        "operationId": "billing_quotation_expiry_reminder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteNudgeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Quotation Expiry Reminder",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/quotations/{quotation_id}/extend": {
+      "post": {
+        "description": "Moves the sent quotation's \"valid until\" date, so the family can accept it again.",
+        "operationId": "billing_extend_quotation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotationExtendIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Extend Quotation",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/v1/billing/quotations/{quotation_id}/invoice-lines": {
       "get": {
         "operationId": "billing_quotation_invoice_lines",
@@ -33271,7 +33779,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BillingSettings"
+                "$ref": "#/components/schemas/BillingSettingsIn"
               }
             }
           },

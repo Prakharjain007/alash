@@ -192,10 +192,26 @@ class LockStatus(BaseModel):
     unlocked_until: datetime | None
 
 
+# How quotations show money: every price line by line, or only the total (Q4).
+PriceDisplay = Literal["itemised", "total_only"]
+
+
 class BillingSettings(BaseModel):
     auto_invoice_on_booking: bool = Field(
         description="Marking a booking as booked creates its invoice, which follows the booking total "
         "and collects its payments"
+    )
+    quote_price_display: PriceDisplay = Field(
+        default="itemised",
+        description="Quotations show prices line by line (itemised) or only the total; a quotation "
+        "can override it",
+    )
+
+
+class BillingSettingsIn(BaseModel):
+    auto_invoice_on_booking: bool
+    quote_price_display: PriceDisplay | None = Field(
+        default=None, description="Leave out to keep the current choice"
     )
 
 
@@ -736,6 +752,9 @@ class QuoteContent(BaseModel):
     # terms. The text is copied into `terms` when the version is sent.
     terms_snippet_ids: Annotated[list[uuid.UUID], Field(max_length=30)] | None = None
     valid_until: date | None = None
+    # Itemised or total-only prices on the PDF, web quote, WhatsApp text and invoice lines. None
+    # follows the studio's billing setting; sending fills it in, so a sent version keeps its choice.
+    price_display: PriceDisplay | None = None
 
     @model_validator(mode="after")
     def _discount(self) -> QuoteContent:
@@ -791,6 +810,29 @@ class QuotationDraftIn(BaseModel):
     content: QuoteContent
 
 
+class QuotationDuplicateIn(BaseModel):
+    """Copies a quotation into another booking as a new draft."""
+
+    order_id: uuid.UUID = Field(
+        description="The booking to copy into. Its functions, dates and names are used; the packages, "
+        "prices, add-ons, design and notes come from the quotation"
+    )
+
+
+class QuotationExtendIn(BaseModel):
+    valid_until: date = Field(description="The new last day the family can accept the sent quotation")
+
+
+class QuoteNudgeOut(BaseModel):
+    """A reminder about a quotation that is about to expire, ready to send from the studio's own
+    WhatsApp (no template message)."""
+
+    message: str
+    whatsapp_url: str
+    share_url: str
+    valid_until: date | None
+
+
 class QuotationReviseIn(BaseModel):
     """A new version after the quote was sent. `refresh_from_booking` re-reads the functions,
     dates and venues from the booking (prices and items are kept). With `keep_draft`, an unsent
@@ -839,6 +881,12 @@ class QuotationOut(BaseModel):
     totals: QuoteTotals | None
     # The booking changed after the latest version was made (only for sent or uploaded versions).
     out_of_date: list[str]
+    # Until when the family can accept the sent quotation (the studio can extend it), and whether
+    # that day has passed without the quotation being accepted.
+    valid_until: date | None = None
+    expired: bool = False
+    # The price display the latest version uses: its own choice, else the studio's setting.
+    price_display: PriceDisplay = "itemised"
     created_at: datetime
     updated_at: datetime
 
@@ -874,6 +922,8 @@ class ShareOut(BaseModel):
     # What to send the client: a quotation's page with an Accept button, else the PDF itself.
     url: str
     pdf_url: str
+    # Quotations: the WhatsApp text to send with the link (prices itemised or total only).
+    message: str | None = None
     created_at: datetime
     expires_at: datetime
     open_count: int
@@ -896,6 +946,9 @@ class ShareInfo(BaseModel):
     number: str | None = None
     version: int | None = None
     can_accept: bool = False
+    # Quotations: the last day it can be accepted, and whether that has passed (Accept is then off).
+    valid_until: date | None = None
+    expired: bool = False
     accepted_version: int | None = None
     accepted_at: datetime | None = None
     accepted_name: str | None = None

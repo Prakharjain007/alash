@@ -158,7 +158,7 @@ async def save_quote_layout_default(
 
 @router.put("/settings", response_model=schemas.BillingSettings)
 async def save_settings(
-    body: schemas.BillingSettings, ctx: Billing, db: DbSession
+    body: schemas.BillingSettingsIn, ctx: Billing, db: DbSession
 ) -> schemas.BillingSettings:
     return await billing.save_billing_settings(db, ctx, body)
 
@@ -535,6 +535,37 @@ async def agree_quotation(
 @router.post("/quotations/{quotation_id}/sent", response_model=schemas.QuotationOut)
 async def mark_quotation_sent(quotation_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.QuotationOut:
     return await documents.mark_sent(db, ctx, quotation_id)
+
+
+@router.post(
+    "/quotations/{quotation_id}/duplicate",
+    response_model=schemas.QuotationOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_quotation(
+    quotation_id: uuid.UUID, body: schemas.QuotationDuplicateIn, ctx: Billing, db: DbSession
+) -> schemas.QuotationOut:
+    """Copies this quotation into another booking as a new draft (returns the target's quotation).
+    The packages, prices, add-ons, design and notes are copied; the functions, dates and names come
+    from the target booking. Sent state, the family's comments and acceptance are never copied."""
+    return await documents.duplicate_quotation(db, ctx, quotation_id, body)
+
+
+@router.post("/quotations/{quotation_id}/extend", response_model=schemas.QuotationOut)
+async def extend_quotation(
+    quotation_id: uuid.UUID, body: schemas.QuotationExtendIn, ctx: Billing, db: DbSession
+) -> schemas.QuotationOut:
+    """Moves the sent quotation's "valid until" date, so the family can accept it again."""
+    return await documents.extend_quotation(db, ctx, quotation_id, body)
+
+
+@router.post("/quotations/{quotation_id}/expiry-reminder", response_model=schemas.QuoteNudgeOut)
+async def quotation_expiry_reminder(
+    quotation_id: uuid.UUID, ctx: Billing, db: DbSession
+) -> schemas.QuoteNudgeOut:
+    """A WhatsApp reminder to the family about the quotation's validity, for the studio to send
+    from its own WhatsApp (no template message)."""
+    return await documents.expiry_nudge(db, ctx, quotation_id)
 
 
 @router.get("/quotations/{quotation_id}/invoice-lines", response_model=schemas.QuoteInvoiceLines)
