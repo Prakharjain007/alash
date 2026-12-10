@@ -278,6 +278,8 @@ class Payment(UUIDPrimaryKey, Timestamps, Base):
     paid_on: Mapped[date]
     reference: Mapped[str | None] = mapped_column(String(120))
     notes: Mapped[str | None] = mapped_column(String(500))
+    # Who actually paid, when not the client (the bride's father, the groom's side); on the receipt.
+    payer_name: Mapped[str | None] = mapped_column(String(120))
     receipt_number: Mapped[str] = mapped_column(String(40))
     voided_at: Mapped[datetime | None]
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
@@ -446,4 +448,29 @@ class PaymentReport(UUIDPrimaryKey, Timestamps, Base):
     __table_args__ = (
         UniqueConstraint("order_id", "submission_key"),
         CheckConstraint("amount_paise > 0", name="amount_positive"),
+    )
+
+
+class PaymentReminder(UUIDPrimaryKey, Timestamps, Base):
+    """One reminder step for an instalment, made by the hourly run when the studio's rule says it is
+    due (e.g. 3 days before, on the day, 3 days after, then weekly). "ready" is a WhatsApp draft the
+    studio sends itself (free); "auto_sent" went as a template message when the studio turned that
+    on (capped per month); "stopped" once the instalment is paid or a later step replaces it."""
+
+    __tablename__ = "payment_reminders"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
+    order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    plan_item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("payment_plan_items.id", ondelete="CASCADE"))
+    step: Mapped[int] = mapped_column(SmallInteger)
+    remind_on: Mapped[date]
+    amount_paise: Mapped[int] = mapped_column(BigInteger)  # still due when the reminder was made
+    status: Mapped[str] = mapped_column(String(12), default="ready")  # ready|sent|auto_sent|dismissed|stopped
+    sent_at: Mapped[datetime | None]
+    sent_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+    __table_args__ = (
+        UniqueConstraint("plan_item_id", "step"),
+        CheckConstraint("amount_paise > 0", name="amount_positive"),
+        Index("ix_payment_reminders_studio_status", "studio_id", "status"),
     )

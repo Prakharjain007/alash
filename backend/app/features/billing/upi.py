@@ -1,6 +1,7 @@
 """UPI payments for studios in India: a pay link and QR for an exact amount, paid straight into the
 studio's own bank account. No gateway, no fee, nothing passes through Studio Slate."""
 
+import base64
 import io
 from urllib.parse import quote
 
@@ -21,3 +22,8 @@ def qr_png(uri: str, scale: int = 6) -> bytes:
     out = io.BytesIO()
     segno.make(uri, error="m").save(out, kind="png", scale=scale, border=2)
     return out.getvalue()
+
+
+def qr_data_uri(uri: str, scale: int = 6) -> str:
+    """The QR as a PNG data URI, for pages that show it inline."""
+    return f"data:image/png;base64,{base64.b64encode(qr_png(uri, scale)).decode()}"

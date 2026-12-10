@@ -32,6 +32,10 @@ TEMPLATES: dict[str, str] = {
     "guest_photos": "Hi {0}, here are your photos from {1}: {2}",
     "guest_code": "Your {0} sign-in code is {1}",
     "new_lead": "New enquiry for {0} from {1} ({2}). {3} See all enquiries: {4}",
+    # Only when the studio turns on automatic payment reminders (capped per month, billing.reminders).
+    "payment_reminder": (
+        "Hi {0}, a gentle reminder from {1}: {2} for {3} is due {4}. See your plan and pay: {5}"
+    ),
 }
 
 

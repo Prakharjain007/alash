@@ -882,6 +882,7 @@ async def _payment_out(db: AsyncSession, payment: Payment) -> schemas.PaymentOut
         paid_on=payment.paid_on,
         reference=payment.reference,
         notes=payment.notes,
+        payer_name=payment.payer_name,
         voided=payment.voided_at is not None,
         created_at=payment.created_at,
     )
@@ -959,6 +960,7 @@ async def record_payment(
         paid_on=data.paid_on,
         reference=data.reference,
         notes=data.notes,
+        payer_name=data.payer_name,
         receipt_number=receipt_number,
         submission_key=data.submission_key,
         created_by=ctx.user.id,

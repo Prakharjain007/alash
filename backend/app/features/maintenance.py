@@ -247,6 +247,13 @@ async def run_hourly() -> None:
         "gst_reminders": await _gst_reminders(),
     }
     try:
+        from app.features.billing.reminders import run as payment_reminders
+
+        for key, value in (await payment_reminders()).items():
+            results[f"payment_reminders_{key}"] = value
+    except Exception:
+        log.exception("payment_reminders_failed")
+    try:
         async with session_factory()() as db:
             results["search_vectors"] = await refresh_vectors(db)
     except Exception:
