@@ -81,6 +81,11 @@ class Studio(UUIDPrimaryKey, Timestamps, Base):
     # Billing setting: marking a booking as booked creates its invoice, which then follows the
     # booking total and collects the booking's payments.
     auto_invoice_on_booking: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    # Billing setting: quotations show prices line by line ("itemised") or only the total
+    # ("total_only"); a quotation can override it and a sent version keeps its choice.
+    quote_price_display: Mapped[str] = mapped_column(
+        String(12), default="itemised", server_default="itemised"
+    )
     # Solo mode: a one-person studio doesn't see team and crew tools until it switches them on (or
     # someone joins). New studios start in it; studios made before it existed keep everything.
     solo_mode: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
@@ -98,6 +103,9 @@ class Studio(UUIDPrimaryKey, Timestamps, Base):
     __table_args__ = (
         CheckConstraint("country IN ('IN', 'US')", name="country_supported"),
         CheckConstraint("booking_next_number >= 1", name="booking_next_number_positive"),
+        CheckConstraint(
+            "quote_price_display IN ('itemised', 'total_only')", name="quote_price_display_known"
+        ),
     )
 
 

@@ -101,14 +101,24 @@ async def lock_now(db: AsyncSession, session: AuthSession) -> None:
 
 async def billing_settings(ctx: StudioContext) -> schemas.BillingSettings:
     require_read(ctx)
-    return schemas.BillingSettings(auto_invoice_on_booking=ctx.studio.auto_invoice_on_booking)
+    return schemas.BillingSettings(
+        auto_invoice_on_booking=ctx.studio.auto_invoice_on_booking,
+        quote_price_display=price_display_of(ctx.studio),
+    )
+
+
+def price_display_of(studio: Studio) -> schemas.PriceDisplay:
+    """The studio's default for showing quotation prices (itemised unless set to total only)."""
+    return "total_only" if studio.quote_price_display == "total_only" else "itemised"
 
 
 async def save_billing_settings(
-    db: AsyncSession, ctx: StudioContext, data: schemas.BillingSettings
+    db: AsyncSession, ctx: StudioContext, data: schemas.BillingSettingsIn
 ) -> schemas.BillingSettings:
     require_manage(ctx)
     ctx.studio.auto_invoice_on_booking = data.auto_invoice_on_booking
+    if data.quote_price_display is not None:
+        ctx.studio.quote_price_display = data.quote_price_display
     audit.record(
         db,
         "billing.settings_saved",
@@ -116,7 +126,10 @@ async def save_billing_settings(
         studio_id=ctx.studio_id,
         entity_type="studio",
         entity_id=ctx.studio_id,
-        data={"auto_invoice_on_booking": data.auto_invoice_on_booking},
+        data={
+            "auto_invoice_on_booking": data.auto_invoice_on_booking,
+            "quote_price_display": ctx.studio.quote_price_display,
+        },
     )
     await db.commit()
     return await billing_settings(ctx)

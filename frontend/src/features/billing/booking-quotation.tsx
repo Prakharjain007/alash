@@ -31,7 +31,9 @@ import {
   useRefreshBilling,
   useReviseQuotation,
 } from "./api";
+import { DuplicateQuoteDialog } from "./duplicate-quote";
 import { QuoteMaker } from "./quote-editor";
+import { ExtendDialog, ValidityNotice } from "./quote-validity";
 import { quoteProblems } from "./quote-totals";
 import { kindLabel, quoteStatus } from "./quote-status";
 import { UnlockForm } from "./billing-gate";
@@ -282,6 +284,8 @@ function Current({
           packagePaise: q.content.package_price_paise ?? 0,
         })
       : [];
+  const [extending, setExtending] = useState(false);
+  const [copying, setCopying] = useState(false);
   const status = quoteStatus(q);
   const latest = q.versions[0];
   const booked = booking.status === "confirmed" || booking.status === "completed";
@@ -306,11 +310,17 @@ function Current({
             <p className="font-display text-ink text-3xl font-semibold tabular-nums">
               {formatPaise(q.totals?.total_paise ?? q.amount_paise)}
             </p>
-            {q.content?.valid_until ? (
-              <p className="text-ink-muted text-caption">Valid until {formatDate(q.content.valid_until)}</p>
+            {(q.valid_until ?? q.content?.valid_until) ? (
+              <p className="text-ink-muted text-caption">
+                Valid until{" "}
+                <span className="text-ink font-semibold">
+                  {formatDate(q.valid_until ?? q.content?.valid_until)}
+                </span>
+              </p>
             ) : null}
           </div>
         </div>
+        <ValidityNotice q={q} manage={manage} onExtend={() => setExtending(true)} />
         {q.out_of_date.length > 0 ? (
           <div
             role="status"
@@ -411,6 +421,16 @@ function Current({
               label="More quotation actions"
               actions={[
                 {
+                  label: "Extend the valid-until date",
+                  hidden: !latest.sent_at || Boolean(q.accepted_version),
+                  onSelect: () => setExtending(true),
+                },
+                {
+                  label: "Copy to another booking",
+                  hidden: latest.kind !== "built",
+                  onSelect: () => setCopying(true),
+                },
+                {
                   label: "Mark as sent (shared another way)",
                   hidden: Boolean(latest.sent_at),
                   onSelect: () =>
@@ -456,6 +476,10 @@ function Current({
         <Versions q={q} />
       </Section>
 
+      {extending ? <ExtendDialog q={q} open onOpenChange={setExtending} /> : null}
+      {copying ? (
+        <DuplicateQuoteDialog q={q} currentOrderId={booking.id} open onOpenChange={setCopying} />
+      ) : null}
       {sharing ? (
         <ShareDialog
           type="quotation"

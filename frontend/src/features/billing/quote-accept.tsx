@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, FileText } from "lucide-react";
+import { CalendarClock, CheckCircle2, FileText } from "lucide-react";
 import { useState } from "react";
 
 import { ErrorState, RowsSkeleton } from "@/components/shared/states";
@@ -118,6 +118,21 @@ export function QuoteAccept({ token }: { token: string }) {
                     {info.data.studio_name} hasn&apos;t sent this quotation yet. You can accept it once they
                     do.
                   </p>
+                ) : info.data.expired && !(info.data.accepted_version && !info.data.can_accept) ? (
+                  <div role="status" className="flex items-start gap-3">
+                    <CalendarClock className="text-warning mt-0.5 size-5 shrink-0" aria-hidden />
+                    <div>
+                      <h2 id="accept-title" className="text-subsection font-sans font-semibold">
+                        This quote has expired
+                      </h2>
+                      <p className="text-ink-soft text-sm">
+                        {info.data.valid_until
+                          ? `It was valid until ${formatDate(info.data.valid_until)}. `
+                          : ""}
+                        Ask {info.data.studio_name} to renew it, then you can accept it here.
+                      </p>
+                    </div>
+                  </div>
                 ) : info.data.accepted_version && !info.data.can_accept ? (
                   <div role="status" className="flex items-start gap-3">
                     <CheckCircle2 className="text-success mt-0.5 size-5 shrink-0" aria-hidden />

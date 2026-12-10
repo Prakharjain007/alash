@@ -1,6 +1,6 @@
 "use client";
 
-import { LockKeyhole, Palette, ReceiptText, Stamp } from "lucide-react";
+import { ListOrdered, LockKeyhole, Palette, ReceiptText, Stamp } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import {
   billingKeys,
   useBillingSettings,
@@ -24,6 +25,7 @@ import {
   useSaveBillingSettings,
   useStates,
 } from "@/features/billing/api";
+import { useCan } from "@/features/auth/me-context";
 import { BillingGate } from "@/features/billing/billing-gate";
 import { ProfileDialog } from "@/features/billing/dialogs";
 import { PlanPresets, ReminderRuleSettings } from "@/features/billing/plan-settings";
@@ -123,7 +125,7 @@ function AutomaticInvoices() {
               disabled={save.isPending}
               onCheckedChange={(v) =>
                 save.mutate(
-                  { auto_invoice_on_booking: Boolean(v) },
+                  { auto_invoice_on_booking: Boolean(v), quote_price_display: null },
                   {
                     onSuccess: (d) =>
                       toast.success(
@@ -148,6 +150,65 @@ function AutomaticInvoices() {
               </span>
             </span>
           </label>
+        ) : null}
+      </Panel>
+    </Section>
+  );
+}
+
+const PRICE_DISPLAY_HINT: Record<S["BillingSettings"]["quote_price_display"], string> = {
+  itemised:
+    "The PDF, the web quote and the WhatsApp message list every price (functions, discount, add-ons, tax), and invoices made from the quote get one line each.",
+  total_only:
+    "The family sees one total. Chosen add-ons fold into it, optional ones say prices on request, and invoices made from the quote get a single line.",
+};
+
+function QuotationPrices() {
+  const settings = useBillingSettings();
+  const save = useSaveBillingSettings();
+  const can = useCan();
+  const value = settings.data?.quote_price_display ?? "itemised";
+  return (
+    <Section
+      tone="gold"
+      icon={ListOrdered}
+      id="quotation-prices"
+      title="Quotation prices"
+      description="How quotations show money. Each quotation can choose differently in its Design tab, and a sent version keeps its choice."
+    >
+      <Panel>
+        {settings.isPending ? <RowsSkeleton rows={1} /> : null}
+        {settings.isError ? <ErrorState error={settings.error} onRetry={() => settings.refetch()} /> : null}
+        {settings.data ? (
+          <Field label="Show prices" htmlFor="quote-price-display" hint={PRICE_DISPLAY_HINT[value]}>
+            <NativeSelect
+              id="quote-price-display"
+              className="sm:max-w-xs"
+              value={value}
+              disabled={save.isPending || !can("billing.manage")}
+              onChange={(e) =>
+                save.mutate(
+                  {
+                    auto_invoice_on_booking: settings.data.auto_invoice_on_booking,
+                    quote_price_display: e.target.value as S["BillingSettings"]["quote_price_display"],
+                  },
+                  {
+                    onSuccess: (d) =>
+                      toast.success(
+                        d.quote_price_display === "total_only"
+                          ? "Quotations now show only the total"
+                          : "Quotations now list every price",
+                      ),
+                    onError: (err) =>
+                      toast.error(err instanceof ApiError ? err.message : "Couldn't save the setting."),
+                  },
+                )
+              }
+            >
+              <option value="itemised">Itemised, every price line by line</option>
+              <option value="total_only">Total only</option>
+            </NativeSelect>
+          </Field>
         ) : null}
       </Panel>
     </Section>
@@ -243,6 +304,7 @@ export default function BillingSettingsPage() {
         <div className="space-y-8">
           <Letterheads />
           <TermsLibrary />
+          <QuotationPrices />
           <AutomaticInvoices />
           <PlanPresets />
           <ReminderRuleSettings />

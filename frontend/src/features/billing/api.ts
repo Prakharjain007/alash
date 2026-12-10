@@ -53,7 +53,7 @@ export function useBillingSettings() {
 export function useSaveBillingSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: S["BillingSettings"]) => call(api.PUT("/api/v1/billing/settings", { body })),
+    mutationFn: (body: S["BillingSettingsIn"]) => call(api.PUT("/api/v1/billing/settings", { body })),
     onSuccess: (data) => qc.setQueryData(billingKeys.settings, data),
   });
 }
@@ -377,6 +377,42 @@ export function useAgreeQuotation(quotationId: string) {
       }),
     ),
   );
+}
+
+/** Copies a quotation into another booking as a new draft; returns the target's quotation. */
+export function useDuplicateQuotation(quotationId: string) {
+  return useQuoteMutation((orderId: string) =>
+    call(
+      api.POST("/api/v1/billing/quotations/{quotation_id}/duplicate", {
+        params: { path: { quotation_id: quotationId } },
+        body: { order_id: orderId },
+      }),
+    ),
+  );
+}
+
+/** Moves the sent quotation's "valid until" date (also after it expired). */
+export function useExtendQuotation(quotationId: string) {
+  return useQuoteMutation((validUntil: string) =>
+    call(
+      api.POST("/api/v1/billing/quotations/{quotation_id}/extend", {
+        params: { path: { quotation_id: quotationId } },
+        body: { valid_until: validUntil },
+      }),
+    ),
+  );
+}
+
+/** A WhatsApp reminder about the quotation's validity, for the studio to send itself. */
+export function useQuoteExpiryReminder(quotationId: string) {
+  return useMutation({
+    mutationFn: () =>
+      call(
+        api.POST("/api/v1/billing/quotations/{quotation_id}/expiry-reminder", {
+          params: { path: { quotation_id: quotationId } },
+        }),
+      ),
+  });
 }
 
 export function useQuoteInvoiceLines(quotationId: string | undefined, enabled: boolean) {
