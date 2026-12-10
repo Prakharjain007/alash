@@ -93,7 +93,12 @@ export function Receivables() {
   return (
     <>
       <StatGroup>
-        <Stat featured label="Owed to you" value={formatPaise(totals.total_paise)} hint={`${rows.length} bookings`} />
+        <Stat
+          featured
+          label="Owed to you"
+          value={formatPaise(totals.total_paise)}
+          hint={`${rows.length} bookings`}
+        />
         <Stat
           label="Overdue"
           value={formatPaise(overdue)}
@@ -196,7 +201,15 @@ const yearConfig = {
 
 const AXIS = { stroke: "var(--color-ink-muted)", fontSize: 12, tickLine: false, axisLine: false } as const;
 
-function YearChart({ months, label, lastLabel }: { months: S["YearMonth"][]; label: string; lastLabel: string }) {
+function YearChart({
+  months,
+  label,
+  lastLabel,
+}: {
+  months: S["YearMonth"][];
+  label: string;
+  lastLabel: string;
+}) {
   const config = {
     booked_paise: { ...yearConfig.booked_paise, label },
     last_booked_paise: { ...yearConfig.last_booked_paise, label: lastLabel },
@@ -272,7 +285,11 @@ export function YearView({ year, onYear }: { year: number | null; onYear: (y: nu
             ))}
           </NativeSelect>
         </div>
-        <a href={`/api/v1/reports/year.xlsx?year=${startYear}`} download className={buttonVariants({ variant: "outline" })}>
+        <a
+          href={`/api/v1/reports/year.xlsx?year=${startYear}`}
+          download
+          className={buttonVariants({ variant: "outline" })}
+        >
           Year to Excel
         </a>
       </div>
@@ -394,7 +411,12 @@ export function StudioPnl({ range }: { range: BillingRange }) {
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const p = q.data;
   if (p.months.length === 0)
-    return <EmptyState title="Nothing in this period" body="Pick another period above, or add expenses and overheads." />;
+    return (
+      <EmptyState
+        title="Nothing in this period"
+        body="Pick another period above, or add expenses and overheads."
+      />
+    );
   const most = p.categories[0]?.total_paise ?? 0;
   return (
     <>

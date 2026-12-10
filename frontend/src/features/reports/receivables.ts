@@ -56,11 +56,13 @@ export function reminderLink(
     received: owed.received_paise > 0 ? formatPaise(owed.received_paise) : null,
     balance: formatPaise(owed.balance),
   });
-  return owed.phone ? whatsappLink(owed.phone, message) : `https://wa.me/?text=${encodeURIComponent(message)}`;
+  return owed.phone
+    ? whatsappLink(owed.phone, message)
+    : `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
 /** Where a row links: its booking, or the invoice when it isn't on a booking. */
-export function receivableHref(row: { order_id: string | null; invoice_id: string | null }): string {
+export function receivableHref(row: { order_id: string | null; invoice_id?: string | null }): string {
   if (row.order_id) return `/bookings/${row.order_id}?tab=money`;
   return row.invoice_id ? `/billing/invoices/${row.invoice_id}` : "/billing";
 }
