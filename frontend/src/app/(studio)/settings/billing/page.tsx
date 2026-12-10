@@ -26,6 +26,7 @@ import {
 } from "@/features/billing/api";
 import { BillingGate } from "@/features/billing/billing-gate";
 import { ProfileDialog } from "@/features/billing/dialogs";
+import { PlanPresets, ReminderRuleSettings } from "@/features/billing/plan-settings";
 import { TermsLibrary } from "@/features/billing/terms-library";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
@@ -243,6 +244,8 @@ export default function BillingSettingsPage() {
           <Letterheads />
           <TermsLibrary />
           <AutomaticInvoices />
+          <PlanPresets />
+          <ReminderRuleSettings />
           <Section
             tone="gold"
             icon={Palette}
