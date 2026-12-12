@@ -114,7 +114,7 @@ async def _records(
 
 
 async def build_context(
-    db: AsyncSession, ctx: StudioContext, question: str
+    db: AsyncSession, ctx: StudioContext, question: str, *, only: str | None = None
 ) -> dict[str, list[dict[str, str]]]:
     """Retrieve accessible records using bounded lexical matching over explicit fields."""
     # Vowel signs and other combining marks are part of names in Indic scripts.
@@ -129,7 +129,7 @@ async def build_context(
     requested = {key for key, keywords in _CATEGORIES.items() if keywords.intersection(words)}
     result: dict[str, list[dict[str, str]]] = {}
     all_bookings = ctx.can(Capability.BOOKINGS_READ_ALL)
-    if all_bookings or ctx.can(Capability.BOOKINGS_READ_ASSIGNED):
+    if only in (None, "bookings") and (all_bookings or ctx.can(Capability.BOOKINGS_READ_ASSIGNED)):
         # Every booking carries its next event date so answers about "when" stay grounded.
         next_date = (
             select(func.min(EventFunction.event_date))
@@ -182,13 +182,16 @@ async def build_context(
         leads = select(Lead.id, Lead.name.label("title"), Lead.event_date, Lead.status).where(
             Lead.studio_id == ctx.studio_id
         )
-        result["tasks"] = await _records(
-            db, tasks, terms, (Task.title,), "tasks" in requested, Task.due_at.asc().nulls_last()
-        )
-        result["clients"] = await _records(
-            db, clients, terms, (Client.full_name,), "clients" in requested, Client.full_name.asc()
-        )
-        result["leads"] = await _records(
-            db, leads, terms, (Lead.name,), "leads" in requested, Lead.created_at.desc()
-        )
+        if only in (None, "tasks"):
+            result["tasks"] = await _records(
+                db, tasks, terms, (Task.title,), "tasks" in requested, Task.due_at.asc().nulls_last()
+            )
+        if only in (None, "clients"):
+            result["clients"] = await _records(
+                db, clients, terms, (Client.full_name,), "clients" in requested, Client.full_name.asc()
+            )
+        if only in (None, "leads"):
+            result["leads"] = await _records(
+                db, leads, terms, (Lead.name,), "leads" in requested, Lead.created_at.desc()
+            )
     return {key: rows for key, rows in result.items() if rows}

@@ -83,6 +83,9 @@ class Settings(BaseSettings):
     ollama_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
     search_embedding_url: AnyHttpUrl | None = None
     ollama_assistant_model: str = Field(default="qwen3.5:4b", min_length=1)
+    ollama_assistant_keep_alive: int = Field(default=-1, ge=-1)
+    assistant_history_retention_days: int = Field(default=30, ge=1, le=365)
+    assistant_inference_concurrency: int = Field(default=1, ge=1, le=16)
     whisper_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8088")
     whisper_translation_base_url: AnyHttpUrl | None = None
     shruti_hindi_model_dir: Path | None = None

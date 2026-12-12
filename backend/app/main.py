@@ -4,8 +4,9 @@ uv run uvicorn app.main:app --reload            (development)
 uvicorn app.main:app --proxy-headers --forwarded-allow-ips=<lb ips>   (production)
 """
 
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,6 +24,8 @@ from app.core.middleware import (
 )
 from app.core.observability import init_sentry
 from app.database.session import dispose_engine, init_engine
+from app.features.assistant import runtime
+from app.features.assistant.provider import preload_assistant
 from app.features.health.router import router as health_router
 
 
@@ -36,22 +39,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings)
     init_sentry(settings, "api")
-    init_engine(settings)
+    runtime.install_sql_timing(init_engine(settings).sync_engine)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        init_engine(settings)
-        if settings.jobs_eager:
-            yield
-            from app.jobs.queue import drain_background
-
-            await drain_background()  # finish background eager jobs before the engine closes
-        else:
-            from app.jobs.app import job_app
-
-            async with job_app.open_async():  # lets requests enqueue jobs (ADR 0003)
+        runtime.install_sql_timing(init_engine(settings).sync_engine)
+        if settings.assistant_backend == "ollama" and settings.ollama_assistant_keep_alive != 0:
+            runtime.ready = False
+        warmup = (
+            asyncio.create_task(preload_assistant(settings))
+            if settings.assistant_backend == "ollama" and settings.ollama_assistant_keep_alive != 0
+            else None
+        )
+        try:
+            if settings.jobs_eager:
                 yield
-        await dispose_engine()
+                from app.jobs.queue import drain_background
+
+                await drain_background()  # finish background eager jobs before the engine closes
+            else:
+                from app.jobs.app import job_app
+
+                async with job_app.open_async():  # lets requests enqueue jobs (ADR 0003)
+                    yield
+        finally:
+            if warmup:
+                warmup.cancel()
+                with suppress(asyncio.CancelledError):
+                    await warmup
+            await dispose_engine()
 
     app = FastAPI(
         title=settings.app_name,
