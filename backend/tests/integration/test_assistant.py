@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from app.core import security
 from app.core.errors import ServiceUnavailableError
@@ -37,12 +38,14 @@ from tests.helpers import (
 
 APPLY = "/api/v1/assistant/apply"
 CHAT = "/api/v1/assistant/chat"
-MESSAGE = {"message": "Change Priya Sharma's city to Jaipur"}
+MESSAGE = {"message": "Priya Sharma moved to Jaipur. Please update her city."}
 
 
 @pytest.fixture
 def enable_assistant(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = assistant.get_settings().model_copy(update={"assistant_provider": "ollama"})
+    settings = assistant.get_settings().model_copy(
+        update={"assistant_provider": "anthropic", "anthropic_api_key": SecretStr("test-provider-key")}
+    )
     monkeypatch.setattr(assistant, "get_settings", lambda: settings)
 
 
@@ -195,7 +198,7 @@ async def test_question_can_retrieve_a_client_named_in_hindi(
         return Draft(answer="सीता देवी का शहर दर्ज नहीं है।")
 
     monkeypatch.setattr(assistant, "draft_response", draft)
-    response = await owner.post(CHAT, json={"message": "सीता देवी का शहर क्या है?", "language": "hi"})
+    response = await owner.post(CHAT, json={"message": "सीता देवी के शहर की जानकारी दें।", "language": "hi"})
     assert response.status_code == 200, response.text
     assert response.json()["answer"] == "सीता देवी का शहर दर्ज नहीं है।"
 
@@ -492,8 +495,8 @@ async def test_date_block_and_quote_confirmation(make_client):
     availability = await owner.post(CHAT, json={"message": "Check availability on 2030-12-15"})
     assert "1** capacity warnings" in availability.json()["answer"]
     whatsapp = await owner.post(CHAT, json={"message": "Send quote QT-MISSING on WhatsApp"})
-    token = whatsapp.json()["proposal"]["token"]
-    assert (await owner.post(APPLY, json={"token": token})).status_code == 404
+    assert whatsapp.json()["proposal"] is None
+    assert "couldn't find that document" in whatsapp.json()["answer"]
 
 
 STREAM = "/api/v1/assistant/chat/stream"
