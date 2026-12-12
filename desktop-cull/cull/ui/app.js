@@ -79,7 +79,7 @@ async function openEvent(path) {
     S.summary = await api("/api/open", { method: "POST", body: { path } });
     S.filter = { bucket: "final" };
     S.index = 0;
-    $("empty").hidden = true;
+    setHome(false);
     $("analyse-btn").disabled = false;
     $("profile").value = S.summary.profile || "balanced";
     renderCriteria();
@@ -94,9 +94,11 @@ function renderSummary() {
   $("event-header").hidden = false;
   $("layout").classList.add("has-event");
   for (const id of ["side", "filters-btn", "undo-btn", "export-btn", "workflow-btn", "tether-btn"]) $(id).hidden = false;
+  $("resume-event").hidden = false;
+  $("resume-name").textContent = summary.name;
   $("project").textContent = summary.name;
   $("project").title = summary.folder;
-  $("project-count").textContent = `${summary.photos.toLocaleString()} photos`;
+  $("project-count").textContent = `${summary.photos.toLocaleString()} ${summary.photos === 1 ? "photo" : "photos"}`;
   const target = deliveryTarget(summary);
   $("selection-progress").textContent = target == null
     ? `${summary.final_count.toLocaleString()} selected`
@@ -1632,7 +1634,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (k === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) { helpDialog(); return; }
-  if (!S.summary) return;
+  if (!S.summary || document.body.classList.contains("is-home")) return;
   if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey || S.view === "workspace") return;
   if (k === "Escape" && S.view !== "grid") {
@@ -1736,10 +1738,13 @@ $("next-photo").onclick = () => select(S.index + 1);
 $("compare-btn").onclick = () => openCompare().catch((error) => toast(error.message));
 $("prev-frame").onclick = () => selectFrame(S.cmpIndex - 1);
 $("next-frame").onclick = () => selectFrame(S.cmpIndex + 1);
+$("home-btn").onclick = () => setHome(true, true);
+$("resume-btn").onclick = () => setHome(false, true);
 $("open-btn").prepend(actionIcon("event"));
 $("open-btn").onclick = openDialog;
 $("empty-open").onclick = openDialog;
 $("ingest-btn").onclick = ingestDialog;
+$("empty-import").onclick = ingestDialog;
 $("tether-btn").onclick = tetherDialog;
 $("help-btn").onclick = helpDialog;
 $("undo-btn").onclick = undo;
@@ -1793,24 +1798,64 @@ $("people-help").onclick = () => toast("Star the couple and family: photos with 
 $("zoom").oninput = (e) => document.documentElement.style.setProperty("--tile", `${e.target.value}px`);
 window.addEventListener("resize", () => { if (S.view === "loupe" && S.detail) { const i = $("stage").querySelector("img"); if (i) drawBoxes(i, S.detail); } });
 
+const homeSurface = $("empty");
+const homeMotion = matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+let homeLightFrame;
+function clearHomeLight() {
+  cancelAnimationFrame(homeLightFrame);
+  homeSurface.style.removeProperty("--home-x");
+  homeSurface.style.removeProperty("--home-y");
+}
+homeSurface.addEventListener("pointermove", (event) => {
+  if (event.pointerType !== "mouse" || !homeMotion.matches) return;
+  cancelAnimationFrame(homeLightFrame);
+  homeLightFrame = requestAnimationFrame(() => {
+    const bounds = homeSurface.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    homeSurface.style.setProperty("--home-x", `${100 * (event.clientX - bounds.left) / bounds.width}%`);
+    homeSurface.style.setProperty("--home-y", `${100 * (event.clientY - bounds.top) / bounds.height}%`);
+  });
+});
+homeSurface.addEventListener("pointerleave", clearHomeLight);
+homeMotion.addEventListener("change", clearHomeLight);
+
+function setHome(home, focus = false) {
+  if (home) toggleFilters(false);
+  document.body.classList.toggle("is-home", home);
+  $("empty").hidden = !home;
+  if (home) refreshRecent().catch(() => { $("recent-status").textContent = "Recent events are unavailable."; });
+  if (focus) $(home ? "home-title" : "home-btn").focus();
+}
+
+async function refreshRecent() {
+  const recent = (await api("/api/recent")).filter((path) => path !== S.summary?.folder);
+  $("recent-status").textContent = recent.length ? "" : "Events you open will appear here.";
+  $("recent").replaceChildren(...recent.map((path) => {
+    const folder = path.replace(/[/\\]+$/, "").split(/[/\\]/).pop() || path;
+    return el("li", {}, el("button", { type: "button", title: path, onclick: () => openEvent(path) },
+      actionIcon("event"),
+      el("span", { class: "recent-text" }, el("strong", {}, folder), el("span", {}, path)),
+      el("span", { class: "recent-arrow", "aria-hidden": "true" }, "›")));
+  }));
+}
+
 (async () => {
   if (!token) { showLaunchRequired(); return; }
-  let recent = [];
-  try { recent = await api("/api/recent"); }
-  catch (e) {
-    if (e.status === 403) {
+  try {
+    S.summary = await api("/api/summary");
+    $("analyse-btn").disabled = false;
+    await refreshAll();
+    openWorkspace("overview");
+    const progress = await api("/api/progress");
+    if (progress.running || progress.stage === "error") void poll();
+  } catch (error) {
+    if (error.status === 403) {
       sessionStorage.removeItem("cull-token");
       showLaunchRequired();
       return;
     }
   }
-  $("recent-events").hidden = !recent.length;
-  $("recent").replaceChildren(...recent.map((r) => el("li", {}, el("button", { class: "link", onclick: () => openEvent(r) }, r))));
-  try { S.summary = await api("/api/summary"); $("empty").hidden = true; $("analyse-btn").disabled = false; await refreshAll(); openWorkspace("overview");
-    const progress = await api("/api/progress");
-    if (progress.running || progress.stage === "error") await poll();
-  }
-  catch { $("empty").hidden = false; }
+  refreshRecent().catch(() => { $("recent-status").textContent = "Recent events are unavailable."; });
 })();
 
 const editDialog = $("develop-dialog");
