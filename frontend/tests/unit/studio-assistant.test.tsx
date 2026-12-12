@@ -284,6 +284,41 @@ it("renders structured assistant replies in the conversation", async () => {
   expect(screen.queryByRole("img")).not.toBeInTheDocument();
 });
 
+it("groups analysis sources and lets the user copy the answer", async () => {
+  vi.mocked(api.POST)
+    .mockResolvedValueOnce(
+      streamed({
+        answer: "Thursday has one booking with open tasks.",
+        route: "analysis",
+        links: [
+          { url: "/bookings/one", label: "Thursday booking" },
+          { url: "/tasks", label: "Open tasks" },
+          { url: "//example.com", label: "Untrusted link" },
+        ],
+      }),
+    )
+    .mockResolvedValueOnce({ response: new Response(null, { status: 204 }) });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <StudioAssistant />
+    </QueryClientProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "Studio assistant" }));
+  await user.type(
+    screen.getByRole("textbox", { name: "Ask the studio assistant" }),
+    "Bookings with open tasks{Enter}",
+  );
+
+  expect(await screen.findByText("Sources", { exact: true })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Thursday booking" })).toHaveAttribute("href", "/bookings/one");
+  expect(screen.getByRole("link", { name: "Open tasks" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Untrusted link" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Copy reply" }));
+  expect(await navigator.clipboard.readText()).toBe("Thursday has one booking with open tasks.");
+  expect(await screen.findByRole("status")).toHaveTextContent("Reply copied");
+});
+
 it("keeps waiting past five seconds and displays the completed reply", async () => {
   const post = vi.mocked(api.POST);
   post.mockImplementationOnce(
@@ -304,8 +339,10 @@ it("keeps waiting past five seconds and displays the completed reply", async () 
   vi.useFakeTimers();
   try {
     fireEvent.click(screen.getByRole("button", { name: "Send question" }));
-    await act(async () => vi.advanceTimersByTimeAsync(5000));
     expect(screen.getByRole("status")).toHaveTextContent("Getting an answer");
+    expect(screen.getByRole("status").querySelectorAll(".motion-safe\\:animate-bounce")).toHaveLength(3);
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(screen.getByRole("status")).toHaveTextContent("Still working on your request");
     expect((post.mock.calls[0]?.[1] as RequestInit).signal?.aborted).toBe(false);
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(screen.getByText("Here is your studio summary.")).toBeVisible();

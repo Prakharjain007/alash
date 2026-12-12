@@ -1,6 +1,8 @@
 """Read-only AI search. Calculations use the same live totals as Slate's billing page."""
 
+import asyncio
 import re
+from contextlib import nullcontext
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -11,6 +13,7 @@ from app.core import rate_limit
 from app.core.config import get_settings
 from app.core.errors import ConflictError, ServiceUnavailableError
 from app.core.permissions import Capability
+from app.features.assistant import runtime
 from app.features.assistant.provider import draft_response
 from app.features.assistant.schemas import ChatInput
 from app.features.assistant.service import deterministic_reply
@@ -18,7 +21,7 @@ from app.features.billing import service as billing
 from app.features.bookings.models import EventFunction, Order, OrderStatus
 from app.features.clients.service import studio_today
 from app.features.crm.models import Lead, Task
-from app.features.search.retrieval import retrieve
+from app.features.search.retrieval import requested_kinds, retrieve, words
 from app.features.search.schemas import SearchAnswer, SearchSource
 from app.features.studios.dependencies import StudioContext
 
@@ -227,12 +230,25 @@ async def answer_question(
                 "Try client count, monthly booking count, or a dated billing total."
             )
         )
+    return await grounded_records_answer(body, ctx, db, show_billing=show_billing)
+
+
+async def grounded_records_answer(
+    body: ChatInput, ctx: StudioContext, db: AsyncSession, *, show_billing: bool, check_coverage: bool = False
+) -> SearchAnswer:
+    settings = get_settings()
+    question = body.message.strip()
     rows = await retrieve(db, ctx, question, show_billing=show_billing)
     if not rows:
         return SearchAnswer(answer=NO_EVIDENCE)
     await db.commit()
+    relevant: dict[str, dict] = {}
+    requested = requested_kinds(words(question)) if check_coverage else set()
+    for row in rows:
+        if row["kind"] in requested:
+            relevant.setdefault(row["kind"], row)
     draft_input = [
-        {"source": str(index), "title": row["title"], "details": row["body"]}
+        {"source": str(index), "title": row["title"], "details": row["body"], "type": row["kind"]}
         for index, row in enumerate(rows, start=1)
     ]
     try:
@@ -242,17 +258,33 @@ async def answer_question(
             or (settings.assistant_backend == "sarvam" and not settings.sarvam_api_key)
         ):
             raise ConflictError("Search AI is unavailable.")
-        draft = await draft_response(
-            question, {"records": draft_input}, False, body.language, studio_search=True
-        )
-    except ConflictError, ServiceUnavailableError:
+        gate = runtime.inference() if settings.assistant_backend == "ollama" else nullcontext()
+        async with gate, asyncio.timeout(25):
+            draft = await draft_response(
+                question, {"records": draft_input}, False, body.language, studio_search=True
+            )
+    except ConflictError, ServiceUnavailableError, TimeoutError:
         return SearchAnswer(
             answer="The AI answer is unavailable. These studio records may help.",
-            sources=[SearchSource(title=row["title"], href=row["href"]) for row in rows[:4]],
+            sources=[
+                SearchSource(title=row["title"], href=row["href"])
+                for row in (list(relevant.values()) or rows[:4])
+            ],
         )
-    if not draft.sources or any(not 1 <= index <= len(rows) for index in draft.sources):
+    cited = [rows[index - 1] for index in draft.sources if 1 <= index <= len(rows)]
+    actual = {row["kind"] for row in cited}
+    if relevant and relevant.keys() - actual:
+        facts = "\n".join(
+            f"- {row['kind'].capitalize()}: {' '.join(row['body'].split())[:250]}"
+            for row in relevant.values()
+        )
+        return SearchAnswer(
+            answer=f"Here are the matching studio records.\n\n{facts}",
+            sources=[SearchSource(title=row["title"], href=row["href"]) for row in relevant.values()],
+        )
+    if not cited or len(cited) != len(draft.sources):
         return SearchAnswer(answer=NO_EVIDENCE)
-    selected = {(rows[index - 1]["title"], rows[index - 1]["href"]): None for index in draft.sources}
+    selected = {(row["title"], row["href"]): None for row in cited}
     return SearchAnswer(
         answer=draft.answer, sources=[SearchSource(title=title, href=href) for title, href in selected]
     )

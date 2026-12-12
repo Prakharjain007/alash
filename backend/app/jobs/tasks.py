@@ -13,6 +13,7 @@ import structlog
 from app.core import rate_limit
 from app.core.config import get_settings
 from app.database.session import init_engine, session_factory
+from app.features.assistant.lifecycle import purge as purge_assistant_history
 from app.features.auth import service as auth_service
 from app.jobs.app import job_app
 from app.jobs.queue import HANDLERS, resolve
@@ -48,6 +49,7 @@ async def purge_expired_auth_data(timestamp: int) -> None:
     init_engine(get_settings())
     async with session_factory()() as db:
         removed = await auth_service.purge_expired(db)
+        await purge_assistant_history(db)
         await db.commit()
     buckets = await rate_limit.purge_expired()
     log.info("purged_expired_auth_data", timestamp=timestamp, rate_limit_buckets=buckets, **removed)

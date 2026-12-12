@@ -6,22 +6,23 @@
 <title>Studio Slate Cull · {{engine}}</title>
 <link rel="stylesheet" href="/ui/app.css?v={{v}}">
 </head>
-<body>
+<body class="is-home">
 <header class="top">
   <div class="brand">Studio Slate <span>Cull</span></div>
+  <button id="home-btn" type="button" class="outline">Home</button>
   <button id="open-btn" class="ghost">Open event</button>
   <button id="ingest-btn" class="ghost">Import card</button>
   <button id="tether-btn" type="button" class="ghost" hidden>Tethered shooting</button>
   <button id="workflow-btn" type="button" class="outline" hidden>Event workflow</button>
   <div class="spacer"></div>
-  <button id="filters-btn" class="outline" aria-controls="side" aria-expanded="false" hidden>Filters</button>
+  <button id="filters-btn" class="outline" aria-controls="side" aria-expanded="false" hidden>Browse &amp; filters</button>
   <button id="undo-btn" hidden class="ghost" title="Undo (Ctrl+Z)">Undo</button>
   <button id="help-btn" class="ghost" title="Keyboard shortcuts (?)">Shortcuts</button>
   <button id="export-btn" class="primary" hidden>Export final selection</button>
 </header>
 
 <div class="layout" id="layout">
-  <nav class="side" id="side" aria-label="Review filters" hidden>
+  <nav class="side" id="side" aria-label="Cull navigation" hidden>
     <section id="workspace-nav" aria-label="Cull workspaces">
       <h2>Workspace</h2>
       <ul>
@@ -36,27 +37,29 @@
       <ul id="buckets"></ul>
     </section>
     <section>
-      <h2>Analysis settings</h2>
-      <div class="analysis-settings">
-        <label class="field-inline">Sensitivity
-          <select id="profile">
-            <option value="conservative">Conservative</option>
-            <option value="balanced" selected>Balanced</option>
-            <option value="aggressive">Aggressive</option>
-          </select>
-        </label>
-        <label class="field-inline check"><input type="checkbox" id="eco"> Battery saver</label>
-      </div>
-      <fieldset class="criteria" id="criteria">
-        <legend>Cull criteria</legend>
-        <label class="field-inline check" title="Tilted horizons and faces cut by the frame edge go to the Framing category"><input type="checkbox" data-criterion="framing" checked> Flag framing</label>
-        <label class="field-inline check" title="Blank and accidental frames go to No subject. Detail shots are kept."><input type="checkbox" data-criterion="no_subject" checked> Flag frames with no subject</label>
-        <label class="field-inline check" title="Automatic picks include every person who appears in three or more photos"><input type="checkbox" data-criterion="cover_people" checked> Cover every person</label>
-        <label class="field-inline check" title="Automatic picks mix portraits, groups, candids, details and wide shots in each chapter"><input type="checkbox" data-criterion="shot_mix" checked> Mix shot types</label>
-        <p class="hint">Flags update at once. People and shot mix apply when you rebuild automatic picks.</p>
-      </fieldset>
-      <button id="learn-btn" class="link" title="Use this event's picks and rejects to learn your taste">Learn my taste</button>
-      <p class="hint" id="taste"></p>
+      <details class="analysis-disclosure">
+        <summary>Analysis settings</summary>
+        <div class="analysis-settings">
+          <label class="field-inline">Sensitivity
+            <select id="profile">
+              <option value="conservative">Conservative</option>
+              <option value="balanced" selected>Balanced</option>
+              <option value="aggressive">Aggressive</option>
+            </select>
+          </label>
+          <label class="field-inline check"><input type="checkbox" id="eco"> Battery saver</label>
+        </div>
+        <fieldset class="criteria" id="criteria">
+          <legend>Cull criteria</legend>
+          <label class="field-inline check" title="Tilted horizons and faces cut by the frame edge go to the Framing category"><input type="checkbox" data-criterion="framing" checked> Flag framing</label>
+          <label class="field-inline check" title="Blank and accidental frames go to No subject. Detail shots are kept."><input type="checkbox" data-criterion="no_subject" checked> Flag frames with no subject</label>
+          <label class="field-inline check" title="Automatic picks include every person who appears in three or more photos"><input type="checkbox" data-criterion="cover_people" checked> Cover every person</label>
+          <label class="field-inline check" title="Automatic picks mix portraits, groups, candids, details and wide shots in each chapter"><input type="checkbox" data-criterion="shot_mix" checked> Mix shot types</label>
+          <p class="hint">Flags update at once. People and shot mix apply when you rebuild automatic picks.</p>
+        </fieldset>
+        <button id="learn-btn" class="link" title="Use this event's picks and rejects to learn your taste">Learn my taste</button>
+        <p class="hint" id="taste"></p>
+      </details>
     </section>
     <section>
       <h2>People <button class="link small" id="people-help" title="Mark the couple and family as VIP: their photos count for more">VIP?</button></h2>
@@ -76,12 +79,32 @@
 
   <main id="main">
     <div class="empty" id="empty">
-      <h1>Open an event to start</h1>
-      <p>Choose a folder of JPEG or RAW photos to find keepers, compare bursts, and review potential issues. Your photos stay on this computer.</p>
-      <button class="primary" id="empty-open">Open event</button>
-      <div class="recent-events" id="recent-events" hidden>
-        <h2>Recent events</h2>
-        <ul id="recent" class="recent"></ul>
+      <div class="home-content">
+        <h1 id="home-title" tabindex="-1">Cull workspace</h1>
+        <div class="home-columns">
+          <section class="start-panel" aria-labelledby="start-heading">
+            <div class="resume-event" id="resume-event" hidden>
+              <button type="button" id="resume-btn" class="primary">Resume review</button>
+              <strong id="resume-name"></strong>
+            </div>
+            <h2 id="start-heading">Start a review</h2>
+            <div class="start-actions">
+              <button type="button" class="outline" id="empty-open">
+                <strong>Open an event folder</strong>
+                <span>Review JPEG or RAW photos already on this computer.</span>
+              </button>
+              <button type="button" class="outline" id="empty-import">
+                <strong>Import from a card</strong>
+                <span>Copy photos into an event folder before reviewing.</span>
+              </button>
+            </div>
+          </section>
+          <section class="recent-events" id="recent-events" aria-labelledby="recent-heading">
+            <h2 id="recent-heading">Recent events</h2>
+            <p id="recent-status" role="status">Loading recent events…</p>
+            <ul id="recent" class="recent"></ul>
+          </section>
+        </div>
       </div>
     </div>
     <div class="event-header" id="event-header" hidden>

@@ -259,6 +259,7 @@ function SidebarBody({ onNavigate, onSearch }: { onNavigate?: () => void; onSear
 
 export function AppShell({ children }: { children: ReactNode }) {
   const me = useMe();
+  const assistantPage = usePathname() === "/assistant";
   const [open, setOpen] = useState(false);
   const [searching, setSearching] = useState(false);
   const openSearch = useCallback(() => setSearching(true), []);
@@ -269,61 +270,69 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="bg-sidebar sticky top-0 hidden h-dvh md:block">
         <SidebarBody onSearch={openSearch} />
       </aside>
-      <div
-        data-dark-nav
-        className="bg-sidebar shadow-raised sticky top-0 z-30 flex items-center justify-between gap-3 px-4 py-2 md:hidden"
-      >
-        <BrandLockup onDark size="sm" href="/dashboard" />
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="text-paper hover:text-paper hover:bg-white/10"
-            aria-label="Search"
-            aria-keyshortcuts="Control+K Meta+K"
-            onClick={openSearch}
-          >
-            <Search aria-hidden />
-          </Button>
-          <NotificationBell className="text-paper hover:text-paper hover:bg-white/10" />
-          <Sheet open={open} onOpenChange={setOpen}>
-            <SheetTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-paper hover:bg-white/10"
-                  aria-label="Open menu"
-                />
-              }
+      {!assistantPage && (
+        <div
+          data-dark-nav
+          className="bg-sidebar shadow-raised sticky top-0 z-30 flex items-center justify-between gap-3 px-4 py-2 md:hidden"
+        >
+          <BrandLockup onDark size="sm" href="/dashboard" />
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-paper hover:text-paper hover:bg-white/10"
+              aria-label="Search"
+              aria-keyshortcuts="Control+K Meta+K"
+              onClick={openSearch}
             >
-              <Menu className="size-5" />
-            </SheetTrigger>
-            <SheetContent
-              data-dark-nav
-              side="left"
-              className="bg-sidebar text-paper w-72 max-w-[85vw] border-none p-0"
-            >
-              <SheetTitle className="sr-only">Menu</SheetTitle>
-              <SidebarBody onNavigate={() => setOpen(false)} />
-            </SheetContent>
-          </Sheet>
+              <Search aria-hidden />
+            </Button>
+            <NotificationBell className="text-paper hover:text-paper hover:bg-white/10" />
+            <Sheet open={open} onOpenChange={setOpen}>
+              <SheetTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-paper hover:bg-white/10"
+                    aria-label="Open menu"
+                  />
+                }
+              >
+                <Menu className="size-5" />
+              </SheetTrigger>
+              <SheetContent
+                data-dark-nav
+                side="left"
+                className="bg-sidebar text-paper w-72 max-w-[85vw] border-none p-0"
+              >
+                <SheetTitle className="sr-only">Menu</SheetTitle>
+                <SidebarBody onNavigate={() => setOpen(false)} />
+              </SheetContent>
+            </Sheet>
+          </div>
         </div>
-      </div>
+      )}
       <main
         id="main"
         tabIndex={-1}
-        className="max-w-page mx-auto w-full min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-8"
+        className={
+          assistantPage
+            ? "w-full min-w-0"
+            : "max-w-page mx-auto w-full min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-8"
+        }
       >
         {/* Notices sit above the page with a gap; the wrapper vanishes when none is showing. */}
-        <div className="mb-6 space-y-3 empty:hidden">
-          <VerifyEmailBanner />
-          <UploadsBanner />
-          <LetterheadBanner />
-        </div>
+        {!assistantPage && (
+          <div className="mb-6 space-y-3 empty:hidden">
+            <VerifyEmailBanner />
+            <UploadsBanner />
+            <LetterheadBanner />
+          </div>
+        )}
         {children}
       </main>
-      {me.active_studio ? <StudioAssistant key={me.active_studio.id} /> : null}
+      {me.active_studio && !assistantPage ? <StudioAssistant key={me.active_studio.id} /> : null}
     </div>
   );
 }
