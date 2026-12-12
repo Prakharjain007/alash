@@ -105,18 +105,27 @@ class SecurityHeadersMiddleware:
 class BodySizeLimitMiddleware:
     """Rejects bodies larger than `max_bytes`, by Content-Length and while streaming."""
 
-    def __init__(self, app: ASGIApp, *, max_bytes: int, exempt_prefixes: Iterable[str] = ()) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        max_bytes: int,
+        exempt_prefixes: Iterable[str] = (),
+        path_limits: dict[str, int] | None = None,
+    ) -> None:
         self.app = app
         self.max_bytes = max_bytes
         self.exempt = tuple(exempt_prefixes)
+        self.path_limits = path_limits or {}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["path"].startswith(self.exempt):
             await self.app(scope, receive, send)
             return
         request_id = scope.get("state", {}).get("request_id")
+        max_bytes = self.path_limits.get(scope["path"], self.max_bytes)
         length = Headers(scope=scope).get("content-length")
-        if length and length.isdigit() and int(length) > self.max_bytes:
+        if length and length.isdigit() and int(length) > max_bytes:
             await self._reject(send, request_id)
             return
         received = 0
@@ -126,7 +135,7 @@ class BodySizeLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > max_bytes:
                     raise _TooLarge
             return message
 

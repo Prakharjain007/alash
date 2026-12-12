@@ -10,6 +10,7 @@ const SIGNED_IN = [
   "/billing",
   "/tasks",
   "/deliverables",
+  "/invitations",
   "/leads",
   "/admin",
   "/calendar",
