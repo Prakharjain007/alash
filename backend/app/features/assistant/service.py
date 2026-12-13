@@ -4,6 +4,7 @@ import json
 import re
 import uuid
 from datetime import date, timedelta
+from typing import Any, cast
 from urllib.parse import quote
 
 from pydantic import TypeAdapter, ValidationError
@@ -335,7 +336,7 @@ async def catalogue_price_target(
         raise ConflictError("Several catalogue items match. Use the settings page to choose the exact item.")
     if not rows:
         raise NotFoundError("I could not find that active catalogue item. Use its exact name.")
-    return rows[0]
+    return cast(StudioPackage | StudioService, rows[0])
 
 
 async def crew_targets(
@@ -998,20 +999,20 @@ async def chat(
             summary = f"Record {kind}"
         elif isinstance(create, ShareByWhatsApp):
             await billing.ensure_unlocked(db, ctx, session)
-            document = Invoice if create.document == "invoice" else Quotation
-            row = (
+            table: type[Invoice] | type[Quotation] = Invoice if create.document == "invoice" else Quotation
+            found = (
                 await db.execute(
-                    select(document.id, document.updated_at, Client.updated_at)
-                    .join(Client, Client.id == document.client_id)
+                    select(table.id, table.updated_at, Client.updated_at)
+                    .join(Client, Client.id == table.client_id)
                     .where(
-                        document.studio_id == ctx.studio_id,
-                        func.lower(document.number) == create.number.lower(),
+                        table.studio_id == ctx.studio_id,
+                        func.lower(table.number) == create.number.lower(),
                     )
                 )
             ).one_or_none()
-            if row is None:
+            if found is None:
                 return ChatResponse(answer="I couldn't find that document. Check its exact number.")
-            target_id, updated_at, recipient_updated_at = row
+            target_id, updated_at, recipient_updated_at = found
             create = create.model_copy(
                 update={
                     "target_id": target_id,
@@ -1162,7 +1163,7 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession, session:
     return result
 
 
-async def _apply(payload: dict, ctx: StudioContext, db: AsyncSession) -> ChatResponse:
+async def _apply(payload: dict[str, Any], ctx: StudioContext, db: AsyncSession) -> ChatResponse:
     if payload["kind"] == "assistant.create":
         try:
             proposal_id = uuid.UUID(payload["proposal_id"])
