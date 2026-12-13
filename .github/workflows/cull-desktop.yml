@@ -11,6 +11,7 @@ permissions:
 jobs:
   package:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - runner: windows-2022
@@ -18,6 +19,9 @@ jobs:
             executable: Studio Slate Cull.exe
           - runner: macos-15
             package: macos-arm64
+            executable: Studio Slate Cull
+          - runner: macos-15-intel
+            package: macos-x64
             executable: Studio Slate Cull
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -38,6 +42,7 @@ jobs:
       - run: python -m pytest -q
       - run: python tools/smoke_package.py "dist/Studio Slate Cull/${{ matrix.executable }}"
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: studio-slate-cull-${{ matrix.package }}-unsigned
           path: desktop-cull/dist/

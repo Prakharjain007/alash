@@ -1,4 +1,5 @@
 import io
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -6,6 +7,79 @@ from PIL import Image
 from cull import develop, server
 from cull.catalog import Catalog
 from cull.media import discover
+
+
+def test_edit_styles_and_multi_format_export_preserve_retouch_and_crop(tmp_path, monkeypatch):
+    import numpy as np
+
+    event = tmp_path / "event"
+    event.mkdir()
+    original = event / "frame.jpg"
+    Image.new("RGB", (900, 600), (90, 90, 90)).save(original)
+    original_bytes = original.read_bytes()
+    catalog = Catalog(event)
+    catalog.x("INSERT INTO photos(rel, analysed, label, camera) VALUES('frame.jpg', 5, 'pick', 'A')")
+    pid = catalog.q("SELECT id FROM photos")[0]["id"]
+    Image.new("RGB", (450, 300), (90, 90, 90)).save(catalog.cache_path(pid, "preview"))
+    catalog.x("INSERT INTO faces(photo_id, box, size) VALUES(?, '[335,65,75,90]', 1)", (pid,))
+    monkeypatch.setattr(server, "state", server.State())
+    server.state.cat = catalog
+    client = TestClient(server.app, headers={"X-Cull-Token": server.TOKEN})
+    route = f"/api/develop/{pid}"
+
+    assert client.post(route + "/style", json={"name": "Wedding", "exposure": 0.8}).status_code == 200
+    assert client.post(route + "/style", json={"exposure": 0.8}).json()["examples"] == 1
+    assert client.post(route + "/look", json={"name": "Wedding"}).json()["exposure"] == 0.8
+    assert client.post(route + "/look", json={"name": "learned"}).json()["exposure"] > 0.45
+    assert client.delete(route + "/style").json()["examples"] == 0
+    assert client.put("/api/batch-edit", json={"look": "Wedding", "crop": "1:1", "face_crop": True}).status_code == 200
+    options = client.get(route).json()
+    assert options["defaults"]["exposure"] == 0.8
+    assert develop.crop_box((900, 600), "1:1", options["faces"])[0] > 150
+
+    face = {"box": options["faces"][0], "light": 55}
+    assert client.put(route + "/recipe", json={"face_effects": [face], "edit_modes": ["retouch"]}).status_code == 200
+
+    background = tmp_path / "model.tflite"
+    background.touch()
+    monkeypatch.setattr(develop, "MASK", background)
+
+    def mask(_, rgb, background=False):
+        result = np.ones(rgb.shape[:2], np.float32)
+        result[:, result.shape[1] // 2:] = 0
+        return result
+
+    monkeypatch.setattr(develop.SkinRetoucher, "confidence", mask)
+    assert client.put(route + "/recipe", json={"cutout": True, "face_effects": [face], "edit_modes": ["retouch"]}).status_code == 200
+    for kind, extension in (("png", "png"), ("webp", "webp"), ("tiff", "tif"), ("edited", "jpg")):
+        response = client.post("/api/export", json={"files": kind, "max_edge": 256, "look": "Wedding",
+                                                    "crop": "1:1", "face_crop": True})
+        assert response.status_code == 200
+        result = response.json()
+        assert not result["failed"] and result["photos"] == 1
+        with Image.open(Path(result["folder"]) / f"frame.jpg-edited.{extension}") as image:
+            assert image.size == (256, 256)
+            assert image.mode == ("RGB" if kind == "edited" else "RGBA")
+            if kind != "edited":
+                assert image.getpixel((0, 10))[3] == 0
+                assert image.getpixel((250, 10))[0] > 140
+    assert client.put(route + "/recipe", json={"crop": "1:1", "face_crop": True}).status_code == 200
+    originals = client.post("/api/export", json={"files": "jpeg"}).json()
+    assert 'crs:CropLeft="0.333333"' in (Path(originals["folder"]) / "frame.xmp").read_text(encoding="utf-8")
+    originals = client.post("/api/export", json={"files": "jpeg", "editor": "metadata"}).json()
+    assert "crs:" not in (Path(originals["folder"]) / "frame.xmp").read_text(encoding="utf-8")
+    assert original.read_bytes() == original_bytes
+
+    asset = io.BytesIO()
+    Image.new("RGB", (300, 200), (90, 10, 160)).save(asset, "PNG")
+    assert client.post("/api/edit-backgrounds", content=b"broken").status_code == 422
+    saved = client.post("/api/edit-backgrounds?name=Studio", content=asset.getvalue())
+    assert saved.status_code == 200
+    identifier = saved.json()["id"]
+    response = client.post(route, json={"background_asset": identifier})
+    assert response.status_code == 200
+    with Image.open(io.BytesIO(response.content)) as image:
+        assert image.getpixel((0, 20))[2] > 150
 
 
 def test_develop_previews_and_exports_without_changing_original(tmp_path, monkeypatch):

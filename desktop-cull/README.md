@@ -79,13 +79,38 @@ control from Slate) is not included; use the camera maker's software to capture.
 ## Finish an event
 
 After analysis, check **Coverage** and mark important people. Rebuild automatic picks when you
-change the event’s priorities. Use **Edit photo** in the viewer and **Save settings for export**
-to keep a per-photo adjustment in the local catalog.
+change the event’s priorities. Open **AI Edit** for colour looks, exposure and face-aware crop, or
+**AI Retouch** for skin smoothing, spot healing, per-face light, eye brightening and backgrounds.
+Both are available from Project overview and the photo viewer. Slate saves each set of adjustments
+independently and applies them together to finished photos.
+
+In AI Edit, choose a built-in look, save a named look for the event, or mark an edit as a style
+example. Learned style uses nearby lighting and camera examples from that event. Remove an
+individual example from the same panel. In AI Retouch, choose a face, then adjust its light or eyes.
+Select **Find possible blemishes** and click a numbered marker to heal it. Use the manual healing
+brush for other small spots. Choose background blur, a solid colour, a local background image, or a
+transparent cutout. Save settings before leaving the photo.
+
+Under **AI Retouch → Skin retouch**, choose **Natural**, **Editorial** or **Soft portrait** for
+face-only smoothing. Preview the skin mask, select one face or all detected faces, and tune fine
+texture, small variations, broad tone, protection, feathering and opacity. The skin brightness,
+warmth and contrast controls use the same mask. The face landmarker protects eyes, brows and lips,
+and the skin segmentation model limits the effect to facial skin. Small or uncertain faces are
+skipped. **Quick smoothing** keeps the original skin-smoothing workflow. Choose the same portrait
+presets in finished export to apply them to the Final Selection. Individual retouch settings take
+priority over the batch preset.
+
+The portrait control design draws on Imagenomic’s documentation of detail bands and skin-mask
+controls. Slate renders the effect locally using its bundled MediaPipe models and its own filters.
+[Imagenomic Portraiture controls](https://imagenomic.com/StaticFiles/Portraiture2PluginUsersGuide.pdf#page=22)
 
 Open **Export final selection** to see missing function coverage, unreadable files and pending
-analysis before exporting. Choose originals for an XMP handoff or **Finished JPEG copies** for
-local batch tone and optional skin smoothing. Saved photo settings take priority over batch
-defaults. The export job runs in the background while Slate is open. Reopen the export screen
+analysis before exporting. Choose originals for an XMP handoff or finished JPEG, TIFF, WebP or
+PNG copies. Rendered exports offer a maximum long edge and JPEG/WebP quality. PNG, TIFF and
+WebP preserve cutout transparency. JPEG and client gallery copies use a white background.
+Choose a look and crop in the export dialog and optionally save those settings as event defaults
+for future editing and exports. Saved photo adjustments take priority in their respective
+workflows. The export job runs in the background while Slate is open. Reopen the export screen
 to check progress and file failures. Source files remain untouched.
 
 If a file was unreadable and the event drive is available again, use **Smart review → Retry
@@ -104,8 +129,9 @@ After the couple submits, **Submitted album picks** in the same Slate Cull dialo
 RAW and JPEG sources and reports missing originals. It can also generate 12 × 8 in proofs with one or
 two photos per page. Keep the returned originals for final album edits and lab-specific layout.
 
-Local photo edits include centred crop presets, tonal controls, manual spot healing, and background blur.
-The original-file XMP export includes saved exposure, contrast, highlights, shadows, and saturation for Lightroom.
+The Lightroom XMP profile writes saved exposure, contrast, highlights, shadows, saturation and
+crop. The Capture One and Photo Mechanic option writes ratings, labels and keywords. Render TIFF,
+PNG or JPEG when the destination needs the visible retouch or a faithful copy of the Slate look.
 
 ## Tests and speed
 
@@ -134,7 +160,27 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt pyinstaller
 
 On Apple Silicon, use `.venv/bin/python` and pass `dist/Studio Slate Cull/Studio Slate Cull` to the smoke script. The packaging command verifies the three bundled model hashes and runs the compiled app’s `--self-check`. Only setup fetches missing SFace weights. The app performs analysis offline. Distribute the full `dist/Studio Slate Cull` directory, including its runtime files.
 
-The Cull desktop GitHub Actions workflow builds Windows x64 and Apple Silicon artifacts and runs a synthetic event through the compiled app. Keep artifacts internal until release signing and Apple notarization are configured, and validate camera RAW support and keeper accuracy on eligible datasets. See the validation section below.
+The Cull desktop GitHub Actions workflow targets Windows x64, Apple Silicon and Intel Mac. Intel
+Mac uses the latest rawpy release with a CPython 3.12 Intel wheel in the pinned package range.
+Keep artifacts internal until release signing and Apple notarization are configured, and validate
+camera RAW support and keeper accuracy on eligible datasets. See the validation section below.
+
+### Desktop update channel
+
+Build with `--update-settings /path/to/slate-update.json` to enable automatic update checks. The
+settings JSON contains `version` (three numeric components), `feed` (HTTPS URL), and `public_key`
+(base64 Ed25519 public key, 32 decoded bytes). The feed response is a JSON object with `payload`
+and `signature` values. Base64-encode the exact payload bytes and the Ed25519 signature of those
+bytes. The decoded payload contains `version` and `installers`. Each installer entry has
+`url`, `size` (integer bytes) and a lowercase `sha256` hex digest. Platform keys are
+`windows-x64` for MSI and `macos-arm64` or `macos-x64` for PKG. Host the feed and installers on
+the same HTTPS origin. Sign the native packages before computing the digests, and use a separate
+release environment for signing the feed with the private key.
+
+In an enabled build Slate checks on open and caches checks for 12 hours while the process is
+running. It verifies the signed release notice, downloads the appropriate installer on request,
+checks the size and digest, and offers the verified file. Close Slate before running its installer.
+Local and unsigned builds require no network for editing and have no update feed by default.
 
 Successive exports use a fresh directory. Import collisions are reported and existing files are preserved.
 

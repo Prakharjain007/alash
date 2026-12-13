@@ -68,6 +68,9 @@ CREATE TABLE IF NOT EXISTS photo_edits (
     photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
     exposure REAL NOT NULL, warmth INTEGER NOT NULL, skin INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS edit_backgrounds (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, image BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS deep (
     photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
     aesthetic REAL, p_blurry REAL, p_badexp REAL, scene BLOB

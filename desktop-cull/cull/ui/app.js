@@ -794,9 +794,12 @@ function backupCatalogDialog() {
     el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: close }, "Close"), save));
 }
 
-async function editFinalPicks() {
+async function editFinalPicks(mode) {
   await setFilter({ bucket: "final" });
-  if (S.filter.bucket === "final" && S.view === "grid") showView("loupe", true);
+  if (S.filter.bucket === "final" && S.view === "grid" && S.photos.length) {
+    showView("loupe", true);
+    await openPhotoEditor(mode);
+  }
 }
 
 async function openWorkspace(workspace, focusHeading = false) {
@@ -836,12 +839,14 @@ async function openWorkspace(workspace, focusHeading = false) {
     const coverageStep = workspaceAction("Check coverage", null, () => openWorkspace("coverage"),
       "Check functions, chapters, and important people", "coverage", !needsAnalysis && !counts.needs_review);
     coverageStep.disabled = !analysed;
-    const editStep = workspaceAction("Edit final picks", null, editFinalPicks,
-      "Open selected photos in the viewer to save individual edits", "final");
-    editStep.disabled = !finalCount;
+    const editStep = workspaceAction("AI Edit", null, () => editFinalPicks("edit"),
+      "Tone, colour and crop for selected photos", "final");
+    const retouchStep = workspaceAction("AI Retouch", null, () => editFinalPicks("retouch"),
+      "Skin smoothing, spot healing and background blur", "final");
+    editStep.disabled = retouchStep.disabled = !finalCount;
     const exportStep = workspaceAction("Review and export", null, exportDialog,
       "Connect a Slate booking, export, and upload selected JPEGs", "move");
-    list.append(analyseStep, reviewStep, coverageStep, editStep, exportStep);
+    list.append(analyseStep, reviewStep, coverageStep, editStep, retouchStep, exportStep);
     const shortcuts = el("div", { class: "workspace-list overview-shortcuts" },
       workspaceAction("All photographs", photos, () => setFilter({ bucket: "all" }), "Browse the complete event", "all"),
       workspaceAction("Analysis preferences", null, () => {
@@ -904,7 +909,7 @@ async function openWorkspace(workspace, focusHeading = false) {
   } else if (workspace === "coverage") {
     list.append(workspaceAction("Choose important people", S.people.filter((person) => person.vip).length,
       priorityPeopleDialog, "Prioritise selected people when rebuilding automatic picks", "coverage", true));
-    if (S.summary.final_count) list.append(workspaceAction("Edit final picks", null, editFinalPicks,
+    if (S.summary.final_count) list.append(workspaceAction("AI Edit", null, () => editFinalPicks("edit"),
       "Open selected photos in the viewer to save individual edits", "final"));
     try {
       const [selected, functions] = await Promise.all([api("/api/photos?bucket=final"), api("/api/function-coverage")]);
@@ -1289,12 +1294,42 @@ async function exportDialog() {
     el("option", { value: "raw" }, "Original RAW (JPEG if no RAW)"),
     el("option", { value: "jpeg" }, "Original JPEG"),
     el("option", { value: "edited" }, "Finished JPEG copies"),
+    el("option", { value: "tiff" }, "Finished TIFF copies"),
+    el("option", { value: "webp" }, "Finished WebP copies"),
+    el("option", { value: "png" }, "Finished PNG copies"),
     el("option", { value: "gallery" }, "Client gallery JPEGs by function"));
   const xmp = el("input", { type: "checkbox", checked: true });
+  const editor = el("select", {}, el("option", { value: "lightroom" }, "Lightroom / Camera Raw (includes tone and crop)"),
+    el("option", { value: "metadata" }, "Capture One / Photo Mechanic (ratings, labels and keywords)"));
+  const editorField = el("label", {}, "XMP handoff", editor);
   const autoTone = el("input", { type: "checkbox", checked: true });
   const skin = el("input", { type: "number", min: 0, max: 100, value: 0 });
-  const edits = el("div", { hidden: true }, el("p", { class: "hint" }, "Saved photo settings override these batch defaults."), el("label", { class: "field-inline check" }, autoTone, "Auto-adjust exposure and warmth"),
-    el("label", {}, "Skin smoothing (0–100, 0 turns it off)", skin));
+  const batchPortrait = el("select", { id: "batch-portrait" }, el("option", { value: "" }, "Quick smoothing"));
+  const skinField = el("label", {}, "Skin smoothing (0–100, 0 turns it off)", skin);
+  batchPortrait.onchange = () => { skinField.hidden = Boolean(batchPortrait.value); };
+  const look = el("select", {}, el("option", { value: "" }, "Neutral"));
+  const crop = el("select", {}, ...["original", "3:2", "4:5", "1:1", "16:9"].map(ratio =>
+    el("option", { value: ratio }, ratio === "original" ? "Original" : ratio)));
+  const faceCrop = el("input", { type: "checkbox", checked: true });
+  const longest = el("input", { type: "number", min: 256, max: 30000, placeholder: "Full size" });
+  const quality = el("input", { type: "number", min: 50, max: 100, value: 95, required: true });
+  const sizeField = el("label", {}, "Maximum long edge in pixels", longest);
+  const qualityField = el("label", {}, "Quality", quality);
+  const batchValues = () => ({ auto_tone: autoTone.checked, skin: Number(skin.value), portrait_preset: batchPortrait.value || null,
+    look: look.value || "Neutral", crop: crop.value, face_crop: faceCrop.checked });
+  const saveBatch = el("button", { type: "button", class: "outline", onclick: async () => {
+    if (!skin.reportValidity()) return;
+    try {
+      await api("/api/batch-edit", { method: "PUT", body: batchValues() });
+      status.textContent = "Saved event defaults for photos without individual adjustments.";
+    } catch (error) { status.textContent = error.message; }
+  } }, "Save as event defaults");
+  const edits = el("div", { hidden: true },
+    el("p", { class: "hint" }, "Saved edits and retouch settings take priority in their own workflows. JPEG uses white behind cutouts."),
+    el("label", { class: "field-inline check" }, autoTone, "Auto-adjust exposure and warmth"),
+    el("label", {}, "Colour look", look), el("label", {}, "Crop ratio", crop),
+    el("label", { class: "field-inline check" }, faceCrop, "Frame detected faces"),
+    el("label", { for: "batch-portrait" }, "Portrait retouch", batchPortrait), skinField, saveBatch, sizeField, qualityField);
   const folder = el("input", { type: "text", placeholder: "Default: event’s Culled folder" });
   const status = el("p", { role: "status", class: "hint" });
   const checks = el("div");
@@ -1415,7 +1450,7 @@ async function exportDialog() {
     go.disabled = direct.disabled = true;
     try {
       await api("/api/slate/upload", { method: "POST", body: {
-        booking_id: book.value, render_first: renderFirst, auto_tone: autoTone.checked, skin: Number(skin.value),
+        booking_id: book.value, render_first: renderFirst, ...batchValues(),
       } });
       await pollUpload();
     } catch (error) {
@@ -1486,16 +1521,22 @@ async function exportDialog() {
     }
   };
   files.onchange = () => {
-    edits.hidden = !["edited", "gallery"].includes(files.value);
+    const rendered = ["edited", "gallery", "tiff", "webp", "png"].includes(files.value);
+    edits.hidden = !rendered;
+    editorField.hidden = rendered || !xmp.checked;
+    sizeField.hidden = files.value === "gallery";
+    qualityField.hidden = !["edited", "webp"].includes(files.value);
     xmp.disabled = files.value === "gallery";
   };
+  xmp.onchange = files.onchange;
   start.onclick = async () => {
-    if (!skin.reportValidity()) return;
+    if (!edits.hidden && (!skin.reportValidity() || !longest.reportValidity() || !quality.reportValidity())) return;
     start.disabled = true;
     try {
       update(await api("/api/export-job", { method: "POST", body: {
         files: files.value, sidecars: xmp.checked, folder: folder.value.trim() || null,
-        auto_tone: autoTone.checked, skin: Number(skin.value),
+        ...batchValues(), editor: editor.value,
+        max_edge: longest.value ? Number(longest.value) : null, quality: Number(quality.value),
       } }));
       await pollExport();
     } catch (error) {
@@ -1506,7 +1547,7 @@ async function exportDialog() {
   dialog(el("h2", {}, "Review and export"),
     el("p", { class: "hint" }, `${S.summary?.final_count || 0} photos in Final Selection. Exports create copies.`),
     checks, el("label", { for: "export-format" }, "Files", files), edits, el("label", {}, "Destination folder", folder),
-    el("label", { class: "field-inline check" }, xmp, "Include XMP metadata and saved tone for originals"), status, handoff,
+    el("label", { class: "field-inline check" }, xmp, "Include XMP metadata"), editorField, status, handoff,
     el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: close }, "Close"), start));
   try {
     const [functions, preflight] = await Promise.all([api("/api/function-coverage"), api("/api/export-preflight")]);
@@ -1527,6 +1568,17 @@ async function exportDialog() {
     checks.textContent = `Coverage check unavailable. ${error.message}`;
   }
   void loadBookings({ quiet: true });
+  Promise.all([api("/api/edit-styles"), api("/api/batch-edit")]).then(([styles, batch]) => {
+    addLooks(look, styles, "Neutral");
+    look.value = Array.from(look.options).some(option => option.value === batch.look) ? batch.look : "";
+    autoTone.checked = batch.auto_tone;
+    skin.value = batch.skin;
+    batchPortrait.append(...styles.portrait_presets.map(name => el("option", { value: name }, name)));
+    batchPortrait.value = batch.portrait_preset || "";
+    batchPortrait.onchange();
+    crop.value = batch.crop;
+    faceCrop.checked = batch.face_crop;
+  }).catch(() => {});
   await pollExport();
 }
 
@@ -1861,9 +1913,92 @@ async function refreshRecent() {
 const editDialog = $("develop-dialog");
 const editPreview = $("develop-preview");
 const editStatus = $("develop-status");
+const developModes = {
+  edit: { title: "AI Edit", fields: ["exposure", "warmth", "contrast", "highlights", "shadows", "saturation", "crop", "face_crop"] },
+  retouch: { title: "AI Retouch", fields: ["skin", "background", "spots", "background_colour", "background_asset", "cutout", "face_effects", "portrait_settings"] },
+};
 const editKeys = ["exposure", "warmth", "contrast", "highlights", "shadows", "saturation", "skin", "background"];
 let editState = null;
 let editTimer;
+
+function savedModes(recipe) {
+  if (!recipe) return [];
+  if (recipe.edit_modes) return recipe.edit_modes;
+  return Object.keys(developModes).filter(mode => developModes[mode].fields.some(field => {
+    const value = recipe[field];
+    return field === "crop" ? Boolean(value && value !== "original") : Array.isArray(value) ? value.length : Boolean(value);
+  }));
+}
+
+const updateButton = $("updates-btn");
+
+function updateBadge(info) {
+  updateButton.hidden = !info.enabled;
+  updateButton.textContent = info.offer ? "Update available" : "Updates";
+}
+
+updateButton.onclick = () => {
+  const status = el("p", { role: "status" });
+  const action = el("button", { type: "button", class: "outline" }, "Check for updates");
+  const installer = el("a", { class: "primary", hidden: true,
+    href: "/api/updates/installer?t=" + encodeURIComponent(token) }, "Save verified installer");
+  async function pollUpdates() {
+    try {
+      const info = await api("/api/updates");
+      if (!status.isConnected) return;
+      updateBadge(info);
+      installer.hidden = !info.ready;
+      action.disabled = info.checking || info.downloading;
+      action.textContent = info.offer && !info.ready ? "Download and verify" : "Check for updates";
+      action.onclick = async () => {
+        action.disabled = true;
+        try {
+          await api(info.offer && !info.ready ? "/api/updates/stage" : "/api/updates/check", { method: "POST" });
+          void pollUpdates();
+        } catch (error) { status.textContent = error.message; action.disabled = false; }
+      };
+      if (info.downloading) status.textContent = "Downloading and verifying · " +
+        Math.floor(100 * info.downloaded / info.offer.size) + "%";
+      else if (info.checking) status.textContent = "Checking the release channel…";
+      else status.textContent = info.error || (info.ready ? "Installer verified. Save it, then close Slate Cull before installing."
+        : info.offer ? "Version " + info.offer.version + " is available." : "Installed version " + info.current);
+      if (info.checking || info.downloading) setTimeout(pollUpdates, 750);
+    } catch (error) { status.textContent = error.message; }
+  }
+  dialog(el("h2", {}, "Desktop updates"), status, action, installer,
+    el("button", { type: "button", class: "ghost", onclick: close }, "Close"));
+  void pollUpdates();
+};
+
+if (token) void api("/api/updates").then(async info => {
+  updateBadge(info);
+  if (!info.enabled) return;
+  await api("/api/updates/check?automatic=true", { method: "POST" });
+  async function refreshUpdateBadge() {
+    const info = await api("/api/updates");
+    updateBadge(info);
+    if (info.checking) setTimeout(() => { void refreshUpdateBadge().catch(() => {}); }, 1000);
+  }
+  await refreshUpdateBadge();
+}).catch(() => {});
+
+function initialEdit(state) {
+  const recipe = state.options.saved;
+  const values = { ...state.options.defaults };
+  for (const mode of savedModes(recipe)) {
+    for (const key of developModes[mode].fields) values[key] = recipe[key];
+  }
+  return values;
+}
+
+function addLooks(select, styles, prompt) {
+  const previous = select.value;
+  select.replaceChildren(el("option", { value: "" }, prompt),
+    ...styles.built_in.map(name => el("option", { value: name }, name)),
+    ...styles.saved.map(name => el("option", { value: name }, name)),
+    ...(styles.examples ? [el("option", { value: "learned" }, "Learned style (" + styles.examples + " examples)")] : []));
+  if (Array.from(select.options).some(option => option.value === previous)) select.value = previous;
+}
 
 function editValues() {
   const values = {};
@@ -1872,11 +2007,118 @@ function editValues() {
     values[key] = Number(control.value);
     $("develop-" + key + "-value").textContent = control.value;
   }
-  return { ...values, crop: $("develop-crop").value, spots: editState?.spots || [] };
+  const mode = $("develop-background-mode").value;
+  return { ...values, crop: $("develop-crop").value, face_crop: $("develop-face-crop").checked,
+    portrait_settings: portraitValues(),
+    spots: editState.spots, face_effects: editState.effects,
+    background_colour: mode === "colour" ? $("develop-colour").value : null,
+    background_asset: mode === "image" ? $("develop-background-asset").value || null : null, cutout: mode === "cutout" };
+}
+
+const portraitTexture = { fine: "Fine texture", medium: "Small uneven areas", broad: "Broad tone variation",
+  protection: "Detail protection", feather: "Mask feather", opacity: "Effect opacity" };
+const portraitTone = { brightness: "Skin brightness", warmth: "Skin warmth", contrast: "Skin contrast" };
+const portraitFields = [...Object.keys(portraitTexture), ...Object.keys(portraitTone)];
+for (const [container, fields] of [["portrait-texture", portraitTexture], ["portrait-tone", portraitTone]]) {
+  for (const [key, label] of Object.entries(fields)) {
+    const id = "portrait-" + key;
+    const output = el("output", { for: id });
+    const slider = el("input", { id, type: "range", min: key in portraitTone ? -100 : 0, max: 100, value: 0 });
+    slider.oninput = () => {
+      output.textContent = slider.value;
+      $("portrait-preset").value = "custom";
+      queueEditPreview();
+    };
+    $(container).append(el("label", { for: id }, label, output, slider));
+  }
+}
+
+function portraitValues() {
+  if (!$("portrait-preset").value) return null;
+  const values = Object.fromEntries(portraitFields.map(key => [key, Number($("portrait-" + key).value)]));
+  const face = $("portrait-face").value;
+  return { ...values, face_box: face === "all" ? null : face === "saved" ? editState.savedPortraitFace : editState.options.faces[Number(face)] };
+}
+
+function setPortraitControls(settings) {
+  for (const key of portraitFields) {
+    $("portrait-" + key).value = settings?.[key] ?? 0;
+    $("portrait-" + key).previousElementSibling.textContent = $("portrait-" + key).value;
+  }
+  $("portrait-controls").hidden = !$("portrait-preset").value;
+  $("quick-skin-field").hidden = Boolean($("portrait-preset").value);
+}
+
+function loadPortrait(state, settings) {
+  const presets = state.options.portrait_presets;
+  const canUse = state.options.retouch && state.options.faces.length;
+  const choices = Object.keys(presets).map(name => el("option", { value: name, disabled: !canUse }, name));
+  $("portrait-preset").replaceChildren(el("option", { value: "" }, "Quick smoothing"), ...choices,
+    el("option", { value: "custom", hidden: true }, "Custom portrait"));
+  $("portrait-preset").value = settings ? Object.keys(presets).find(name =>
+    portraitFields.every(key => (presets[name][key] ?? 0) === (settings[key] ?? 0))) || "custom" : "";
+  const faces = state.options.faces;
+  const faceSelect = $("portrait-face");
+  faceSelect.replaceChildren(el("option", { value: "all" }, "All detected faces"),
+    ...faces.map((box, index) => el("option", { value: index },
+      "Face " + (index + 1) + " · " + Math.round((box[0] + box[2] / 2) * 100) + "% from left")));
+  state.savedPortraitFace = settings?.face_box || null;
+  if (state.savedPortraitFace) {
+    const index = faces.findIndex(box => sameFace(box, state.savedPortraitFace));
+    if (index === -1) faceSelect.append(el("option", { value: "saved" }, "Previously selected face"));
+    faceSelect.value = index === -1 ? "saved" : String(index);
+  }
+  setSkinMask(state, false);
+  setPortraitControls(settings);
+}
+
+function setSkinMask(state, showing) {
+  state.showSkinMask = showing;
+  $("portrait-mask").setAttribute("aria-pressed", String(showing));
+  $("portrait-mask").textContent = showing ? "Hide skin mask" : "Show skin mask";
+}
+
+function selectedFace() {
+  return editState.options.faces[Number($("develop-face").value)];
+}
+
+function sameFace(first, second) {
+  return first.every((value, index) => Math.abs(value - second[index]) < 0.001);
+}
+
+function showFaceControls() {
+  const box = selectedFace();
+  const effect = editState.effects.find(item => sameFace(item.box, box));
+  for (const key of ["light", "eyes"]) {
+    const control = $("develop-face-" + key);
+    control.value = effect?.[key] || 0;
+    $("develop-face-" + key + "-value").textContent = control.value;
+  }
+}
+
+function loadEditControls(state, recipe) {
+  loadPortrait(state, recipe?.portrait_settings);
+  for (const key of editKeys) $("develop-" + key).value = recipe?.[key] ?? 0;
+  $("develop-crop").value = recipe?.crop ?? "original";
+  $("develop-face-crop").checked = recipe?.face_crop ?? false;
+  $("develop-background-mode").value = recipe?.cutout ? "cutout" : recipe?.background_colour ? "colour"
+    : recipe?.background_asset ? "image" : "original";
+  $("develop-colour").value = recipe?.background_colour || "#ece5dc";
+  $("develop-colour-field").hidden = !recipe?.background_colour;
+  $("develop-background-images").hidden = !recipe?.background_asset;
+  $("develop-background-asset").replaceChildren(el("option", { value: "" }, "Choose an image"),
+    ...state.backgrounds.map(item => el("option", { value: item.id }, item.name)));
+  $("develop-background-asset").value = recipe?.background_asset || "";
+  $("develop-background").disabled = !state.options.retouch || $("develop-background-mode").value !== "original";
+  $("develop-faces").hidden = !state.options.faces.length;
+  $("develop-face").replaceChildren(...state.options.faces.map((box, index) => el("option", { value: index },
+    "Face " + (index + 1) + " · " + Math.round((box[0] + box[2] / 2) * 100) + "% from left")));
+  if (state.options.faces.length) showFaceControls();
 }
 
 async function editedImage(state, fullSize, signal) {
-  const response = await fetch("/api/develop/" + state.id + "?full_size=" + fullSize, {
+  const response = await fetch("/api/develop/" + state.id + "?full_size=" + fullSize + "&skin_mask=" +
+    Boolean(!fullSize && state.showSkinMask && !state.before), {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Cull-Token": token },
     body: JSON.stringify(editValues()),
@@ -1886,7 +2128,8 @@ async function editedImage(state, fullSize, signal) {
     const error = await response.json();
     throw new Error(typeof error.detail === "string" ? error.detail : "Could not render this photo.");
   }
-  return URL.createObjectURL(await response.blob());
+  const blob = await response.blob();
+  return { url: URL.createObjectURL(blob), extension: blob.type === "image/png" ? "png" : "jpg" };
 }
 
 function showEditPreview(state) {
@@ -1897,6 +2140,32 @@ function showEditPreview(state) {
   $("develop-spot-help").hidden = !state.heal;
   $("develop-unspot").disabled = !state.spots.length;
   editPreview.classList.toggle("heal-mode", Boolean(state.heal));
+  const markers = $("develop-markers");
+  markers.replaceChildren();
+  if (state.mode !== "retouch" || !state.before) return;
+  if (state.inspectFace && state.options.faces.length) {
+    const [x, y, w, h] = selectedFace().map(value => value * 100 + "%");
+    markers.append(el("span", { class: "develop-face-marker", style: `left:${x};top:${y};width:${w};height:${h}` }));
+  }
+  for (const candidate of state.candidates || []) {
+    const [x, y] = candidate.point;
+    markers.append(el("button", { type: "button", "aria-label": "Heal suggested spot " + candidate.number,
+      style: `left:${x * 100}%;top:${y * 100}%`, onclick: () => healCandidate(state, candidate) }, candidate.number));
+  }
+}
+
+function healCandidate(state, candidate) {
+  if (state.spots.length >= 20) {
+    editStatus.textContent = "This photo supports up to 20 spots.";
+    return;
+  }
+  state.spots.push(candidate.point);
+  state.candidates = state.candidates.filter(item => item !== candidate);
+  state.before = false;
+  showEditPreview(state);
+  $("develop-spot-results").textContent = state.candidates.length
+    ? "Show original to review the remaining suggestions." : "All suggested spots reviewed.";
+  queueEditPreview();
 }
 
 function queueEditPreview() {
@@ -1909,7 +2178,7 @@ function queueEditPreview() {
   editStatus.textContent = "Updating preview…";
   editTimer = setTimeout(async () => {
     try {
-      const url = await editedImage(state, false, request.signal);
+      const { url } = await editedImage(state, false, request.signal);
       if (editState !== state || request.signal.aborted) {
         URL.revokeObjectURL(url);
         return;
@@ -1924,38 +2193,169 @@ function queueEditPreview() {
   }, 240);
 }
 
-$("develop-btn").onclick = async () => {
+async function openPhotoEditor(mode) {
   const photo = currentPhoto();
-  if (!photo) return;
-  const button = $("develop-btn");
-  button.disabled = true;
+  if (!photo || editDialog.open || $("develop-btn").disabled || $("retouch-btn").disabled) return;
+  const event = S.summary.folder;
+  $("develop-btn").disabled = $("retouch-btn").disabled = true;
   try {
-    const options = await api("/api/develop/" + photo.id);
-    if (S.view !== "loupe" || currentPhoto()?.id !== photo.id) return;
-    editState = { id: photo.id, options, spots: options.saved?.spots || [] };
+    const [options, backgrounds] = await Promise.all([api("/api/develop/" + photo.id), api("/api/edit-backgrounds")]);
+    if (S.view !== "loupe" || S.summary?.folder !== event || currentPhoto()?.id !== photo.id) return;
+    const title = developModes[mode].title;
+    editState = { id: photo.id, options, mode, backgrounds, spots: options.saved?.spots || [], effects: options.saved?.face_effects || [] };
+    $("develop-title").textContent = title;
+    $("develop-edit-controls").hidden = mode !== "edit";
+    $("develop-retouch-controls").hidden = mode !== "retouch";
+    $("develop-recipe").textContent = "Save " + title + " settings";
+    $("develop-reset").textContent = "Clear " + title + " settings";
     $("develop-name").textContent = options.name;
-    for (const key of editKeys) $("develop-" + key).value = options.saved?.[key] ?? 0;
-    $("develop-crop").value = options.saved?.crop ?? "original";
-    $("develop-reset").hidden = !options.saved;
+    loadEditControls(editState, initialEdit(editState));
+    $("develop-reset").hidden = !savedModes(options.saved).includes(mode);
     $("develop-skin").disabled = !options.retouch;
-    $("develop-background").disabled = !options.retouch;
+    $("develop-background-mode").disabled = !options.retouch;
+    $("develop-suggest-spots").disabled = !options.retouch || !options.faces.length;
+    $("develop-spot-results").replaceChildren();
+    $("develop-background-file").value = "";
+    $("develop-brush").value = ".012";
+    $("develop-look-name").value = "";
+    $("develop-look").replaceChildren(el("option", { value: "" }, "Choose a look"));
     $("develop-model").hidden = options.retouch;
     $("develop-save").disabled = false;
     editValues();
     showEditPreview(editState);
     editStatus.textContent = "";
     editDialog.showModal();
-    if (options.saved) queueEditPreview();
+    if (mode === "edit") {
+      const state = editState;
+      api("/api/edit-styles").then(styles => {
+        if (editState === state) addLooks($("develop-look"), styles, "Choose a look");
+      }).catch(error => { if (editState === state) editStatus.textContent = error.message; });
+    }
+    if (options.saved || options.defaults) queueEditPreview();
   } catch (error) {
     toast(error.message);
   } finally {
-    button.disabled = false;
+    $("develop-btn").disabled = $("retouch-btn").disabled = false;
   }
+}
+$("develop-btn").onclick = () => openPhotoEditor("edit");
+$("retouch-btn").onclick = () => openPhotoEditor("retouch");
+
+$("portrait-preset").onchange = () => {
+  const name = $("portrait-preset").value;
+  if (name !== "custom") setPortraitControls(editState.options.portrait_presets[name]);
+  if (!name) setSkinMask(editState, false);
+  editState.heal = editState.before = false;
+  queueEditPreview();
+};
+$("portrait-face").onchange = () => {
+  editState.heal = editState.before = false;
+  queueEditPreview();
+};
+$("portrait-mask").onclick = () => {
+  const state = editState;
+  state.heal = state.before = false;
+  setSkinMask(state, !state.showSkinMask);
+  queueEditPreview();
 };
 
 for (const key of editKeys) $("develop-" + key).oninput = queueEditPreview;
 $("develop-crop").onchange = queueEditPreview;
+$("develop-face-crop").onchange = queueEditPreview;
+$("develop-colour").oninput = queueEditPreview;
+$("develop-background-mode").onchange = () => {
+  const mode = $("develop-background-mode").value;
+  $("develop-colour-field").hidden = mode !== "colour";
+  $("develop-background-images").hidden = mode !== "image";
+  $("develop-background").disabled = mode !== "original";
+  queueEditPreview();
+};
+$("develop-background-asset").onchange = queueEditPreview;
+$("develop-background-file").onchange = async () => {
+  const state = editState;
+  const file = $("develop-background-file").files[0];
+  if (!file) return;
+  try {
+    const response = await fetch("/api/edit-backgrounds?name=" + encodeURIComponent(file.name.slice(0, 100)),
+      { method: "POST", headers: { "X-Cull-Token": token }, body: file });
+    const saved = await response.json();
+    if (!response.ok) throw new Error(saved.detail || "The background could not be saved.");
+    const backgrounds = await api("/api/edit-backgrounds");
+    if (editState !== state) return;
+    state.backgrounds = backgrounds;
+    $("develop-background-asset").replaceChildren(...backgrounds.map(item => el("option", { value: item.id }, item.name)));
+    $("develop-background-asset").value = saved.id;
+    queueEditPreview();
+  } catch (error) { if (state === editState) editStatus.textContent = error.message; }
+  finally { if (state === editState) $("develop-background-file").value = ""; }
+};
+$("develop-face").onchange = () => {
+  showFaceControls();
+  editState.inspectFace = editState.before = true;
+  showEditPreview(editState);
+};
+for (const key of ["light", "eyes"]) $("develop-face-" + key).oninput = () => {
+  const state = editState;
+  const box = selectedFace();
+  const effect = { box, light: Number($("develop-face-light").value), eyes: Number($("develop-face-eyes").value) };
+  state.effects = state.effects.filter(item => !sameFace(item.box, box));
+  if (effect.light || effect.eyes) state.effects.push(effect);
+  state.before = state.inspectFace = false;
+  showFaceControls();
+  queueEditPreview();
+};
+$("develop-look").onchange = async () => {
+  const state = editState;
+  const name = $("develop-look").value;
+  if (!name) return;
+  try {
+    const values = await api(`/api/develop/${state.id}/look`, { method: "POST", body: { name } });
+    if (editState !== state || $("develop-look").value !== name) return;
+    for (const key of Object.keys(values)) $("develop-" + key).value = values[key];
+    queueEditPreview();
+  } catch (error) { if (editState === state) editStatus.textContent = error.message; }
+};
+
+async function changeStyle(method, name = "") {
+  const state = editState;
+  try {
+    const styles = await api(`/api/develop/${state.id}/style`, {
+      method, ...(method === "POST" ? { body: { ...editValues(), name } } : {}),
+    });
+    if (state !== editState) return;
+    addLooks($("develop-look"), styles, "Choose a look");
+    editStatus.textContent = name ? `Saved ${name} for this event.` : `${styles.examples} examples in this event’s learned style.`;
+  } catch (error) { if (state === editState) editStatus.textContent = error.message; }
+}
+$("develop-look-save").onclick = () => {
+  const name = $("develop-look-name").value.trim();
+  if (name) void changeStyle("POST", name);
+  else $("develop-look-name").focus();
+};
+$("develop-learn").onclick = () => changeStyle("POST");
+$("develop-unlearn").onclick = () => changeStyle("DELETE");
+
+$("develop-suggest-spots").onclick = async () => {
+  const state = editState;
+  const button = $("develop-suggest-spots");
+  button.disabled = true;
+  try {
+    const { spots } = await api(`/api/develop/${state.id}/spots`);
+    if (state !== editState) return;
+    state.candidates = spots.map((point, index) => ({ point, number: index + 1 }));
+    state.before = Boolean(spots.length);
+    state.heal = false;
+    state.inspectFace = false;
+    showEditPreview(state);
+    $("develop-spot-results").textContent = spots.length ? "Choose a numbered marker to heal that spot." : "No confident spots found.";
+  } catch (error) { if (state === editState) editStatus.textContent = error.message; }
+  finally { if (state === editState) button.disabled = false; }
+};
 $("develop-spot").onclick = () => {
+  if (editState.showSkinMask) {
+    setSkinMask(editState, false);
+    queueEditPreview();
+  }
   editState.heal = !editState.heal;
   editState.before = editState.heal;
   showEditPreview(editState);
@@ -1963,8 +2363,9 @@ $("develop-spot").onclick = () => {
 editPreview.onclick = (event) => {
   if (!editState?.heal || editState.spots.length >= 20) return;
   const box = editPreview.getBoundingClientRect();
-  editState.spots.push([(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height]
-    .map((value) => Math.max(0, Math.min(1, value))));
+  const point = [(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height]
+    .map((value) => Math.max(0, Math.min(1, value)));
+  editState.spots.push([...point, Number($("develop-brush").value)]);
   $("develop-unspot").disabled = false;
   queueEditPreview();
 };
@@ -1979,6 +2380,10 @@ $("develop-auto").onclick = () => {
   queueEditPreview();
 };
 $("develop-before").onclick = () => {
+  if (editState.showSkinMask) {
+    setSkinMask(editState, false);
+    queueEditPreview();
+  }
   editState.heal = false;
   editState.before = !editState.before;
   showEditPreview(editState);
@@ -1986,10 +2391,12 @@ $("develop-before").onclick = () => {
 $("develop-recipe").onclick = async () => {
   const state = editState;
   try {
-    await api(`/api/develop/${state.id}/recipe`, { method: "PUT", body: editValues() });
+    const recipe = { ...editValues(), edit_modes: [...new Set([...savedModes(state.options.saved), state.mode])] };
+    await api(`/api/develop/${state.id}/recipe`, { method: "PUT", body: recipe });
     if (editState !== state) return;
+    state.options.saved = recipe;
     $("develop-reset").hidden = false;
-    editStatus.textContent = "Settings saved for finished JPEG exports.";
+    editStatus.textContent = "Settings saved for finished photo exports.";
   } catch (error) {
     if (editState === state) editStatus.textContent = error.message;
   }
@@ -1997,10 +2404,17 @@ $("develop-recipe").onclick = async () => {
 $("develop-reset").onclick = async () => {
   const state = editState;
   try {
-    await api(`/api/develop/${state.id}/recipe`, { method: "DELETE" });
+    const recipe = { ...(state.options.saved || {}) };
+    for (const key of developModes[state.mode].fields) delete recipe[key];
+    recipe.edit_modes = savedModes(state.options.saved).filter(mode => mode !== state.mode);
+    await api(`/api/develop/${state.id}/recipe`, recipe.edit_modes.length ? { method: "PUT", body: recipe } : { method: "DELETE" });
     if (editState !== state) return;
+    state.spots = recipe.spots || [];
+    state.effects = recipe.face_effects || [];
+    state.options.saved = recipe;
+    loadEditControls(state, initialEdit(state));
     $("develop-reset").hidden = true;
-    editStatus.textContent = "Saved settings cleared. Batch defaults will apply.";
+    queueEditPreview();
   } catch (error) {
     if (editState === state) editStatus.textContent = error.message;
   }
@@ -2010,13 +2424,13 @@ $("develop-save").onclick = async () => {
   const button = $("develop-save");
   button.disabled = true;
   try {
-    const url = await editedImage(state, true);
+    const { url, extension } = await editedImage(state, true);
     if (editState === state) {
       const link = document.createElement("a");
       link.href = url;
-      link.download = state.options.name.replace(/\.[^.]+$/, "") + "-edited.jpg";
+      link.download = state.options.name.replace(/\.[^.]+$/, "") + "-edited." + extension;
       link.click();
-      toast("Edited JPEG ready");
+      toast("Edited copy ready");
     }
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
