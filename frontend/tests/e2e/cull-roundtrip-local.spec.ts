@@ -74,9 +74,7 @@ test("private desktop delivery and submitted album return", async ({ page, conte
       ).ok(),
     ).toBeTruthy();
     await desktop.goto(base + "/?t=" + token);
-    await desktop.getByRole("button", { name: "Open event", exact: true }).first().click();
-    await desktop.getByLabel("Event folder", { exact: true }).fill(event);
-    await desktop.getByRole("button", { name: "Open", exact: true }).click();
+    await desktop.getByRole("button", { name: "Resume review", exact: true }).click();
     await desktop.locator("#export-btn").click();
     await desktop.getByLabel("Slate connection code").fill(code);
     await desktop.getByRole("button", { name: "Connect Slate web" }).click();

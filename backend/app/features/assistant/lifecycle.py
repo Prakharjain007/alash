@@ -5,8 +5,9 @@ import re
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import ColumnElement, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import crypto, security
@@ -34,7 +35,7 @@ def cutoff() -> datetime:
     return datetime.now(UTC) - timedelta(days=get_settings().assistant_history_retention_days)
 
 
-def read_review(action: AssistantAction) -> dict:
+def read_review(action: AssistantAction) -> dict[str, Any]:
     plaintext = crypto.decrypt(action.review) if action.review else None
     return json.loads(plaintext) if plaintext else {}
 
@@ -64,7 +65,7 @@ def remember_actions(db: AsyncSession, row: AssistantExchange, result: ChatRespo
     result.action_id = action.id
 
 
-def scope(ctx: StudioContext):
+def scope(ctx: StudioContext) -> tuple[ColumnElement[bool], ...]:
     return (
         AssistantExchange.membership_id == ctx.membership.id,
         AssistantExchange.access_updated_at == ctx.membership.updated_at,

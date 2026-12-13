@@ -5,6 +5,7 @@ import re
 from contextlib import nullcontext
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -242,7 +243,7 @@ async def grounded_records_answer(
     if not rows:
         return SearchAnswer(answer=NO_EVIDENCE)
     await db.commit()
-    relevant: dict[str, dict] = {}
+    relevant: dict[str, dict[str, Any]] = {}
     requested = requested_kinds(words(question)) if check_coverage else set()
     for row in rows:
         if row["kind"] in requested:

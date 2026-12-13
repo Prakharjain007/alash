@@ -6,10 +6,10 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from time import perf_counter
-from typing import Literal
+from typing import Any, Literal
 
 import structlog
-from sqlalchemy import event
+from sqlalchemy import Engine, event
 
 from app.core.config import get_settings
 from app.core.errors import ServiceUnavailableError
@@ -31,18 +31,22 @@ class Timing:
 current_timing: ContextVar[Timing | None] = ContextVar("assistant_timing", default=None)
 
 
-def install_sql_timing(engine) -> None:
+def install_sql_timing(engine: Engine) -> None:
     if not event.contains(engine, "before_cursor_execute", _before_sql):
         event.listen(engine, "before_cursor_execute", _before_sql)
         event.listen(engine, "after_cursor_execute", _after_sql)
 
 
-def _before_sql(conn, cursor, statement, parameters, context, executemany) -> None:
+def _before_sql(
+    conn: Any, cursor: Any, statement: str, parameters: Any, context: Any, executemany: bool
+) -> None:
     if current_timing.get() is not None:
         context._assistant_start = perf_counter()
 
 
-def _after_sql(conn, cursor, statement, parameters, context, executemany) -> None:
+def _after_sql(
+    conn: Any, cursor: Any, statement: str, parameters: Any, context: Any, executemany: bool
+) -> None:
     timing = current_timing.get()
     started = getattr(context, "_assistant_start", None)
     if timing is not None and started is not None:

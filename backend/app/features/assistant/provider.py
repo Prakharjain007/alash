@@ -219,7 +219,7 @@ async def _request_intent(
 
 async def warm_ollama(settings: Settings) -> None:
     """Prime model loading and structured inference using a synthetic request."""
-    probe = {"question": "How many clients?", "previous": [], "today": None, "targets": {}}
+    probe: dict[str, object] = {"question": "How many clients?", "previous": [], "today": None, "targets": {}}
     if (await _request_intent(settings, probe, total_seconds=120)).lookup != "client_count":
         raise ValueError("Unexpected assistant warmup result")
 
@@ -245,7 +245,7 @@ async def extract_intent(
         category: [{key: row[key] for key in ("id", "title", "number") if key in row} for row in rows]
         for category, rows in context.items()
     }
-    data = {
+    data: dict[str, object] = {
         "question": message,
         "previous": [_clip(turn, 160) for turn in previous[-2:]],
         "today": today.isoformat() if today else None,
