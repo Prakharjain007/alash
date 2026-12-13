@@ -7629,7 +7629,7 @@ export interface components {
             /** Photos */
             photos?: string[];
             /** Schedule */
-            schedule: components["schemas"]["app__features__invitation_site__FunctionIn"][];
+            schedule: components["schemas"]["InvitationScheduleItemIn"][];
             /** Template */
             template: number;
             /** Venue */
@@ -8558,6 +8558,47 @@ export interface components {
              * @default false
              */
             acknowledge_clashes: boolean;
+            /**
+             * Crew Details
+             * @description Fee and brief per crew member; members listed here are assigned too
+             */
+            crew_details?: components["schemas"]["CrewAssignmentIn"][];
+            /** Crew Ids */
+            crew_ids?: string[];
+            /**
+             * Date Tentative
+             * @description The date is pencilled in, not fixed
+             * @default false
+             */
+            date_tentative: boolean;
+            /** End Time */
+            end_time?: string | null;
+            /**
+             * Event Date
+             * @description Leave empty while the date is to be decided
+             */
+            event_date?: string | null;
+            /**
+             * Map Url
+             * @description A maps link to the venue (http or https)
+             */
+            map_url?: string | null;
+            /** Name */
+            name: string;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Staff Ids
+             * @description Membership IDs of studio team members
+             */
+            staff_ids?: string[];
+            /** Start Time */
+            start_time?: string | null;
+            /** Venue */
+            venue?: string | null;
+        };
+        /** FunctionIn */
+        FunctionIn: {
             /**
              * Crew Details
              * @description Fee and brief per crew member; members listed here are assigned too
@@ -9693,6 +9734,15 @@ export interface components {
             /** Studio Name */
             studio_name: string;
         };
+        /** InvitationScheduleItemIn */
+        InvitationScheduleItemIn: {
+            /** Date */
+            date: string;
+            /** Name */
+            name: string;
+            /** Venue */
+            venue: string;
+        };
         /** InvoiceDesign */
         InvoiceDesign: {
             layout: components["schemas"]["InvoiceLayout"];
@@ -10529,7 +10579,7 @@ export interface components {
              */
             couple_phone_2?: string | null;
             /** Functions */
-            functions: components["schemas"]["app__features__bookings__schemas__FunctionIn"][];
+            functions: components["schemas"]["FunctionIn"][];
             /** Groom Name */
             groom_name?: string | null;
             /** Notes */
@@ -15310,47 +15360,6 @@ export interface components {
              */
             advance_paise: number;
         };
-        /** FunctionIn */
-        app__features__bookings__schemas__FunctionIn: {
-            /**
-             * Crew Details
-             * @description Fee and brief per crew member; members listed here are assigned too
-             */
-            crew_details?: components["schemas"]["CrewAssignmentIn"][];
-            /** Crew Ids */
-            crew_ids?: string[];
-            /**
-             * Date Tentative
-             * @description The date is pencilled in, not fixed
-             * @default false
-             */
-            date_tentative: boolean;
-            /** End Time */
-            end_time?: string | null;
-            /**
-             * Event Date
-             * @description Leave empty while the date is to be decided
-             */
-            event_date?: string | null;
-            /**
-             * Map Url
-             * @description A maps link to the venue (http or https)
-             */
-            map_url?: string | null;
-            /** Name */
-            name: string;
-            /** Notes */
-            notes?: string | null;
-            /**
-             * Staff Ids
-             * @description Membership IDs of studio team members
-             */
-            staff_ids?: string[];
-            /** Start Time */
-            start_time?: string | null;
-            /** Venue */
-            venue?: string | null;
-        };
         /** ConfirmIn */
         app__features__faces__schemas__ConfirmIn: {
             /**
@@ -15372,15 +15381,6 @@ export interface components {
             name?: string | null;
             /** Phone */
             phone: string;
-        };
-        /** FunctionIn */
-        app__features__invitation_site__FunctionIn: {
-            /** Date */
-            date: string;
-            /** Name */
-            name: string;
-            /** Venue */
-            venue: string;
         };
         /**
          * UploadTicket

@@ -3905,7 +3905,7 @@
           },
           "schedule": {
             "items": {
-              "$ref": "#/components/schemas/app__features__invitation_site__FunctionIn"
+              "$ref": "#/components/schemas/InvitationScheduleItemIn"
             },
             "maxItems": 8,
             "title": "Schedule",
@@ -6543,6 +6543,130 @@
           "name"
         ],
         "title": "FunctionCreate",
+        "type": "object"
+      },
+      "FunctionIn": {
+        "properties": {
+          "crew_details": {
+            "description": "Fee and brief per crew member; members listed here are assigned too",
+            "items": {
+              "$ref": "#/components/schemas/CrewAssignmentIn"
+            },
+            "maxItems": 30,
+            "title": "Crew Details",
+            "type": "array"
+          },
+          "crew_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Crew Ids",
+            "type": "array"
+          },
+          "date_tentative": {
+            "default": false,
+            "description": "The date is pencilled in, not fixed",
+            "title": "Date Tentative",
+            "type": "boolean"
+          },
+          "end_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Time"
+          },
+          "event_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Leave empty while the date is to be decided",
+            "title": "Event Date"
+          },
+          "map_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A maps link to the venue (http or https)",
+            "title": "Map Url"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "staff_ids": {
+            "description": "Membership IDs of studio team members",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Staff Ids",
+            "type": "array"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Time"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "FunctionIn",
         "type": "object"
       },
       "FunctionOut": {
@@ -9340,6 +9464,32 @@
         "title": "InvitationPreview",
         "type": "object"
       },
+      "InvitationScheduleItemIn": {
+        "properties": {
+          "date": {
+            "maxLength": 16,
+            "title": "Date",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 60,
+            "title": "Name",
+            "type": "string"
+          },
+          "venue": {
+            "maxLength": 120,
+            "title": "Venue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "date",
+          "venue"
+        ],
+        "title": "InvitationScheduleItemIn",
+        "type": "object"
+      },
       "InvoiceDesign": {
         "properties": {
           "layout": {
@@ -11387,7 +11537,7 @@
           },
           "functions": {
             "items": {
-              "$ref": "#/components/schemas/app__features__bookings__schemas__FunctionIn"
+              "$ref": "#/components/schemas/FunctionIn"
             },
             "maxItems": 20,
             "minItems": 1,
@@ -24597,130 +24747,6 @@
         "title": "ConfirmIn",
         "type": "object"
       },
-      "app__features__bookings__schemas__FunctionIn": {
-        "properties": {
-          "crew_details": {
-            "description": "Fee and brief per crew member; members listed here are assigned too",
-            "items": {
-              "$ref": "#/components/schemas/CrewAssignmentIn"
-            },
-            "maxItems": 30,
-            "title": "Crew Details",
-            "type": "array"
-          },
-          "crew_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "maxItems": 30,
-            "title": "Crew Ids",
-            "type": "array"
-          },
-          "date_tentative": {
-            "default": false,
-            "description": "The date is pencilled in, not fixed",
-            "title": "Date Tentative",
-            "type": "boolean"
-          },
-          "end_time": {
-            "anyOf": [
-              {
-                "format": "time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "End Time"
-          },
-          "event_date": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Leave empty while the date is to be decided",
-            "title": "Event Date"
-          },
-          "map_url": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A maps link to the venue (http or https)",
-            "title": "Map Url"
-          },
-          "name": {
-            "maxLength": 80,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "maxLength": 5000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "staff_ids": {
-            "description": "Membership IDs of studio team members",
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "maxItems": 30,
-            "title": "Staff Ids",
-            "type": "array"
-          },
-          "start_time": {
-            "anyOf": [
-              {
-                "format": "time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Start Time"
-          },
-          "venue": {
-            "anyOf": [
-              {
-                "maxLength": 300,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Venue"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "FunctionIn",
-        "type": "object"
-      },
       "app__features__faces__schemas__ConfirmIn": {
         "properties": {
           "confirmed": {
@@ -24774,32 +24800,6 @@
           "code"
         ],
         "title": "VerifyIn",
-        "type": "object"
-      },
-      "app__features__invitation_site__FunctionIn": {
-        "properties": {
-          "date": {
-            "maxLength": 16,
-            "title": "Date",
-            "type": "string"
-          },
-          "name": {
-            "maxLength": 60,
-            "title": "Name",
-            "type": "string"
-          },
-          "venue": {
-            "maxLength": 120,
-            "title": "Venue",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "date",
-          "venue"
-        ],
-        "title": "FunctionIn",
         "type": "object"
       },
       "app__features__media__schemas__UploadTicket": {

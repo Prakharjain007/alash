@@ -157,4 +157,5 @@ async def decide(
         entity_id=order_id,
     )
     await db.commit()
+    await db.refresh(review)  # updated_at expired on commit
     return _out(review, order.title)

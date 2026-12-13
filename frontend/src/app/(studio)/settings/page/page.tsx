@@ -16,6 +16,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/features/auth/me-context";
 import { useServices } from "@/features/packages/api";
+import { FamilyReviews } from "@/features/profile/family-reviews";
 import {
   VIA_LABEL,
   channelLink,
@@ -500,8 +501,12 @@ function Editor({ page, readOnly }: { page: S["StudioPageOut"]; readOnly: boolea
 
       <FormSection
         title="Reviews"
-        description="Words from past clients, shown on the page. Add only real reviews you have their permission to show."
+        description="Words from past clients, shown on the page. Families can also leave one on their booking link after delivery; you choose which to show."
       >
+        <FamilyReviews
+          readOnly={readOnly}
+          onApproved={(r) => setD((prev) => ({ ...prev, reviews: [r, ...prev.reviews].slice(0, 12) }))}
+        />
         <ul className="space-y-4">
           {d.reviews.map((r, i) => {
             const upd = (patch: Partial<Review>) =>

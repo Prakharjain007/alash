@@ -19,4 +19,3 @@ uv run python scripts/assistant_latency.py path/to/api.jsonl
 ```
 
 Deploy the assistant lifecycle migration before sending traffic to the new API. The daily maintenance worker purges expired transcripts and clears expired review payloads. Configure `ASSISTANT_HISTORY_RETENTION_DAYS` and `ASSISTANT_INFERENCE_CONCURRENCY` in the backend environment. The inference limit applies per API process.
-

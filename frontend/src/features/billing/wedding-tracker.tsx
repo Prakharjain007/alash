@@ -15,6 +15,7 @@ import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 
+import { FamilyReviewCard } from "./family-review-form";
 import { PLAN_STATUS, planBadgeLabel } from "./payment-plan";
 import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
@@ -534,9 +535,17 @@ export function WeddingTracker({
         </a>
       ) : null}
 
-      {tracking.review_url ? (
+      {tracking.can_review ? (
+        <FamilyReviewCard
+          token={token}
+          studioName={info.studio_name}
+          tracking={tracking}
+          onUpdate={onUpdate}
+          className={CARD}
+        />
+      ) : tracking.review_url ? (
         <section aria-labelledby="review-title" className={CARD}>
-          <h2 id="review-title" className="text-subsection font-semibold">
+          <h2 id="review-title" className="text-section font-semibold">
             Enjoyed working with {info.studio_name}?
           </h2>
           <p className="text-ink-soft text-sm">

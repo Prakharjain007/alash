@@ -11,6 +11,7 @@ permissions:
 jobs:
   package:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - runner: windows-2022
@@ -41,7 +42,10 @@ jobs:
       - run: python -m pytest -q
       - run: python tools/smoke_package.py "dist/Studio Slate Cull/${{ matrix.executable }}"
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: studio-slate-cull-${{ matrix.package }}-unsigned
           path: desktop-cull/dist/
           if-no-files-found: error
+          # Each build is ~210 MB; keep them only long enough to download and test.
+          retention-days: 3

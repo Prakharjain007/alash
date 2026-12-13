@@ -13,6 +13,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from starlette.background import BackgroundTask
 from starlette.responses import FileResponse, Response
 
+from app.core.permissions import Capability
 from app.features.studios.dependencies import CurrentStudio
 from app.integrations.storage import get_storage
 
@@ -200,7 +201,7 @@ def _template_key(studio: CurrentStudio, name: str) -> str:
 async def save_template(
     request: Request, studio: CurrentStudio, name: Annotated[str, Query(min_length=1, max_length=80)]
 ) -> Response:
-    studio.require("media.upload")
+    studio.require(Capability.MEDIA_UPLOAD)
     data = await request.body()
     boundary = data.split(b"\r\n", 1)[0]
     if not re.fullmatch(rb"--[A-Za-z0-9_-]{1,70}", boundary) or not data.rstrip().endswith(boundary + b"--"):
@@ -213,7 +214,7 @@ async def save_template(
 async def load_template(
     studio: CurrentStudio, name: Annotated[str, Query(min_length=1, max_length=80)]
 ) -> Response:
-    studio.require("media.upload")
+    studio.require(Capability.MEDIA_UPLOAD)
     store = get_storage()
     key = _template_key(studio, name)
     if await store.head(key) is None:
