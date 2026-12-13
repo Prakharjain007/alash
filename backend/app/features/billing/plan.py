@@ -197,7 +197,12 @@ async def get_plan(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) ->
 
 
 async def save_plan(
-    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID, data: schemas.PaymentPlanIn
+    db: AsyncSession,
+    ctx: StudioContext,
+    order_id: uuid.UUID,
+    data: schemas.PaymentPlanIn,
+    *,
+    commit: bool = True,
 ) -> schemas.PaymentPlanOut:
     """Replaces the plan. Reports already made keep their amounts; their instalment link is dropped
     when that instalment goes."""
@@ -233,7 +238,10 @@ async def save_plan(
         entity_id=order.id,
         data={"items": len(data.items), "planned_paise": planned},
     )
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
     return await get_plan(db, ctx, order.id)
 
 

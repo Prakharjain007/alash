@@ -435,7 +435,10 @@ async def test_enquiry_to_booking_and_plan_use_existing_services(make_client, mo
                 ),
             )
         if message.startswith("Record the advance"):
-            assert "payment screenshot shows: amount ₹500; paid on 2026-12-06; by UPI; reference UTR123" in message
+            assert (
+                "payment screenshot shows: amount ₹500; paid on 2026-12-06; by UPI; reference UTR123"
+                in message
+            )
             return Draft(
                 answer="Review.",
                 create=assistant.RecordPayment(

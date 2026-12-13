@@ -86,6 +86,7 @@ export default function ClientsPage() {
   return (
     <PageContainer>
       <PageHeader
+        assistant={{ area: "clients" }}
         title="Clients"
         description="Families you shoot for, with their bookings, tasks and account book."
         actions={

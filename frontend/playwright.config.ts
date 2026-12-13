@@ -1,6 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// End-to-end tests run a production build against an isolated API (port 8001, studio_e2e DB).
+const apiPort = Number(process.env.E2E_API_PORT ?? 8001);
+const webPort = Number(process.env.E2E_WEB_PORT ?? 3001);
+const apiUrl = "http://127.0.0.1:" + apiPort;
+const webUrl = "http://localhost:" + webPort;
+
+// End-to-end tests run a production build against an isolated API and database.
 export default defineConfig({
   testDir: "tests/e2e",
   fullyParallel: false,
@@ -10,7 +15,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   use: {
-    baseURL: "http://localhost:3001",
+    baseURL: webUrl,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     locale: "en-IN",
@@ -27,16 +32,16 @@ export default defineConfig({
   webServer: [
     {
       command: "node tests/e2e/start-backend.mjs",
-      url: "http://localhost:8001/health/ready",
+      url: apiUrl + "/health/ready",
       timeout: 120_000,
       reuseExistingServer: false,
     },
     {
-      command: "npx next build && npx next start --port 3001",
-      url: "http://localhost:3001/login",
+      command: "npx next build && npx next start --port " + webPort,
+      url: webUrl + "/login",
       timeout: 300_000,
       reuseExistingServer: false,
-      env: { API_INTERNAL_URL: "http://localhost:8001" },
+      env: { API_INTERNAL_URL: apiUrl },
     },
   ],
 });
