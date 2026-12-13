@@ -18,7 +18,7 @@ import numpy as np
 
 from cull.catalog import Catalog
 from cull import quality
-from cull.final_selection import criteria, wedding_functions
+from cull.final_selection import ACTION_FUNCTIONS, criteria, wedding_functions
 from cull.timeline import corrected_times
 
 from cull.engines import current as _engine
@@ -324,6 +324,8 @@ def compute(cat: Catalog, profile_name: str = "balanced", *, head: dict | None |
         if preferences:
             final = {pid: score + preferences[pid] for pid, score in final.items()}
     rules = criteria(cat)
+    functions = wedding_functions(cat, [dict(row, id=pid) for pid, row in photos.items() if "rel" in row])
+    actions = quality.ActionChanges(cat)
     flags: dict[int, list[str]] = {}
     reasons: dict[int, str] = {}
     shots: dict[int, str | None] = {}
@@ -339,16 +341,30 @@ def compute(cat: Catalog, profile_name: str = "balanced", *, head: dict | None |
             if any(_clear_face_signal(face[cue], face[model], cutoff) for face in p["faces"]):
                 f.append(bucket)
         exposure = _exposure_flag(measurements)
+        kind = quality.shot_type(measurements, len(p.get("subjects", [])))
+        low_key = functions.get(pid) == "portraits" and _low_key_subject(measurements)
+        ritual_detail = functions.get(pid) in ACTION_FUNCTIONS and not p.get("subjects") and _ritual_detail(measurements)
+        if low_key and exposure == "underexposure":
+            exposure = None
+            f.append("low_key_portrait")
+            final[pid] += 0.7
+            kind = "portrait"
+        if ritual_detail:
+            f = [flag for flag in f if flag != "blurred"]
+            f.append("ritual_detail")
+            kind = "detail"
         if exposure:
             f.append(exposure)
         empty = _no_subject_reason(p, blur_reason) if rules["no_subject"] else None
+        if (low_key or ritual_detail) and empty:
+            empty = None
         if empty:
             f.append("no_subject")
         framing = _framing_reasons(p) if rules["framing"] else []
         if framing:
             f.append("framing")
         flags[pid] = f
-        shots[pid] = quality.shot_type(measurements, len(p.get("subjects", [])))
+        shots[pid] = kind
         final[pid] += _quality_adjustment(p, empty, framing)
         why = []
         if "blurred" in f:
@@ -360,11 +376,14 @@ def compute(cat: Catalog, profile_name: str = "balanced", *, head: dict | None |
         why.extend(flag for flag in f if flag in ("overexposure", "underexposure"))
         if empty:
             why.append(empty)
+        if "low_key_portrait" in f:
+            why.append("low-key portrait: a visible subject in the shadows")
+        if ritual_detail:
+            why.append("ritual detail: visible non-face subject")
         why.extend(framing)
         if vec["vip"] > 0:
             why.append("VIP")
         reasons[pid] = ", ".join(why)
-    functions = wedding_functions(cat, [dict(row, id=pid) for pid, row in photos.items() if "rel" in row])
     bursts: dict[tuple, list[int]] = defaultdict(list)
     for pid, p in photos.items():
         bursts[p["burst"] or -pid, functions.get(pid)].append(pid)
@@ -374,10 +393,30 @@ def compute(cat: Catalog, profile_name: str = "balanced", *, head: dict | None |
         ranked = sorted(ids, key=lambda p: (any(flag not in SOFT_FLAGS for flag in flags[p]), -final[p]))
         eligible = [pid for pid in ranked if photos[pid]["label"] != "reject"]
         keepers = eligible[: prof.keep_per_burst]
+        duplicates = {}
+        ritual_actions: set[int] = set()
+        for pid in ranked:
+            if pid in keepers or photos[pid]["label"] == "pick":
+                continue
+            distinct = []
+            for keeper in keepers:
+                if not _close_match(photos[pid], photos[keeper], prof):
+                    continue
+                if functions.get(pid) in ACTION_FUNCTIONS and actions.changed(pid, keeper):
+                    distinct.append(keeper)
+                    continue
+                duplicates[pid] = keeper
+                break
+            if (distinct and pid not in duplicates and photos[pid]["label"] != "reject"
+                    and not (set(flags[pid]) - SOFT_FLAGS)):
+                ritual_actions.update((pid, *distinct))
         for rank, pid in enumerate(ranked):
             buckets = list(flags[pid])
-            duplicate_of = next((keeper for keeper in keepers if pid not in keepers and photos[pid]["label"] != "pick" and
-                                 _close_match(photos[pid], photos[keeper], prof)), None)
+            duplicate_of = duplicates.get(pid)
+            if pid in ritual_actions:
+                buckets.append("ritual_action")
+                final[pid] += 0.45
+                reasons[pid] = ", ".join(filter(None, (reasons[pid], "distinct ritual action")))
             if duplicate_of is not None:
                 buckets.append("duplicate")
                 reasons[pid] = ", ".join(filter(None, (reasons[pid], "near-identical to a preferred frame")))
@@ -391,23 +430,26 @@ def compute(cat: Catalog, profile_name: str = "balanced", *, head: dict | None |
                 else:
                     ai = "review"
                     buckets.append("needs_review")
-            elif duplicate_of is None and not flags[pid] and photos[pid]["label"] != "reject":
+            elif duplicate_of is None and not (set(flags[pid]) - SOFT_FLAGS) and photos[pid]["label"] != "reject":
                 ai = "review"
                 buckets.append("needs_review")
-                reasons[pid] = ", ".join(filter(None, (reasons[pid], "different frame in burst")))
+                if pid not in ritual_actions:
+                    reasons[pid] = ", ".join(filter(None, (reasons[pid], "different frame in burst")))
             else:
                 ai = "reject"
             out[pid] = {"score": final[pid], "ai_label": ai, "buckets": buckets, "reason": reasons[pid],
                         "burst": photos[pid]["burst"] or -pid, "rank": rank, "vec": photos[pid]["vec"],
                         "duplicate_of": duplicate_of, "shot": shots[pid]}
-    _deduplicate_sequences(cat, photos, out, functions)
+    _deduplicate_sequences(cat, photos, out, functions, actions)
     return out
 
 
-def _deduplicate_sequences(cat: Catalog, photos: dict, results: dict, functions: dict | None = None) -> None:
+def _deduplicate_sequences(cat: Catalog, photos: dict, results: dict, functions: dict | None = None,
+                           actions: quality.ActionChanges | None = None) -> None:
     """Retain a preferred frame across burst boundaries when the images are closely related."""
     times = corrected_times(cat)
     functions = functions or {}
+    actions = actions or quality.ActionChanges(cat)
     window = 45
     neighbors: dict[int, list[tuple[int, float, int, np.ndarray]]] = defaultdict(list)
     ordered = sorted(results, key=lambda pid: (
@@ -446,6 +488,8 @@ def _deduplicate_sequences(cat: Catalog, photos: dict, results: dict, functions:
                         )
                     else:
                         close = seconds <= 7 and gap <= 4 and similarity >= .985
+                    if close and functions.get(pid) in ACTION_FUNCTIONS and actions.changed(pid, other):
+                        continue
                     if close and similarity > best_similarity:
                         best, best_similarity = other, similarity
         if best is None:
@@ -457,7 +501,7 @@ def _deduplicate_sequences(cat: Catalog, photos: dict, results: dict, functions:
         result["buckets"].append("duplicate")
         result["reason"] = ", ".join(filter(None, (result["reason"], "similar to a preferred frame nearby")))
 
-SOFT_FLAGS = frozenset({"framing"})  # lower the score and ask for a look; never a defect on their own
+SOFT_FLAGS = frozenset({"framing", "low_key_portrait", "ritual_detail"})  # review cues, not exclusions
 SUBJECT_SOFT = {"conservative": 0.3, "balanced": 0.4, "aggressive": 0.5}  # subject vs this shoot's typical sharp frame
 SUBJECT_VERY_SOFT = {"conservative": 0.12, "balanced": 0.18, "aggressive": 0.25}
 SUBJECT_SHARP = 0.6  # at least this close to the shoot's sharp frames: shallow depth of field, not blur
@@ -466,6 +510,23 @@ DIRECTIONAL = 0.2  # perceived blur along rows and columns this far apart: movem
 SOFT_LOOK = 0.45  # perceived blur (0 sharp .. 1 soft) a soft subject must also show; flat scenes pass
 CRISP_LOOK = 0.33  # perceived blur below this: the subject is crisp whatever its texture
 FACE_CUT = 0.12  # share of a main face outside the frame
+
+
+def _low_key_subject(features: dict) -> bool:
+    return (features.get("luminance_median", 255) <= 22
+            and features.get("saliency_concentration", 0) >= 0.5
+            and 0.015 <= features.get("salient_area", 0) <= 0.18
+            and features.get("salient_sharpness", 0) >= 1800
+            and features.get("salient_blur", 1) <= 0.4
+            and features.get("edge_density", 0) >= 0.004)
+
+
+def _ritual_detail(features: dict) -> bool:
+    sharpness = features.get("salient_sharpness", 0)
+    return (0.025 <= features.get("salient_area", 0) <= 0.23
+            and features.get("edge_density", 0) >= 0.04
+            and sharpness >= max(1250, 4 * features.get("background_sharpness", 0))
+            and features.get("salient_blur", 1) < 0.55)
 
 
 def _blur_kind(photo: dict) -> str:
@@ -662,6 +723,7 @@ def score(cat: Catalog, profile_name: str = "balanced") -> dict[str, int]:
              [(r["score"], r["ai_label"], json.dumps(r["buckets"]), r["reason"], r["duplicate_of"], r["shot"], pid)
               for pid, r in results.items()])
     cat.put("blur_duplicate_rules_v3", True)
+    cat.put("wedding_protection_v1", True)
     cat.put("profile", profile_name)
     cat.put("taste_blend", _taste_scores({})[1])
     return dict(counts)

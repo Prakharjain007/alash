@@ -28,6 +28,7 @@ import { displayPhone } from "@/features/clients/people";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatPaise } from "@/lib/format";
 import { useRegion } from "@/lib/region";
 
@@ -175,7 +176,7 @@ export default function SuppliersPage() {
       await qc.invalidateQueries({ queryKey: ["billing", "suppliers"] });
       toast.success(`${s.name} removed from your list. Past expenses keep their name.`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't remove the supplier.");
+      showError(e, "Couldn't remove the supplier.");
     }
   }
 

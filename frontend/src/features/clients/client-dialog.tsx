@@ -324,7 +324,12 @@ function ClientDialogBody({
         >
           Cancel
         </Button>
-        <Button type="submit" form="client-form" disabled={form.formState.isSubmitting}>
+        <Button
+          type="submit"
+          form="client-form"
+          state={form.formState.isSubmitting ? "pending" : "idle"}
+          disabled={form.formState.isSubmitting}
+        >
           {form.formState.isSubmitting ? "Saving…" : client ? "Save changes" : "Add client"}
         </Button>
       </DialogFooter>

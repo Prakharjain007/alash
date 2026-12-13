@@ -296,13 +296,19 @@ function FunctionDialogBody({
         {clashes ? (
           <Button
             type="button"
+            state={form.formState.isSubmitting ? "pending" : "idle"}
             disabled={form.formState.isSubmitting}
             onClick={() => void form.handleSubmit((v) => save(v, true))()}
           >
             Save anyway
           </Button>
         ) : (
-          <Button type="submit" form="function-form" disabled={form.formState.isSubmitting}>
+          <Button
+            type="submit"
+            form="function-form"
+            state={form.formState.isSubmitting ? "pending" : "idle"}
+            disabled={form.formState.isSubmitting}
+          >
             {form.formState.isSubmitting ? "Saving…" : fn ? "Save changes" : "Add function"}
           </Button>
         )}

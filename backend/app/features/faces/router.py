@@ -28,6 +28,7 @@ from app.features.faces.models import Guest
 from app.features.gallery import public
 from app.features.gallery.models import Gallery
 from app.features.guest_brand import service as guest_brand
+from app.features.studios.branding import hides_slate
 from app.features.studios.dependencies import CurrentStudio
 from app.features.studios.models import Studio
 
@@ -65,10 +66,11 @@ async def event(
     guest = await guests.guest_from_cookie(db, gallery, cookie)
     if guest and guest.consent_at:
         _warm(background, gallery)
-    info = guests.event_info(gallery, studio, guest)
+    info = guests.event_info(gallery, studio, guest, hidden=await hides_slate(db, studio))
     info.indexing_pending = await guests.indexing_pending(db, gallery)
     info.look = await guest_brand.page_look(db, gallery, studio)
     info.ready_email_requested = bool(guest and guest.ready_email)
+    info.starts_on, info.ends_on, info.venue = await guests.event_place(db, gallery)
     return info
 
 

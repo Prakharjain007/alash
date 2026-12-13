@@ -259,7 +259,7 @@ function PackageForm({ pkg, onDone }: { pkg?: S["PackageOut"]; onDone: () => voi
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={save.isPending}>
+        <Button type="submit" state={save.status} disabled={save.isPending}>
           {save.isPending ? "Saving…" : "Save package"}
         </Button>
       </DialogFooter>

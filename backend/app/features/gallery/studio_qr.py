@@ -16,7 +16,7 @@ import uuid
 from datetime import UTC, date, datetime
 
 import segno
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -28,6 +28,7 @@ from app.core.permissions import Capability
 from app.features.audit import service as audit
 from app.features.bookings.models import EventFunction
 from app.features.gallery.models import Gallery
+from app.features.studios.branding import hides_slate
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.models import Studio
 from app.integrations.storage import get_storage
@@ -52,6 +53,7 @@ class StudioQrPage(BaseModel):
     studio_name: str
     studio_logo_url: str | None
     brand_color: str | None
+    white_label: bool = Field(default=False, description="The studio hides Studio Slate on client pages")
     events: list[QrEvent]
 
 
@@ -156,6 +158,7 @@ async def public_page(db: AsyncSession, code: str, q: str | None = None) -> Stud
     logo = get_storage().presign_download(studio.logo_key, 3600) if studio.logo_key else None
     return StudioQrPage(
         studio_name=studio.name,
+        white_label=await hides_slate(db, studio),
         studio_logo_url=logo,
         brand_color=studio.brand_color,
         events=[QrEvent(title=t, guest_code=c, first_date=d) for t, c, d in rows],

@@ -9,8 +9,8 @@ import type { S } from "@/features/studio-data";
 
 type Ask = S["GuestDetailsAsk"];
 type AskValue = Ask["name"];
-type GuestSize = S["GalleryDefaults"]["guest_download_size"];
-type ClientSize = S["GalleryDefaults"]["client_download_size"];
+export type GuestSize = S["GalleryDefaults"]["guest_download_size"];
+export type ClientSize = S["GalleryDefaults"]["client_download_size"];
 
 /**
  * Guests and growth settings (owner decisions 2026-11-29), shared by a gallery's settings sheet and

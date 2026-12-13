@@ -93,7 +93,7 @@ it("shows the edit diff and applies only after an explicit confirmation", async 
   expect(await screen.findByText("Pune")).toBeVisible();
   expect(screen.getByText("Mumbai")).toBeVisible();
   expect(post).toHaveBeenCalledExactlyOnceWith(STREAM, {
-    body: { message: "Move Alina to Mumbai", language: "hinglish" },
+    body: { message: "Move Alina to Mumbai", language: "hinglish", request_id: expect.any(String) },
     signal: expect.any(AbortSignal),
     parseAs: "stream",
   });
@@ -174,7 +174,7 @@ it("asks a complete suggestion in one tap", async () => {
   expect(await screen.findByText("No upcoming bookings.")).toBeVisible();
   expect(screen.getByText("What bookings are coming up?")).toBeVisible();
   expect(api.POST).toHaveBeenCalledExactlyOnceWith(STREAM, {
-    body: { message: "What bookings are coming up?", language: "auto" },
+    body: { message: "What bookings are coming up?", language: "auto", request_id: expect.any(String) },
     signal: expect.any(AbortSignal),
     parseAs: "stream",
   });
@@ -202,7 +202,7 @@ it("sends on Enter, keeps Shift+Enter for a new line, and shows the question at 
 
   expect(input).toHaveValue("");
   expect(screen.getByRole("log")).toHaveTextContent("Line one");
-  expect(screen.getByRole("status")).toHaveTextContent("Getting an answer");
+  expect(screen.getByRole("status")).toHaveTextContent("Thinking");
   await act(async () => finish(streamed({ answer: "Done." })));
   expect(screen.getByText("Done.")).toBeVisible();
   expect(input).toHaveFocus();
@@ -317,6 +317,36 @@ it("groups analysis sources and lets the user copy the answer", async () => {
   await user.click(screen.getByRole("button", { name: "Copy reply" }));
   expect(await navigator.clipboard.readText()).toBe("Thursday has one booking with open tasks.");
   expect(await screen.findByRole("status")).toHaveTextContent("Reply copied");
+  await user.click(screen.getByRole("button", { name: "Ask about a source" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Thursday booking" }));
+  expect(screen.getByRole("textbox", { name: "Ask the studio assistant" })).toHaveValue(
+    "Tell me more about “Thursday booking” and any related bookings or tasks.",
+  );
+  expect(api.POST).toHaveBeenCalledTimes(2);
+  expect(api.POST).toHaveBeenLastCalledWith("/api/v1/assistant/timing", expect.any(Object));
+});
+
+it("finds previously loaded messages and focuses the selected match", async () => {
+  vi.mocked(api.GET).mockResolvedValueOnce({
+    response: new Response(null),
+    data: [
+      { id: "history-turn", question: "Which bookings are due?", answer: "Priya’s booking is due Thursday." },
+    ],
+  });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <StudioAssistant />
+    </QueryClientProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "Studio assistant" }));
+  await user.click(screen.getByRole("button", { name: "History" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Find in chat" }));
+  await user.type(screen.getByRole("searchbox", { name: "Search chat messages" }), "thursday");
+  await user.click(screen.getByRole("button", { name: /assistant.*booking is due thursday/i }));
+  expect(
+    screen.getByText("Priya’s booking is due Thursday.", { selector: "p" }).closest("[data-message-index]"),
+  ).toHaveFocus();
 });
 
 it("keeps waiting past five seconds and displays the completed reply", async () => {
@@ -339,10 +369,10 @@ it("keeps waiting past five seconds and displays the completed reply", async () 
   vi.useFakeTimers();
   try {
     fireEvent.click(screen.getByRole("button", { name: "Send question" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Getting an answer");
-    expect(screen.getByRole("status").querySelectorAll(".motion-safe\\:animate-bounce")).toHaveLength(3);
+    expect(screen.getByRole("status")).toHaveTextContent("Thinking");
+    expect(screen.getByRole("status").querySelectorAll(".typing-dot")).toHaveLength(3);
     await act(async () => vi.advanceTimersByTimeAsync(5000));
-    expect(screen.getByRole("status")).toHaveTextContent("Still working on your request");
+    expect(screen.getByRole("status")).toHaveTextContent("Still working on it");
     expect((post.mock.calls[0]?.[1] as RequestInit).signal?.aborted).toBe(false);
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(screen.getByText("Here is your studio summary.")).toBeVisible();

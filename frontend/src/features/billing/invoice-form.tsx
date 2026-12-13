@@ -25,6 +25,7 @@ import { ClientDialog } from "@/features/clients/client-dialog";
 import { useBooking, useBookings, useClients, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise, toIsoDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useRegion } from "@/lib/region";
@@ -786,7 +787,7 @@ export function InvoiceForm({
                   </>
                 ))}
               <dt className="text-ink border-line mt-1 self-end border-t pt-2 font-semibold">Total</dt>
-              <dd className="text-ink font-display border-line mt-1 border-t pt-1 text-right text-xl font-semibold">
+              <dd className="text-ink font-display border-line mt-1 border-t pt-1 text-right text-xl font-semibold tabular-nums">
                 {formatPaise(totals.total)}
               </dd>
             </dl>
@@ -893,6 +894,7 @@ export function InvoiceForm({
           </Button>
           <Button
             type="submit"
+            state={form.formState.isSubmitting ? "pending" : "idle"}
             disabled={form.formState.isSubmitting || quoteImportPending || quoteImportError}
           >
             {form.formState.isSubmitting ? "Saving…" : invoice ? "Save revision" : "Create invoice"}
@@ -931,7 +933,7 @@ function LetterheadStateFix({ profile, states }: { profile: S["ProfileOut"]; sta
       toast.success(`State saved to the letterhead "${profile.name}"`);
       router.refresh(); // the letterhead reminder reads this from the signed-in studio
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't save the state.");
+      showError(e, "Couldn't save the state.");
     } finally {
       setSaving(false);
     }

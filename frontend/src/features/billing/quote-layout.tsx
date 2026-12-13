@@ -24,6 +24,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useStudio, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 import { QUOTE_ACCENTS, type QuoteAccent } from "./quote-accents";
@@ -255,7 +256,7 @@ function BlockEditor({ block, onChange }: { block: Block; onChange: (b: Block) =
                 setPreview(URL.createObjectURL(file));
                 onChange({ ...block, image_key: key });
               } catch (e) {
-                toast.error(e instanceof ApiError ? e.message : "The image didn't upload. Try again.");
+                showError(e, "The image didn't upload. Try again.");
               } finally {
                 setBusy(false);
               }
@@ -341,7 +342,7 @@ export function QuoteDesigner({
       await call(api.PUT("/api/v1/billing/quotations/default-layout", { body: { layout } }));
       toast.success("New quotations will start with this design");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't save the default design.");
+      showError(e, "Couldn't save the default design.");
     }
   };
 

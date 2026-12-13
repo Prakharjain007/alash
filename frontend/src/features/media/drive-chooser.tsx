@@ -7,7 +7,8 @@ import { toast } from "sonner";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 import { mediaKeys, useDriveStatus } from "./api";
 
@@ -47,7 +48,7 @@ export function DriveChooser({
       await qc.invalidateQueries({ queryKey: ["media", "order-drive", orderId] });
       toast.success("New originals for this booking will go to the chosen Drive");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't change the Drive.");
+      showError(e, "Couldn't change the Drive.");
     }
   }
 
@@ -63,7 +64,7 @@ export function DriveChooser({
       await qc.invalidateQueries({ queryKey: mediaKeys.folders(orderId) });
       toast.success(`New originals in ${folder.name} will go to the chosen Drive`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't change the Drive.");
+      showError(e, "Couldn't change the Drive.");
     }
   }
 

@@ -19,7 +19,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { crmKeys } from "@/features/crm/api";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 export function NewEnquiry({ onSaved }: { onSaved: () => void }) {
   const [open, setOpen] = useState(false);
@@ -50,7 +51,7 @@ export function NewEnquiry({ onSaved }: { onSaved: () => void }) {
       onSaved();
       toast.success("Enquiry added.");
     } catch (error) {
-      toast.error(error instanceof ApiError ? error.message : "Couldn't save this enquiry.");
+      showError(error, "Couldn't save this enquiry.");
     }
   }
 
@@ -97,7 +98,7 @@ export function NewEnquiry({ onSaved }: { onSaved: () => void }) {
               <Textarea id="lead-new-message" name="message" maxLength={2000} rows={3} />
             </Field>
             <DialogFooter>
-              <Button type="submit" disabled={save.isPending}>
+              <Button type="submit" state={save.status} disabled={save.isPending}>
                 {save.isPending ? "Saving…" : "Save enquiry"}
               </Button>
             </DialogFooter>

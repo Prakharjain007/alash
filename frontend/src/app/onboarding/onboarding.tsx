@@ -156,7 +156,12 @@ export function Onboarding({ me }: { me: Me }) {
                   </NativeSelect>
                 </Field>
                 <StepActions>
-                  <Button type="submit" size="lg" disabled={form.formState.isSubmitting}>
+                  <Button
+                    type="submit"
+                    size="lg"
+                    state={form.formState.isSubmitting ? "pending" : "idle"}
+                    disabled={form.formState.isSubmitting}
+                  >
                     {form.formState.isSubmitting ? "Creating…" : "Continue"}
                   </Button>
                 </StepActions>
@@ -406,7 +411,12 @@ function SocialStep({ onBack, onNext }: { onBack: () => void; onNext: () => void
         <Button type="button" size="lg" variant="outline" onClick={onNext}>
           Skip for now
         </Button>
-        <Button type="submit" size="lg" disabled={form.formState.isSubmitting}>
+        <Button
+          type="submit"
+          size="lg"
+          state={form.formState.isSubmitting ? "pending" : "idle"}
+          disabled={form.formState.isSubmitting}
+        >
           {form.formState.isSubmitting ? "Saving…" : "Continue"}
         </Button>
       </StepActions>

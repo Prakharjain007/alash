@@ -128,7 +128,7 @@ async def _drive_full(
             "drive_switched",
             f"{order.title} continues on {nxt.google_email or 'your other Drive'}",
             f"{conn.google_email or 'A Google Drive'} is full, so new originals for this booking now go to "
-            f"{nxt.google_email or 'your other Drive'}. Gallery, face search and selection are not affected.",
+            f"{nxt.google_email or 'your other Drive'}. Gallery, Find Me and selection are not affected.",
             link=link,
         )
         log.info("drive_spillover", from_conn=str(conn.id), to_conn=str(nxt.id), order_id=str(order.id))
@@ -380,7 +380,7 @@ async def forward_to_drive(photo_id: str) -> None:
                 "drive_paused",
                 f"Saving to Google Drive {conn.google_email or ''} is paused".replace("  ", " "),
                 "Google limits how much can be uploaded to one Drive each day. New originals are kept "
-                "safely and saving resumes on its own, usually within a day. Gallery, face search and "
+                "safely and saving resumes on its own, usually within a day. Gallery, Find Me and "
                 "selection are not affected.",
                 link="/settings/drive",
             )

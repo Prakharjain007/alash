@@ -1,12 +1,11 @@
 "use client";
 
-import { Check, Copy, ExternalLink, LockKeyhole } from "lucide-react";
-import { useState } from "react";
-import { toast } from "sonner";
+import { ExternalLink, LockKeyhole } from "lucide-react";
 
 import { Panel } from "@/components/layout/page";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
+import { CopyButton } from "@/components/shared/copy-button";
 import type { S } from "@/features/studio-data";
 import { formatDate } from "@/lib/format";
 
@@ -15,7 +14,6 @@ import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
 /** The share's link with Copy, WhatsApp and Open, and what a person opening it can do. */
 export function ShareLinkCard({ share }: { share: S["PhotoShareOut"] }) {
-  const [copied, setCopied] = useState(false);
   const text = [
     share.message || `Here are your photos: ${share.title}.`,
     share.link,
@@ -23,17 +21,6 @@ export function ShareLinkCard({ share }: { share: S["PhotoShareOut"] }) {
   ]
     .filter(Boolean)
     .join("\n\n");
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(share.link);
-      setCopied(true);
-      toast.success("Link copied.");
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast.error("Couldn't copy. Select the link and copy it yourself.");
-    }
-  }
 
   return (
     <Panel className="space-y-4">
@@ -60,9 +47,9 @@ export function ShareLinkCard({ share }: { share: S["PhotoShareOut"] }) {
           className="border-line-strong bg-surface-sunken text-ink h-10 min-w-0 flex-1 rounded-lg border px-3 text-sm tabular-nums outline-none"
         />
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => void copy()} disabled={share.expired}>
-            {copied ? <Check aria-hidden /> : <Copy aria-hidden />} Copy link
-          </Button>
+          <CopyButton variant="outline" text={share.link} disabled={share.expired}>
+            Copy link
+          </CopyButton>
           <a
             href={`https://wa.me/?text=${encodeURIComponent(text)}`}
             target="_blank"

@@ -14,7 +14,8 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 export type Design = S["DocumentDesign"];
@@ -509,7 +510,7 @@ export function DesignControls({
                       setCover(URL.createObjectURL(file));
                       set("cover_image_key", key);
                     } catch (e) {
-                      toast.error(e instanceof ApiError ? e.message : "The photo didn't upload. Try again.");
+                      showError(e, "The photo didn't upload. Try again.");
                     } finally {
                       setBusy(false);
                     }

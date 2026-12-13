@@ -87,8 +87,8 @@ export function BookingNextStep({
         title="Every function is done: deliver the photos"
         body="Upload the edited photos, then share the gallery so the family can pick their album."
         action={
-          <Link href={`${base}?tab=gallery`} className={buttonVariants()}>
-            Open gallery
+          <Link href={`${base}?tab=selection`} className={buttonVariants()}>
+            Open album selection
           </Link>
         }
       />

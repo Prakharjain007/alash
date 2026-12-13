@@ -1,6 +1,8 @@
 """Routes for the studio's public page: settings (signed in) and the page itself (public)."""
 
+import uuid
 from datetime import date, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response, status
 
@@ -8,6 +10,7 @@ from app.core import rate_limit
 from app.core.rate_limit import client_ip
 from app.features.auth.dependencies import DbSession
 from app.features.clients.service import studio_today
+from app.features.profile import reviews
 from app.features.profile import service as profile
 from app.features.studios.dependencies import CurrentStudio
 
@@ -51,6 +54,20 @@ async def funnel(
     end = end or studio_today(studio)  # the studio's own date: visits are counted on its local day
     start = start or end - timedelta(days=89)
     return await profile.funnel(db, studio, start, end)
+
+
+@router.get("/profile/reviews", response_model=list[reviews.FamilyReviewOut])
+async def family_reviews(studio: CurrentStudio, db: DbSession) -> list[reviews.FamilyReviewOut]:
+    """Reviews families left on their booking links, pending ones first."""
+    return await reviews.list_reviews(db, studio)
+
+
+@router.post("/profile/reviews/{order_id}/{action}", response_model=reviews.FamilyReviewOut)
+async def decide_review(
+    order_id: uuid.UUID, action: Literal["approve", "hide"], studio: CurrentStudio, db: DbSession
+) -> reviews.FamilyReviewOut:
+    """Approve shows the review on the studio page; hide keeps it off."""
+    return await reviews.decide(db, studio, order_id, action)
 
 
 @public_router.get("/p/{slug}", response_model=profile.PublicStudioPage)

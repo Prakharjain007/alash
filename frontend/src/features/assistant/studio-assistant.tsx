@@ -9,8 +9,6 @@ import {
   ArrowUpRight,
   ArrowUp,
   CalendarDays,
-  Check,
-  Copy,
   History,
   Languages,
   ListTodo,
@@ -18,17 +16,24 @@ import {
   Mic,
   Minus,
   PencilLine,
+  RotateCcw,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   Square,
   UserPlus,
   Users,
   Paperclip,
+  Search,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { AiFillButton } from "@/components/shared/ai-fill";
+import { imageBase64 } from "@/components/shared/proof-picker";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { CopyMorphIcon } from "@/components/shared/copy-button";
 import {
   Dialog,
   DialogClose,
@@ -48,12 +53,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import type { components } from "@/lib/api/schema";
+import { showError } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 import { AssistantReply } from "./assistant-reply";
+import { AssistantChats } from "./assistant-chats";
 import { streamChat } from "./chat-stream";
+import { assistantEntryForPath, type AssistantRecord } from "./entry";
 import { VoiceWaveform } from "./voice-waveform";
 import { useVoiceInput, type VoiceLanguage } from "./voice-input";
+import { useAssistantSettings } from "./assistant-settings";
 
 type Message = {
   from: "you" | "assistant";
@@ -62,23 +71,62 @@ type Message = {
   suggestions?: string[];
   choices?: components["schemas"]["ChatResponse"]["choices"];
   actionId?: string | null;
+  exchangeId?: string | null;
+  feedback?: "helpful" | "unhelpful" | null;
   actions?: Action[];
   route?: components["schemas"]["ChatResponse"]["route"];
+  chart?: components["schemas"]["ChatChart"] | null;
 };
 type AttachmentKind = "client" | "expense" | "services";
 type Proposal = components["schemas"]["Proposal"];
 type Action = components["schemas"]["ActionOut"];
 
+function ReplyChart({ chart }: { chart: components["schemas"]["ChatChart"] }) {
+  const maximum = Math.max(1, ...chart.points.map(({ value }) => Math.abs(value)));
+  return (
+    <figure className="border-line bg-surface mt-3 space-y-2 rounded-lg border p-3">
+      <figcaption className="text-sm font-semibold">{chart.title}</figcaption>
+      <ul className="space-y-2">
+        {chart.points.map(({ label, value, display }) => (
+          <li key={label} className="space-y-1">
+            <div className="flex justify-between gap-4 text-xs">
+              <span>{label}</span>
+              <span className="tabular-nums">{display}</span>
+            </div>
+            <div aria-hidden className="bg-surface-sunken h-1.5 overflow-hidden rounded-full">
+              <div
+                className="bg-burgundy h-full rounded-full"
+                style={{ width: `${(Math.abs(value) / maximum) * 100}%` }}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </figure>
+  );
+}
+
 function historyMessages(history: components["schemas"]["ExchangeOut"][]): Message[] {
-  return history.flatMap(({ question, answer, actions }) => [
+  return history.flatMap(({ id, question, answer, actions, feedback, links, route }) => [
     { from: "you", text: question },
-    { from: "assistant", text: answer, actions },
+    { from: "assistant", text: answer, actions, feedback, exchangeId: id, links, route },
   ]);
 }
 
-function ReplyLinks({ links, sources }: { links: Message["links"]; sources: boolean }) {
-  const safeLinks = links?.filter(({ url }) => /^\/(?![\\/])/.test(url) || url.startsWith("https://wa.me/"));
+function ReplyLinks({
+  links,
+  sources,
+  onFollowUp,
+}: {
+  links: Message["links"];
+  sources: boolean;
+  onFollowUp?: (label: string, url: string) => void;
+}) {
+  const safeLinks = links?.filter(
+    ({ url }) => (/^\/(?![\\/])/.test(url) && !/[\\\s]/.test(url)) || url.startsWith("https://wa.me/"),
+  );
   if (!safeLinks?.length) return null;
+  const records = sources ? safeLinks.filter(({ url }) => url.startsWith("/")) : [];
   return (
     <div className="border-line mt-3 space-y-2 border-t pt-2.5">
       <p className="text-ink-muted text-xs font-semibold">{sources ? "Sources" : "Related links"}</p>
@@ -97,6 +145,24 @@ function ReplyLinks({ links, sources }: { links: Message["links"]; sources: bool
           </li>
         ))}
       </ul>
+      {records.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={!onFollowUp}
+            render={<Button type="button" variant="ghost" size="sm" className="text-burgundy" />}
+          >
+            <MessageCircle aria-hidden className="size-4" />
+            Ask about a source
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {records.map(({ url, label }) => (
+              <DropdownMenuItem key={`${url}:${label}`} onClick={() => onFollowUp?.(label, url)}>
+                {label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </div>
   );
 }
@@ -137,19 +203,47 @@ const SUGGESTIONS = [
   { title: "Add an enquiry", prompt: "Create a lead for ", icon: UserPlus },
   { title: "Overdue balances", prompt: "Show overdue balances", icon: ListTodo },
   { title: "Pending deliveries", prompt: "Show pending deliverables", icon: ListTodo },
+  { title: "Plan a booking", prompt: "Create a booking for ", icon: CalendarDays },
 ];
 
-export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
+export function StudioAssistant({
+  fullPage = false,
+  initialEntry,
+  identity,
+}: {
+  fullPage?: boolean;
+  identity?: string;
+  initialEntry?: { prompt: string; record?: AssistantRecord };
+}) {
   const [open, setOpen] = useState(false);
   const visible = fullPage || open;
   const [attachmentKind, setAttachmentKind] = useState<AttachmentKind | "">("");
+  // A payment screenshot or photo: sent once for the assistant to read, then attached to the payment
+  // it records when the proposal is applied.
+  const [paymentImage, setPaymentImage] = useState<string | null>(null);
+  const proofForApply = useRef<string | null>(null);
+  const paymentFiles = useRef<HTMLInputElement>(null);
+  const paymentCamera = useRef<HTMLInputElement>(null);
   const [serviceOptions, setServiceOptions] = useState<
     NonNullable<components["schemas"]["Extraction"]["services"]>["services"]
   >([]);
-  const [draft, setDraft] = useState("");
-  const [language, setLanguage] = useState<ResponseLanguage>("auto");
+  const [draft, setDraft] = useState(initialEntry?.prompt ?? "");
+  const [record, setRecord] = useState(initialEntry?.record);
+  const [findOpen, setFindOpen] = useState(false);
+  const [showChats, setShowChats] = useState(false);
+  const [threadId, setThreadId] = useState<string>();
+  const [rating, setRating] = useState<string>();
+  const [findText, setFindText] = useState("");
+  const settings = useAssistantSettings(identity, visible);
+  const [localLanguage, setLanguage] = useState<ResponseLanguage>("auto");
+  const language = identity ? settings.value.reply_language : localLanguage;
   const [showLanguages, setShowLanguages] = useState(false);
-  const [voiceLanguage, setVoiceLanguage] = useState<VoiceLanguage>("auto");
+  const [localVoiceLanguage, setVoiceLanguage] = useState<VoiceLanguage>("auto");
+  const voiceLanguage = identity ? settings.value.speech_language : localVoiceLanguage;
+  const [documentPreview, setDocumentPreview] = useState<components["schemas"]["DocumentPreview"]>();
+  const [readingDocument, setReadingDocument] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const upload = useRef<AbortController | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
@@ -167,12 +261,14 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
   const refocus = useRef(false);
   const undoSend = useRef<(() => void) | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  const findInput = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const questionId = useId();
   const languageId = useId();
   const languageControlsId = useId();
+  const findInputId = useId();
   const voiceLanguageId = useId();
   const request = useRef<AbortController | null>(null);
   const queries = useQueryClient();
@@ -189,6 +285,31 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
     const element = list.current;
     if (element && followLatest.current) element.scrollTop = element.scrollHeight;
   }, [messages, visible, pending, proposal, error, partial]);
+
+  useEffect(() => {
+    if (findOpen && visible) findInput.current?.focus();
+  }, [findOpen, visible]);
+
+  const findQuery = findText.trim().toLocaleLowerCase();
+  const findMatches = findQuery
+    ? messages.flatMap(({ text, from }, index) => {
+        const match = text.toLocaleLowerCase().indexOf(findQuery);
+        if (match < 0) return [];
+        const start = Math.max(match - 38, 0);
+        const snippet = text.slice(start, start + 135).replace(/\s+/g, " ");
+        return [{ index, from, snippet: `${start ? "…" : ""}${snippet}` }];
+      })
+    : [];
+
+  function goToMatch(index: number) {
+    const area = list.current;
+    const item = area?.querySelector<HTMLElement>(`[data-message-index="${index}"]`);
+    if (!area || !item) return;
+    followLatest.current = false;
+    setShowLatest(true);
+    area.scrollTop += item.getBoundingClientRect().top - area.getBoundingClientRect().top - 12;
+    item.focus({ preventScroll: true });
+  }
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -216,6 +337,50 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }
 
+  function selectThread(id?: string) {
+    if (request.current) return;
+    setShowChats(false);
+    if (id === threadId) return;
+    upload.current?.abort();
+    upload.current = null;
+    setReadingDocument(false);
+    setDocumentPreview(undefined);
+    setPaymentImage(null);
+    setThreadId(id);
+    setMessages([]);
+    setProposal(null);
+    setActionId(null);
+    setDraft("");
+    setRecord(undefined);
+    setPartial("");
+    setRetry(null);
+    setError("");
+    jumpToLatest();
+  }
+
+  async function rateReply(message: Message, value: "helpful" | "unhelpful") {
+    if (!message.exchangeId || rating) return;
+    const exchangeId = message.exchangeId;
+    setRating(exchangeId);
+    setError("");
+    const next = message.feedback === value ? null : value;
+    try {
+      await call(
+        api.PUT("/api/v1/assistant/history/{exchange_id}/feedback", {
+          params: { path: { exchange_id: exchangeId } },
+          body: { value: next },
+        }),
+      );
+      setMessages((history) =>
+        history.map((entry) => (entry.exchangeId === exchangeId ? { ...entry, feedback: next } : entry)),
+      );
+    } catch {
+      setError("Couldn’t save feedback. Try again.");
+    } finally {
+      setRating(undefined);
+    }
+  }
+
   async function copyReply(message: Message) {
     try {
       await navigator.clipboard.writeText(message.text);
@@ -235,7 +400,13 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
     return () => window.clearTimeout(timer);
   }, [pending]);
 
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      upload.current?.abort();
+    },
+    [],
+  );
 
   useEffect(() => {
     if (pending || proposal || !refocus.current) return;
@@ -246,7 +417,12 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController();
-    void call(api.GET("/api/v1/assistant/history", { signal: controller.signal }))
+    void call(
+      api.GET("/api/v1/assistant/history", {
+        signal: controller.signal,
+        params: { query: { thread_id: threadId } },
+      }),
+    )
       .then((history) => {
         if (controller.signal.aborted) return;
         setMessages((previous) => (previous.length ? previous : historyMessages(history)));
@@ -255,11 +431,25 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
         if (!controller.signal.aborted) setError("Could not load previous messages.");
       });
     return () => controller.abort();
-  }, [visible]);
+  }, [visible, threadId]);
+
+  async function pickPaymentImage(file: File | undefined) {
+    if (!file) return;
+    try {
+      setPaymentImage(await imageBase64(file));
+      setDocumentPreview(undefined);
+      setRecord(undefined);
+      if (!draft.trim()) setDraft("Record this payment");
+      input.current?.focus();
+    } catch {
+      setError("Couldn't read that image. Try a PNG or JPEG.");
+    }
+  }
 
   async function send(text: string) {
     const message = text.trim();
-    if (!message || request.current || proposal || voice.state) return;
+    if (!message || request.current || proposal || voice.state || readingDocument) return;
+    const image = paymentImage;
     const controller = new AbortController();
     request.current = controller;
     refocus.current = document.activeElement === input.current;
@@ -279,9 +469,20 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
     };
     undoSend.current = restore;
     try {
-      const result = await streamChat({ message, language }, controller.signal, (text) => {
-        if (!controller.signal.aborted) setPartial((current) => current + text);
-      });
+      const result = await streamChat(
+        {
+          message,
+          language,
+          ...(image && { image }),
+          ...(record && { record }),
+          ...(threadId && { thread_id: threadId }),
+          ...(documentPreview && { document: documentPreview.document }),
+        },
+        controller.signal,
+        (text) => {
+          if (!controller.signal.aborted) setPartial((current) => current + text);
+        },
+      );
       if (controller.signal.aborted) return;
       setPartial("");
       setMessages((previous) => [
@@ -293,11 +494,17 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
           suggestions: result.suggestions,
           choices: result.choices,
           actionId: result.action_id,
+          exchangeId: result.exchange_id,
           route: result.route,
+          chart: result.chart,
         },
       ]);
       setProposal(result.proposal ?? null);
       setActionId(result.action_id ?? null);
+      if (image) {
+        proofForApply.current = result.proposal ? image : null;
+        setPaymentImage(null);
+      }
     } catch (failure) {
       if (controller.signal.aborted) return;
       setPartial("");
@@ -363,6 +570,24 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
       ]);
       setProposal(null);
       setActionId(null);
+      const proof = proofForApply.current;
+      proofForApply.current = null;
+      if (proof && result.payment_id) {
+        try {
+          await call(
+            api.PUT("/api/v1/billing/payments/{payment_id}/proof", {
+              params: { path: { payment_id: result.payment_id } },
+              body: { image: proof },
+            }),
+          );
+          setMessages((previous) => [
+            ...previous,
+            { from: "assistant", text: "The screenshot is attached to the payment as proof." },
+          ]);
+        } catch (failure) {
+          showError(failure, "The payment is recorded, but the proof couldn't be attached.");
+        }
+      }
       void queries.invalidateQueries();
     } catch (failure) {
       if (controller.signal.aborted) return;
@@ -371,7 +596,12 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
         (!(failure instanceof ApiError) || [0, 409].includes(failure.status) || failure.status >= 500)
       ) {
         try {
-          const history = await call(api.GET("/api/v1/assistant/history", { signal: controller.signal }));
+          const history = await call(
+            api.GET("/api/v1/assistant/history", {
+              signal: controller.signal,
+              params: { query: { thread_id: threadId } },
+            }),
+          );
           const action = history.flatMap((turn) => turn.actions ?? []).find((entry) => entry.id === actionId);
           if (!controller.signal.aborted && action && action.status !== "pending") {
             setMessages(historyMessages(history));
@@ -402,7 +632,12 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
     setManaging(true);
     try {
       if (operation === "clear") {
-        await call(api.DELETE("/api/v1/assistant/history", { signal: controller.signal }));
+        await call(
+          api.DELETE("/api/v1/assistant/history", {
+            signal: controller.signal,
+            params: { query: { thread_id: threadId } },
+          }),
+        );
         if (!controller.signal.aborted) setMessages([]);
       } else {
         if (operation === "discard" && actionId) {
@@ -414,7 +649,12 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
           );
         }
         if (operation === "refresh" || actionId) {
-          const history = await call(api.GET("/api/v1/assistant/history", { signal: controller.signal }));
+          const history = await call(
+            api.GET("/api/v1/assistant/history", {
+              signal: controller.signal,
+              params: { query: { thread_id: threadId } },
+            }),
+          );
           if (!controller.signal.aborted) setMessages(historyMessages(history));
         }
       }
@@ -430,6 +670,43 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
       if (!controller.signal.aborted) {
         setConfirmClear(false);
         setManaging(false);
+      }
+    }
+  }
+
+  async function readDocument(file: File) {
+    upload.current?.abort();
+    const controller = new AbortController();
+    upload.current = controller;
+    setReadingDocument(true);
+    setError("");
+    try {
+      const preview = await call(
+        api.POST("/api/v1/assistant/documents/preview", {
+          body: { file: file.name },
+          bodySerializer: () => {
+            const form = new FormData();
+            form.append("file", file);
+            return form;
+          },
+          signal: controller.signal,
+        }),
+      );
+      if (!controller.signal.aborted) {
+        setDocumentPreview(preview);
+        setPaymentImage(null);
+        setRecord(undefined);
+        setDraft((current) =>
+          current && current !== initialEntry?.prompt ? current : "Summarize this document",
+        );
+        input.current?.focus();
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(chatError(failure));
+    } finally {
+      if (upload.current === controller) {
+        upload.current = null;
+        setReadingDocument(false);
       }
     }
   }
@@ -516,11 +793,40 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
             <DropdownMenuContent align="end">
               <DropdownMenuItem
                 disabled={Boolean(pending || managing)}
+                onClick={() => {
+                  setFindOpen(false);
+                  setShowChats(true);
+                }}
+              >
+                <MessageCircle aria-hidden className="size-4" />
+                Chats
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  setShowChats(false);
+                  setFindOpen(true);
+                }}
+              >
+                <Search aria-hidden className="size-4" />
+                Find in chat
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={Boolean(pending || managing)}
                 onClick={() => void manageHistory("refresh")}
               >
                 Refresh history and actions
               </DropdownMenuItem>
-              <DropdownMenuItem render={<a href="/api/v1/assistant/history/export" />}>
+              <DropdownMenuItem
+                render={
+                  <a
+                    href={
+                      threadId
+                        ? `/api/v1/assistant/history/export?thread_id=${encodeURIComponent(threadId)}`
+                        : "/api/v1/assistant/history/export"
+                    }
+                  />
+                }
+              >
                 Download history
               </DropdownMenuItem>
               <DropdownMenuItem disabled={Boolean(pending || managing)} onClick={() => setConfirmClear(true)}>
@@ -558,8 +864,12 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
             <NativeSelect
               id={languageId}
               value={language}
-              disabled={pending !== null || proposal !== null}
-              onChange={(event) => setLanguage(event.target.value as ResponseLanguage)}
+              disabled={pending !== null || proposal !== null || settings.save.isPending}
+              onChange={(event) => {
+                const value = event.target.value as ResponseLanguage;
+                if (identity) settings.save.mutate({ reply_language: value });
+                else setLanguage(value);
+              }}
               className="bg-paper focus-visible:ring-ring pr-7 pl-2 text-xs focus-visible:ring-2"
             >
               {Object.entries(LANGUAGES).map(([value, name]) => (
@@ -576,8 +886,12 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
             <NativeSelect
               id={voiceLanguageId}
               value={voiceLanguage}
-              disabled={voice.state !== null}
-              onChange={(event) => setVoiceLanguage(event.target.value as VoiceLanguage)}
+              disabled={voice.state !== null || settings.save.isPending}
+              onChange={(event) => {
+                const value = event.target.value as VoiceLanguage;
+                if (identity) settings.save.mutate({ speech_language: value });
+                else setVoiceLanguage(value);
+              }}
               className="bg-paper focus-visible:ring-ring pr-7 pl-2 text-xs focus-visible:ring-2"
             >
               {VOICE_LANGUAGES.map((value) => (
@@ -593,8 +907,94 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
               ))}
             </NativeSelect>
           </div>
+          {identity && (
+            <label className="col-span-2 flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={settings.value.studio_check_in}
+                disabled={settings.save.isPending}
+                onChange={(event) => settings.save.mutate({ studio_check_in: event.target.checked })}
+              />
+              Show studio check-in
+            </label>
+          )}
+          {settings.save.isError && (
+            <p role="alert" className="text-destructive col-span-2 text-xs">
+              Could not save assistant preferences.
+            </p>
+          )}
         </div>
       </header>
+
+      {settings.checkIn?.length ? (
+        <section aria-label="Studio check-in" className="border-line shrink-0 border-b px-3 py-2">
+          <h2 className="text-ink-soft text-xs font-semibold">Studio check-in</h2>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {settings.checkIn.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      {showChats && (
+        <AssistantChats current={threadId} onSelect={selectThread} onClose={() => setShowChats(false)} />
+      )}
+      {findOpen && (
+        <section aria-label="Find in chat" className="border-line bg-paper shrink-0 space-y-2 border-b p-3">
+          <div className="flex items-center gap-2">
+            <label htmlFor={findInputId} className="sr-only">
+              Search chat messages
+            </label>
+            <input
+              ref={findInput}
+              id={findInputId}
+              type="search"
+              value={findText}
+              onChange={(event) => setFindText(event.target.value)}
+              placeholder="Find a word or phrase"
+              className="border-line bg-paper focus-visible:ring-ring min-w-0 flex-1 rounded-lg border px-2.5 py-2 text-base focus-visible:ring-2 focus-visible:outline-none sm:text-sm"
+            />
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Close chat search"
+              onClick={() => setFindOpen(false)}
+            >
+              <X aria-hidden className="size-4" />
+            </Button>
+          </div>
+          {findQuery &&
+            (findMatches.length > 0 ? (
+              <ul className="max-h-28 space-y-0.5 overflow-auto" aria-label="Matching messages">
+                {findMatches.map(({ index, from, snippet }) => (
+                  <li key={index}>
+                    <button
+                      type="button"
+                      className="hover:bg-surface-sunken w-full truncate rounded-md px-2 py-1.5 text-left text-sm"
+                      onClick={() => goToMatch(index)}
+                    >
+                      <span className="text-ink-soft me-2 text-xs font-semibold">
+                        {from === "you" ? "You" : "Assistant"}
+                      </span>
+                      {snippet}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p role="status" className="text-ink-soft text-xs">
+                No matching messages in this view.
+              </p>
+            ))}
+        </section>
+      )}
 
       <div className="bg-surface-sunken relative min-h-0 flex-1">
         <div
@@ -675,8 +1075,10 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
             {messages.map((message, index) => (
               <div
                 key={index}
+                data-message-index={index}
+                tabIndex={-1}
                 className={cn(
-                  "min-w-0 rounded-2xl px-3.5 py-2.5 text-sm",
+                  "focus:ring-ring min-w-0 rounded-2xl px-3.5 py-2.5 text-sm focus:ring-2 focus:outline-none",
                   message.from === "you"
                     ? "bg-oxblood text-paper max-w-[88%] self-end rounded-br-sm"
                     : "border-line bg-paper w-fit max-w-full self-start rounded-bl-sm border sm:max-w-[96%]",
@@ -697,14 +1099,58 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
                         className="-my-1.5 -me-1 shrink-0"
                         onClick={() => void copyReply(message)}
                       >
-                        {copyResult?.message === message && copyResult.success ? (
-                          <Check aria-hidden />
-                        ) : (
-                          <Copy aria-hidden />
-                        )}
+                        <CopyMorphIcon copied={copyResult?.message === message && copyResult.success} />
                       </Button>
                     </div>
                     <AssistantReply text={message.text} />
+                    {index === messages.length - 1 &&
+                      message.route &&
+                      !message.actionId &&
+                      !message.actions?.length &&
+                      !message.choices?.length &&
+                      !record &&
+                      !documentPreview &&
+                      !paymentImage &&
+                      messages[index - 1]?.from === "you" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="mt-1 text-xs"
+                          disabled={Boolean(pending || proposal)}
+                          onClick={() => void send(messages[index - 1].text)}
+                        >
+                          <RotateCcw aria-hidden className="size-3.5" /> Regenerate answer
+                        </Button>
+                      )}
+
+                    {message.chart && <ReplyChart chart={message.chart} />}
+                    {message.exchangeId && (
+                      <div className="mt-1 flex gap-1" aria-label="Reply feedback">
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="ghost"
+                          aria-label="Helpful reply"
+                          aria-pressed={message.feedback === "helpful"}
+                          disabled={Boolean(rating)}
+                          onClick={() => void rateReply(message, "helpful")}
+                        >
+                          <ThumbsUp aria-hidden className="size-4" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="ghost"
+                          aria-label="Unhelpful reply"
+                          aria-pressed={message.feedback === "unhelpful"}
+                          disabled={Boolean(rating)}
+                          onClick={() => void rateReply(message, "unhelpful")}
+                        >
+                          <ThumbsDown aria-hidden className="size-4" />
+                        </Button>
+                      </div>
+                    )}
                     {copyResult?.message === message && (
                       <p role="status" className="text-ink-muted mt-1 text-xs">
                         {copyResult.success
@@ -752,7 +1198,27 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
                           ))}
                       </section>
                     ))}
-                    <ReplyLinks links={message.links} sources={message.route === "analysis"} />
+                    <ReplyLinks
+                      links={message.links}
+                      sources={message.route === "analysis"}
+                      onFollowUp={
+                        draft.trim() || pending || proposal || voice.state || managing
+                          ? undefined
+                          : (label, url) => {
+                              const selected = assistantEntryForPath(url)?.record;
+                              setRecord(selected);
+                              setDraft(
+                                selected
+                                  ? `Summarize this ${selected.kind}`
+                                  : `Tell me more about “${label}” and any related bookings or tasks.`.slice(
+                                      0,
+                                      2000,
+                                    ),
+                              );
+                              input.current?.focus();
+                            }
+                      }
+                    />
                     {message.choices?.map(({ label, proposal: choice }) => (
                       <Button
                         key={choice.token}
@@ -795,6 +1261,17 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
                     <p dir="auto" className="leading-relaxed wrap-break-word whitespace-pre-wrap">
                       {message.text}
                     </p>
+                    <button
+                      type="button"
+                      className="mt-1 text-xs underline-offset-2 hover:underline focus-visible:underline"
+                      disabled={Boolean(pending)}
+                      onClick={() => {
+                        setDraft(message.text);
+                        input.current?.focus();
+                      }}
+                    >
+                      Edit and ask again
+                    </button>
                   </>
                 )}
               </div>
@@ -864,18 +1341,20 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
           ) : pending === "chat" ? (
             <p
               role="status"
-              className="border-line bg-surface text-ink-soft mt-3 inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border px-3 py-2 text-sm"
+              className="border-line bg-paper text-ink-soft mt-3 inline-flex items-center gap-2.5 rounded-2xl rounded-bl-sm border px-3.5 py-2.5 text-sm"
             >
-              <span aria-hidden className="inline-flex gap-1">
-                {[0, 120, 240].map((delay) => (
+              <Sparkles aria-hidden className="text-rani size-3.5" />
+              <span className="sr-only">Studio assistant is thinking. </span>
+              <span aria-hidden className="inline-flex items-center gap-1 py-1">
+                {[0, 160, 320].map((delay) => (
                   <span
                     key={delay}
                     style={{ animationDelay: `${delay}ms` }}
-                    className="bg-burgundy size-1.5 rounded-full motion-safe:animate-bounce"
+                    className="typing-dot bg-rani size-1.5 rounded-full"
                   />
                 ))}
               </span>
-              {slow ? "Still working on your request…" : "Getting an answer…"}
+              {slow ? "Still working on it…" : "Thinking…"}
             </p>
           ) : null}
           {error ? (
@@ -918,6 +1397,61 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
           fullPage && "pb-[max(0.75rem,env(safe-area-inset-bottom))]",
         )}
       >
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".pdf,.docx,.txt,.md"
+          aria-label="Select assistant document"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) void readDocument(file);
+          }}
+        />
+        {readingDocument && (
+          <p role="status" className="text-ink-soft text-xs">
+            Uploading and reading document…
+          </p>
+        )}
+        {documentPreview && (
+          <div className="text-ink-soft mx-auto flex max-w-2xl items-center gap-2 text-xs">
+            <span className="min-w-0 truncate" title={documentPreview.document.name}>
+              {documentPreview.document.name}
+            </span>
+            {documentPreview.truncated && <span>Preview is limited to the beginning.</span>}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={Boolean(pending)}
+              onClick={() => {
+                setDocumentPreview(undefined);
+                setDraft((current) => (current === "Summarize this document" ? "" : current));
+              }}
+            >
+              Remove document
+            </Button>
+          </div>
+        )}
+        {record && (
+          <div className="text-ink-soft mx-auto flex max-w-2xl items-center gap-2 text-xs">
+            <span className="bg-champagne-subtle text-ink rounded-md px-2 py-1">Attached {record.kind}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={Boolean(pending || proposal)}
+              onClick={() => {
+                setRecord(undefined);
+                if (draft === `Summarize this ${record.kind}`) setDraft("");
+                input.current?.focus();
+              }}
+            >
+              Remove record
+            </Button>
+          </div>
+        )}
         {!pending && !proposal && !voice.state ? (
           <>
             {attachmentKind ? (
@@ -973,12 +1507,62 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
             {voice.state === "recording" && <VoiceWaveform stream={voice.stream} />}
           </p>
         ) : null}
+        {paymentImage ? (
+          <div className="border-line bg-surface-sunken mx-auto flex max-w-2xl items-center gap-3 rounded-xl border p-2">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a local data URL, not a remote image */}
+            <img
+              src={`data:image/jpeg;base64,${paymentImage}`}
+              alt="Attached payment screenshot"
+              className="size-12 rounded-lg object-cover"
+            />
+            <p className="text-ink-soft min-w-0 flex-1 text-xs">
+              Payment proof attached. The assistant reads the amount, date and method, and keeps the image
+              with the payment.
+            </p>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Remove payment screenshot"
+              disabled={pending !== null}
+              onClick={() => setPaymentImage(null)}
+            >
+              <X aria-hidden />
+            </Button>
+          </div>
+        ) : null}
+        <input
+          ref={paymentFiles}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(event) => {
+            void pickPaymentImage(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
+        <input
+          ref={paymentCamera}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(event) => {
+            void pickPaymentImage(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
         <div className="border-line bg-paper focus-within:border-ring/60 mx-auto flex max-w-2xl flex-wrap items-center gap-1 rounded-2xl border p-1.5">
           <label htmlFor={questionId} className="sr-only">
             Ask the studio assistant
           </label>
           <Textarea
             ref={input}
+            data-assistant-composer=""
             id={questionId}
             dir="auto"
             className="[field-sizing:content] max-h-32 min-h-10 w-full min-w-0 resize-none border-transparent bg-transparent px-2.5 py-2 text-base leading-6 shadow-none focus-visible:border-transparent focus-visible:ring-0 sm:text-sm"
@@ -1000,13 +1584,16 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
                   size="icon"
                   variant="ghost"
                   className="text-ink-soft size-11 shrink-0 rounded-xl"
-                  aria-label="Attach a photo"
+                  aria-label="Add attachment"
                 />
               }
             >
               <Paperclip aria-hidden className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="top" className="w-auto min-w-48">
+              <DropdownMenuItem disabled={readingDocument} onClick={() => fileInput.current?.click()}>
+                PDF, Word or text
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setAttachmentKind("client")}>
                 Customer message
               </DropdownMenuItem>
@@ -1014,6 +1601,12 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
                 Bill or receipt
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setAttachmentKind("services")}>Rate card</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => paymentFiles.current?.click()}>
+                Payment screenshot
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => paymentCamera.current?.click()}>
+                Photo of payment
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <Button
@@ -1053,7 +1646,13 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
               size="icon"
               className="ms-auto size-11 shrink-0 rounded-xl"
               aria-label="Send question"
-              disabled={!draft.trim() || pending !== null || proposal !== null || voice.state !== null}
+              disabled={
+                !draft.trim() ||
+                pending !== null ||
+                proposal !== null ||
+                voice.state !== null ||
+                readingDocument
+              }
             >
               <ArrowUp aria-hidden className="size-4" />
             </Button>
@@ -1101,6 +1700,8 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
             type="button"
             size="icon"
             aria-label="Studio assistant"
+            aria-keyshortcuts="Alt+Shift+A"
+            title="Studio assistant (Alt+Shift+A)"
             data-slot="assistant-launcher"
             className="shadow-overlay fixed right-6 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 hidden size-14 rounded-full md:inline-flex"
           />

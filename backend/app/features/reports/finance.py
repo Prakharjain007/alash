@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import UnprocessableError
 from app.core.region import region_of
+from app.features.billing import service as billing_service
 from app.features.billing.models import (
     Expense,
     Invoice,
@@ -92,7 +93,7 @@ async def receivables(db: AsyncSession, ctx: StudioContext) -> schemas.Receivabl
                 Invoice.number,
                 Invoice.issue_date,
                 Invoice.due_date,
-                Invoice.total_paise,
+                billing_service.net_total().label("total_paise"),
             ).where(Invoice.studio_id == sid, Invoice.status == InvoiceStatus.ISSUED)
         )
     ).all()

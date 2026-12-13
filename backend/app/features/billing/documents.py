@@ -36,6 +36,7 @@ from app.features.billing.models import (
 )
 from app.features.bookings.models import EventFunction, FunctionCrew, Order
 from app.features.clients.models import Client
+from app.features.studios.branding import hides_slate
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.links import social_links
 from app.features.studios.models import Studio
@@ -572,7 +573,7 @@ async def add_quotation_version(
 
 
 async def build_quotation(
-    db: AsyncSession, ctx: StudioContext, data: schemas.QuotationBuildIn
+    db: AsyncSession, ctx: StudioContext, data: schemas.QuotationBuildIn, *, commit: bool = True
 ) -> schemas.QuotationOut:
     """Starts a quotation in the maker from the booking. If the booking already has a quotation
     (made or uploaded), this adds a made-in-app draft as its next version."""
@@ -584,6 +585,8 @@ async def build_quotation(
     if existing is not None and _latest(existing).kind == QuoteKind.BUILT:
         if _latest(existing).sent_at is None:
             return await _quotation_out(db, existing)  # a draft is already open
+        if not commit:
+            raise ConflictError("A sent quotation already exists for this booking.")
         return await revise_quotation(db, ctx, existing.id, schemas.QuotationReviseIn())
     content = await _starting_content(db, ctx, booking)
     if data.copy_from is not None:
@@ -617,7 +620,10 @@ async def build_quotation(
         q.versions.append(version)
         q.updated_at = _now()
         _audit(db, ctx, "quotation.revised", q, source="maker")
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
     return await _quotation_out(db, await _load_quotation(db, ctx, q.id))
 
 
@@ -1299,7 +1305,7 @@ async def invoice_draft_preview(
 
 async def _receipt_document(db: AsyncSession, studio_id: uuid.UUID, payment_id: uuid.UUID) -> Document:
     pay = await db.scalar(select(Payment).where(Payment.id == payment_id, Payment.studio_id == studio_id))
-    if pay is None:
+    if pay is None or pay.credit_note_id is not None:  # a refund is printed on its credit note
         raise NotFoundError("Receipt not found.")
     profile = await db.get_one(BusinessProfile, pay.business_profile_id)
     client = await db.get_one(Client, pay.client_id)
@@ -1876,7 +1882,7 @@ async def share_info(db: AsyncSession, token: str) -> schemas.ShareInfo:
         studio_name=studio.name,
         title=kind.value.capitalize(),
         pdf_url=_pdf_url(token),
-        white_label=studio.white_label,
+        white_label=await hides_slate(db, studio),
     )
     if kind == ShareDocument.INVOICE:
         from app.core.region import format_money
@@ -1888,7 +1894,7 @@ async def share_info(db: AsyncSession, token: str) -> schemas.ShareInfo:
         if invoice is None:
             raise NotFoundError("Invoice not found.")
         paid = (await billing.paid_by_invoice(db, [invoice.id])).get(invoice.id, 0)
-        remaining = max(0, invoice.total_paise - paid)
+        remaining = max(0, await billing.owed_on(db, invoice) - paid)
         info.number = invoice.number
         info.title = f"Invoice {invoice.number}"
         if invoice.status == InvoiceStatus.CANCELLED:
@@ -2132,7 +2138,7 @@ async def payment_reminder(
     inv = await db.scalar(select(Invoice).where(Invoice.id == invoice_id, Invoice.studio_id == ctx.studio_id))
     if inv is None:
         raise NotFoundError("Invoice not found.")
-    balance = inv.total_paise - (await billing.paid_by_invoice(db, [inv.id])).get(inv.id, 0)
+    balance = await billing.owed_on(db, inv) - (await billing.paid_by_invoice(db, [inv.id])).get(inv.id, 0)
     if inv.status == InvoiceStatus.CANCELLED or balance <= 0:
         raise ConflictError("Nothing is due on this invoice.", code="nothing_due")
     client = await db.get_one(Client, inv.client_id)

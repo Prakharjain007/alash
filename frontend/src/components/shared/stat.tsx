@@ -3,18 +3,40 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
+import { InfoTip } from "./info-tip";
 import { ProgressMeter } from "./progress-meter";
 import { TONE_TILE, type Tone } from "./tone";
 
 /**
  * Key figures (money, counts) as large numbers.
- * - variant "cards" (default): one card per figure with a big Cormorant number; at most one
+ * - variant "cards" (default): one card per figure with a big Inter number; at most one
  *   `featured` (oxblood gradient) per group, for the figure the page is about. Optional `icon` tile.
  * - variant "strip": one card divided into cells, for 4+ closely related figures that read as a set.
  * `tone` colours the figure for status (success/warning/danger); `accent` picks the icon tile's topic
  * colour (gold for money, peacock for photos) when the figure carries no status.
  */
 type StatTone = "default" | "danger" | "success" | "warning";
+
+/** Hover help for figures that appear on many pages; a card's own `help` wins. */
+const HELP: Record<string, string> = {
+  Total: "The agreed price for the booking, after discount and add-ons.",
+  Received: "Payments you have recorded or confirmed so far.",
+  "Balance due": "What the family still has to pay: total minus received.",
+  Balance: "What is still to be paid: total minus received.",
+  "Still owed": "Money families still owe you across all bookings.",
+  Overdue: "Instalments whose due date has passed and are not paid yet.",
+  "Booked value": "The total of all booked weddings in this period.",
+  Spent: "Expenses you recorded in this period.",
+  Net: "Received minus spent in this period.",
+  Earned: "Payments received in this period.",
+  Queries: "Enquiries with tentative dates. They never block crew; they only warn.",
+  Booked: "Confirmed weddings: dates are fixed and clash checks apply.",
+  Selected: "Photos the family picked for the album.",
+  Important: "Photos the family marked as must-have.",
+  "Marked remove":
+    "Photos the family asked you to leave out. Their web copies are deleted when selection closes.",
+  "With comments": "Photos the family left a note on.",
+};
 
 const COLUMNS = { 2: "sm:grid-cols-2", 3: "sm:grid-cols-3", 4: "sm:grid-cols-2 lg:grid-cols-4" } as const;
 
@@ -59,8 +81,11 @@ export function Stat({
   accent = "brand",
   featured = false,
   progress,
+  help,
 }: {
   label: string;
+  /** Hover help for the label; common labels have one built in. Pass null for none. */
+  help?: ReactNode | null;
   value: ReactNode;
   hint?: ReactNode;
   icon?: LucideIcon;
@@ -72,8 +97,10 @@ export function Stat({
   progress?: { value: number; label: string };
 }) {
   const tile: Tone = tone === "default" ? accent : tone;
+  const tip = help === undefined ? HELP[label] : help;
   return (
     <div
+      data-featured={featured || undefined}
       className={cn(
         "relative min-w-0 px-5 py-4",
         "group-data-[variant=cards]/stats:border-line group-data-[variant=cards]/stats:bg-surface group-data-[variant=cards]/stats:shadow-card group-data-[variant=cards]/stats:overflow-hidden group-data-[variant=cards]/stats:rounded-2xl group-data-[variant=cards]/stats:border group-data-[variant=cards]/stats:p-4 sm:group-data-[variant=cards]/stats:p-5",
@@ -89,8 +116,21 @@ export function Stat({
         />
       ) : null}
       <div className="relative flex items-start justify-between gap-3">
-        <dt className={cn("text-sm font-medium", featured ? "text-champagne-light" : "text-ink-soft")}>
+        <dt
+          className={cn(
+            "flex items-center gap-1 text-sm font-medium",
+            featured ? "text-champagne-light" : "text-ink-soft",
+          )}
+        >
           {label}
+          {tip ? (
+            <InfoTip
+              label={`About ${label}`}
+              className={featured ? "text-champagne-light/80 hover:text-paper" : undefined}
+            >
+              {tip}
+            </InfoTip>
+          ) : null}
         </dt>
         {Icon ? (
           <span
@@ -107,7 +147,7 @@ export function Stat({
       </div>
       <dd
         className={cn(
-          "font-display relative mt-3 leading-none font-bold tracking-tight tabular-nums",
+          "relative mt-3 font-sans leading-none font-semibold tracking-tight tabular-nums",
           // Phones put two cards in a row: a smaller figure keeps lakh-sized amounts (₹7,67,650) whole.
           "group-data-[variant=cards]/stats:sm:text-figure text-2xl wrap-anywhere sm:text-3xl",
           featured && "text-paper",

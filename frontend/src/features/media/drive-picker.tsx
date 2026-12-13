@@ -6,7 +6,8 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 /* Google Picker lets the user choose existing Drive photos; under the drive.file scope the app
    can then read exactly those files (ADR 0005). Both scripts come from Google. */
@@ -67,7 +68,7 @@ export function DriveImportButton({ folderId, onQueued }: { folderId: string; on
       toast.success(`${result.queued} photos are being imported from Drive.`);
       onQueued();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't import from Drive.");
+      showError(e, "Couldn't import from Drive.");
     }
   }
 

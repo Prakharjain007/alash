@@ -250,3 +250,12 @@ async def test_find_more_needs_a_consenting_guest(make_client: ClientFactory) ->
     gallery, _ = await _event(owner)
     stranger = await make_client()  # no consent yet, so no guest on this browser
     assert (await stranger.post(f"/api/v1/guest/{gallery['guest_code']}/find-more")).status_code == 401
+
+
+async def test_guest_page_shows_when_and_where(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    gallery, _ = await _event(owner)
+    info = (await (await make_client()).get(f"/api/v1/guest/{gallery['guest_code']}")).json()
+    assert (info["starts_on"], info["ends_on"]) == ("2026-12-10", "2026-12-12")
+    assert info["venue"] == "Taj Palace"  # a tie goes to the later function
+    assert info["slate_review_url"] is None  # not configured

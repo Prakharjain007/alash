@@ -30,7 +30,7 @@ import {
   PrivateNote,
   themeStyle,
 } from "@/features/gallery/client/shared";
-import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 type Format = "a4" | "a5";
@@ -41,7 +41,7 @@ type Words = { eyebrow: string; title: string; heading: string; steps: boolean; 
 function useWords(id: string, title: string) {
   const key = `slate.poster.${id}`;
   const defaults: Words = {
-    eyebrow: "Find your photos",
+    eyebrow: "Find Me",
     title,
     heading: "Find yours with a selfie",
     steps: true,
@@ -97,7 +97,7 @@ function Poster({ id, g }: { id: string; g: NonNullable<ReturnType<typeof useGal
       await update.mutateAsync(body);
       toast.success(done);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't save.");
+      showError(e, "Couldn't save.");
     }
   }
 
@@ -105,8 +105,8 @@ function Poster({ id, g }: { id: string; g: NonNullable<ReturnType<typeof useGal
     <div className="space-y-6">
       <div className="space-y-6 print:hidden">
         <PageHeader
-          back={{ href: `/bookings/${id}?tab=gallery`, label: "Back to the booking's gallery" }}
-          eyebrow="Guest selfie search"
+          back={{ href: `/bookings/${id}?tab=find-me`, label: "Back to Find Me" }}
+          eyebrow="Find Me"
           title="QR poster"
           description="Print it for the entrance or the tables. Guests scan it, take a selfie and see only the photos they are in."
           actions={
@@ -130,7 +130,7 @@ function Poster({ id, g }: { id: string; g: NonNullable<ReturnType<typeof useGal
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
                 <Label htmlFor="poster-ai" className="text-subsection text-ink font-semibold">
-                  <ScanFace className="text-peacock size-4" aria-hidden /> Selfie search
+                  <ScanFace className="text-peacock size-4" aria-hidden /> Find Me
                 </Label>
                 <p className="text-ink-soft text-sm">
                   {g.ai_enabled
@@ -172,7 +172,7 @@ function Poster({ id, g }: { id: string; g: NonNullable<ReturnType<typeof useGal
               </p>
               <p className="text-ink-soft">
                 A guest whose camera can&apos;t scan opens the guest page and types it in to reach this
-                wedding&apos;s selfie search. It is <strong className="text-ink">not the gallery PIN</strong>:
+                wedding&apos;s Find Me page. It is <strong className="text-ink">not the gallery PIN</strong>:
                 it never opens the couple&apos;s full gallery or their selection, only each guest&apos;s own
                 photos after a selfie.
               </p>
@@ -308,7 +308,7 @@ function Poster({ id, g }: { id: string; g: NonNullable<ReturnType<typeof useGal
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {confirming === "ai" ? "Turn on selfie search?" : "Share the gallery?"}
+              {confirming === "ai" ? "Turn on Find Me?" : "Share the gallery?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirming === "ai"
@@ -321,7 +321,7 @@ function Poster({ id, g }: { id: string; g: NonNullable<ReturnType<typeof useGal
             <AlertDialogAction
               onClick={() =>
                 void (confirming === "ai"
-                  ? save({ ai_enabled: true }, "Selfie search is on")
+                  ? save({ ai_enabled: true }, "Find Me is on")
                   : save({ published: true }, "Gallery shared"))
               }
             >

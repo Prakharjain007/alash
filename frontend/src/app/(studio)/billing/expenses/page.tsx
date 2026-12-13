@@ -16,7 +16,8 @@ import { useBillingRange, useRangePaging } from "@/features/billing/date-range";
 import { Pager, TABLE_FIGURE } from "@/features/billing/parts";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate, formatPaise } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +40,7 @@ export default function ExpensesPage() {
       refresh();
       toast.success("Expense deleted");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Couldn't delete the expense.");
+      showError(err, "Couldn't delete the expense.");
     }
   }
 

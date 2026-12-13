@@ -13,6 +13,8 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   devIndicators: { position: "bottom-left" },
+  // Opening the dev server from a phone on the same Wi-Fi: DEV_ORIGINS=192.168.1.7 (see launch.json "web-lan").
+  allowedDevOrigins: process.env.DEV_ORIGINS?.split(",").filter(Boolean),
   experimental: { proxyTimeout: 100_000 },
   turbopack: {
     rules: { "*.css": { loaders: ["@tailwindcss/turbopack"] } },

@@ -10,8 +10,9 @@ import { makeWebCopies, WebCopyError } from "./web-copies";
 
 /**
  * Uploads for share links. Each photo: make the web copies here → ask for upload slots → send the
- * original straight to the studio's Google Drive → send the two web copies → confirm. The original
- * never passes through Studio Slate's storage. Kept for the tab's life, across page changes.
+ * original straight to the studio's Google Drive → send the two web copies → confirm. Any other file
+ * (RAW, PSD, video, PDF, ZIP) skips the web copies: it goes to Drive only and the link offers it as a
+ * download. Nothing original passes through Studio Slate's storage. Kept for the tab's life.
  */
 
 export type ShareUpload = {
@@ -62,10 +63,13 @@ function guardUnload() {
   }
 }
 
-function contentType(file: File): string | null {
+/** A web-viewable photo type (gets web copies), or null for a file that goes to Drive only. */
+export function photoType(file: File): string | null {
   if (Object.values(TYPES).includes(file.type)) return file.type;
   return TYPES[file.name.split(".").pop()?.toLowerCase() ?? ""] ?? null;
 }
+
+const SAFE_TYPE = /^[\w.+-]+\/[\w.+-]+$/;
 
 /** PUT the original to Google's upload session, reporting progress; returns the Drive file id. */
 function sendToDrive(url: string, file: File, type: string, onProgress: (loaded: number) => void) {
@@ -85,7 +89,7 @@ function sendToDrive(url: string, file: File, type: string, onProgress: (loaded:
       reject(
         new WebCopyError(
           xhr.status === 403 || xhr.status === 429
-            ? "Google Drive didn't take this photo: it may be full or busy. Try again later."
+            ? "Google Drive didn't take this file: it may be full or busy. Try again later."
             : "Sending to Google Drive failed. Try again.",
         ),
       );
@@ -104,36 +108,40 @@ async function run(item: ShareUpload) {
   const file = item.picked.file;
   let photoId: string | null = null;
   try {
-    const type = contentType(file);
-    if (!type) throw new WebCopyError("Only JPEG, PNG and WebP photos can be shared.");
+    const photo = photoType(file);
+    const type = photo ?? (SAFE_TYPE.test(file.type) ? file.type : "application/octet-stream");
     patch(item.id, { state: "preparing" });
-    const copies = await makeWebCopies(file);
+    const copies = photo ? await makeWebCopies(file) : null;
     const slots = await call(
       api.POST("/api/v1/shares/{share_id}/uploads", {
         params: { path: { share_id: item.shareId } },
-        body: { files: [{ filename: file.name, size_bytes: file.size, content_type: type as "image/jpeg" }] },
+        body: { files: [{ filename: file.name, size_bytes: file.size, content_type: type }] },
       }),
     );
     if (slots.already_there.length) return patch(item.id, { state: "done", loaded: item.size });
     const ticket = slots.tickets[0];
-    if (!ticket) throw new WebCopyError(slots.rejected[0] ?? "This photo can't be shared.");
+    if (!ticket) throw new WebCopyError(slots.rejected[0] ?? "This file can't be shared.");
     photoId = ticket.photo_id;
     patch(item.id, { state: "uploading" });
     const driveFileId = await sendToDrive(ticket.drive_upload_url, file, type, (loaded) =>
       patch(item.id, { loaded }),
     );
-    await put(ticket.thumb, copies.thumb);
-    await put(ticket.display, copies.display);
+    if (copies && ticket.thumb && ticket.display) {
+      await put(ticket.thumb, copies.thumb);
+      await put(ticket.display, copies.display);
+    }
     await call(
       api.POST("/api/v1/shares/{share_id}/photos/{photo_id}/complete", {
         params: { path: { share_id: item.shareId, photo_id: ticket.photo_id } },
-        body: { drive_file_id: driveFileId, width: copies.width, height: copies.height },
+        body: copies
+          ? { drive_file_id: driveFileId, width: copies.width, height: copies.height }
+          : { drive_file_id: driveFileId },
       }),
     );
     patch(item.id, { state: "done", loaded: item.size });
   } catch (e) {
     const error =
-      e instanceof WebCopyError || e instanceof ApiError ? e.message : "This photo didn't upload. Try again.";
+      e instanceof WebCopyError || e instanceof ApiError ? e.message : "This file didn't upload. Try again.";
     patch(item.id, { state: "failed", error });
     if (photoId) {
       // Best effort: don't leave a half-made photo on the share.
@@ -158,7 +166,7 @@ function pump() {
 }
 
 export const shareUploads = {
-  /** Queues photos for a share; returns how many were queued. */
+  /** Queues photos and files for a share; returns how many were queued. */
   add(shareId: string, picked: Picked[]): number {
     const fresh = picked.map<ShareUpload>((p) => ({
       id: crypto.randomUUID(),

@@ -11,8 +11,8 @@
   logs: false;
 }
 
-/* Light theme only (no dark mode in V1): `dark:` styles apply only under an explicit .dark class,
-   never from the OS setting, so components stay legible on phones set to dark mode. */
+/* Light by default; dark when the person picks it (the theme toggle puts .dark on <html>). Never
+   from the OS setting alone, so phones set to dark mode still get the light app until asked. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
@@ -24,42 +24,42 @@
  */
 @theme inline {
   /* Brand palette */
-  --color-oxblood: #351019;
-  --color-oxblood-hover: #65283d;
-  --color-burgundy: #713f49;
-  --color-champagne: #c9a25e; /* gold: decorative only on light backgrounds; 7.1:1 on oxblood */
-  --color-champagne-deep: #7a6238; /* gold for text on light (5.5:1 white, 5.2:1 on champagne-wash) */
-  --color-champagne-light: #e2c48c; /* gold text on oxblood fills (10.1:1 oxblood, 6.5:1 oxblood-hover, 4.5:1 on the rani-deep end) */
-  --color-champagne-subtle: #fae9ee; /* blush: hover/highlight fills */
-  --color-champagne-wash: #fbf1dc; /* pale gold: money tiles, featured washes */
+  --color-oxblood: var(--c-oxblood);
+  --color-oxblood-hover: var(--c-oxblood-hover);
+  --color-burgundy: var(--c-burgundy);
+  --color-champagne: var(--c-champagne);
+  --color-champagne-deep: var(--c-champagne-deep);
+  --color-champagne-light: var(--c-champagne-light);
+  --color-champagne-subtle: var(--c-champagne-subtle);
+  --color-champagne-wash: var(--c-champagne-wash);
 
   /* Accents (2026-12-08): rani (Indian wedding pink) for energy, peacock for photos/delivery/AI */
-  --color-rani: #c2185b; /* icons, markers, text ≥ 14px (5.9:1 white, 5.6:1 paper) */
-  --color-rani-deep: #a3154a; /* text on rani-subtle (6.3:1), gradient end under paper text (7.3:1) */
-  --color-rani-subtle: #fce4ed;
-  --color-peacock: #0f6b66; /* 6.3:1 white, 5.5:1 on peacock-subtle; paper on it 6.1:1 */
-  --color-peacock-subtle: #e0f4f1;
+  --color-rani: var(--c-rani);
+  --color-rani-deep: var(--c-rani-deep);
+  --color-rani-subtle: var(--c-rani-subtle);
+  --color-peacock: var(--c-peacock);
+  --color-peacock-subtle: var(--c-peacock-subtle);
 
   /* Neutrals: ink = Deep Espresso text; paper = Warm Ivory workspace; surface = panels */
-  --color-ink: #292421;
-  --color-ink-soft: #5c524c; /* secondary text, 6.9:1 on ivory */
-  --color-ink-muted: #6b615a; /* captions, hints, 5.5:1 on ivory */
-  --color-ink-hover: #3a332f;
-  --color-paper: #fcf9f9;
-  --color-surface: #ffffff;
-  --color-surface-sunken: #f5eef0; /* Parchment */
-  --color-line: #e0d4d8;
-  --color-line-strong: #cfc3b3;
+  --color-ink: var(--c-ink);
+  --color-ink-soft: var(--c-ink-soft);
+  --color-ink-muted: var(--c-ink-muted);
+  --color-ink-hover: var(--c-ink-hover);
+  --color-paper: var(--c-paper);
+  --color-surface: var(--c-surface);
+  --color-surface-sunken: var(--c-surface-sunken);
+  --color-line: var(--c-line);
+  --color-line-strong: var(--c-line-strong);
 
   /* Semantic pairs: strong colour for text/icons (AA on ivory), subtle for backgrounds */
-  --color-success: #166c3b;
-  --color-success-subtle: #e4f5ea;
-  --color-warning: #8f5a00;
-  --color-warning-subtle: #fff1d6;
-  --color-danger: #b42318;
-  --color-danger-subtle: #fde9e6;
-  --color-info: #2459b3;
-  --color-info-subtle: #e7effc;
+  --color-success: var(--c-success);
+  --color-success-subtle: var(--c-success-subtle);
+  --color-warning: var(--c-warning);
+  --color-warning-subtle: var(--c-warning-subtle);
+  --color-danger: var(--c-danger);
+  --color-danger-subtle: var(--c-danger-subtle);
+  --color-info: var(--c-info);
+  --color-info-subtle: var(--c-info-subtle);
 
   /* Content widths: lists and dashboards use page, detail pages detail, forms and settings form. */
   --container-page: 76rem;
@@ -70,8 +70,9 @@
   --spacing-section: 2.5rem;
   --spacing-stack: 1.25rem; /* not "block": Tailwind would turn it into an `inline-block` width utility */
 
-  /* Type: Cormorant Garamond (font-display) for titles, wedding names, big dates and figures;
-     Inter (font-sans) for everything operational. UI base is 14px. */
+  /* Type: Cormorant Garamond (font-display) for titles and wedding names; Inter (font-sans) for
+     everything operational, and for every figure (amounts, counts, day numbers), which read badly in
+     Cormorant's delicate numerals. UI base is 14px. */
   --text-hero: 4rem; /* public landing hero only */
   --text-hero--line-height: 4.25rem;
   --text-hero--letter-spacing: -0.015em;
@@ -127,30 +128,94 @@
   --radius-xl: calc(var(--radius) * 1.4);
 }
 
-/* shadcn role variables mapped onto the Studio Slate palette */
-:root {
+/* Light palette and shadcn roles. Also re-applied inside "light islands" in dark mode: the oxblood
+   sidebar, solid fills (primary buttons, status badges, gold) and toasts already sit on a dark or
+   saturated fill, so they keep their light-theme colours (paper text stays light, fills stay deep). */
+:root,
+html.dark
+  :is(
+    .bg-oxblood,
+    .bg-oxblood-hover,
+    .bg-sidebar,
+    .bg-primary,
+    .bg-primary-hover,
+    .bg-burgundy,
+    .bg-ink,
+    .bg-ink-soft,
+    .bg-champagne,
+    .bg-gold-cta,
+    .bg-champagne-deep,
+    .bg-peacock,
+    .bg-success,
+    .bg-warning,
+    .bg-danger,
+    .bg-info,
+    .tone-dark,
+    .film-strip,
+    [data-sonner-toaster],
+    [data-variant="cards"] > [data-featured],
+    [class*=":bg-oxblood"]:is([data-active], [data-checked]),
+    [class*=":bg-primary"]:is(
+      [data-active],
+      [data-checked],
+      [data-selected-single="true"],
+      [data-range-start="true"],
+      [data-range-end="true"]
+    )
+  ) {
+  --c-oxblood: #351019;
+  --c-oxblood-hover: #65283d;
+  --c-burgundy: #713f49;
+  --c-champagne: #c9a25e; /* gold: decorative only on light backgrounds; 7.1:1 on oxblood */
+  --c-champagne-deep: #7a6238; /* gold for text on light (5.5:1 white, 5.2:1 on champagne-wash) */
+  --c-champagne-light: #e2c48c; /* gold text on oxblood fills (10.1:1 oxblood, 6.5:1 oxblood-hover) */
+  --c-champagne-subtle: #fae9ee; /* blush: hover/highlight fills */
+  --c-champagne-wash: #fbf1dc; /* pale gold: money tiles, featured washes */
+  --c-rani: #c2185b; /* icons, markers, text ≥ 14px (5.9:1 white, 5.6:1 paper) */
+  --c-rani-deep: #a3154a; /* text on rani-subtle (6.3:1), gradient end under paper text (7.3:1) */
+  --c-rani-subtle: #fce4ed;
+  --c-peacock: #0f6b66; /* 6.3:1 white, 5.5:1 on peacock-subtle; paper on it 6.1:1 */
+  --c-peacock-subtle: #e0f4f1;
+  --c-ink: #292421;
+  --c-ink-soft: #5c524c; /* secondary text, 6.9:1 on ivory */
+  --c-ink-muted: #6b615a; /* captions, hints, 5.5:1 on ivory */
+  --c-ink-hover: #3a332f;
+  --c-paper: #fcf9f9;
+  --c-surface: #ffffff;
+  --c-surface-sunken: #f5eef0; /* Parchment */
+  --c-line: #e0d4d8;
+  --c-line-strong: #cfc3b3;
+  --c-success: #166c3b;
+  --c-success-subtle: #e4f5ea;
+  --c-warning: #8f5a00;
+  --c-warning-subtle: #fff1d6;
+  --c-danger: #b42318;
+  --c-danger-subtle: #fde9e6;
+  --c-info: #2459b3;
+  --c-info-subtle: #e7effc;
+
   /* Gradients (DESIGN_SYSTEM.md, Gradients). Each moves between neighbouring hues. */
-  --brand-gradient: linear-gradient(145deg, var(--color-oxblood), var(--color-oxblood-hover));
-  --cta-gradient: linear-gradient(135deg, var(--color-oxblood-hover), var(--color-rani-deep));
+  --brand-gradient: linear-gradient(145deg, var(--c-oxblood), var(--c-oxblood-hover));
+  --cta-gradient: linear-gradient(135deg, var(--c-oxblood-hover), var(--c-rani-deep));
   --cta-gradient-hover: linear-gradient(
     135deg,
-    var(--color-oxblood),
-    var(--color-oxblood-hover) 55%,
-    var(--color-rani-deep)
+    var(--c-oxblood),
+    var(--c-oxblood-hover) 55%,
+    var(--c-rani-deep)
   );
   --sidebar-gradient:
     radial-gradient(120% 50% at 0% 0%, rgb(194 24 91 / 0.28), transparent 60%),
     radial-gradient(90% 40% at 100% 100%, rgb(201 162 94 / 0.14), transparent 70%),
-    linear-gradient(170deg, var(--color-oxblood) 30%, var(--color-oxblood-hover));
+    linear-gradient(170deg, var(--c-oxblood) 30%, var(--c-oxblood-hover));
   --hero-gradient:
-    radial-gradient(70% 120% at 100% 0%, var(--color-rani-subtle), transparent 70%),
-    radial-gradient(50% 90% at 75% 100%, var(--color-champagne-wash), transparent 75%),
-    linear-gradient(var(--color-surface), var(--color-surface));
+    radial-gradient(70% 120% at 100% 0%, var(--c-rani-subtle), transparent 70%),
+    radial-gradient(50% 90% at 75% 100%, var(--c-champagne-wash), transparent 75%),
+    linear-gradient(var(--c-surface), var(--c-surface));
   --workspace-wash:
     radial-gradient(60rem 28rem at 100% -6rem, rgb(252 228 237 / 0.75), transparent 70%),
     radial-gradient(40rem 22rem at 0% -4rem, rgb(251 241 220 / 0.6), transparent 70%);
-  --progress-gradient: linear-gradient(90deg, var(--color-rani-deep), var(--color-rani));
-  --rule-gradient: linear-gradient(90deg, var(--color-rani), var(--color-champagne) 40%, transparent);
+  --progress-gradient: linear-gradient(90deg, var(--c-rani-deep), var(--c-rani));
+  --rule-gradient: linear-gradient(90deg, var(--c-rani), var(--c-champagne) 40%, transparent);
   --background: #fcf9f9;
   --foreground: #292421;
   --card: #ffffff;
@@ -172,8 +237,97 @@
   --radius: 0.5rem;
 }
 
+/* Dark theme: a deep espresso-rose workspace. Text and accent colours lighten so each keeps AA
+   contrast on the dark surfaces; subtle washes become low-light tints of the same hue. */
+html.dark {
+  color-scheme: dark;
+  --c-oxblood: #f0b7c5; /* used as text (headings, active labels) outside the light islands */
+  --c-oxblood-hover: #f6cbd6;
+  --c-burgundy: #e0a3b2;
+  --c-champagne: #c9a25e;
+  --c-champagne-deep: #dcbb80;
+  --c-champagne-light: #e2c48c;
+  --c-champagne-subtle: #261a1f;
+  --c-champagne-wash: #1f1a11;
+  --c-rani: #f06a9d;
+  --c-rani-deep: #f59cbb;
+  --c-rani-subtle: #2c111e;
+  --c-peacock: #5ec9be;
+  --c-peacock-subtle: #0b2321;
+  --c-ink: #f4ece8;
+  --c-ink-soft: #cdbfb9;
+  --c-ink-muted: #ab9d96;
+  --c-ink-hover: #ffffff;
+  --c-paper: #0a0809;
+  --c-surface: #131012;
+  --c-surface-sunken: #1b1719;
+  --c-line: #2a2326;
+  --c-line-strong: #40363a;
+  --c-success: #63c98f;
+  --c-success-subtle: #0e1f15;
+  --c-warning: #e8b250;
+  --c-warning-subtle: #231b0b;
+  --c-danger: #f2877b;
+  --c-danger-subtle: #281113;
+  --c-info: #88b0f0;
+  --c-info-subtle: #111a2b;
+
+  --brand-gradient: linear-gradient(145deg, #351019, #65283d);
+  --workspace-wash:
+    radial-gradient(60rem 28rem at 100% -6rem, rgb(194 24 91 / 0.08), transparent 70%),
+    radial-gradient(40rem 22rem at 0% -4rem, rgb(201 162 94 / 0.05), transparent 70%);
+
+  --background: #0a0809;
+  --foreground: #f4ece8;
+  --card: #131012;
+  --card-foreground: #f4ece8;
+  --popover: #181416;
+  --popover-foreground: #f4ece8;
+  --secondary: #1b1719;
+  --secondary-foreground: #f4ece8;
+  --muted: #1b1719;
+  --muted-foreground: #cdbfb9;
+  --accent: #261a1f;
+  --accent-foreground: #f4ece8;
+  --destructive: #f2877b;
+  --border: #2a2326;
+  --input: #40363a;
+  --ring: #e0a3b2;
+
+  /* Marketing pages follow the same dark workspace; their .tone-dark bands stay oxblood. */
+  --color-canvas: #0a0809;
+  --color-canvas-raised: #131012;
+  --color-canvas-high: #181416;
+  --color-canvas-line: #2a2326;
+  --color-fg: #f4ece8;
+  --color-fg-soft: #cdbfb9;
+  --color-fg-muted: #ab9d96;
+}
+/* Marketing buttons on the dark workspace bands: gold with dark text, like the .tone-dark bands. */
+html.dark [data-marketing] {
+  --color-accent: #c9a25e;
+  --color-accent-hover: #dcbb80;
+  --marketing-accent-image: none;
+}
+/* Skeleton sweep: a faint glint, not a white band, on dark surfaces. */
+html.dark .shimmer {
+  background-image: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.06) 45%, transparent 70%);
+}
+
+/* Figures (amounts, counts, day numbers) always set in Inter, even where an element asks for the
+   display face: Cormorant's numerals are too delicate to read at a glance. */
+.font-display:is(.tabular-nums, .lining-nums, [class*="font-variant-numeric"]) {
+  font-family: var(--font-sans);
+}
+
+/* Behind dialogs, sheets and confirmations (2026-12-13): an oxblood-black dim, so the open window is
+   the only thing in focus. Same in both themes. */
+@utility bg-scrim {
+  background-color: rgb(20 6 10 / 0.55);
+}
+
 @utility bg-oxblood {
-  background-color: var(--color-oxblood);
+  background-color: var(--c-oxblood);
   background-image: var(--brand-gradient);
 }
 
@@ -184,25 +338,32 @@
   background-image: var(--cta-gradient);
 }
 
+/* Card call-to-action (2026-12-13): a gold gradient with espresso text (6.4:1 on champagne, higher on
+   champagne-light), so the one action on a card stands apart from the page's pink-oxblood primary. */
+@utility bg-gold-cta {
+  background-color: var(--c-champagne);
+  background-image: linear-gradient(135deg, var(--c-champagne-light), var(--c-champagne));
+}
+
 @utility bg-primary-hover {
-  background-color: var(--color-oxblood-hover);
+  background-color: var(--c-oxblood-hover);
   background-image: var(--cta-gradient-hover);
 }
 
 @utility bg-sidebar {
-  background-color: var(--color-oxblood);
+  background-color: var(--c-oxblood);
   background-image: var(--sidebar-gradient);
 }
 
 /* Context headers (dashboard greeting, booking hero): white with a rani and gold wash. */
 @utility bg-hero {
-  background-color: var(--color-surface);
+  background-color: var(--c-surface);
   background-image: var(--hero-gradient);
 }
 
 /* The signed-in workspace: rose-ivory with a faint rani and gold wash at the top edge only. */
 @utility bg-workspace {
-  background-color: var(--color-paper);
+  background-color: var(--c-paper);
   background-image: var(--workspace-wash);
   background-repeat: no-repeat;
 }
@@ -225,7 +386,7 @@
     border-color 0.2s;
   &:hover {
     box-shadow: var(--shadow-raised);
-    border-color: var(--color-line-strong);
+    border-color: var(--c-line-strong);
   }
   @media (prefers-reduced-motion: no-preference) {
     &:hover {
@@ -236,7 +397,7 @@
 
 /* Skeletons: a slow light sweep over parchment instead of a pulse; still under reduced motion. */
 @utility shimmer {
-  background-color: var(--color-surface-sunken);
+  background-color: var(--c-surface-sunken);
   background-image: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.75) 45%, transparent 70%);
   background-size: 220% 100%;
   background-repeat: no-repeat;
@@ -254,8 +415,8 @@
 }
 
 @utility bg-oxblood-hover {
-  background-color: var(--color-oxblood-hover);
-  background-image: linear-gradient(145deg, var(--color-oxblood-hover), var(--color-oxblood));
+  background-color: var(--c-oxblood-hover);
+  background-image: linear-gradient(145deg, var(--c-oxblood-hover), var(--c-oxblood));
 }
 
 [data-marketing] .bg-accent {
@@ -285,12 +446,12 @@
     font-family: var(--font-display);
   }
   :focus-visible {
-    outline: 2px solid var(--color-burgundy);
+    outline: 2px solid var(--c-burgundy);
     outline-offset: 2px;
   }
   [data-slot="input"],
   [data-slot="textarea"] {
-    background-color: var(--color-surface);
+    background-color: var(--c-surface);
   }
   /* A label directly above its control always gets the same gap (dialogs, settings, forms). */
   [data-slot="label"]
@@ -301,7 +462,7 @@
      clearly, on top of the divider lines. Tables do the same through TableRow. */
   [data-slot="panel"] > ul > li:nth-child(even),
   [data-slot="panel"] > ol > li:nth-child(even) {
-    background-color: var(--color-paper);
+    background-color: var(--c-paper);
   }
 }
 
@@ -314,7 +475,7 @@
   overflow-x: auto;
   scrollbar-width: none;
   padding: calc(var(--sprocket) * 2) 2px;
-  background-color: var(--color-ink);
+  background-color: var(--c-ink);
   /* sprocket holes along both edges */
   background-image:
     repeating-linear-gradient(
@@ -376,7 +537,7 @@
   display: flex;
   align-items: baseline;
   gap: 0.3rem;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   line-height: 1;
 }
 .film-frame__day {
@@ -407,8 +568,8 @@
   font-size: 0.7rem;
 }
 .film-frame--next {
-  background: var(--color-champagne);
-  color: var(--color-ink);
+  background: var(--c-champagne);
+  color: var(--c-ink);
 }
 .film-frame--next .film-frame__month {
   opacity: 0.85;
@@ -518,7 +679,7 @@
 
 /* Focus ring: burgundy on the light bands (app default), champagne on the dark ones. */
 .tone-dark :focus-visible {
-  outline-color: var(--color-champagne);
+  outline-color: var(--c-champagne);
 }
 
 /* Hover lift for marketing cards: rises a little and gains the overlay shadow. */
@@ -553,31 +714,43 @@
   }
 }
 
-/* --- Toasts: dark espresso with a status edge (2026-12-11) ---------------------------------- */
+/* --- Toasts: dark espresso with a status edge and wash (2026-12-11, wash 2026-12-13) ------------ */
 [data-sonner-toast].toast-dark {
   border-left-width: 3px;
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--toast-tone, transparent) 26%, transparent),
+    transparent 75%
+  );
+}
+[data-sonner-toast].toast-dark [data-title] {
+  font-weight: 600;
 }
 [data-sonner-toast].toast-edge-success {
-  border-left-color: color-mix(in oklab, var(--color-success) 55%, var(--color-success-subtle));
+  --toast-tone: var(--c-success);
+  border-left-color: color-mix(in oklab, var(--c-success) 55%, var(--c-success-subtle));
 }
 [data-sonner-toast].toast-edge-danger {
-  border-left-color: color-mix(in oklab, var(--color-danger) 55%, var(--color-danger-subtle));
+  --toast-tone: var(--c-danger);
+  border-left-color: color-mix(in oklab, var(--c-danger) 55%, var(--c-danger-subtle));
 }
 [data-sonner-toast].toast-edge-warning {
-  border-left-color: color-mix(in oklab, var(--color-warning) 55%, var(--color-warning-subtle));
+  --toast-tone: var(--c-warning);
+  border-left-color: color-mix(in oklab, var(--c-warning) 55%, var(--c-warning-subtle));
 }
 [data-sonner-toast].toast-edge-info {
-  border-left-color: color-mix(in oklab, var(--color-info) 55%, var(--color-info-subtle));
+  --toast-tone: var(--c-info);
+  border-left-color: color-mix(in oklab, var(--c-info) 55%, var(--c-info-subtle));
 }
 
 /* --- Scrollbars in the brand (2026-12-11): thin, a warm line-strong thumb that turns burgundy --- */
 @layer base {
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--color-line-strong) transparent;
+    scrollbar-color: var(--c-line-strong) transparent;
   }
   *:hover {
-    scrollbar-color: color-mix(in oklab, var(--color-burgundy) 55%, var(--color-line-strong)) transparent;
+    scrollbar-color: color-mix(in oklab, var(--c-burgundy) 55%, var(--c-line-strong)) transparent;
   }
   ::-webkit-scrollbar {
     width: 10px;
@@ -587,20 +760,20 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background-color: var(--color-line-strong);
+    background-color: var(--c-line-strong);
     border: 3px solid transparent;
     border-radius: 9999px;
     background-clip: padding-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background-color: var(--color-burgundy);
+    background-color: var(--c-burgundy);
   }
   /* On the oxblood sidebar and phone nav sheet */
   .scroll-on-dark {
-    scrollbar-color: color-mix(in oklab, var(--color-champagne) 45%, transparent) transparent;
+    scrollbar-color: color-mix(in oklab, var(--c-champagne) 45%, transparent) transparent;
   }
   .scroll-on-dark::-webkit-scrollbar-thumb {
-    background-color: color-mix(in oklab, var(--color-champagne) 45%, transparent);
+    background-color: color-mix(in oklab, var(--c-champagne) 45%, transparent);
   }
 }
 
@@ -637,5 +810,252 @@
     height: auto !important;
     overflow: visible !important;
     transform: none !important;
+  }
+}
+
+/* --- Floating labels (2026-12-13) -----------------------------------------------------------
+   A Field whose control is a plain text box shows its label inside the box, where a placeholder
+   would be; on focus or once filled the label moves up onto the border, so the field name is
+   never lost. The label stays a real <label>, so names and tests are unchanged. Date, time, file
+   and phone fields keep the label above (they always show a value or a mask). */
+[data-field]:has(
+  > :is(input[data-slot="input"], textarea[data-slot="textarea"]):not(
+      [type="date"],
+      [type="datetime-local"],
+      [type="time"],
+      [type="file"],
+      [type="color"],
+      [readonly]
+    )
+) {
+  position: relative;
+  /* Headroom for the raised label, so a scrolling box never clips it. */
+  padding-top: 0.5rem;
+  & > label {
+    position: absolute;
+    left: 0.6rem;
+    top: 1.875rem;
+    z-index: 1;
+    max-width: calc(100% - 1.5rem);
+    overflow: hidden;
+    padding-inline: 0.25rem;
+    border-radius: 0.25rem;
+    color: var(--c-ink-muted);
+    font-weight: 400;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    transform: translateY(-50%);
+    transition:
+      top 160ms var(--ease-out-soft),
+      font-size 160ms var(--ease-out-soft),
+      color 160ms var(--ease-out-soft);
+  }
+  @media (width >= 48rem) {
+    &:has(> input) > label {
+      top: 1.75rem;
+    }
+  }
+  &:has(> textarea) > label {
+    top: 1.75rem;
+  }
+  & > :is(input, textarea) {
+    margin-top: 0;
+  }
+  & > :is(input, textarea)::placeholder {
+    opacity: 0;
+    transition: opacity 160ms;
+  }
+  & > :is(input, textarea):focus::placeholder {
+    opacity: 1;
+  }
+  /* Raised: focused, filled, or the browser autofilled it. */
+  &:has(> :is(input, textarea):is(:focus, :not(:placeholder-shown), :autofill)) > label {
+    top: 0.5rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 500;
+    color: var(--c-ink-soft);
+    background-color: var(--c-surface);
+  }
+  &:has(> :is(input, textarea):focus) > label {
+    color: var(--c-burgundy);
+  }
+  &:has(> [aria-invalid="true"]) > label {
+    color: var(--c-danger);
+  }
+}
+/* Phone, dropdown and other boxed controls always show a value or a mask, so their label sits on the
+   border from the start: the same place a text box's label rises to. */
+:is(
+  [data-field]:has(> [role="combobox"]:nth-child(2)),
+  [data-field]:has(
+    > input[data-slot="input"]:nth-child(2):is([type="date"], [type="datetime-local"], [type="time"])
+  ),
+  [data-field]:has(> div:nth-child(2) > :is(input[data-slot="input"], [role="combobox"]))
+) {
+  position: relative;
+  /* Headroom for the raised label, so a scrolling box never clips it. */
+  padding-top: 0.5rem;
+  & > :nth-child(2) {
+    margin-top: 0;
+  }
+  & > label {
+    position: absolute;
+    left: 0.6rem;
+    top: 0.5rem;
+    z-index: 1;
+    max-width: calc(100% - 1.5rem);
+    padding-inline: 0.25rem;
+    border-radius: 0.25rem;
+    transform: translateY(-50%);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 500;
+    color: var(--c-ink-soft);
+    background-color: var(--c-surface);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  &:focus-within > label {
+    color: var(--c-burgundy);
+  }
+}
+
+/* Skeletons appear only if loading takes a moment (150ms), so a fast page never flashes grey boxes. */
+@keyframes skeleton-in {
+  from {
+    opacity: 0;
+  }
+}
+@utility skeleton-delay {
+  animation: skeleton-in 200ms var(--ease-out-soft) 150ms backwards;
+}
+
+/* A line drawn across finished items (tasks): it grows from the left when an item is ticked. */
+@utility strike-done {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-position: 0 55%;
+  background-size: 0% 1.5px;
+  transition: background-size 320ms var(--ease-out-soft);
+  &[data-done] {
+    background-size: 100% 1.5px;
+  }
+}
+
+/* Assistant "thinking" dots: a soft rise-and-glow wave (2026-12-13). Still, half-lit, under reduced motion. */
+@utility typing-dot {
+  opacity: 0.45;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: typing-dot 1.2s var(--ease-out-soft, ease-out) infinite;
+  }
+}
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+/* Tables that don't fit (2026-12-13): `Table` measures itself and steps down. Compact first: tighter
+   cells and smaller text. Then cards: one card per row, the column header as each value's label, the
+   first cell as the card's title and a blank-headed last cell (actions) along the foot. */
+[data-slot="table-container"][data-layout="compact"] {
+  & th,
+  & td {
+    padding-inline: 0.5rem;
+    font-size: 0.8125rem;
+  }
+  & td {
+    padding-block: 0.5rem;
+  }
+  & th:first-child,
+  & td:first-child {
+    padding-inline-start: 1rem;
+  }
+  & th:last-child,
+  & td:last-child {
+    padding-inline-end: 1rem;
+  }
+}
+[data-slot="table-container"][data-layout="cards"] {
+  overflow: visible;
+  & table,
+  & tbody,
+  & tr,
+  & td {
+    display: block;
+    width: 100%;
+  }
+  & thead,
+  & tfoot {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  & tbody {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    background: var(--c-paper);
+  }
+  & tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.125rem;
+    border: 1px solid var(--c-line);
+    border-radius: 1rem;
+    background: var(--c-surface);
+    padding: 0.875rem 1rem;
+    box-shadow: var(--shadow-card);
+  }
+  & tbody tr:last-child {
+    border-bottom-width: 1px;
+  }
+  & td {
+    display: grid;
+    grid-template-columns: minmax(6.5rem, 38%) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0.75rem;
+    padding: 0.3rem 0 !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start !important;
+  }
+  & td::before {
+    content: attr(data-label);
+    color: var(--c-ink-muted);
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+  & td:first-child {
+    display: block;
+    padding-bottom: 0.5rem !important;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  & td:first-child::before,
+  & td[data-label=""]::before {
+    display: none;
+  }
+  & td[data-label=""] {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+  & td:last-child[data-label=""]:not(:first-child) {
+    margin-top: 0.375rem;
+    border-top: 1px solid var(--c-line);
+    padding-top: 0.625rem !important;
   }
 }

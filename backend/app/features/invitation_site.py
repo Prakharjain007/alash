@@ -94,7 +94,7 @@ async def booking_owned(db: DbSession, studio_id: uuid.UUID, booking_id: uuid.UU
         raise NotFoundError("Booking not found.")
 
 
-def ready_photos(studio_id: uuid.UUID, booking_id: uuid.UUID) -> Select[tuple[Photo]]:
+def ready_photos(studio_id: uuid.UUID, booking_id: uuid.UUID) -> Select[Photo]:
     return select(Photo).where(
         Photo.studio_id == studio_id,
         Photo.order_id == booking_id,

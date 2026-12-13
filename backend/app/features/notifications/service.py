@@ -83,8 +83,10 @@ async def deliver(
 
                 async with session_factory()() as db:
                     studio = await db.get(Studio, uuid.UUID(studio_id))
-                if studio is not None:
-                    from_name, unbranded = studio.name, studio.white_label
+                    if studio is not None:
+                        from app.features.studios.branding import hides_slate
+
+                        from_name, unbranded = studio.name, await hides_slate(db, studio)
             sender = get_email_sender()
             text = TEMPLATES.get(template, template).format(*params)
             subject_line = subject or "A message from your studio"
@@ -178,6 +180,7 @@ KIND_CAPABILITY: dict[str, Capability] = {
     "drive_paused": Capability.MEDIA_MANAGE,
     "drive_failed": Capability.MEDIA_MANAGE,
     "reminders_off": Capability.MEDIA_MANAGE,
+    "family_review": Capability.STUDIO_MANAGE,
 }
 
 

@@ -21,6 +21,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import type { S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { QUOTE_ADD_ONS, QUOTE_DELIVERABLES, QUOTE_SERVICES, WEDDING_FUNCTIONS } from "@/lib/choices";
 import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -719,7 +720,7 @@ export function QuoteMaker({
                       `Version ${quotation.current_version} kept. You're now editing version ${next.current_version}.`,
                     );
                   } catch (err) {
-                    toast.error(err instanceof ApiError ? err.message : "Couldn't keep this version.");
+                    showError(err, "Couldn't keep this version.");
                   }
                 }}
               >

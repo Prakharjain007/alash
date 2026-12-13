@@ -4,13 +4,16 @@ programs or web pages on the computer can't read the photos or change decisions.
 from __future__ import annotations
 
 import io
+import hashlib
 import json
 import os
 import secrets
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlencode, urlsplit
@@ -20,11 +23,11 @@ import cv2
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from PIL import Image
+from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from cull import (albums, develop, exporter, final_selection, ingest, people, pipeline, scoring, slate_web, story,
-                  tether, timeline)
+from cull import (albums, checklist, develop, exporter, final_selection, ingest, people, pipeline, portrait, recovery, scoring, slate_web, story,
+                  tether, timeline, updates)
 from cull.catalog import Catalog
 from cull.media import discover
 
@@ -86,7 +89,207 @@ def index() -> str:
     from cull.engines import current
 
     page = (STATIC / "index.html").read_text(encoding="utf-8").replace("{{v}}", str(v))
-    return page.replace("{{engine}}", current().label)
+    from cull import __version__
+
+    return page.replace("{{engine}}", current().label).replace("{{version}}", f"Version {__version__}")
+
+
+_update_lock = threading.Lock()
+_update_job = {"checking": False, "downloading": False, "downloaded": 0}
+_update_offer = None
+_update_path = None
+_update_cache = None
+_update_checked = 0
+
+
+@app.get("/api/updates")
+def update_status() -> dict:
+    try:
+        config = updates.load_config()
+    except (OSError, KeyError, ValueError, TypeError):
+        return {"enabled": False, "error": "The bundled release settings could not be loaded."}
+    with _update_lock:
+        offer = {"version": _update_offer.version, "size": _update_offer.size} if _update_offer else None
+        return {"enabled": bool(config and updates.target()), "current": config.version if config else None,
+                "offer": offer, "ready": _update_path is not None, **_update_job}
+
+
+@app.post("/api/updates/check")
+def check_updates(automatic: bool = False) -> dict:
+    global _update_checked
+    try:
+        config = updates.load_config()
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(503, "The bundled release settings could not be loaded.") from exc
+    with _update_lock:
+        if not config or not updates.target():
+            raise HTTPException(409, "This build has no update channel.")
+        if _update_job["checking"] or _update_job["downloading"]:
+            return dict(_update_job)
+        if automatic and _update_checked and time.monotonic() - _update_checked < 12 * 3600:
+            return dict(_update_job)
+        _update_checked = time.monotonic()
+        _update_job.update(checking=True, error=None)
+
+        def work():
+            global _update_offer, _update_path
+            try:
+                offer = updates.check(config)
+                with _update_lock:
+                    if offer != _update_offer:
+                        _update_path = None
+                    _update_offer = offer
+            except (OSError, ValueError, TypeError, KeyError):
+                with _update_lock:
+                    _update_job["error"] = "Could not verify updates. Check your connection and try again."
+            finally:
+                with _update_lock:
+                    _update_job["checking"] = False
+
+        threading.Thread(target=work, daemon=True).start()
+        return dict(_update_job)
+
+
+@app.post("/api/updates/stage")
+def download_update() -> dict:
+    config = updates.load_config()
+    with _update_lock:
+        offer = _update_offer
+        if not config or not offer or _update_job["checking"]:
+            raise HTTPException(409, "Check for an update first.")
+        if _update_path is not None or _update_job["downloading"]:
+            return dict(_update_job)
+        _update_job.update(downloading=True, downloaded=0, error=None)
+
+        def progress(n):
+            with _update_lock:
+                _update_job["downloaded"] = n
+
+        def work():
+            global _update_path, _update_cache
+            try:
+                if _update_cache is None:
+                    _update_cache = tempfile.TemporaryDirectory(prefix="slate-cull-update-")
+                path = updates.stage(config, offer, Path(_update_cache.name), progress)
+                with _update_lock:
+                    _update_path = path
+            except (OSError, ValueError, TypeError):
+                with _update_lock:
+                    _update_job["error"] = "The installer could not be downloaded and verified."
+            finally:
+                with _update_lock:
+                    _update_job["downloading"] = False
+
+        threading.Thread(target=work, daemon=True).start()
+        return dict(_update_job)
+
+
+@app.get("/api/updates/installer")
+def update_installer() -> FileResponse:
+    with _update_lock:
+        path = _update_path
+    if path is None or not path.is_file():
+        raise HTTPException(409, "Download and verify the installer first.")
+    return FileResponse(path, filename=path.name, media_type="application/octet-stream")
+
+
+_update_lock = threading.Lock()
+_update_job = {"checking": False, "downloading": False, "downloaded": 0}
+_update_offer = None
+_update_path = None
+_update_cache = None
+_update_checked = 0
+
+
+@app.get("/api/updates")
+def update_status() -> dict:
+    try:
+        config = updates.load_config()
+    except (OSError, KeyError, ValueError, TypeError):
+        return {"enabled": False, "error": "The bundled release settings could not be loaded."}
+    with _update_lock:
+        offer = {"version": _update_offer.version, "size": _update_offer.size} if _update_offer else None
+        return {"enabled": bool(config and updates.target()), "current": config.version if config else None,
+                "offer": offer, "ready": _update_path is not None, **_update_job}
+
+
+@app.post("/api/updates/check")
+def check_updates(automatic: bool = False) -> dict:
+    global _update_checked
+    try:
+        config = updates.load_config()
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(503, "The bundled release settings could not be loaded.") from exc
+    with _update_lock:
+        if not config or not updates.target():
+            raise HTTPException(409, "This build has no update channel.")
+        if _update_job["checking"] or _update_job["downloading"]:
+            return dict(_update_job)
+        if automatic and _update_checked and time.monotonic() - _update_checked < 12 * 3600:
+            return dict(_update_job)
+        _update_checked = time.monotonic()
+        _update_job.update(checking=True, error=None)
+
+        def work():
+            global _update_offer, _update_path
+            try:
+                offer = updates.check(config)
+                with _update_lock:
+                    if offer != _update_offer:
+                        _update_path = None
+                    _update_offer = offer
+            except (OSError, ValueError, TypeError, KeyError):
+                with _update_lock:
+                    _update_job["error"] = "Could not verify updates. Check your connection and try again."
+            finally:
+                with _update_lock:
+                    _update_job["checking"] = False
+
+        threading.Thread(target=work, daemon=True).start()
+        return dict(_update_job)
+
+
+@app.post("/api/updates/stage")
+def download_update() -> dict:
+    config = updates.load_config()
+    with _update_lock:
+        offer = _update_offer
+        if not config or not offer or _update_job["checking"]:
+            raise HTTPException(409, "Check for an update first.")
+        if _update_path is not None or _update_job["downloading"]:
+            return dict(_update_job)
+        _update_job.update(downloading=True, downloaded=0, error=None)
+
+        def progress(n):
+            with _update_lock:
+                _update_job["downloaded"] = n
+
+        def work():
+            global _update_path, _update_cache
+            try:
+                if _update_cache is None:
+                    _update_cache = tempfile.TemporaryDirectory(prefix="slate-cull-update-")
+                path = updates.stage(config, offer, Path(_update_cache.name), progress)
+                with _update_lock:
+                    _update_path = path
+            except (OSError, ValueError, TypeError):
+                with _update_lock:
+                    _update_job["error"] = "The installer could not be downloaded and verified."
+            finally:
+                with _update_lock:
+                    _update_job["downloading"] = False
+
+        threading.Thread(target=work, daemon=True).start()
+        return dict(_update_job)
+
+
+@app.get("/api/updates/installer")
+def update_installer() -> FileResponse:
+    with _update_lock:
+        path = _update_path
+    if path is None or not path.is_file():
+        raise HTTPException(409, "Download and verify the installer first.")
+    return FileResponse(path, filename=path.name, media_type="application/octet-stream")
 
 
 # --- projects --------------------------------------------------------------------------------
@@ -105,7 +308,23 @@ class OpenIn(BaseModel):
 
 @app.get("/api/recent")
 def recent() -> list[str]:
-    return [p for p in _recent() if Path(p).is_dir()]
+    saved = recovery.libraries(RECENT.parent)
+    return [p for p in _recent() if p in saved or Path(p).is_dir()]
+
+
+def _remember_event(folder: Path, previous: Path | None = None) -> None:
+    items = [str(folder)] + [p for p in _recent() if p != str(folder) and p != str(previous)]
+    RECENT.parent.mkdir(parents=True, exist_ok=True)
+    temporary = RECENT.with_suffix(".partial")
+    temporary.write_text(json.dumps(items[:10]), encoding="utf-8")
+    temporary.replace(RECENT)
+
+
+def _require_idle() -> None:
+    if state.gallery_job["running"] or state.export_job["running"] or state.ingest_progress["running"]:
+        raise HTTPException(409, "Wait for the active delivery or import to finish.")
+    if state.worker and state.worker.is_alive():
+        raise HTTPException(409, "Wait for the current analysis to finish or stop it.")
 
 
 @app.post("/api/pick-folder")
@@ -127,16 +346,22 @@ def pick_folder() -> dict:
 
 @app.post("/api/open")
 def open_event(body: OpenIn) -> dict:
-    folder = Path(body.path).expanduser()
-    if not folder.is_dir():
-        raise HTTPException(404, "That folder doesn't exist.")
+    from cull.engines import current
+
+    folder = Path(body.path).expanduser().resolve()
     with state.lock:
-        if state.gallery_job["running"]:
-            raise HTTPException(409, "Wait for the gallery upload to finish before switching events.")
-        if state.worker and state.worker.is_alive():
-            raise HTTPException(409, "Wait for the current analysis to finish or stop it.")
+        _require_idle()
+        try:
+            store = recovery.local_store(RECENT.parent, folder, current().name)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        online = folder.is_dir()
+        if not online and store is None:
+            raise HTTPException(404, "The originals are offline. Restore a backup or reconnect the event drive.")
         _stop_tether(save=False)  # a watch belongs to one event; it resumes below if this event had one
-        state.cat = Catalog(folder)
+        state.cat = Catalog(folder, store=store)
+        if not online:
+            return summary()
         state.cat.sync_sources(discover(folder))  # count new photos straight away; analysis comes later
         scoring.upgrade_exposure_buckets(state.cat)
         scoring.refresh_review_categories(state.cat)
@@ -151,14 +376,12 @@ def open_event(body: OpenIn) -> dict:
             if maximum is not None and not c.get("final_people_first", False):
                 final_selection.configure(c, maximum, regenerate=True)
             c.put("similarity_rules_v3", True)
-        if not c.get("blur_duplicate_rules_v3", False) and c.q(
+        if not c.get("wedding_protection_v1", False) and c.q(
             "SELECT 1 FROM photos WHERE score IS NOT NULL AND features IS NOT NULL LIMIT 1"
         ):
             scoring.score(c, c.get("profile", "balanced"))
         _resume_tether(c)
-        items = [str(folder)] + [p for p in _recent() if p != str(folder)]
-        RECENT.parent.mkdir(parents=True, exist_ok=True)
-        RECENT.write_text(json.dumps(items[:10]))
+        _remember_event(folder)
         return summary()
 
 
@@ -199,6 +422,8 @@ def _summary(c: Catalog) -> dict:
             "folder": str(c.folder),
             "name": c.folder.name,
             "booking_link": c.get("booking_link"),
+            "originals_online": c.folder.is_dir(),
+            "local_catalog": c.dir.parent == RECENT.parent / "catalogs",
             "photos": total["n"],
             "errors": total["e"] or 0,
             "pending": total["todo"] or 0,
@@ -244,18 +469,104 @@ def booking_link(body: BookingLinkIn) -> dict:
 
 class CatalogBackupIn(BaseModel):
     folder: str = Field(min_length=1)
+    include_previews: bool = True
 
 
 @app.post("/api/catalog-backup")
 def catalog_backup(body: CatalogBackupIn) -> dict:
     c = cat()
     try:
-        output = c.backup_to(Path(body.folder).expanduser())
+        output = c.backup_to(Path(body.folder).expanduser(), body.include_previews)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except (OSError, sqlite3.Error) as exc:
         raise HTTPException(409, f"Catalog backup failed: {exc}") from exc
     return {"path": str(output)}
+
+
+class CatalogRestoreIn(BaseModel):
+    backup: str = Field(min_length=1)
+    folder: str = Field(min_length=1)
+    replace_registration: bool = False
+
+
+@app.post("/api/catalog-restore")
+def restore_catalog(body: CatalogRestoreIn) -> dict:
+    from cull.engines import current
+
+    folder = Path(body.folder).expanduser()
+    if not folder.is_absolute():
+        raise HTTPException(422, "Enter an absolute path for the originals, even if they are offline.")
+    folder = folder.resolve()
+    with state.lock:
+        _require_idle()
+        try:
+            home = RECENT.parent
+            engine = current().name
+            if str(folder) in recovery.libraries(home) and not body.replace_registration:
+                raise ValueError("This event already has a local catalog. Confirm that the restored copy should open in its place.")
+            store, previews = recovery.restore(home, Path(body.backup).expanduser(), engine)
+            restored = Catalog(folder, store=store)
+            matches = recovery.check_originals(restored, folder) if folder.is_dir() else None
+            if matches and (matches["different"] or (matches["missing"] and not matches["matched"])):
+                raise ValueError("These originals do not match the backup. Enter the correct event folder.")
+            _stop_tether(save=False)
+            recovery.remember(home, folder, store, engine)
+            state.cat = restored
+            _remember_event(folder)
+            return _summary(restored) | {"restored_previews": previews}
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+
+@app.post("/api/catalog-keep-offline")
+def keep_catalog_offline() -> dict:
+    with state.lock:
+        _require_idle()
+        c = cat()
+        home = RECENT.parent
+        if c.dir.parent == home / "catalogs":
+            return _summary(c)
+        _stop_tether(save=False)
+        home.mkdir(parents=True, exist_ok=True)
+        try:
+            with tempfile.TemporaryDirectory(prefix="portable-", dir=home) as temporary:
+                backup = c.backup_to(Path(temporary), True)
+                store, _ = recovery.restore(home, backup, c.engine.name)
+            recovery.remember(home, c.folder, store, c.engine.name)
+            state.cat = Catalog(c.folder, store=store)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        _resume_tether(state.cat)
+        _remember_event(c.folder)
+        return _summary(state.cat)
+
+
+@app.post("/api/catalog-relink")
+def relink_catalog(body: OpenIn) -> dict:
+    folder = Path(body.path).expanduser().resolve()
+    with state.lock:
+        _require_idle()
+        c = cat()
+        home = RECENT.parent
+        if c.dir.parent != home / "catalogs":
+            raise HTTPException(409, "Keep the catalog offline or restore its backup before relinking.")
+        if not folder.is_dir():
+            raise HTTPException(404, "Reconnect the originals and choose their folder.")
+        try:
+            if (folder != c.folder and recovery.local_store(home, folder, c.engine.name)):
+                raise ValueError("Another catalog already uses this folder.")
+            matches = recovery.check_originals(c, folder)
+            if matches["different"] or not matches["matched"]:
+                raise ValueError("Matching event files were not verified. Check the original folder.")
+            _stop_tether(save=False)
+            previous = c.folder
+            recovery.remember(home, folder, c.dir, c.engine.name, previous)
+            c.folder = folder
+            _remember_event(folder, previous)
+            return _summary(c) | {"relink": matches}
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            raise HTTPException(422, str(exc)) from exc
 
 
 @app.get("/api/export-preflight")
@@ -268,7 +579,173 @@ def export_preflight() -> dict:
             path = (root / rel).resolve()
             if not path.is_relative_to(root) or not path.is_file():
                 missing.append(rel)
-    return {"missing": missing}
+    result = {"missing": missing}
+    if items := c.get("shot_checklist", []):
+        result["coverage_open"] = [row["title"] for row in checklist.review(c, items, {}) if row["status"] != "Confirmed"]
+    return result
+
+
+class ShotItem(BaseModel):
+    id: UUID
+    title: str = Field(min_length=1, max_length=160)
+    function: str = Field("", max_length=32)
+    crew: str = Field("", max_length=120)
+    due: str | None = Field(None, max_length=40)
+    confirmed_by_studio: bool = False
+    confirmed_by_couple: bool = False
+    people: list[int] = Field(default_factory=list, max_length=20)
+
+
+class ShotChecklist(BaseModel):
+    items: list[ShotItem] = Field(max_length=100)
+
+
+class ShotEvidence(BaseModel):
+    photo: int | None = None
+    file: str | None = Field(None, max_length=1000)
+
+
+def _booking_for_checklist(c: Catalog) -> str:
+    try:
+        return str(UUID(urlsplit(c.get("booking_link") or "").path.rsplit("/", 1)[-1]))
+    except ValueError as exc:
+        raise HTTPException(409, "Link a Slate booking in Review and export first.") from exc
+
+
+@app.get("/api/shot-checklist")
+def shot_checklist() -> dict:
+    c = cat()
+    return {"items": checklist.review(c, c.get("shot_checklist", []), c.get("shot_delivery", {})),
+            "delivery_checked": c.get("shot_delivery_checked"),
+            "template": checklist.TEMPLATE, "people": [
+                dict(row) for row in c.q("SELECT id, name FROM people WHERE name IS NOT NULL ORDER BY name")]}
+
+
+@app.put("/api/shot-checklist")
+def save_shot_checklist(body: ShotChecklist) -> dict:
+    c = cat()
+    ids = {str(item.id) for item in body.items}
+    if len(ids) != len(body.items):
+        raise HTTPException(422, "Checklist items must be unique.")
+    with c.lock:
+        previous = {item["id"]: item for item in c.get("shot_checklist", [])}
+        entries = []
+        evidence = c.get("shot_evidence", {})
+        for item in body.items:
+            data = item.model_dump(mode="json")
+            old = previous.get(data["id"], {})
+            if (old.get("title"), old.get("function"), old.get("people")) != (data["title"], data["function"], data["people"]):
+                evidence.pop(data["id"], None)
+            data["confirmed_by_couple"] = old.get("confirmed_by_couple", False) and old.get("title") == data["title"]
+            data["remote_captured"] = old.get("remote_captured", False)
+            entries.append(data)
+        c.put("shot_checklist", entries)
+        c.put("shot_evidence", {key: pid for key, pid in evidence.items() if key in ids})
+    return shot_checklist()
+
+
+@app.put("/api/shot-checklist/{item_id}/evidence")
+def save_shot_evidence(item_id: UUID, body: ShotEvidence) -> dict:
+    c = cat()
+    with c.lock:
+        key = str(item_id)
+        if key not in {item["id"] for item in c.get("shot_checklist", [])}:
+            raise HTTPException(404, "Checklist item not found.")
+        evidence = c.get("shot_evidence", {})
+        if body.photo is not None or body.file:
+            rows = c.q("SELECT id FROM photos WHERE analysed > 0 AND error IS NULL AND "
+                       + ("id=?" if body.photo is not None else "rel=?"),
+                       (body.photo if body.photo is not None else body.file,))
+            if not rows:
+                raise HTTPException(422, "Choose a photo from the review, or enter its event-relative path.")
+            evidence[key] = rows[0]["id"]
+        else:
+            evidence.pop(key, None)
+        c.put("shot_evidence", evidence)
+    if state.slate_token and c.get("booking_link"):
+        booking = _booking_for_checklist(c)
+        if c.get(f"shot_revision:{booking}") is not None:
+            try:
+                return sync_shot_checklist(send=True)
+            except HTTPException as exc:
+                return shot_checklist() | {"notice": "Evidence saved here. Booking sync needs attention: " + str(exc.detail)}
+    return shot_checklist()
+
+
+@app.post("/api/shot-checklist/sync")
+def sync_shot_checklist(send: bool = False) -> dict:
+    c = cat()
+    booking = _booking_for_checklist(c)
+    token = state.slate_token
+    if not token:
+        raise HTTPException(401, "Connect Slate web in Review and export first.")
+    items = c.get("shot_checklist", [])
+    path = f"/bookings/{booking}/checklist"
+    local = {item["id"]: item for item in items}
+    try:
+        if send:
+            revision = c.get(f"shot_revision:{booking}", 0)
+            rows = checklist.review(c, items, {})
+            shared = [{
+                key: row[key] for key in ("id", "title", "function", "crew", "due",
+                                          "confirmed_by_studio", "confirmed_by_couple")
+            } | {"captured": bool(row["proof"] or row.get("remote_captured")),
+                 "selected": bool(row["proof"] and row["proof"]["selected"])}
+                      for row in rows]
+            remote = slate_web.api(token, path, {"revision": revision, "items": shared})
+        else:
+            remote = slate_web.api(token, path)
+        merged = []
+        for item in remote["items"]:
+            prior = local.get(item["id"], {})
+            if prior.get("title") != item["title"] or prior.get("function") != item["function"]:
+                evidence = c.get("shot_evidence", {})
+                evidence.pop(item["id"], None)
+                c.put("shot_evidence", evidence)
+            merged.append({key: value for key, value in item.items() if key not in ("captured", "selected")}
+                          | {"people": prior.get("people", []),
+                             "remote_captured": prior.get("remote_captured", False) if send else item["captured"]})
+        if not send:
+            merged.extend(item for item in items if item["id"] not in {entry["id"] for entry in merged})
+        c.put("shot_checklist", merged)
+        c.put(f"shot_revision:{booking}", remote["revision"])
+    except slate_web.SlateError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return shot_checklist()
+
+
+@app.post("/api/shot-checklist/delivery")
+def check_shot_delivery() -> dict:
+    c = cat()
+    booking = _booking_for_checklist(c)
+    token = state.slate_token
+    if not token:
+        raise HTTPException(401, "Connect Slate web before verifying gallery visibility.")
+    evidence = set(c.get("shot_evidence", {}).values())
+    delivery: dict[str, str] = {}
+    receipt_ids = {}
+    for item in c.get("gallery_export", {}).get("manifest", []):
+        if item["id"] not in evidence:
+            continue
+        receipt = c.get(slate_web.receipt_key(booking, item), {})
+        if receipt.get("done") and receipt.get("id"):
+            receipt_ids[receipt["id"]] = str(item["id"])
+        elif receipt.get("done"):
+            delivery[str(item["id"])] = "uploaded; visibility unavailable for this older upload"
+        else:
+            delivery[str(item["id"])] = "exported; upload unverified"
+    try:
+        if receipt_ids:
+            remote = slate_web.api(token, f"/bookings/{booking}/delivery-status", {"ids": list(receipt_ids)})
+            for photo in remote:
+                delivery[receipt_ids[photo["id"]]] = photo["status"]
+            for pid in receipt_ids.values():
+                delivery.setdefault(pid, "missing from the booking gallery")
+    except slate_web.SlateError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    c.put("shot_delivery", delivery)
+    c.put("shot_delivery_checked", time.time())
+    return shot_checklist()
 
 
 class FinalSelectionIn(BaseModel):
@@ -344,6 +821,8 @@ class AnalyseIn(BaseModel):
 def analyse(body: AnalyseIn) -> dict:
     with state.lock:
         c = cat()
+        if not c.folder.is_dir():
+            raise HTTPException(409, "Reconnect or relink the originals before analysing.")
         if state.worker and state.worker.is_alive():
             raise HTTPException(409, "Already analysing.")
         state.cancel.clear()
@@ -550,6 +1029,29 @@ def image(pid: int, kind: str) -> FileResponse:
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
+Unit = Annotated[float, Field(ge=0, le=1)]
+Crop = Literal["original", "3:2", "4:5", "1:1", "16:9"]
+
+
+class FaceEffect(BaseModel):
+    box: tuple[Unit, Unit, Unit, Unit]
+    light: int = Field(0, ge=-100, le=100)
+    eyes: int = Field(0, ge=0, le=100)
+
+
+class PortraitSettings(BaseModel):
+    fine: int = Field(14, ge=0, le=100)
+    medium: int = Field(42, ge=0, le=100)
+    broad: int = Field(27, ge=0, le=100)
+    protection: int = Field(78, ge=0, le=100)
+    feather: int = Field(50, ge=0, le=100)
+    opacity: int = Field(70, ge=0, le=100)
+    brightness: int = Field(0, ge=-100, le=100)
+    warmth: int = Field(0, ge=-100, le=100)
+    contrast: int = Field(0, ge=-100, le=100)
+    face_box: tuple[Unit, Unit, Unit, Unit] | None = None
+
+
 class DevelopIn(BaseModel):
     exposure: float = Field(0, ge=-2, le=2)
     warmth: int = Field(0, ge=-30, le=30)
@@ -558,11 +1060,18 @@ class DevelopIn(BaseModel):
     highlights: int = Field(0, ge=-100, le=100)
     shadows: int = Field(0, ge=-100, le=100)
     saturation: int = Field(0, ge=-100, le=100)
-    crop: Literal["original", "3:2", "4:5", "1:1", "16:9"] = "original"
-    spots: list[tuple[Annotated[float, Field(ge=0, le=1)], Annotated[float, Field(ge=0, le=1)]]] = Field(
+    crop: Crop = "original"
+    face_crop: bool = False
+    spots: list[tuple[Unit, Unit] | tuple[Unit, Unit, Annotated[float, Field(gt=0, le=0.035)]]] = Field(
         default_factory=list, max_length=20
     )
     background: int = Field(0, ge=0, le=100)
+    background_colour: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+    background_asset: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
+    cutout: bool = False
+    face_effects: list[FaceEffect] = Field(default_factory=list, max_length=50)
+    portrait_settings: PortraitSettings | None = None
+    edit_modes: list[Literal["edit", "retouch"]] | None = Field(None, max_length=2)
 
 
 def _develop_source(c: Catalog, pid: int) -> Path:
@@ -582,20 +1091,152 @@ def develop_options(pid: int) -> dict:
     source = _develop_source(c, pid)
     try:
         with Image.open(c.cache_path(pid, "preview")) as preview:
-            exposure, warmth = develop.suggest(preview.convert("RGB"))
+            image = preview.convert("RGB")
+            exposure, warmth = develop.suggest(image)
+            faces = exporter.face_boxes(c, pid, preview.size)
     except OSError as exc:
         raise HTTPException(409, "Analyse this photo before editing.") from exc
     edits = exporter.photo_recipes(c, pid)
-    return {"name": source.name, "exposure": exposure, "warmth": warmth,
-            "retouch": develop.MASK.is_file(), "saved": edits.get(pid)}
+    batch = c.get("batch_edit")
+    defaults = None
+    if batch:
+        camera = c.q("SELECT camera FROM photos WHERE id=?", (pid,))[0]["camera"]
+        defaults = {**exporter.resolved_tone(c, image, batch["look"], camera, batch["auto_tone"]),
+                    "crop": batch["crop"], "face_crop": batch["face_crop"], "skin": batch["skin"],
+                    "portrait_settings": portrait.PRESETS.get(batch.get("portrait_preset"))}
+    return {"name": source.name, "exposure": exposure, "warmth": warmth, "faces": faces[:50],
+            "retouch": develop.MASK.is_file(), "saved": edits.get(pid), "defaults": defaults,
+            "portrait_presets": portrait.PRESETS}
+
+
+class LookIn(BaseModel):
+    name: str = Field("Neutral", min_length=1, max_length=50)
+
+
+class StyleIn(DevelopIn):
+    name: str = Field("", max_length=50)
+
+
+@app.get("/api/edit-styles")
+def edit_styles() -> dict:
+    c = cat()
+    styles = exporter.style_data(c)
+    return {"built_in": list(develop.LOOKS), "saved": sorted(styles["presets"]), "examples": len(styles["examples"]),
+            "portrait_presets": list(portrait.PRESETS)}
+
+
+@app.get("/api/edit-backgrounds")
+def edit_backgrounds() -> list[dict]:
+    return [dict(row) for row in cat().q("SELECT id, name FROM edit_backgrounds ORDER BY name")]
+
+
+@app.post("/api/edit-backgrounds")
+async def add_edit_background(request: Request, name: str = Query("Background", min_length=1, max_length=100)) -> dict:
+    c = cat()
+    content = io.BytesIO()
+    async for chunk in request.stream():
+        if content.tell() + len(chunk) > 20 * 1024 ** 2:
+            raise HTTPException(413, "Background images can be up to 20 MB.")
+        content.write(chunk)
+    from starlette.concurrency import run_in_threadpool
+
+    def prepare():
+        try:
+            content.seek(0)
+            with Image.open(content, formats=["JPEG", "PNG", "WEBP"]) as source:
+                if source.width * source.height > 40_000_000:
+                    raise ValueError("Background dimensions exceed the supported size.")
+                source.draft("RGB", (3072, 3072))
+                image = ImageOps.exif_transpose(source).convert("RGB")
+                image.thumbnail((3072, 3072), Image.Resampling.LANCZOS)
+                output = io.BytesIO()
+                image.save(output, "JPEG", quality=95)
+                return output.getvalue()
+        except (OSError, ValueError, Image.DecompressionBombError) as exc:
+            raise HTTPException(422, "Choose a readable JPEG, PNG or WebP background under 40 megapixels.") from exc
+
+    data = await run_in_threadpool(prepare)
+    identity = hashlib.sha256(data).hexdigest()
+    with c.lock:
+        if c is not cat():
+            raise HTTPException(409, "The event changed while importing the background.")
+        if not c.q("SELECT id FROM edit_backgrounds WHERE id=?", (identity,)):
+            if c.q("SELECT COUNT(*) AS total FROM edit_backgrounds")[0]["total"] >= 20:
+                raise HTTPException(422, "This event already has 20 saved backgrounds.")
+            c.x("INSERT INTO edit_backgrounds(id, name, image) VALUES (?, ?, ?)", (identity, name, data))
+    return {"id": identity}
+
+
+@app.post("/api/develop/{pid}/look")
+def preview_look(pid: int, body: LookIn) -> dict:
+    c = cat()
+    _develop_source(c, pid)
+    styles = exporter.style_data(c)
+    if body.name not in {"learned", *develop.LOOKS, *styles["presets"]}:
+        raise HTTPException(404, "This look is unavailable.")
+    camera = c.q("SELECT camera FROM photos WHERE id=?", (pid,))[0]["camera"]
+    with Image.open(c.cache_path(pid, "preview")) as preview:
+        return exporter.resolved_tone(c, preview.convert("RGB"), body.name, camera, styles=styles)
+
+
+@app.post("/api/develop/{pid}/style")
+def remember_style(pid: int, body: StyleIn) -> dict:
+    c = cat()
+    _develop_source(c, pid)
+    name = body.name.strip()
+    if name.casefold() in {item.casefold() for item in ("learned", *develop.LOOKS)}:
+        raise HTTPException(422, "Choose a different look name.")
+    with Image.open(c.cache_path(pid, "preview")) as preview:
+        exposure, warmth = develop.suggest(preview.convert("RGB"))
+    camera = c.q("SELECT camera FROM photos WHERE id=?", (pid,))[0]["camera"]
+    offsets = [round(body.exposure - exposure, 2), body.warmth - warmth, body.contrast,
+               body.highlights, body.shadows, body.saturation]
+    with c.lock:
+        styles = exporter.style_data(c)
+        if name:
+            if name not in styles["presets"] and len(styles["presets"]) >= 100:
+                raise HTTPException(422, "This event already has 100 saved looks.")
+            styles["presets"][name] = offsets
+        else:
+            examples = styles["examples"]
+            examples.pop(str(pid), None)
+            if len(examples) >= 100:
+                examples.pop(next(iter(examples)))
+            examples[str(pid)] = {"camera": camera, "exposure": exposure, "warmth": warmth, "offsets": offsets}
+        c.put("edit_styles", styles)
+    return edit_styles()
+
+
+@app.delete("/api/develop/{pid}/style")
+def forget_style(pid: int) -> dict:
+    c = cat()
+    with c.lock:
+        styles = exporter.style_data(c)
+        styles["examples"].pop(str(pid), None)
+        c.put("edit_styles", styles)
+    return edit_styles()
+
+
+@app.get("/api/develop/{pid}/spots")
+def suggest_spots(pid: int) -> dict:
+    c = cat()
+    _develop_source(c, pid)
+    try:
+        with Image.open(c.cache_path(pid, "preview")) as preview:
+            points = develop.spot_suggestions(preview.convert("RGB"), exporter.face_boxes(c, pid, preview.size))
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise HTTPException(422, "Could not check facial skin for spots.") from exc
+    return {"spots": points}
 
 
 @app.put("/api/develop/{pid}/recipe")
 def save_edit(pid: int, body: DevelopIn) -> dict:
     c = cat()
     _develop_source(c, pid)
-    if (body.skin or body.background) and not develop.MASK.is_file():
+    if exporter.requires_mask(body.model_dump()) and not develop.MASK.is_file():
         raise HTTPException(503, "The segmentation model is missing.")
+    if body.background_asset and not c.q("SELECT id FROM edit_backgrounds WHERE id=?", (body.background_asset,)):
+        raise HTTPException(404, "This background is unavailable.")
     c.x("""INSERT INTO photo_edits(photo_id, exposure, warmth, skin, extra) VALUES (?, ?, ?, ?, ?)
            ON CONFLICT(photo_id) DO UPDATE SET exposure=excluded.exposure, warmth=excluded.warmth,
            skin=excluded.skin, extra=excluded.extra""",
@@ -613,10 +1254,11 @@ def clear_edit(pid: int) -> dict:
 
 
 @app.post("/api/develop/{pid}")
-def develop_photo(pid: int, body: DevelopIn, full_size: bool = False) -> Response:
+def develop_photo(pid: int, body: DevelopIn, full_size: bool = False, skin_mask: bool = False) -> Response:
     c = cat()
     source = _develop_source(c, pid)
-    if (body.skin or body.background) and not develop.MASK.is_file():
+    recipe = body.model_dump(exclude={"edit_modes"})
+    if exporter.requires_mask(recipe) and not develop.MASK.is_file():
         raise HTTPException(503, "The segmentation model is missing.")
     try:
         if full_size:
@@ -626,12 +1268,19 @@ def develop_photo(pid: int, body: DevelopIn, full_size: bool = False) -> Respons
                 photo = preview.convert("RGB")
                 photo.thumbnail((1400, 1400))
         profile = photo.info.get("icc_profile")
-        result = develop.develop(photo, **body.model_dump())
+        if skin_mask and body.portrait_settings:
+            result = develop.portrait_retouch(photo, recipe["portrait_settings"],
+                                              exporter.recipe_faces(c, pid, recipe), overlay=True)
+        else:
+            result = exporter.render_photo(c, pid, photo, recipe)
         out = io.BytesIO()
-        result.save(out, format="JPEG", quality=95 if full_size else 88, icc_profile=profile)
-    except (OSError, RuntimeError, ValueError) as exc:
+        image_format = "PNG" if result.mode == "RGBA" else "JPEG"
+        develop.save_render(result, out, image_format, 95 if full_size else 88, profile)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (OSError, RuntimeError) as exc:
         raise HTTPException(422, "Could not render this photo. Check that the source and model are readable.") from exc
-    return Response(out.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    return Response(out.getvalue(), media_type=f"image/{image_format.lower()}", headers={"Cache-Control": "no-store"})
 
 
 class DecideIn(BaseModel):
@@ -855,6 +1504,8 @@ class HighlightsExportIn(BaseModel):
 
 @app.post("/api/highlights/export")
 def highlights_export(body: HighlightsExportIn) -> dict:
+    if not cat().folder.is_dir():
+        raise HTTPException(409, "Reconnect or relink the originals before exporting.")
     try:
         return exporter.export_highlights(cat(), body.ids, body.per_chapter)
     except ValueError as exc:
@@ -866,28 +1517,58 @@ def highlights_export(body: HighlightsExportIn) -> dict:
 # --- export and ingest ------------------------------------------------------------------------
 
 
-class ExportIn(BaseModel):
-    files: str = Field("both", pattern="^(both|raw|jpeg|edited|gallery)$")
+class BatchEditIn(BaseModel):
+    auto_tone: bool = True
+    skin: int = Field(0, ge=0, le=100)
+    look: str = Field("Neutral", max_length=50)
+    crop: Crop = "original"
+    face_crop: bool = False
+    portrait_preset: Literal["Natural", "Editorial", "Soft portrait"] | None = None
+
+
+@app.get("/api/batch-edit")
+def batch_edit() -> dict:
+    return cat().get("batch_edit", BatchEditIn().model_dump())
+
+
+@app.put("/api/batch-edit")
+def save_batch_edit(body: BatchEditIn) -> dict:
+    c = cat()
+    styles = exporter.style_data(c)
+    if body.look not in {"learned", *develop.LOOKS, *styles["presets"]}:
+        raise HTTPException(422, "Choose a saved or built-in look.")
+    c.put("batch_edit", body.model_dump())
+    return body.model_dump()
+
+
+class ExportIn(BatchEditIn):
+    files: Literal["both", "raw", "jpeg", "edited", "gallery", "tiff", "webp", "png"] = "both"
     use_ai: bool = False
     sidecars: bool = True
     folder: str | None = None
-    auto_tone: bool = True
-    skin: int = Field(0, ge=0, le=100)
+    max_edge: int | None = Field(None, ge=256, le=30000)
+    quality: int = Field(95, ge=50, le=100)
+    editor: Literal["lightroom", "metadata"] = "lightroom"
 
 
 def _run_export(c: Catalog, body: ExportIn, progress=None) -> dict:
+    if not c.folder.is_dir():
+        raise ValueError("Reconnect or relink the originals before exporting.")
     destination = Path(body.folder) if body.folder else None
-    if body.files in {"edited", "gallery"}:
+    if body.files in {"edited", "gallery", "tiff", "webp", "png"}:
         result = exporter.export_edited(c, destination, auto_tone=body.auto_tone, skin=body.skin,
                                         sidecars=body.sidecars and body.files != "gallery", progress=progress,
-                                        group_functions=body.files == "gallery")
+                                        group_functions=body.files == "gallery",
+                                        format="jpeg" if body.files in {"edited", "gallery"} else body.files,
+                                        max_edge=body.max_edge, quality=body.quality, look=body.look,
+                                        crop=body.crop, face_crop=body.face_crop, portrait_preset=body.portrait_preset)
         if body.files == "gallery":
             c.put("gallery_export", {"manifest": result.pop("manifest"), "result": result})
             with state.lock:
                 if not state.gallery_job["running"] and state.gallery_job.get("event") == str(c.folder.resolve()):
                     state.gallery_job = {"running": False}
         return result
-    return exporter.export(c, destination, body.files, body.use_ai, body.sidecars, progress)
+    return exporter.export(c, destination, body.files, body.use_ai, body.sidecars, progress, editor=body.editor)
 
 
 @app.post("/api/export")
@@ -971,11 +1652,9 @@ def slate_bookings(q: str = Query("", max_length=150), offset: int = Query(0, ge
     return _slate_bookings(token, q, offset)
 
 
-class GalleryUploadIn(BaseModel):
+class GalleryUploadIn(BatchEditIn):
     booking_id: UUID
     render_first: bool = False
-    auto_tone: bool = True
-    skin: int = Field(0, ge=0, le=100)
 
 
 class AlbumExportIn(BaseModel):
@@ -1043,7 +1722,7 @@ def start_gallery_upload(body: GalleryUploadIn) -> dict:
             try:
                 files = manifest
                 if body.render_first:
-                    result = _run_export(c, ExportIn(files="gallery", auto_tone=body.auto_tone, skin=body.skin),
+                    result = _run_export(c, ExportIn(files="gallery", **body.model_dump(exclude={"booking_id", "render_first"})),
                                          lambda done, total: progress(done))
                     files = c.get("gallery_export")["manifest"]
                     if result["failed"] or {item["id"] for item in files} != selected:
@@ -1051,6 +1730,7 @@ def start_gallery_upload(body: GalleryUploadIn) -> dict:
                     with state.lock:
                         job.update(rendering=False, done=0)
                 slate_web.upload(c, token, booking_id, files, progress)
+                slate_web.report_storage(token, booking_id, c.folder)
             except (OSError, RuntimeError, ValueError) as exc:
                 with state.lock:
                     job["error"] = str(exc)
@@ -1076,7 +1756,7 @@ def start_ingest(body: IngestIn) -> dict:
         raise HTTPException(404, "Card folder not found.")
     backup = Path(body.backup) if body.backup else None
     try:
-        ingest.import_roots(card, event, backup, body.subfolder)
+        roots = ingest.import_roots(card, event, backup, body.subfolder)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -1086,6 +1766,12 @@ def start_ingest(body: IngestIn) -> dict:
 
         try:
             rep = ingest.ingest(card, event, backup, body.subfolder or None, tick)
+            if backup is not None:
+                with state.lock:
+                    current_catalog = state.cat
+                    if current_catalog is None or current_catalog.folder.resolve() != event.resolve():
+                        current_catalog = Catalog(event.resolve())
+                    checklist.remember_mirrors(current_catalog, roots[0], roots[1])
             state.ingest_progress["report"] = rep.__dict__
         except (ValueError, OSError) as exc:
             state.ingest_progress["report"] = {"copied": 0, "skipped": 0, "failed": [str(exc)]}
@@ -1143,7 +1829,12 @@ def _tether_analyse(c: Catalog) -> bool:
 
 
 def _start_tether(c: Catalog, watch: Path, backup: Path | None, subfolder: str | None) -> tether.Watcher:
-    watcher = tether.Watcher(watch, c.folder, backup, subfolder, on_new=lambda: _tether_analyse(c))
+    def new_frames() -> bool:
+        if watcher.backup_root is not None:
+            checklist.remember_mirrors(c, watcher.event_root, watcher.backup_root)
+        return _tether_analyse(c)
+
+    watcher = tether.Watcher(watch, c.folder, backup, subfolder, on_new=new_frames)
     watcher.start()
     state.tether = watcher
     c.put("tether", {"watch": str(watcher.watch), "backup": str(backup) if backup else None,

@@ -32,7 +32,7 @@ export const FEATURES: FeatureLink[] = [
   {
     slug: "face-search",
     href: "/features/face-search",
-    name: "AI face search",
+    name: "Find Me: AI face search",
     line: "Guests take a selfie and get every photo they appear in. The selfie is deleted right after.",
     icon: ScanFace,
   },

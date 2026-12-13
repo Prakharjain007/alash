@@ -1,6 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { PoweredBy } from "@/components/layout/brand";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -52,7 +53,7 @@ export function StudioEvents({ code }: { code: string }) {
               ) : null}
               <div>
                 <p className="text-ink-soft text-sm">{page.data.studio_name}</p>
-                <h1 className="text-title font-semibold">Find your photos</h1>
+                <h1 className="text-title font-semibold">Find Me</h1>
               </div>
             </header>
             <div className="space-y-1.5">
@@ -108,6 +109,7 @@ export function StudioEvents({ code }: { code: string }) {
           </>
         ) : null}
       </div>
+      {page.data ? <PoweredBy className="text-ink-soft mt-6" whiteLabel={page.data.white_label} /> : null}
     </main>
   );
 }

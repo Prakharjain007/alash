@@ -4,24 +4,33 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import suppress
+from datetime import UTC, datetime
 from time import perf_counter
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, File, Form, Response, UploadFile
 from fastapi.responses import StreamingResponse
+from sqlalchemy.exc import IntegrityError
 
 from app.core import rate_limit
-from app.core.errors import AppError
-from app.features.assistant import lifecycle, runtime, service, speech
-from app.features.assistant.provider import AnswerSink
+from app.core.errors import AppError, ConflictError, NotFoundError
+from app.features.assistant import check_in, documents, lifecycle, preferences, runtime, service, speech
+from app.features.assistant.models import AssistantThread
+from app.features.assistant.provider import ASSISTANT_PROMPT_REVISION, AnswerSink
 from app.features.assistant.schemas import (
     ApplyInput,
+    AssistantPreferences,
     BrowserTiming,
     ChatInput,
     ChatResponse,
+    CheckInItem,
+    DocumentPreview,
     ExchangeOut,
+    ReplyFeedback,
     SpeechLanguage,
+    ThreadOut,
+    ThreadUpdate,
     Transcript,
 )
 from app.features.auth.dependencies import CurrentSession, DbSession
@@ -41,16 +50,63 @@ async def transcribe(
     return await speech.transcribe(audio, language, ctx, db)
 
 
-@router.get("/history", response_model=list[ExchangeOut])
-async def history(ctx: CurrentStudio, db: DbSession, response: Response) -> list[ExchangeOut]:
+@router.get("/preferences", response_model=AssistantPreferences)
+async def get_preferences(ctx: CurrentStudio, db: DbSession, response: Response) -> AssistantPreferences:
     response.headers["Cache-Control"] = "private, no-store"
-    return list(reversed(await lifecycle.history(db, ctx)))
+    return await preferences.get(db, ctx)
+
+
+@router.put("/preferences", response_model=AssistantPreferences)
+async def update_preferences(
+    body: AssistantPreferences, ctx: CurrentStudio, db: DbSession
+) -> AssistantPreferences:
+    await rate_limit.hit(f"assistant-preferences:{ctx.user.id}", limit=30, window_seconds=60)
+    return await preferences.save(db, ctx, body)
+
+
+@router.get("/check-in", response_model=list[CheckInItem])
+async def studio_check_in(ctx: CurrentStudio, db: DbSession, response: Response) -> list[CheckInItem]:
+    response.headers["Cache-Control"] = "private, no-store"
+    if not (await preferences.get(db, ctx)).studio_check_in:
+        return []
+    return await check_in.check_in(db, ctx)
+
+
+@router.post("/documents/preview", response_model=DocumentPreview)
+async def preview_document(
+    file: Annotated[UploadFile, File()], ctx: CurrentStudio, response: Response
+) -> DocumentPreview:
+    await rate_limit.hit(f"assistant-document:{ctx.user.id}", limit=6, window_seconds=60)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await documents.preview(file)
+
+
+@router.get("/replies/{request_id}", response_model=ChatResponse)
+async def recover(request_id: UUID, ctx: CurrentStudio, db: DbSession, response: Response) -> ChatResponse:
+    await rate_limit.hit(f"assistant-recover:{ctx.user.id}", limit=30, window_seconds=60)
+    response.headers["Cache-Control"] = "private, no-store"
+    reply = await lifecycle.find_reply(db, ctx, request_id)
+    if reply is None:
+        raise NotFoundError("Reply is still running or could not be recovered.")
+    return reply
+
+
+@router.get("/history", response_model=list[ExchangeOut])
+async def history(
+    ctx: CurrentStudio, db: DbSession, response: Response, thread_id: UUID | None = None
+) -> list[ExchangeOut]:
+    response.headers["Cache-Control"] = "private, no-store"
+    if thread_id:
+        await lifecycle.require_thread(db, ctx, thread_id)
+    return list(reversed(await lifecycle.history(db, ctx, thread_id=thread_id)))
 
 
 @router.get("/history/export", response_class=StreamingResponse)
-async def export(ctx: CurrentStudio, db: DbSession) -> StreamingResponse:
+async def export(ctx: CurrentStudio, db: DbSession, thread_id: UUID | None = None) -> StreamingResponse:
+    if thread_id:
+        await lifecycle.require_thread(db, ctx, thread_id)
     return StreamingResponse(
-        lifecycle.export_history(db, ctx),
+        lifecycle.export_history(db, ctx, thread_id),
         media_type="application/x-ndjson",
         headers={
             "Cache-Control": "private, no-store",
@@ -60,8 +116,43 @@ async def export(ctx: CurrentStudio, db: DbSession) -> StreamingResponse:
 
 
 @router.delete("/history", status_code=204)
-async def clear(ctx: CurrentStudio, db: DbSession) -> Response:
-    await lifecycle.clear_history(db, ctx)
+async def clear(ctx: CurrentStudio, db: DbSession, thread_id: UUID | None = None) -> Response:
+    if thread_id:
+        await lifecycle.require_thread(db, ctx, thread_id)
+    await lifecycle.clear_history(db, ctx, thread_id)
+    return Response(status_code=204)
+
+
+@router.get("/threads", response_model=list[ThreadOut])
+async def threads(ctx: CurrentStudio, db: DbSession, response: Response) -> list[AssistantThread]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await lifecycle.list_threads(db, ctx)
+
+
+@router.post("/threads", response_model=ThreadOut, status_code=201)
+async def new_thread(ctx: CurrentStudio, db: DbSession) -> AssistantThread:
+    await rate_limit.hit(f"assistant-threads:{ctx.user.id}", limit=15, window_seconds=60)
+    return await lifecycle.create_thread(db, ctx)
+
+
+@router.patch("/threads/{thread_id}", response_model=ThreadOut)
+async def edit_thread(
+    thread_id: UUID, body: ThreadUpdate, ctx: CurrentStudio, db: DbSession
+) -> AssistantThread:
+    return await lifecycle.update_thread(db, ctx, thread_id, body)
+
+
+@router.delete("/threads/{thread_id}", status_code=204)
+async def remove_thread(thread_id: UUID, ctx: CurrentStudio, db: DbSession) -> Response:
+    await lifecycle.delete_thread(db, ctx, thread_id)
+    return Response(status_code=204)
+
+
+@router.put("/history/{exchange_id}/feedback", status_code=204)
+async def set_feedback(exchange_id: UUID, body: ReplyFeedback, ctx: CurrentStudio, db: DbSession) -> Response:
+    await rate_limit.hit(f"assistant-feedback:{ctx.user.id}", limit=30, window_seconds=60)
+    await lifecycle.feedback(db, ctx, exchange_id, body.value)
+    runtime.log.info("assistant_reply_feedback", value=body.value)
     return Response(status_code=204)
 
 
@@ -74,7 +165,12 @@ async def discard(action_id: UUID, ctx: CurrentStudio, db: DbSession) -> Respons
 @router.post("/timing", status_code=204)
 async def timing(body: BrowserTiming, ctx: CurrentStudio) -> Response:
     await rate_limit.hit(f"assistant-timing:{ctx.user.id}", limit=25, window_seconds=60)
-    runtime.log.info("assistant_browser_timing", route=body.route, duration_ms=round(body.duration_ms, 1))
+    runtime.log.info(
+        "assistant_browser_timing",
+        route=body.route,
+        duration_ms=round(body.duration_ms, 1),
+        first_token_ms=body.first_token_ms,
+    )
     return Response(status_code=204)
 
 
@@ -90,11 +186,38 @@ async def _reply(
     timings = runtime.Timing()
     token = runtime.current_timing.set(timings)
     status = "error"
+    studio_id = str(ctx.studio_id)
+    conversation_id = str(body.thread_id or ctx.membership.id)
+    first_token_ms: float | None = None
+
+    async def track_answer(piece: str) -> None:
+        nonlocal first_token_ms
+        if not on_answer:
+            return
+        if first_token_ms is None and piece:
+            first_token_ms = round((perf_counter() - started) * 1000, 1)
+        await on_answer(piece)
+
     try:
-        result = await service.chat(body, ctx, db, session, on_answer=on_answer)
-        if service.remember(db, ctx, body, result):
-            await db.commit()
+        if body.request_id and (recovered := await lifecycle.find_reply(db, ctx, body.request_id)):
+            timings.route = recovered.route or "direct"
+            status = "ok"
+            return recovered
+        body = await service.with_image_facts(body, ctx)
+        result = await service.chat(body, ctx, db, session, on_answer=track_answer if on_answer else None)
         result.route = timings.route
+        if body.thread_id is not None:
+            thread = await lifecycle.require_thread(db, ctx, body.thread_id, lock=True)
+            thread.updated_at = datetime.now(UTC)
+        if service.remember(db, ctx, body, result):
+            try:
+                await db.commit()
+            except IntegrityError as error:
+                cause = getattr(error.orig, "__cause__", None)
+                if getattr(cause, "constraint_name", None) != "ix_assistant_exchanges_member_request":
+                    raise
+                await db.rollback()
+                raise ConflictError("This reply was already saved.", code="assistant_reply_saved") from None
         status = "ok"
         return result
     finally:
@@ -103,7 +226,16 @@ async def _reply(
             route=timings.route,
             result=status,
             model_ready=runtime.ready,
+            studio_id=studio_id,
+            conversation_id=conversation_id,
+            provider=timings.provider,
+            prompt_revision=ASSISTANT_PROMPT_REVISION if timings.model_calls else None,
+            model=timings.model,
+            model_calls=timings.model_calls,
+            input_tokens=timings.input_tokens,
+            output_tokens=timings.output_tokens,
             duration_ms=round((perf_counter() - started) * 1000, 1),
+            first_token_ms=first_token_ms,
             sql_ms=round(timings.sql_ms, 1),
             queue_ms=round(timings.queue_ms, 1),
             inference_ms=round(timings.inference_ms, 1),
@@ -186,7 +318,10 @@ async def chat_stream(
                     "error", {"status": error.status_code, "code": error.code, "message": error.message}
                 )
                 return
-            yield _event("done", result.model_dump(mode="json"))
+            if body.request_id and result.exchange_id:
+                yield f"id: {body.request_id}\n" + _event("done", result.model_dump(mode="json"))
+            else:
+                yield _event("done", result.model_dump(mode="json"))
         finally:
             # The person pressed Stop or left: stop paying for an answer nobody will read.
             if not work.done():

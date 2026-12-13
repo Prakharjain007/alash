@@ -13,7 +13,8 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { keys, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate } from "@/lib/format";
 
 const SIZES = [
@@ -58,7 +59,7 @@ export function DeliveryPanel({ booking, writable }: { booking: S["OrderOut"]; w
       qc.setQueryData(keys.booking(booking.id), updated);
       toast.success("Delivery dates saved");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't save the dates.");
+      showError(e, "Couldn't save the dates.");
     } finally {
       setBusy(false);
     }

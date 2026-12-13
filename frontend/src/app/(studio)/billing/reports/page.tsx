@@ -17,11 +17,14 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { STATUS_LABEL } from "@/features/bookings/parts";
+import { useCan } from "@/features/auth/me-context";
+import { ExpenseDialog, type CrewPay } from "@/features/billing/dialogs";
 import { useBillingRange, type BillingRange } from "@/features/billing/date-range";
 import { displayPhone } from "@/features/clients/people";
 import { useStudio, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate, formatPaise } from "@/lib/format";
 import { fillTemplate, firstName, templateFor } from "@/lib/message-templates";
 import { useRegion } from "@/lib/region";
@@ -95,7 +98,7 @@ function Gst({ month, onMonth }: { month: string; onMonth: (m: string) => void }
       await call(api.POST("/api/v1/reports/gst/send", { params: { query: { month } } }));
       toast.success(`GST summary sent to ${email.trim()}`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't send the summary.");
+      showError(e, "Couldn't send the summary.");
     } finally {
       setBusy(false);
     }
@@ -375,12 +378,15 @@ function Dues({ range }: { range: BillingRange }) {
 }
 
 function Crew({ range }: { range: BillingRange }) {
+  const can = useCan();
+  const [paying, setPaying] = useState<CrewPay | null>(null);
   const q = useReport("crew", range, true, () =>
     call(api.GET("/api/v1/reports/crew", { params: { query: { start: range.start, end: range.end } } })),
   );
   if (q.isPending) return <RowsSkeleton rows={4} />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const rows = q.data.rows;
+  const manage = can("billing.manage");
   if (rows.length === 0)
     return (
       <EmptyState
@@ -411,6 +417,11 @@ function Crew({ range }: { range: BillingRange }) {
               <TableHead className="hidden text-right sm:table-cell">Earned</TableHead>
               <TableHead className="hidden text-right sm:table-cell">Paid</TableHead>
               <TableHead className="text-right">Still owed</TableHead>
+              {manage ? (
+                <TableHead>
+                  <span className="sr-only">Pay</span>
+                </TableHead>
+              ) : null}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -426,11 +437,28 @@ function Crew({ range }: { range: BillingRange }) {
                 <TableCell className={cn("text-right font-medium", r.owed_paise > 0 && "text-warning")}>
                   {money(r.owed_paise)}
                 </TableCell>
+                {manage ? (
+                  <TableCell className="pr-5 text-right">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-label={`Pay ${r.name}`}
+                      onClick={() => setPaying({ crewMemberId: r.crew_member_id, amountPaise: r.owed_paise })}
+                    >
+                      Pay
+                    </Button>
+                  </TableCell>
+                ) : null}
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </Panel>
+      <ExpenseDialog
+        open={paying !== null}
+        onOpenChange={(open) => !open && setPaying(null)}
+        crewPay={paying ?? undefined}
+      />
     </>
   );
 }

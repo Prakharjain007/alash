@@ -1,10 +1,12 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Download, LockKeyhole, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FileDown, LockKeyhole, X } from "lucide-react";
+import { PoweredBy } from "@/components/layout/brand";
 import { useEffect, useRef, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { formatBytes } from "@/features/media/drive-space";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
@@ -15,6 +17,7 @@ import { lastDay, plural } from "./local-photos";
 
 type Share = S["PublicShare"];
 type Photo = S["PublicSharePhoto"];
+type SharedFile = S["PublicShareFile"];
 
 /** The page a share link opens: the studio's photos to view and download. Light for phones on 4G. */
 export function PublicShare({ code }: { code: string }) {
@@ -53,7 +56,7 @@ export function PublicShare({ code }: { code: string }) {
     );
   }
   return (
-    <Shell>
+    <Shell whiteLabel={share.white_label}>
       <header className="space-y-2 py-8 text-center sm:py-12">
         <p className="text-champagne-deep text-sm font-medium">{share.studio_name}</p>
         <h1 className="text-title font-semibold">{share.title}</h1>
@@ -61,19 +64,28 @@ export function PublicShare({ code }: { code: string }) {
           <p className="text-ink-soft mx-auto max-w-prose whitespace-pre-line">{share.message}</p>
         ) : null}
         <p className="text-ink-muted text-caption">
-          {share.photos ? `${plural(share.photos.length, "photo")} · ` : ""}
+          {share.photos && share.photos.length ? `${plural(share.photos.length, "photo")} · ` : ""}
+          {share.files?.length ? `${plural(share.files.length, "file")} · ` : ""}
           Available until {formatDate(lastDay(share.expires_at))}
         </p>
       </header>
-      {share.photos ? <Photos photos={share.photos} /> : <PinForm code={code} onOpen={setShare} />}
+      {share.photos ? (
+        <div className="space-y-8">
+          {share.files?.length ? <Files files={share.files} /> : null}
+          {share.photos.length || !share.files?.length ? <Photos photos={share.photos} /> : null}
+        </div>
+      ) : (
+        <PinForm code={code} onOpen={setShare} />
+      )}
     </Shell>
   );
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
+function Shell({ children, whiteLabel }: { children: React.ReactNode; whiteLabel?: boolean }) {
   return (
-    <main className="bg-paper text-ink min-h-dvh px-3 pb-16 sm:px-6">
-      {<div className="max-w-page mx-auto">{children}</div>}
+    <main className="bg-paper text-ink flex min-h-dvh flex-col px-3 pb-6 sm:px-6">
+      <div className="max-w-page mx-auto w-full flex-1">{children}</div>
+      <PoweredBy className="text-ink-soft mt-10" whiteLabel={whiteLabel} />
     </main>
   );
 }
@@ -135,6 +147,36 @@ function PinForm({ code, onOpen }: { code: string; onOpen: (s: Share) => void })
         Open photos
       </Button>
     </form>
+  );
+}
+
+/** Files other than photos: each downloads straight from the studio's Google Drive. */
+function Files({ files }: { files: SharedFile[] }) {
+  return (
+    <section aria-label="Files" className="mx-auto max-w-2xl">
+      <ul className="border-line bg-surface shadow-card divide-line divide-y rounded-2xl border">
+        {files.map((f) => (
+          <li key={f.id} className="flex items-center gap-3 px-4 py-3 sm:px-5">
+            <span className="bg-peacock-subtle text-peacock grid size-10 shrink-0 place-items-center rounded-lg">
+              <FileDown aria-hidden className="size-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="text-ink block truncate text-sm font-medium">{f.filename}</span>
+              <span className="text-ink-muted text-caption tabular-nums">{formatBytes(f.size_bytes)}</span>
+            </span>
+            <a
+              href={f.download_url}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`Download ${f.filename}`}
+              className={buttonVariants({ variant: "outline", size: "lg" })}
+            >
+              <Download aria-hidden /> <span className="hidden sm:inline">Download</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

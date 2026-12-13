@@ -17,6 +17,7 @@ from app.core import security
 from app.core.errors import ServiceUnavailableError
 from app.features.assistant import service as assistant
 from app.features.assistant import speech
+from app.features.assistant.provider import PaymentFacts
 from app.features.assistant.schemas import (
     Creation,
     Draft,
@@ -434,6 +435,10 @@ async def test_enquiry_to_booking_and_plan_use_existing_services(make_client, mo
                 ),
             )
         if message.startswith("Record the advance"):
+            assert (
+                "payment screenshot shows: amount ₹500; paid on 2026-12-06; by UPI; reference UTR123"
+                in message
+            )
             return Draft(
                 answer="Review.",
                 create=assistant.RecordPayment(
@@ -458,8 +463,21 @@ async def test_enquiry_to_booking_and_plan_use_existing_services(make_client, mo
 
     monkeypatch.setattr(assistant, "draft_response", draft)
 
-    async def confirm(message):
-        proposed = await owner.post(CHAT, json={"message": message})
+    async def read(jpeg):
+        assert jpeg.startswith(b"\xff\xd8")
+        return PaymentFacts(
+            is_payment=True,
+            amount_rupees=500,
+            paid_on=date(2026, 12, 6),
+            method="upi",
+            reference="UTR123",
+            payer_name=None,
+        )
+
+    monkeypatch.setattr(assistant, "read_payment_image", read)
+
+    async def confirm(message, **extra):
+        proposed = await owner.post(CHAT, json={"message": message, **extra})
         assert proposed.status_code == 200, proposed.text
         token = proposed.json()["proposal"]["token"]
         response = await owner.post(APPLY, json={"token": token})
@@ -474,7 +492,9 @@ async def test_enquiry_to_booking_and_plan_use_existing_services(make_client, mo
     plan = await owner.get(f"/api/v1/billing/orders/{order_id}/payment-plan")
     assert plan.status_code == 200, plan.text
     assert [item["amount_paise"] for item in plan.json()["items"]] == [50000, 100000]
-    await confirm("Record the advance for booking Asha Patel wedding")
+    paid = await confirm("Record the advance for booking Asha Patel wedding", image=_png())
+    proof = await owner.put(f"/api/v1/billing/payments/{paid['payment_id']}/proof", json={"image": _png()})
+    assert proof.status_code == 200 and proof.json()["has_proof"] is True
     plan = await owner.get(f"/api/v1/billing/orders/{order_id}/payment-plan")
     assert plan.json()["items"][0]["paid_paise"] == 50000
     path = f"/api/v1/bookings/{order_id}/deliverables"
@@ -626,3 +646,13 @@ async def test_stream_answers_database_questions_without_the_model(make_client, 
     assert response.status_code == 200
     [(name, data)] = sse_events(response.text)
     assert name == "done" and "**0**" in data["answer"]
+
+
+def _png() -> str:
+    import base64
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (40, 30), (20, 120, 90)).save(out, "PNG")
+    return base64.b64encode(out.getvalue()).decode()

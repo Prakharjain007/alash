@@ -8,9 +8,11 @@ import { Panel } from "@/components/layout/page";
 import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { CopyButton } from "@/components/shared/copy-button";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate } from "@/lib/format";
 
 import { galleryKeys } from "./api";
@@ -143,7 +145,7 @@ export function MergedPicks({
       if (r.queued && r.skipped_not_in_drive)
         toast.message(`${r.skipped_not_in_drive} photos aren't in Drive yet; copy again later to add them.`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't start the copy.");
+      showError(e, "Couldn't start the copy.");
     } finally {
       setBusy(false);
     }
@@ -176,20 +178,13 @@ export function MergedPicks({
         {canExport && pickedNames.length > 0 && <OriginalMatcher names={pickedNames} />}
         <div className="flex flex-wrap gap-2">
           {canExport && c.selected + c.important > 0 ? (
-            <Button
+            <CopyButton
               variant="outline"
-              onClick={async () => {
-                const names = pickedNames;
-                try {
-                  await navigator.clipboard.writeText(names.join("\n"));
-                  toast.success(`Copied filenames for ${names.length} photos`);
-                } catch {
-                  toast.error("Clipboard access failed. Download Selections (Excel) under Reports.");
-                }
-              }}
+              text={() => pickedNames.join("\n")}
+              toastMessage={`Copied filenames for ${pickedNames.length} photos`}
             >
               Copy picked filenames
-            </Button>
+            </CopyButton>
           ) : null}
           {pickedNames.length > 0 ? (
             <Button

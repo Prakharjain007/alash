@@ -45,6 +45,7 @@ from app.features.media.models import (
 from app.features.notifications.service import notify
 from app.features.shares import schemas
 from app.features.shares.models import Share
+from app.features.studios.branding import hides_slate
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.models import Studio
 from app.integrations import google_drive
@@ -60,6 +61,50 @@ DRIVE_FOLDER_URL = "https://drive.google.com/drive/folders/"
 THUMB_MAX_BYTES = 1024 * 1024
 DISPLAY_MAX_BYTES = 8 * 1024 * 1024
 ORIGINAL_MAX_BYTES = 200 * 1024 * 1024
+# Files other than photos (RAW, edits, video) go only to the studio's Drive, so they may be larger.
+FILE_MAX_BYTES = 5 * 1024 * 1024 * 1024
+
+
+def _is_file(photo: Photo) -> bool:
+    """A share item kept in Drive only (no web copies): anything that isn't a web-viewable photo."""
+    return photo.content_type not in schemas.WEB_IMAGE_TYPES
+
+
+def _item_out(p: Photo) -> schemas.SharePhotoOut:
+    return schemas.SharePhotoOut(
+        id=p.id,
+        filename=p.original_filename,
+        status=p.status,
+        size_bytes=p.size_bytes,
+        thumb_url=image_url(p.thumb_key),
+        kind="file" if _is_file(p) else "photo",
+        content_type=p.content_type,
+    )
+
+
+async def _close_links(db: AsyncSession, photos: list[Photo]) -> None:
+    """Turns off the Drive download links of a share's files (best effort: a disconnected Drive or a
+    file already gone is fine). Photos never had one."""
+    by_connection: dict[uuid.UUID, list[str]] = {}
+    for p in photos:
+        if _is_file(p) and p.drive_file_id and p.drive_connection_id:
+            by_connection.setdefault(p.drive_connection_id, []).append(p.drive_file_id)
+    for connection_id, file_ids in by_connection.items():
+        found = await drive_sync.connection_by_id(db, connection_id)
+        if found is None:
+            continue
+        try:
+            async with google_drive.DriveClient(get_settings(), found[1]) as client:
+                for file_id in file_ids:
+                    await client.unshare(file_id)
+        except (
+            google_drive.DriveAuthError,
+            google_drive.DriveQuotaError,
+            google_drive.DriveTransientError,
+        ) as exc:
+            log.warning("share_unlink_failed", error=type(exc).__name__)
+
+
 # How many times one request may move on to the next Drive when Google says one is full.
 MAX_DRIVE_SWITCHES = 5
 WRONG_LIMIT = 30  # wrong PINs per share per hour, from every address together
@@ -212,19 +257,7 @@ async def get_share(db: AsyncSession, ctx: StudioContext, share_id: uuid.UUID) -
         .where(Photo.share_id == share.id, Photo.status != PhotoStatus.UPLOADING)
         .order_by(Photo.position)
     )
-    return schemas.PhotoShareDetail(
-        **base.model_dump(),
-        photos=[
-            schemas.SharePhotoOut(
-                id=p.id,
-                filename=p.original_filename,
-                status=p.status,
-                size_bytes=p.size_bytes,
-                thumb_url=image_url(p.thumb_key),
-            )
-            for p in photos
-        ],
-    )
+    return schemas.PhotoShareDetail(**base.model_dump(), photos=[_item_out(p) for p in photos])
 
 
 async def create_share(
@@ -313,6 +346,7 @@ async def delete_share(db: AsyncSession, ctx: StudioContext, share_id: uuid.UUID
     share = await share_for_media(db, ctx, share_id)
     photos = list(await db.scalars(select(Photo).where(Photo.share_id == share.id)))
     await _delete_bytes(share, photos)
+    await _close_links(db, photos)
     audit.record(
         db,
         "share.deleted",
@@ -333,6 +367,7 @@ async def remove_photo(
     photo = await db.scalar(select(Photo).where(Photo.id == photo_id, Photo.share_id == share.id))
     if photo is None:
         raise NotFoundError("Photo not found.")
+    await _close_links(db, [photo])
     storage = get_storage()
     for key in (photo.thumb_key, photo.display_key, photo.staging_key):
         if key:
@@ -356,6 +391,7 @@ async def expire_shares(now: datetime | None = None) -> int:
         for share in due:
             photos = list(await db.scalars(select(Photo).where(Photo.share_id == share.id)))
             await _delete_bytes(share, photos)
+            await _close_links(db, photos)
             for p in photos:
                 await db.delete(p)
             share.purged_at = now
@@ -381,7 +417,28 @@ async def _public(db: AsyncSession, code: str) -> Share:
 async def _public_out(db: AsyncSession, share: Share, *, unlocked: bool) -> schemas.PublicShare:
     studio = await db.get_one(Studio, share.studio_id)
     photos: list[schemas.PublicSharePhoto] | None = None
+    files: list[schemas.PublicShareFile] | None = None
     if unlocked:
+        files = [
+            schemas.PublicShareFile(
+                id=f.id,
+                filename=f.original_filename,
+                size_bytes=f.size_bytes,
+                content_type=f.content_type,
+                download_url=google_drive.download_link(f.drive_file_id),
+            )
+            for f in await db.scalars(
+                select(Photo)
+                .where(
+                    Photo.share_id == share.id,
+                    Photo.status == PhotoStatus.READY,
+                    Photo.content_type.not_in(schemas.WEB_IMAGE_TYPES),
+                    Photo.drive_file_id.is_not(None),
+                )
+                .order_by(Photo.position)
+            )
+            if f.drive_file_id
+        ]
         rows = await db.scalars(
             select(Photo)
             .where(
@@ -411,9 +468,11 @@ async def _public_out(db: AsyncSession, share: Share, *, unlocked: bool) -> sche
         message=share.message,
         studio_name=studio.name,
         studio_logo_url=get_storage().presign_download(studio.logo_key, 3600) if studio.logo_key else None,
+        white_label=await hides_slate(db, studio),
         expires_at=share.expires_at,
         needs_pin=share.pin_hash is not None and not unlocked,
         photos=photos,
+        files=files,
     )
 
 
@@ -489,9 +548,11 @@ async def _open_upload_sessions(
     async with google_drive.DriveClient(get_settings(), token) as client:
         parent = await drive_sync.ensure_share_folder(client, conn, share.id, share.title)
         for file in data.files:
-            name = _SAFE_NAME.sub("_", PurePath(file.filename).name)[:255] or "photo"
-            if file.size_bytes > ORIGINAL_MAX_BYTES:
-                rejected.append(f"{file.filename}: larger than {ORIGINAL_MAX_BYTES // (1024 * 1024)} MB")
+            name = _SAFE_NAME.sub("_", PurePath(file.filename).name)[:255] or "file"
+            limit = ORIGINAL_MAX_BYTES if file.is_photo else FILE_MAX_BYTES
+            if file.size_bytes > limit:
+                size = f"{limit // (1024 * 1024)} MB" if limit < 1024**3 else f"{limit // 1024**3} GB"
+                rejected.append(f"{file.filename}: larger than {size}")
                 continue
             if (name, file.size_bytes) in have:
                 already.append(file.filename)
@@ -520,16 +581,16 @@ async def _open_upload_sessions(
                 size=file.size_bytes,
                 origin=_origin(),
             )
-            base = web_prefix(share.studio_id, share.id) + photo.id.hex
-            thumb = storage.presign_upload(f"{base}/t.webp", "image/webp", THUMB_MAX_BYTES)
-            display = storage.presign_upload(f"{base}/d.webp", "image/webp", DISPLAY_MAX_BYTES)
+            thumb = display = None
+            if file.is_photo:
+                base = web_prefix(share.studio_id, share.id) + photo.id.hex
+                t = storage.presign_upload(f"{base}/t.webp", "image/webp", THUMB_MAX_BYTES)
+                d = storage.presign_upload(f"{base}/d.webp", "image/webp", DISPLAY_MAX_BYTES)
+                thumb = schemas.SignedPut(url=t.url, headers=t.headers)
+                display = schemas.SignedPut(url=d.url, headers=d.headers)
             tickets.append(
                 schemas.ShareUploadTicket(
-                    photo_id=photo.id,
-                    filename=name,
-                    drive_upload_url=session,
-                    thumb=schemas.SignedPut(url=thumb.url, headers=thumb.headers),
-                    display=schemas.SignedPut(url=display.url, headers=display.headers),
+                    photo_id=photo.id, filename=name, drive_upload_url=session, thumb=thumb, display=display
                 )
             )
     return tickets, already, rejected
@@ -654,10 +715,16 @@ async def complete_upload(
     if photo is None:
         raise NotFoundError("Photo not found.")
     if photo.status == PhotoStatus.UPLOADING:
+        is_file = _is_file(photo)
         base = web_prefix(share.studio_id, share.id) + photo.id.hex
-        thumb_key, display_key = f"{base}/t.webp", f"{base}/d.webp"
-        if not (
-            await _is_webp(thumb_key, THUMB_MAX_BYTES) and await _is_webp(display_key, DISPLAY_MAX_BYTES)
+        thumb_key, display_key = (None, None) if is_file else (f"{base}/t.webp", f"{base}/d.webp")
+        if not is_file and not (
+            thumb_key
+            and display_key
+            and data.width
+            and data.height
+            and await _is_webp(thumb_key, THUMB_MAX_BYTES)
+            and await _is_webp(display_key, DISPLAY_MAX_BYTES)
         ):
             raise UnprocessableError(
                 "The web copies of this photo didn't arrive. Upload it again.", code="upload_incomplete"
@@ -676,21 +743,18 @@ async def complete_upload(
         try:
             async with google_drive.DriveClient(get_settings(), found[1]) as client:
                 meta = await client.file_meta(data.drive_file_id)
+                if is_file and _arrived(meta, folder_id, photo.size_bytes):
+                    # Only the share page (after its PIN) gives this link out; it closes at expiry.
+                    await client.share_by_link(data.drive_file_id)
         except (google_drive.DriveAuthError, google_drive.DriveQuotaError) as exc:
             raise _drive_problem(exc) from exc
         except google_drive.DriveTransientError as exc:
             raise UnprocessableError(
                 "Google Drive doesn't have this photo. Upload it again.", code="upload_incomplete"
             ) from exc
-        parents = meta.get("parents")
-        if (
-            meta.get("trashed")
-            or not isinstance(parents, list)
-            or folder_id not in parents
-            or str(meta.get("size")) != str(photo.size_bytes)
-        ):
+        if not _arrived(meta, folder_id, photo.size_bytes):
             raise UnprocessableError(
-                "Google Drive doesn't have this photo. Upload it again.", code="upload_incomplete"
+                "Google Drive doesn't have this file. Upload it again.", code="upload_incomplete"
             )
         photo.thumb_key, photo.display_key = thumb_key, display_key
         photo.width, photo.height = data.width, data.height
@@ -698,10 +762,15 @@ async def complete_upload(
         photo.drive_status = DriveSync.DONE
         photo.status = PhotoStatus.READY
         await db.commit()
-    return schemas.SharePhotoOut(
-        id=photo.id,
-        filename=photo.original_filename,
-        status=photo.status,
-        size_bytes=photo.size_bytes,
-        thumb_url=image_url(photo.thumb_key),
+    return _item_out(photo)
+
+
+def _arrived(meta: dict[str, object], folder_id: str, size: int) -> bool:
+    """Drive has the file, in the share's folder, at the size the browser said."""
+    parents = meta.get("parents")
+    return (
+        not meta.get("trashed")
+        and isinstance(parents, list)
+        and folder_id in parents
+        and str(meta.get("size")) == str(size)
     )

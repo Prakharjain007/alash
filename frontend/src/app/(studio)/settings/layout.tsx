@@ -49,7 +49,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
                     "text-ink-soft hover:text-ink flex min-h-11 items-center border-b-2 border-transparent px-3 text-sm whitespace-nowrap lg:min-h-9 lg:rounded-md lg:border-0",
                     "lg:hover:bg-surface-sunken",
                     active &&
-                      "border-oxblood text-ink lg:bg-surface font-medium lg:shadow-[inset_0_0_0_1px_var(--color-line)]",
+                      "border-oxblood text-ink lg:bg-surface font-medium lg:shadow-[inset_0_0_0_1px_var(--c-line)]",
                   )}
                 >
                   {item.label}

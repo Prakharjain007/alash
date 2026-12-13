@@ -3,10 +3,90 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+type Layout = "full" | "compact" | "cards"
+
+/**
+ * Picks the densest layout that still fits: the full table, then a compact one (tighter padding,
+ * smaller text), and only when even that overflows, one card per row with the column headers as
+ * labels. It measures real overflow, so a wide table turns into cards sooner than a narrow one, and it
+ * remembers the width each layout needed so it can step back up when there's room again.
+ */
+function useFittingLayout(enabled: boolean) {
+  const box = React.useRef<HTMLDivElement>(null)
+  const [layout, setLayout] = React.useState<Layout>("full")
+  const needs = React.useRef<Record<Layout, number>>({ full: 0, compact: 0, cards: 0 })
+
+  React.useLayoutEffect(() => {
+    const el = box.current
+    if (!enabled || !el) return
+    const table = el.querySelector("table")
+    if (!table) return
+    const fit = () => {
+      const width = el.clientWidth
+      setLayout((current) => {
+        if (current !== "cards" && table.scrollWidth > width + 1) {
+          needs.current[current] = table.scrollWidth
+          return current === "full" ? "compact" : "cards"
+        }
+        if (current === "cards" && width >= needs.current.compact) return "compact"
+        if (current === "compact" && width >= needs.current.full) return "full"
+        return current
+      })
+    }
+    const observer = new ResizeObserver(fit)
+    observer.observe(el)
+    observer.observe(table)
+    return () => observer.disconnect()
+  }, [enabled, layout])
+
+  // Card labels come from the column headers, kept in step as rows change.
+  React.useLayoutEffect(() => {
+    const el = box.current
+    if (!enabled || !el) return
+    const label = () => {
+      // The last column of buttons ("Actions"), or a header only screen readers hear, gets no visible label.
+      const cells = [...el.querySelectorAll("thead th")]
+      const heads = cells.map((th, i) => {
+        const text = th.textContent?.trim() ?? ""
+        const buttons = i === cells.length - 1 && /^(actions?|options|menu)$/i.test(text)
+        return buttons || !(th as HTMLElement).innerText.trim() ? "" : text
+      })
+      el.querySelectorAll("tbody tr").forEach((tr) => {
+        let column = 0
+        for (const cell of tr.children) {
+          if (cell instanceof HTMLTableCellElement) {
+            if (cell.dataset.label === undefined || cell.dataset.labelAuto !== undefined) {
+              cell.dataset.label = cell.colSpan > 1 ? "" : (heads[column] ?? "")
+              cell.dataset.labelAuto = ""
+            }
+            column += cell.colSpan
+          }
+        }
+      })
+    }
+    label()
+    const watcher = new MutationObserver(label)
+    watcher.observe(el, { childList: true, subtree: true })
+    return () => watcher.disconnect()
+  }, [enabled])
+
+  return { box, layout: enabled ? layout : "full" }
+}
+
+function Table({
+  className,
+  stack = true,
+  ...props
+}: React.ComponentProps<"table"> & {
+  /** Turn rows into cards when even the compact table doesn't fit. Off for grids that must stay tables. */
+  stack?: boolean
+}) {
+  const { box, layout } = useFittingLayout(stack)
   return (
     <div
+      ref={box}
       data-slot="table-container"
+      data-layout={layout}
       className="relative w-full overflow-x-auto"
     >
       <table

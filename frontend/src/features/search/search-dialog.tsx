@@ -12,6 +12,7 @@ import {
   ReceiptText,
   Search,
   Settings,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -43,8 +44,17 @@ const GROUPS: { kind: Kind; label: string; icon: LucideIcon; href: (h: S["Search
     kind: "galleries",
     label: "Galleries",
     icon: Images,
-    href: (h) => (h.order_id ? `/bookings/${h.order_id}?tab=gallery` : "/galleries"),
+    href: (h) => (h.order_id ? `/bookings/${h.order_id}?tab=selection` : "/galleries"),
   },
+];
+
+/** Questions Slate answers from studio data, shown before anything is typed; money ones need billing. */
+const SUGGESTIONS: { text: string; billing?: boolean }[] = [
+  { text: "Which weddings are coming up this month?" },
+  { text: "Who still owes us money?", billing: true },
+  { text: "How much did we collect this month?", billing: true },
+  { text: "Which functions have no crew assigned?" },
+  { text: "Which galleries are waiting for the client's selection?" },
 ];
 
 /** Waits until typing pauses, so each keystroke doesn't hit the server. */
@@ -108,6 +118,12 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   ];
   const flat = (asksQuestion ? [] : groups).flatMap(({ hits }) => hits);
   const listRef = useRef<HTMLDivElement>(null);
+  const suggestions = SUGGESTIONS.filter((s) => !s.billing || can("billing.manage"));
+
+  function ask(suggestion: string) {
+    setText(suggestion);
+    answer.mutate(suggestion);
+  }
 
   function go(href: string) {
     onOpenChange(false);
@@ -217,9 +233,27 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
               Shorten the lookup or end it with a question mark to ask Slate.
             </p>
           ) : text.trim().length < 2 ? (
-            <p className="text-ink-muted px-4 py-6 text-center text-sm">
-              Type at least two letters or digits.
-            </p>
+            <div className="px-2 py-2">
+              <p className="text-ink-muted px-2 pb-1.5 text-xs font-medium">
+                Type a name, number or page, or ask Slate
+              </p>
+              <ul aria-label="Suggested questions" className="space-y-0.5">
+                {suggestions.map((s) => (
+                  <li key={s.text}>
+                    <button
+                      type="button"
+                      onClick={() => ask(s.text)}
+                      className="hover:bg-champagne-subtle text-ink flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm"
+                    >
+                      <span className="bg-rani-subtle text-rani-deep grid size-8 shrink-0 place-items-center rounded-md">
+                        <Sparkles className="size-4" aria-hidden />
+                      </span>
+                      <span className="min-w-0 flex-1">{s.text}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : flat.length === 0 && (q !== text.trim() || results.isPending) ? (
             <p role="status" className="text-ink-muted px-4 py-6 text-center text-sm">
               Searching…

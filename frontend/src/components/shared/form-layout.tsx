@@ -69,7 +69,7 @@ export function Field({
   className?: string;
 }) {
   return (
-    <div className={cn("space-y-1.5", className)}>
+    <div data-field className={cn("space-y-1.5", className)}>
       {/* The asterisk is CSS-generated so the label's text stays exactly the field name. */}
       <label
         htmlFor={htmlFor}

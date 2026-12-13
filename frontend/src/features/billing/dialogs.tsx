@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { useRouter } from "next/navigation";
 
+import { ProofPicker } from "@/components/shared/proof-picker";
 import { FileDrop } from "@/components/shared/file-drop";
 import { Field } from "@/components/shared/form-layout";
 import { AiFillButton } from "@/components/shared/ai-fill";
@@ -87,6 +88,7 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
   const [error, setError] = useState<string | null>(null);
   // One id per open form: a double tap or a retry after a dropped connection gives one receipt.
   const [submissionKey] = useState(() => crypto.randomUUID());
+  const [proof, setProof] = useState<string | null>(null);
   const form = useForm<z.infer<typeof paymentSchema>>({
     resolver: zodResolver(paymentSchema),
     defaultValues: {
@@ -119,6 +121,7 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
         reference: v.reference.trim() || null,
         notes: v.notes.trim() || null,
         submission_key: submissionKey,
+        proof_image: proof,
       });
       toast.success(`Payment recorded. Receipt ${p.receipt_number}`);
       draft.saved();
@@ -152,12 +155,13 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
     canPickInvoice,
   );
   const openInvoices = (invoices.data?.items ?? []).filter(
-    (i) => i.status === "issued" && i.paid_paise < i.total_paise,
+    (i) => i.status === "issued" && i.paid_paise + i.credited_paise < i.total_paise,
   );
   function pickInvoice(id: string) {
     form.setValue("invoice_id", id);
     const inv = openInvoices.find((i) => i.id === id);
-    if (inv) form.setValue("amount", paiseToRupeesInput(inv.total_paise - inv.paid_paise));
+    if (inv)
+      form.setValue("amount", paiseToRupeesInput(inv.total_paise - inv.credited_paise - inv.paid_paise));
     if (inv?.order_id) form.setValue("order_id", inv.order_id);
   }
   return (
@@ -245,7 +249,7 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
               <option value="">Not against an invoice</option>
               {openInvoices.map((i) => (
                 <option key={i.id} value={i.id}>
-                  {i.number}: {formatPaise(i.total_paise - i.paid_paise)} due
+                  {i.number}: {formatPaise(i.total_paise - i.credited_paise - i.paid_paise)} due
                 </option>
               ))}
             </NativeSelect>
@@ -288,6 +292,7 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
         <Field label="Notes" htmlFor="pay-notes">
           <Input id="pay-notes" {...form.register("notes")} />
         </Field>
+        <ProofPicker value={proof} onChange={setProof} disabled={form.formState.isSubmitting} />
       </form>
       <DialogFooter>
         <Button
@@ -300,7 +305,12 @@ function PaymentForm({ onOpenChange, context }: Props & { context: PaymentContex
         >
           Cancel
         </Button>
-        <Button type="submit" form="payment-form" disabled={form.formState.isSubmitting}>
+        <Button
+          type="submit"
+          form="payment-form"
+          state={form.formState.isSubmitting ? "pending" : "idle"}
+          disabled={form.formState.isSubmitting}
+        >
           {form.formState.isSubmitting ? "Saving…" : "Record payment"}
         </Button>
       </DialogFooter>
@@ -332,11 +342,15 @@ const expenseSchema = z.object({
   bill_number: z.string().max(40),
 });
 
+/** Prefills a crew payout: the crew member and what is still owed to them. */
+export type CrewPay = { crewMemberId: string; amountPaise: number };
+
 function ExpenseForm({
   onOpenChange,
   expense,
   orderId,
-}: Props & { expense?: S["ExpenseOut"]; orderId?: string }) {
+  crewPay,
+}: Props & { expense?: S["ExpenseOut"]; orderId?: string; crewPay?: CrewPay }) {
   const { symbol, gst: gstRegion } = useRegion();
   const refresh = useRefreshBilling();
   const suppliers = useSuppliers();
@@ -347,11 +361,13 @@ function ExpenseForm({
   const form = useForm<z.infer<typeof expenseSchema>>({
     resolver: zodResolver(expenseSchema),
     defaultValues: {
-      category: expense ? categoryValue(expense) : "travel",
-      amount: paiseToRupeesInput(expense?.amount_paise),
+      category: expense ? categoryValue(expense) : crewPay ? "crew" : "travel",
+      amount: paiseToRupeesInput(
+        expense?.amount_paise ?? (crewPay && crewPay.amountPaise > 0 ? crewPay.amountPaise : undefined),
+      ),
       spent_on: expense?.spent_on ?? toIsoDate(new Date()),
       paid_to: expense?.paid_to ?? "",
-      crew_member_id: expense?.crew_member_id ?? "",
+      crew_member_id: expense?.crew_member_id ?? crewPay?.crewMemberId ?? "",
       membership_id: expense?.membership_id ?? "",
       method: expense?.method ?? "cash",
       notes: expense?.notes ?? "",
@@ -360,7 +376,10 @@ function ExpenseForm({
       bill_number: expense?.bill_number ?? "",
     },
   });
-  const draft = useFormDraft(`expense:${expense?.id ?? orderId ?? "new"}`, form);
+  const draft = useFormDraft(
+    `expense:${expense?.id ?? orderId ?? (crewPay ? `crew-${crewPay.crewMemberId}` : "new")}`,
+    form,
+  );
   const category = useWatch({ control: form.control, name: "category" });
   const onSubmit = form.handleSubmit(async (v) => {
     setError(null);
@@ -562,7 +581,12 @@ function ExpenseForm({
         >
           Cancel
         </Button>
-        <Button type="submit" form="expense-form" disabled={form.formState.isSubmitting}>
+        <Button
+          type="submit"
+          form="expense-form"
+          state={form.formState.isSubmitting ? "pending" : "idle"}
+          disabled={form.formState.isSubmitting}
+        >
           {form.formState.isSubmitting ? "Saving…" : expense ? "Save changes" : "Add expense"}
         </Button>
       </DialogFooter>
@@ -570,7 +594,9 @@ function ExpenseForm({
   );
 }
 
-export function ExpenseDialog(props: Props & { expense?: S["ExpenseOut"]; orderId?: string }) {
+export function ExpenseDialog(
+  props: Props & { expense?: S["ExpenseOut"]; orderId?: string; crewPay?: CrewPay },
+) {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent className="sm:max-w-lg">{props.open ? <ExpenseForm {...props} /> : null}</DialogContent>
@@ -715,7 +741,12 @@ function QuotationForm({
         >
           Cancel
         </Button>
-        <Button type="submit" form="quote-form" disabled={form.formState.isSubmitting}>
+        <Button
+          type="submit"
+          form="quote-form"
+          state={form.formState.isSubmitting ? "pending" : "idle"}
+          disabled={form.formState.isSubmitting}
+        >
           {form.formState.isSubmitting ? "Uploading…" : "Upload"}
         </Button>
       </DialogFooter>
@@ -1032,7 +1063,12 @@ function ProfileForm({ onOpenChange, profile }: Props & { profile?: S["ProfileOu
         >
           Cancel
         </Button>
-        <Button type="submit" form="profile-form" disabled={form.formState.isSubmitting}>
+        <Button
+          type="submit"
+          form="profile-form"
+          state={form.formState.isSubmitting ? "pending" : "idle"}
+          disabled={form.formState.isSubmitting}
+        >
           {form.formState.isSubmitting ? "Saving…" : "Save letterhead"}
         </Button>
       </DialogFooter>

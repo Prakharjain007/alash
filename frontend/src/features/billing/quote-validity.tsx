@@ -16,7 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { S } from "@/features/studio-data";
-import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate, toIsoDate } from "@/lib/format";
 
 import { useExtendQuotation, useQuoteExpiryReminder } from "./api";
@@ -88,7 +88,7 @@ export function ExtendDialog({
                   toast.success(`Valid until ${formatDate(r.valid_until)}`);
                   onOpenChange(false);
                 },
-                onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't extend it."),
+                onError: (e) => showError(e, "Couldn't extend it."),
               })
             }
           >
@@ -135,6 +135,7 @@ export function ValidityNotice({
           <Button
             size="sm"
             variant="outline"
+            state={remind.status}
             disabled={remind.isPending}
             onClick={() => {
               // Open the tab now, while the click still counts, so pop-up blockers allow it.
@@ -147,7 +148,7 @@ export function ValidityNotice({
                 },
                 onError: (e) => {
                   tab?.close();
-                  toast.error(e instanceof ApiError ? e.message : "Couldn't prepare the reminder.");
+                  showError(e, "Couldn't prepare the reminder.");
                 },
               });
             }}

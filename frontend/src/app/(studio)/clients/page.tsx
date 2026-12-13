@@ -1,6 +1,6 @@
 "use client";
 
-import { Mail, MapPin, Search } from "lucide-react";
+import { ArrowRight, Mail, MapPin, Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -38,7 +38,7 @@ import {
 } from "@/features/studio-data";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
-import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 /** Up to two initials for the client's avatar tile. */
@@ -79,13 +79,14 @@ export default function ClientsPage() {
       await remove.mutateAsync(client.id);
       toast.success(`${client.full_name} deleted`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't delete the client.");
+      showError(e, "Couldn't delete the client.");
     }
   }
 
   return (
     <PageContainer>
       <PageHeader
+        assistant={{ area: "clients" }}
         title="Clients"
         description="Families you shoot for, with their bookings, tasks and account book."
         actions={
@@ -306,6 +307,18 @@ export default function ClientsPage() {
                       </a>
                     ) : null}
                     {!c.phone && !c.email ? <p className="text-ink-muted">No contact details</p> : null}
+                    {/* The card's one action, in gold so it never competes with the page's primary. */}
+                    <Link
+                      href={`/clients/${c.id}`}
+                      aria-label={`Open ${formatDisplayName(c.full_name)}`}
+                      className={cn(
+                        buttonVariants({ variant: "card", size: "sm" }),
+                        "mt-3 w-full group-data-[view=list]/records:hidden",
+                      )}
+                    >
+                      Open client
+                      <ArrowRight aria-hidden />
+                    </Link>
                   </div>
                 </li>
               ))}

@@ -785,6 +785,7 @@ async def test_white_label(make_client: ClientFactory) -> None:
     from app.features.notifications.service import deliver
     from app.features.subscriptions.models import Plan
     from app.integrations import messaging
+    from tests.helpers import make_paying
     from tests.integration.test_gallery import _gallery_with_photos
 
     owner = await owner_with_studio(make_client)
@@ -793,6 +794,9 @@ async def test_white_label(make_client: ClientFactory) -> None:
     assert (await public.get(f"/api/v1/g/{gallery['code']}")).json()["white_label"] is False
     on = await owner.patch("/api/v1/studios/current", json={"white_label": True})
     assert on.status_code == 200 and on.json()["white_label"] is True
+    # A trial keeps the credit on client pages; a paid plan with white label removes it.
+    assert (await public.get(f"/api/v1/g/{gallery['code']}")).json()["white_label"] is False
+    await make_paying(on.json()["id"])
     assert (await public.get(f"/api/v1/g/{gallery['code']}")).json()["white_label"] is True
     kept = await owner.patch("/api/v1/studios/current", json={"city": "Pune"})
     assert kept.json()["white_label"] is True

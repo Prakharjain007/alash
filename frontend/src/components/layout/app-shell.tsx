@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  CircleHelp,
   CalendarDays,
   Camera,
   ClipboardList,
@@ -24,20 +25,22 @@ import {
 } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { BrandLockup } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { StudioAssistant } from "@/features/assistant/studio-assistant";
+import { assistantEntryForPath, assistantEntryHref } from "@/features/assistant/entry";
 import { useCan, useMe, type Capability } from "@/features/auth/me-context";
 import { useStudio } from "@/features/studio-data";
 import { StudioSwitcher } from "@/features/auth/studio-switcher";
 
 import { StudioMark } from "./studio-mark";
+import { ThemeToggle } from "./theme-toggle";
 import { VerifyEmailBanner } from "@/features/auth/verify-email-banner";
 import { UploadsBanner } from "@/features/media/uploads/uploads-banner";
-import { LetterheadBanner } from "@/features/billing/letterhead-banner";
 import { SearchDialog, useSearchShortcut } from "@/features/search/search-dialog";
 import { NotificationBell } from "@/features/crm/notification-bell";
 import { api } from "@/lib/api/client";
@@ -51,6 +54,8 @@ type NavItem = {
   match?: string;
   /** Hidden in solo mode (a one-person studio) until the studio switches team tools on. */
   team?: boolean;
+  /** One line shown on hover: what the page is for. */
+  hint?: string;
 };
 type NavGroup = { label: string; items: NavItem[] };
 
@@ -59,29 +64,110 @@ const GROUPS: NavGroup[] = [
   {
     label: "Weddings",
     items: [
-      { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-      { href: "/today", label: "Today", icon: Sun },
-      { href: "/bookings", label: "Bookings", icon: ClipboardList },
-      { href: "/calendar", label: "Calendar", icon: CalendarDays },
-      { href: "/galleries", label: "Galleries", icon: Images, needs: ["media.manage"] },
-      { href: "/invitations", label: "Invitations", icon: Mail },
-      { href: "/tasks", label: "Tasks", icon: ListChecks, needs: ["clients.read"] },
-      { href: "/deliverables", label: "Deliverables", icon: PackageCheck },
-      { href: "/shares", label: "Shares", icon: Send, needs: ["media.manage"] },
+      {
+        href: "/dashboard",
+        label: "Dashboard",
+        hint: "Your studio at a glance: money, upcoming weddings and what needs doing next",
+        icon: LayoutDashboard,
+      },
+      {
+        href: "/today",
+        label: "Today",
+        hint: "Today's functions, crew, payments due and follow-ups, in one list",
+        icon: Sun,
+      },
+      {
+        href: "/bookings",
+        label: "Bookings",
+        hint: "Every wedding you've quoted or booked. Open one to see its functions, money and photos",
+        icon: ClipboardList,
+      },
+      {
+        href: "/calendar",
+        label: "Calendar",
+        hint: "Weddings and functions by date. Click a day to see who is busy",
+        icon: CalendarDays,
+      },
+      {
+        href: "/galleries",
+        label: "Galleries",
+        hint: "Photo galleries for families to pick their album and for guests to find their photos",
+        icon: Images,
+        needs: ["media.manage"],
+      },
+      {
+        href: "/invitations",
+        label: "Invitations",
+        hint: "Make a digital wedding invitation, share it on WhatsApp and collect RSVPs",
+        icon: Mail,
+      },
+      {
+        href: "/tasks",
+        label: "Tasks",
+        hint: "Follow-ups and to-dos. Tick one off when it's done",
+        icon: ListChecks,
+        needs: ["clients.read"],
+      },
+      {
+        href: "/deliverables",
+        label: "Deliverables",
+        hint: "Albums, videos and edits you owe each family, and how far along each is",
+        icon: PackageCheck,
+      },
+      {
+        href: "/shares",
+        label: "Shares",
+        hint: "Send any files (raw, edits, videos, documents) with a link that expires",
+        icon: Send,
+        needs: ["media.manage"],
+      },
     ],
   },
   {
     label: "People",
     items: [
-      { href: "/clients", label: "Clients", icon: Contact, needs: ["clients.read"] },
-      { href: "/leads", label: "Leads", icon: Inbox, needs: ["clients.read"] },
-      { href: "/crew", label: "Crew", icon: Camera, needs: ["crew.read"], team: true },
-      { href: "/team", label: "Team", icon: Users, team: true },
+      {
+        href: "/clients",
+        label: "Clients",
+        hint: "Families you shoot for, with their bookings and account book",
+        icon: Contact,
+        needs: ["clients.read"],
+      },
+      {
+        href: "/leads",
+        label: "Leads",
+        hint: "New enquiries. Turn one into a booking when they say yes",
+        icon: Inbox,
+        needs: ["clients.read"],
+      },
+      {
+        href: "/crew",
+        label: "Crew",
+        hint: "Your photographers and videographers, their rates and who is free when",
+        icon: Camera,
+        needs: ["crew.read"],
+        team: true,
+      },
+      {
+        href: "/team",
+        label: "Team",
+        hint: "People who can sign in to your studio, and what each can do",
+        icon: Users,
+        team: true,
+      },
     ],
   },
   {
     label: "Money",
-    items: [{ href: "/billing", label: "Billing", icon: IndianRupee, needs: ["finance.read"] }],
+    items: [
+      {
+        href: "/billing",
+        label: "Billing",
+        hint: "Quotations, invoices, payments, expenses and reports",
+        icon: IndianRupee,
+        needs: ["finance.read"],
+      },
+    ],
   },
 ];
 
@@ -97,7 +183,7 @@ function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void 
   const base = item.match ?? item.href;
   const active = pathname === base || pathname.startsWith(`${base}/`);
   const Icon = item.icon;
-  return (
+  const link = (
     <Link
       href={item.href}
       onClick={onNavigate}
@@ -118,6 +204,15 @@ function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void 
       {item.label}
       <NavigationPending />
     </Link>
+  );
+  if (!item.hint) return link;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={link} />
+      <TooltipContent side="right" sideOffset={14} className="max-w-60">
+        {item.hint}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -163,6 +258,13 @@ function SidebarBody({ onNavigate, onSearch }: { onNavigate?: () => void; onSear
     router.refresh();
   }
 
+  const help: NavItem = {
+    href: "/help",
+    label: "Help & FAQ",
+    hint: "Answers about every part of the app, or ask the Studio Slate team",
+    icon: CircleHelp,
+    match: "/help",
+  };
   const settings: NavItem = {
     href: "/settings",
     label: "Settings",
@@ -219,29 +321,11 @@ function SidebarBody({ onNavigate, onSearch }: { onNavigate?: () => void; onSear
           </Button>
         ) : null}
         <NavLinks onNavigate={onNavigate} />
-        <div className="mt-auto rounded-lg bg-white/6 px-3 py-3">
-          <p className="text-paper text-sm font-medium">Need help?</p>
-          <p className="text-paper/70 mt-0.5 text-xs">Answers to common questions, or write to us.</p>
-          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-            <Link
-              href="/faq"
-              onClick={onNavigate}
-              className="text-champagne-light hover:text-paper underline-offset-4 hover:underline"
-            >
-              Questions and answers
-            </Link>
-            <Link
-              href="/contact"
-              onClick={onNavigate}
-              className="text-champagne-light hover:text-paper underline-offset-4 hover:underline"
-            >
-              Contact support
-            </Link>
-          </div>
-        </div>
       </div>
       <div className="flex shrink-0 flex-col gap-0.5 border-t border-white/10 px-3 pt-3 pb-4">
+        <NavLink item={help} onNavigate={onNavigate} />
         <NavLink item={settings} onNavigate={onNavigate} />
+        <ThemeToggle />
         <button
           type="button"
           onClick={signOut}
@@ -259,11 +343,37 @@ function SidebarBody({ onNavigate, onSearch }: { onNavigate?: () => void; onSear
 
 export function AppShell({ children }: { children: ReactNode }) {
   const me = useMe();
-  const assistantPage = usePathname() === "/assistant";
+  const pathname = usePathname();
+  const assistantPage = pathname === "/assistant";
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [searching, setSearching] = useState(false);
   const openSearch = useCallback(() => setSearching(true), []);
   useSearchShortcut(openSearch);
+  useEffect(() => {
+    if (!me.active_studio) return;
+    function openAssistant(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.repeat ||
+        event.code !== "KeyA" ||
+        !event.altKey ||
+        !event.shiftKey ||
+        event.ctrlKey ||
+        event.metaKey
+      )
+        return;
+      event.preventDefault();
+      if (assistantPage) {
+        document.querySelector<HTMLTextAreaElement>("[data-assistant-composer]")?.focus();
+      } else {
+        router.push(assistantEntryHref(assistantEntryForPath(pathname)));
+      }
+    }
+    document.addEventListener("keydown", openAssistant);
+    return () => document.removeEventListener("keydown", openAssistant);
+  }, [assistantPage, me.active_studio, pathname, router]);
   return (
     <div className="bg-workspace min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
       <SearchDialog open={searching} onOpenChange={setSearching} />
@@ -327,12 +437,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="mb-6 space-y-3 empty:hidden">
             <VerifyEmailBanner />
             <UploadsBanner />
-            <LetterheadBanner />
           </div>
         )}
         {children}
       </main>
-      {me.active_studio && !assistantPage ? <StudioAssistant key={me.active_studio.id} /> : null}
+      {me.active_studio && !assistantPage ? (
+        <StudioAssistant key={me.active_studio.id} identity={[me.user.id, me.active_studio.id].join("/")} />
+      ) : null}
     </div>
   );
 }

@@ -28,6 +28,11 @@ test("a query gets a quotation from the maker, survives closing midway, is sent 
 
   // The maker opens in a large window, filled in from the booking.
   await page.getByRole("button", { name: "Make quotation" }).click();
+  // A new studio has no letterhead yet: the first quotation asks for it; carry on without.
+  await page
+    .getByRole("dialog", { name: /Add your letterhead before this quotation/ })
+    .getByRole("button", { name: "Not now" })
+    .click();
   const maker = page.getByRole("dialog", { name: "Quotation maker" });
   await expect(maker.getByText(/14 Jan 2027/)).toBeVisible();
   await expect(maker.getByLabel("Package price (₹)")).toHaveValue("250000");

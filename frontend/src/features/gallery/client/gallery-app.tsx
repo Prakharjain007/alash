@@ -25,6 +25,7 @@ import { Label } from "@/components/ui/label";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 import { RegionProvider } from "@/lib/region";
 
@@ -386,7 +387,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
       if (mark === "favourites") void qc.invalidateQueries({ queryKey: key });
     } catch (e) {
       void qc.invalidateQueries({ queryKey: ["g", code, "favourites"] });
-      toast.error(e instanceof ApiError ? e.message : "Couldn't save your favourite.");
+      showError(e, "Couldn't save your favourite.");
     }
   }
 
@@ -400,7 +401,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
           : `${r.picked} favourites selected for the album.`,
       );
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't select your favourites.");
+      showError(e, "Couldn't select your favourites.");
     }
   }
 
@@ -415,7 +416,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
       await qc.invalidateQueries({ queryKey: ["g", code, "people"] });
       toast.success(naming.trim() ? `Named ${naming.trim()}` : "Name removed");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't save the name.");
+      showError(e, "Couldn't save the name.");
     }
   }
 
@@ -469,7 +470,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
         patchPhoto(before.mark, before.note);
         if (delta) patchPicked((n) => n - delta);
       }
-      toast.error(e instanceof ApiError ? e.message : "Couldn't save your choice.");
+      showError(e, "Couldn't save your choice.");
     }
   }
 
@@ -488,7 +489,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
         )) as { url?: string };
         if (r?.url) window.location.assign(r.url);
       } catch (e) {
-        toast.error(e instanceof ApiError ? e.message : "Couldn't download.");
+        showError(e, "Couldn't download.");
         return;
       }
     }
@@ -544,7 +545,7 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
       );
       toast.success("Thank you. The studio has your selection.");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't submit.");
+      showError(e, "Couldn't submit.");
     }
   }
 
@@ -1090,7 +1091,7 @@ function ZipDownload({ code, folderId, onStart }: { code: string; folderId: stri
         await new Promise((resolve) => setTimeout(resolve, ZIP_POLL_MS));
       }
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't prepare the download. Try again.");
+      showError(e, "Couldn't prepare the download. Try again.");
     } finally {
       if (alive.current) setState("idle");
     }

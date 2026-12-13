@@ -68,6 +68,9 @@ CREATE TABLE IF NOT EXISTS photo_edits (
     photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
     exposure REAL NOT NULL, warmth INTEGER NOT NULL, skin INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS edit_backgrounds (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, image BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS deep (
     photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
     aesthetic REAL, p_blurry REAL, p_badexp REAL, scene BLOB
@@ -141,7 +144,7 @@ class Catalog:
         self.x("INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                (key, json.dumps(value)))
 
-    def backup_to(self, directory: Path) -> Path:
+    def backup_to(self, directory: Path, include_previews: bool = False) -> Path:
         """Publish a verified SQLite snapshot including committed WAL changes."""
         directory = directory.resolve(strict=True)
         if not directory.is_dir():
@@ -159,6 +162,12 @@ class Catalog:
                 finally:
                     target.close()
             output = Path(tempfile.mkdtemp(prefix=f"Slate-{self.engine.name}-", dir=directory)) / "catalog.db"
+            if include_previews:
+                from cull.recovery import copy_previews
+
+                copy_previews(self.dir / "cache", output.parent / "cache")
+            (output.parent / "slate-catalog.json").write_text(
+                json.dumps({"engine": self.engine.name, "originals": str(self.folder)}), encoding="utf-8")
             partial.replace(output)
         return output
 

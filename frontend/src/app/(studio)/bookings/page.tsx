@@ -45,6 +45,7 @@ export default function BookingsPage() {
   return (
     <PageContainer>
       <PageHeader
+        assistant={{ area: "bookings" }}
         title="Bookings"
         description={
           can("bookings.read_all")

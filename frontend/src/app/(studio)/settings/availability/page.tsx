@@ -77,6 +77,7 @@ function PerDaySection({ current }: { current: number | null }) {
 
   return (
     <Section
+      look="band"
       icon={CalendarCheck2}
       title="Functions per day"
       description="How many functions your studio can cover in one day. Only booked functions on a fixed date count; queries and pencilled-in dates are holds."
@@ -161,6 +162,7 @@ function CloseDateSection() {
 
   return (
     <Section
+      look="ruled"
       icon={CalendarX2}
       title="Close a date or take fewer bookings"
       description="For a holiday, a family function, or a day you already have enough work."
@@ -255,7 +257,7 @@ function CloseDateSection() {
           ) : null}
 
           <FormActions>
-            <Button type="submit" disabled={setLimit.isPending}>
+            <Button type="submit" state={setLimit.status} disabled={setLimit.isPending}>
               {mode === "close" ? "Close date" : "Save date limit"}
             </Button>
           </FormActions>
@@ -283,7 +285,12 @@ function LimitsSection({
   }
 
   return (
-    <Section icon={ListChecks} title="Closed dates and limits" description="From today on, nearest first.">
+    <Section
+      look="ruled"
+      icon={ListChecks}
+      title="Closed dates and limits"
+      description="From today on, nearest first."
+    >
       {limits.length === 0 ? (
         <EmptyState
           title="No closed dates"
@@ -314,6 +321,7 @@ function LimitsSection({
                     variant="outline"
                     size="sm"
                     aria-label={`Open ${formatDate(l.day)} again`}
+                    state={remove.status}
                     disabled={remove.isPending}
                     onClick={() => void removeOne(l.day)}
                   >

@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import { PageContainer, PageHeader } from "@/components/layout/page";
 import { LockBillingButton } from "@/features/billing/billing-gate";
 import { InvoiceForm } from "@/features/billing/invoice-form";
+import { LetterheadAsk } from "@/features/billing/letterhead-banner";
 
 function NewInvoice() {
   const params = useSearchParams();
@@ -42,6 +43,7 @@ export default function NewInvoicePage() {
           </>
         }
       />
+      <LetterheadAsk what="invoice" />
       <Suspense>
         <NewInvoice />
       </Suspense>

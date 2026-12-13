@@ -16,7 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 import { mediaKeys } from "./api";
@@ -117,7 +118,7 @@ export function NoRoomDialog({
       toast.success(`${folder!.name} now goes to ${email ?? "the other Drive"}`);
       onUpload();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't change the Drive.");
+      showError(e, "Couldn't change the Drive.");
     }
   }
 
@@ -151,8 +152,8 @@ export function NoRoomDialog({
             Connect another Google account
           </Link>
           <p className="text-ink-muted text-caption">
-            Uploading anyway is safe: the gallery and face search work straight away, and originals are saved
-            to Drive {space.spillover ? "on your next Drive with room, or " : ""}once there is space.
+            Uploading anyway is safe: the gallery and Find Me work straight away, and originals are saved to
+            Drive {space.spillover ? "on your next Drive with room, or " : ""}once there is space.
           </p>
         </div>
         <DialogFooter>

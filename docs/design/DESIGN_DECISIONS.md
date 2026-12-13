@@ -628,3 +628,64 @@ product's look, and kept Oxblood Editorial Luxury.
   panel is split by dividers; the empty day panel is hidden on narrow screens until a day is picked.
 - **`cn` knows the type scale.** `lib/utils.ts` registers `text-caption`, `text-title` etc. as font sizes, so
   merging them with a text colour no longer drops the size.
+
+## Readable figures and a dark theme (2026-12-13)
+
+- **Figures in Inter.** Owner request: numbers were hard to read. Cormorant's old-style, thin numerals
+  blur at a glance, so stat figures, money, counts, calendar day numbers and film-strip dates are set in
+  Inter (600, tabular). Cormorant stays for titles and couple names. A `font-display` element marked
+  `tabular-nums` or `lining-nums` switches to Inter automatically.
+- **Dark theme with a toggle.** Owner request. Light stays the default and the OS setting is ignored (phones
+  in dark mode keep the light app until the person chooses). Dark is a token switch on `<html>`, not new
+  component styles, so every page follows it. Deep fills keep their light palette inside ("light islands")
+  so the oxblood sidebar, CTA buttons and toasts look the same in both themes.
+
+## Cards, sections, tables, charts and the Slate credit (2026-12-13)
+
+Owner request: tables should shrink before they turn into cards, cards should feel livelier with a
+CTA in a different colour, sections should stand apart (dark headings or bands), graphs should be
+interactive and use a third-party library, and the Slate branding should show on free plans and trials.
+
+- **Tables step down by themselves.** `Table` measures whether its content overflows: full → compact
+  (tighter cells, 13px) → cards (one card per row, header labels copied from `thead`). It remembers the
+  width each layout needed so it steps back up. Measured, not a fixed breakpoint, because a 3-column
+  and a 9-column table stop fitting at very different widths.
+- **Gold card CTA (`card` button, `bg-gold-cta`).** The page's one primary stays the rani-oxblood CTA;
+  an action on a card is gold with espresso text so a grid of cards doesn't read as a grid of primaries.
+- **Record cards** get a rani-to-gold hairline on top and `hover-lift`.
+- **Section looks.** `band` (oxblood heading band, the featured-stat treatment applied to a heading) for
+  the one or two sections a page is mostly about; `ruled` (heading over the rule gradient) for the rest.
+  Plain stays the default. Band actions sit on a light pill, because ghost and outline buttons are
+  designed for light surfaces.
+- **Charts** stay on Recharts (already a dependency; MIT): gradient fills between neighbouring hues,
+  dashed quiet grid, an outlined active bar, legend chips that show or hide a series, and `TrendChart`
+  (rani area) for single series. SVG gradient stops take colours through `style`, because presentation
+  attributes can't read CSS variables.
+- **Studio Slate credit.** Client pages (galleries, guest pages, studio page, quotes, shares, studio QR
+  events, emails) show "Made with Studio Slate" unless the studio has white label on **and** an active
+  paid plan that includes it (`hides_slate`). Trials and free plans always show it; the switch can be
+  set during a trial and takes effect once paid. The credit is a small outlined pill linking to sign-up.
+- **Icons** stay lucide-react (ISC licence, fine for commercial use); no second icon library.
+
+## 2026-12-13: Album selection and Find Me become separate tabs (owner request)
+
+The owner couldn't find the gallery or selection links and found the Gallery tab overwhelming: album
+selection and guest photos were one flow with one 8-group settings sheet, and the links sat in a folded
+strip above the tabs.
+
+- **Two flows, two tabs.** *Album selection* (the couple and family choose album photos) and *Find Me*
+  (guests take a selfie and see their photos; the view-only gallery link lives here too). *Delivery*
+  takes deliverables, films, editing access, dispatch, renewals and the upload lock. Insights became
+  Find Me's "How it's going" and People sections. The links strip above the tabs is gone.
+- **One name for guest face search: Find Me** (`FIND_ME` constant), on studio screens, guest pages,
+  help, plans and marketing. "Selfie search", "face search" and "guest selfie" are no longer used in copy.
+- **Same shape on both tabs**, each layer on a different surface so sections read apart at a glance:
+  status card on the hero wash with a rani-to-gold top rule → links under an oxblood `band` heading,
+  as white `LinkCard`s with a tone rule (rani / peacock / gold) and a gold Copy button → the work under a
+  `ruled` heading → settings on a recessed parchment `SettingsArea` with a dashed edge.
+- **Settings hierarchy without saying "default".** Essentials (Album selection: how clients get in,
+  pick limit, deadline; Find Me: who sees what, guest downloads) sit in one white card; everything else
+  is folded under "More options" with a one-line summary, so the studio sees what it is set to without
+  opening it.
+- **Sharing stays one switch** (one gallery behind both flows); both status cards say that sharing turns
+  on every link of the booking.

@@ -88,7 +88,7 @@ export function PaymentSummary({ booking, onMoneyTab }: { booking: S["OrderOut"]
       </>
     ) : null;
   return (
-    <Section icon={IndianRupee} tone="gold" id="key-figures" title="Payment" actions={actions}>
+    <Section look="band" icon={IndianRupee} tone="gold" id="key-figures" title="Payment" actions={actions}>
       <StatGroup columns={4}>
         <Stat
           featured={balance <= 0}

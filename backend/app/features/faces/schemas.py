@@ -1,7 +1,7 @@
 """Request and response models for the guest app and the studio people view."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
@@ -31,6 +31,12 @@ class GuestEvent(BaseModel):
     downloads: bool
     instagram_url: str | None
     review_url: str | None = Field(default=None, description="The studio's Google review link, if set")
+    slate_review_url: str | None = Field(
+        default=None, description="Studio Slate's own review link; none when the studio is white-label"
+    )
+    starts_on: date | None = Field(default=None, description="The first dated function of the wedding")
+    ends_on: date | None = Field(default=None, description="The last dated function, when it differs")
+    venue: str | None = Field(default=None, description="Where most of the functions were held")
     studio_phone: str | None
     studio_links: list[SocialLink] = []
     theme: str = Field(default="classic", description="The event gallery's colour theme")

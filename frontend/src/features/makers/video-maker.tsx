@@ -4,6 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { Clapperboard, Globe } from "lucide-react";
+
+import { TONE_TILE } from "@/components/shared/tone";
+import { cn } from "@/lib/utils";
+
 import { InviteMaker } from "./invite-maker";
 import styles from "./makers.module.css";
 
@@ -558,13 +563,41 @@ export function InvitationStudio({ studioId, bookingId }: { studioId?: string; b
   const [mode, setMode] = useState<"website" | "video">("website");
   return (
     <>
-      <div className={styles.modes} aria-label="Invitation format">
-        <button type="button" aria-pressed={mode === "website"} onClick={() => setMode("website")}>
-          Website invitation
-        </button>
-        <button type="button" aria-pressed={mode === "video"} onClick={() => setMode("video")}>
-          Video invitation
-        </button>
+      <div role="group" aria-label="Invitation format" className="mb-6 grid gap-3 sm:grid-cols-2">
+        {(
+          [
+            ["website", "Website invitation", Globe, "A link with the schedule, map and RSVP"],
+            ["video", "Video invitation", Clapperboard, "A short MP4 for WhatsApp status and groups"],
+          ] as const
+        ).map(([value, name, Icon, line]) => {
+          const on = mode === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setMode(value)}
+              className={cn(
+                "bg-surface focus-visible:ring-ring/50 flex items-center gap-3 rounded-2xl border p-4 text-left transition-[border-color,box-shadow] outline-none focus-visible:ring-3",
+                on ? "border-rani ring-rani/20 shadow-card ring-3" : "border-line hover:border-burgundy/50",
+              )}
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  "flex size-10 shrink-0 items-center justify-center rounded-xl",
+                  on ? "bg-primary text-primary-foreground shadow-cta" : TONE_TILE.brand,
+                )}
+              >
+                <Icon className="size-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="text-ink block text-sm font-semibold">{name}</span>
+                <span className="text-ink-soft block text-xs">{line}</span>
+              </span>
+            </button>
+          );
+        })}
       </div>
       <div hidden={mode !== "website"}>
         <InviteMaker studioId={studioId} bookingId={bookingId} />

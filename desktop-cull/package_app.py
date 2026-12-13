@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from cull.release_check import MODELS, MODEL_HASHES, SKIN_HASH, SKIN_MODEL, check_model, check_models, fetch_sface, fetch_skin_model
+from cull.updates import load_config
 
 
 def main() -> None:
@@ -14,6 +15,7 @@ def main() -> None:
     parser.add_argument("--fetch-sface", action="store_true", help="Download and verify the SFace weight if absent.")
     parser.add_argument("--include-enhanced", action="store_true", help="Bundle DINOv2 and SigLIP 2 exports.")
     parser.add_argument("--fetch-skin-model", action="store_true", help="Download and bundle the skin masking model.")
+    parser.add_argument("--update-settings", type=Path, help="Bundle release version, HTTPS feed and update public key.")
     args = parser.parse_args()
     if args.fetch_sface:
         fetch_sface()
@@ -32,6 +34,11 @@ def main() -> None:
         if not (folder / "models" / asset).is_file():
             parser.error(f"Missing requested model asset: {asset}")
         data_args.extend(["--add-data", f"models/{asset}:models"])
+    if args.update_settings:
+        settings = args.update_settings.resolve()
+        if settings.name != "slate-update.json" or not load_config(settings):
+            parser.error("Update settings must be a valid slate-update.json file.")
+        data_args.extend(["--add-data", f"{settings}:."])
     # PyInstaller's source:target form is supported on both platforms.
     subprocess.run(
         [sys.executable, "-m", "PyInstaller", "--noconfirm", "--name", "Studio Slate Cull",

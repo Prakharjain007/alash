@@ -1,17 +1,19 @@
-// Starts an isolated API for end-to-end tests: fresh studio_e2e database, port 8001.
+// Starts an isolated API and database for end-to-end tests.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const backend = fileURLToPath(new URL("../../../backend", import.meta.url));
+const apiPort = String(Number(process.env.E2E_API_PORT ?? 8001));
+const webUrl = "http://localhost:" + Number(process.env.E2E_WEB_PORT ?? 3001);
 const env = {
   ...process.env,
   ENV: "development",
   DATABASE_URL: process.env.E2E_DATABASE_URL ?? "postgresql+asyncpg://studio@localhost:5433/studio_e2e",
   SECRET_KEY: randomBytes(32).toString("hex"),
-  FRONTEND_URL: "http://localhost:3001",
-  API_PUBLIC_URL: "http://localhost:3001",
-  CORS_ORIGINS: '["http://localhost:3001"]',
+  FRONTEND_URL: webUrl,
+  API_PUBLIC_URL: webUrl,
+  CORS_ORIGINS: JSON.stringify([webUrl]),
   COOKIE_SECURE: "false",
   EMAIL_PROVIDER: "console",
   SMS_PROVIDER: "console",
@@ -46,7 +48,7 @@ const reset = spawnSync("uv", ["run", "python", "scripts/reset_db.py"], {
 });
 if (reset.status !== 0) process.exit(reset.status ?? 1);
 
-const server = spawn("uv", ["run", "uvicorn", "app.main:app", "--port", "8001"], {
+const server = spawn("uv", ["run", "uvicorn", "app.main:app", "--port", apiPort], {
   cwd: backend,
   env,
   stdio: "inherit",

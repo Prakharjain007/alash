@@ -34,7 +34,7 @@ export function PlanPrice({ plan }: { plan: Plan }) {
   return (
     <div>
       <p className="text-ink">
-        <span className="font-display text-3xl leading-9 font-semibold">
+        <span className="font-display text-3xl leading-9 font-semibold tabular-nums">
           {plan.price_paise === 0 ? "Free" : formatPaise(plan.price_paise)}
         </span>
         {plan.price_paise ? <span className="text-ink-soft text-sm"> {PER[plan.interval] ?? ""}</span> : null}
@@ -51,9 +51,7 @@ export function PlanPrice({ plan }: { plan: Plan }) {
 function limits(p: Plan): string[] {
   return [
     p.max_active_events ? `${p.max_active_events} live galleries at a time` : "Unlimited live galleries",
-    p.ai_events_included
-      ? `${p.ai_events_included} AI selfie-search events included`
-      : "AI selfie search with event packs",
+    p.ai_events_included ? `${p.ai_events_included} Find Me events included` : "Find Me with event packs",
     `Galleries stay live for ${p.gallery_days >= 365 ? "a year" : `${p.gallery_days} days`}`,
   ];
 }
@@ -286,7 +284,7 @@ export function ChoosePlanDialog({
           </div>
         ) : null}
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose} disabled={choose.isPending}>
+          <Button variant="ghost" onClick={onClose} state={choose.status} disabled={choose.isPending}>
             Not now
           </Button>
           <Button onClick={confirm} disabled={!q || q.kind === "current" || choose.isPending}>

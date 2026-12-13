@@ -1,34 +1,15 @@
-import base64
-import binascii
-import io
 import uuid
 
-from PIL import Image, UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import ConflictError, NotFoundError, UnprocessableError
+from app.core.errors import ConflictError, NotFoundError
 from app.features.billing import documents, schemas
 from app.features.billing import service as billing
+from app.features.billing.images import screenshot_bytes
 from app.features.billing.models import Invoice, InvoiceProof, InvoiceStatus, PaymentMethod, ShareDocument
 from app.features.notifications.service import notify
 from app.features.studios.dependencies import StudioContext
-
-
-def screenshot_bytes(encoded: str | None) -> bytes | None:
-    if not encoded:
-        return None
-    try:
-        raw = base64.b64decode(encoded, validate=True)
-        with Image.open(io.BytesIO(raw), formats=["PNG", "JPEG"]) as image:
-            if image.width * image.height > 8_000_000:
-                raise ValueError("Image is too large")
-            image.thumbnail((1600, 1600))
-            out = io.BytesIO()
-            image.convert("RGB").save(out, "JPEG", quality=85)
-            return out.getvalue()
-    except (ValueError, OSError, Image.DecompressionBombError, UnidentifiedImageError, binascii.Error) as exc:
-        raise UnprocessableError("Choose a smaller PNG or JPEG screenshot.", code="bad_proof_image") from exc
 
 
 async def _invoice(db: AsyncSession, studio_id: uuid.UUID, invoice_id: uuid.UUID) -> Invoice:
@@ -42,7 +23,7 @@ async def _invoice(db: AsyncSession, studio_id: uuid.UUID, invoice_id: uuid.UUID
 
 async def _check_due(db: AsyncSession, invoice: Invoice, amount: int) -> None:
     paid = (await billing.paid_by_invoice(db, [invoice.id])).get(invoice.id, 0)
-    if invoice.status != InvoiceStatus.ISSUED or amount > invoice.total_paise - paid:
+    if invoice.status != InvoiceStatus.ISSUED or amount > await billing.owed_on(db, invoice) - paid:
         raise ConflictError("The amount exceeds the current payable balance.", code="proof_exceeds_due")
 
 
@@ -147,6 +128,7 @@ async def review(
             ),
             commit=False,
         )
+        payment.proof_image = await db.scalar(select(InvoiceProof.image).where(InvoiceProof.id == proof.id))
         proof.payment_id = payment.id
     proof.status = target
     proof.reviewed_by = ctx.user.id

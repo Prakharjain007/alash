@@ -45,6 +45,8 @@ from app.features.studios.router import router as studios_router
 from app.features.subscriptions.router import public_router as plans_public_router
 from app.features.subscriptions.router import router as subscription_router
 from app.features.subscriptions.router import webhook_router
+from app.features.support.router import admin_router as support_admin_router
+from app.features.support.router import router as support_router
 from app.features.team.router import router as team_router
 
 # Documented on every endpoint so the generated client knows the error shape.
@@ -94,6 +96,8 @@ def build_api_router(settings: Settings) -> APIRouter:
         plans_public_router,
         webhook_router,
         admin_router,
+        support_router,
+        support_admin_router,
         privacy_router,
         search_router,
         ai_entry_router,

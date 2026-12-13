@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate, formatDateTime, formatPaise } from "@/lib/format";
 
 const STATUS: Record<
@@ -48,7 +49,7 @@ export function RenewalsPanel({ orderId }: { orderId: string }) {
       await qc.invalidateQueries({ queryKey: ["gallery", orderId] });
       toast.success(confirm ? "Renewed. The gallery stays open longer." : "Renewal declined");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't update the renewal.");
+      showError(e, "Couldn't update the renewal.");
     } finally {
       setBusy(null);
     }

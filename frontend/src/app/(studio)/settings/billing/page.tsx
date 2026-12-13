@@ -33,6 +33,7 @@ import { TermsLibrary } from "@/features/billing/terms-library";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { useRegion } from "@/lib/region";
 
 const passcodeSchema = z.object({
@@ -94,7 +95,11 @@ function PasscodeForm({ isSet }: { isSet: boolean }) {
         </Field>
       </div>
       <FormActions>
-        <Button type="submit" disabled={form.formState.isSubmitting}>
+        <Button
+          type="submit"
+          state={form.formState.isSubmitting ? "pending" : "idle"}
+          disabled={form.formState.isSubmitting}
+        >
           {isSet ? "Update passcode" : "Set passcode"}
         </Button>
       </FormActions>
@@ -133,8 +138,7 @@ function AutomaticInvoices() {
                           ? "Automatic invoices turned on"
                           : "Automatic invoices turned off",
                       ),
-                    onError: (e) =>
-                      toast.error(e instanceof ApiError ? e.message : "Couldn't save the setting."),
+                    onError: (e) => showError(e, "Couldn't save the setting."),
                   },
                 )
               }
@@ -199,8 +203,7 @@ function QuotationPrices() {
                           ? "Quotations now show only the total"
                           : "Quotations now list every price",
                       ),
-                    onError: (err) =>
-                      toast.error(err instanceof ApiError ? err.message : "Couldn't save the setting."),
+                    onError: (err) => showError(err, "Couldn't save the setting."),
                   },
                 )
               }

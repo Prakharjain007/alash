@@ -10,13 +10,15 @@ import { FileDrop } from "@/components/shared/file-drop";
 import { Field } from "@/components/shared/form-layout";
 import { RowActions } from "@/components/shared/row-actions";
 import { ErrorState, RowsSkeleton } from "@/components/shared/states";
+import { useLetterheadGuard } from "@/features/billing/letterhead-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { useCan } from "@/features/auth/me-context";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate, formatDateTime, formatPaise } from "@/lib/format";
 
 import {
@@ -67,7 +69,7 @@ function useUploadToBooking(booking: S["OrderOut"]) {
         q.current_version > 1 ? `Uploaded as version ${q.current_version}` : "Quotation uploaded",
       );
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "The upload didn't finish. Try again.");
+      showError(e, "The upload didn't finish. Try again.");
     } finally {
       setBusy(false);
     }
@@ -77,6 +79,7 @@ function useUploadToBooking(booking: S["OrderOut"]) {
 
 function Start({ booking, onOpenMaker }: { booking: S["OrderOut"]; onOpenMaker: () => void }) {
   const build = useBuildQuotation();
+  const letterhead = useLetterheadGuard("quotation");
   const { upload, busy } = useUploadToBooking(booking);
   // Other bookings' quotations made in the app, to start this one from (like duplicating it).
   const others = (useQuotations({}).data ?? []).filter((q) => q.content && q.order_id !== booking.id);
@@ -114,20 +117,23 @@ function Start({ booking, onOpenMaker }: { booking: S["OrderOut"]; onOpenMaker: 
         ) : null}
         <Button
           className="mt-auto w-fit"
+          state={build.status}
           disabled={build.isPending}
           onClick={() =>
-            build.mutate(
-              { orderId: booking.id, copyFrom },
-              {
-                onSuccess: onOpenMaker,
-                onError: (e) =>
-                  toast.error(e instanceof ApiError ? e.message : "Couldn't start the quotation."),
-              },
+            letterhead.guard(() =>
+              build.mutate(
+                { orderId: booking.id, copyFrom },
+                {
+                  onSuccess: onOpenMaker,
+                  onError: (e) => showError(e, "Couldn't start the quotation."),
+                },
+              ),
             )
           }
         >
           {build.isPending ? "Starting…" : "Make quotation"}
         </Button>
+        {letterhead.dialog}
       </Panel>
       <Panel className="flex flex-col gap-3">
         <span className="bg-champagne-subtle text-burgundy flex size-10 items-center justify-center rounded-xl">
@@ -221,11 +227,12 @@ function ClientResponse({ q, manage }: { q: S["QuotationOut"]; manage: boolean }
             </p>
             {manage && q.accepted_version !== accepted ? (
               <Button
+                state={agree.status}
                 disabled={agree.isPending}
                 onClick={() =>
                   agree.mutate(accepted, {
                     onSuccess: () => toast.success(`Version ${accepted} is now the agreed quotation`),
-                    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't confirm it."),
+                    onError: (e) => showError(e, "Couldn't confirm it."),
                   })
                 }
               >
@@ -291,8 +298,7 @@ function Current({
   const latest = q.versions[0];
   const booked = booking.status === "confirmed" || booking.status === "completed";
   const accepted = q.accepted_version ?? q.client_accepted_version;
-  const fail = (fallback: string) => (e: unknown) =>
-    toast.error(e instanceof ApiError ? e.message : fallback);
+  const fail = (fallback: string) => (e: unknown) => showError(e, fallback);
 
   return (
     <div className="space-y-4">
@@ -341,6 +347,7 @@ function Current({
               <Button
                 size="sm"
                 className="mt-2"
+                state={revise.status}
                 disabled={revise.isPending}
                 onClick={() =>
                   revise.mutate("Booking changed", {
@@ -383,6 +390,7 @@ function Current({
             {!q.editable && latest.kind === "built" && q.out_of_date.length === 0 ? (
               <Button
                 variant="outline"
+                state={revise.status}
                 disabled={revise.isPending}
                 onClick={() =>
                   revise.mutate(null, {
@@ -400,6 +408,7 @@ function Current({
             {latest.kind !== "built" ? (
               <Button
                 variant="outline"
+                state={build.status}
                 disabled={build.isPending}
                 onClick={() =>
                   build.mutate(booking.id, {

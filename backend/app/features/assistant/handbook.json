@@ -1,0 +1,106 @@
+[
+  {
+    "question": "What's the difference between a query and a booked wedding?",
+    "answer": "A query is a wedding you're still discussing: its dates show on the calendar as tentative and never block crew. Mark it as booked once the family confirms; that re-checks date and crew clashes, records the advance and fixes the agreed quotation version."
+  },
+  {
+    "question": "Can I save a function without a date?",
+    "answer": "Yes. Leave the date empty for \"Date to be decided\": it skips clash checks and stays off the calendar. Or tick tentative to pencil a date in; its clashes only warn."
+  },
+  {
+    "question": "Why did I get a clash warning?",
+    "answer": "Saving checks whether another function is on the same date, or a crew member is already assigned that day. It warns but never blocks, so you can still save if the clash is fine."
+  },
+  {
+    "question": "How do I add the family's contact people?",
+    "answer": "Each wedding has one or two points of contact (name, phone, relation). Add them in the booking's details; they show on every function of that wedding."
+  },
+  {
+    "question": "How do I send a quotation?",
+    "answer": "Open the booking, go to Quotation and build it in the quotation maker (it saves as you type), or upload a PDF or photo of one you made elsewhere. Sending freezes that version; the family sees the latest sent version on its link and can accept it or ask for changes."
+  },
+  {
+    "question": "Why does billing ask for a passcode?",
+    "answer": "Money screens sit behind a billing passcode so staff on a shared computer can't open them. It locks again after 15 minutes without use."
+  },
+  {
+    "question": "How do I record a payment with a screenshot as proof?",
+    "answer": "In Billing, Payments, choose Record payment and use Upload screenshot or Take photo under Proof of payment. You can also attach a payment screenshot in the AI assistant and say \"Record this payment\": it reads the amount, date and UTR, shows you the draft, and attaches the screenshot once you apply it."
+  },
+  {
+    "question": "Can the family pay in instalments?",
+    "answer": "Yes. Add a payment plan with due dates to the booking. The family sees it on their tracking link and can report \"I've paid\" with a screenshot; you approve it and it's recorded as a payment."
+  },
+  {
+    "question": "How do I add GST to an invoice?",
+    "answer": "Choose a GST preset (18, 12 or 5%), and whether prices are inclusive, exclusive or without GST, when you build the invoice. Saving a change makes a new version; earlier versions are kept."
+  },
+  {
+    "question": "Where do my letterhead and payment terms come from?",
+    "answer": "Settings, Billing profile. Your logo, address, GSTIN, bank details, payment policy and terms print on quotations and invoices."
+  },
+  {
+    "question": "Where are my original photos kept?",
+    "answer": "In your own Google Drive, in a folder per wedding and function. Studio Slate keeps only web-size copies for galleries; it never holds your originals."
+  },
+  {
+    "question": "My Google Drive is full. What happens?",
+    "answer": "If you've connected more than one Drive and turned on spill-over, uploads carry on in the next Drive with room, and you get an alert. Otherwise uploads stop until you free space or connect another account."
+  },
+  {
+    "question": "Why is an upload paused until tomorrow?",
+    "answer": "Google lets an account upload about 750 GB a day. When a wedding passes that, the rest waits and continues the next day on its own."
+  },
+  {
+    "question": "How does the family pick album photos?",
+    "answer": "Share the gallery with a PIN. Each selector marks photos Selected, Important or Remove, within the pick limit from the package. With more than one selector you get a merged view."
+  },
+  {
+    "question": "Where do the picked originals go?",
+    "answer": "Export copies the originals inside your Drive into Selected, Important and With comments folders per function, plus a Comments file. Re-export follows changed picks."
+  },
+  {
+    "question": "Does the family get reminders?",
+    "answer": "Yes, on WhatsApp: at most five, spaced out over three weeks, so message costs stay low."
+  },
+  {
+    "question": "How do guests find their photos?",
+    "answer": "Share the event's Find Me link or QR. A guest agrees to the consent screen, takes a selfie, and sees the photos they appear in. The selfie is deleted right after matching."
+  },
+  {
+    "question": "How long is guests' face data kept?",
+    "answer": "Face data and guest details are deleted automatically when the event expires or is deleted. Search only ever runs within one event."
+  },
+  {
+    "question": "What is a share for?",
+    "answer": "Sending anything that isn't an album or a guest gallery: a few picks, RAW files for an editor, edited exports, a video or a PDF. It's a link that expires, optionally with a PIN, kept apart from albums, selection and face search."
+  },
+  {
+    "question": "Which files can I put in a share?",
+    "answer": "Any file. JPEG, PNG and WebP photos show as a gallery; everything else (RAW, PSD, video, ZIP, PDF, up to 5 GB each) is offered as a download. Originals go straight to the Shares folder in your Google Drive."
+  },
+  {
+    "question": "What happens when a share ends?",
+    "answer": "The link stops working, its web copies are deleted and download links are closed. The originals stay in your Drive."
+  },
+  {
+    "question": "How do I make a digital invitation?",
+    "answer": "Open Invitations, pick a design, fill in the couple's names and events, and preview it. Publish to get a link to send on WhatsApp; guests' RSVPs collect on the invitation's page."
+  },
+  {
+    "question": "What's the difference between team and crew?",
+    "answer": "Team members sign in and work in the app with a role (owner, manager, photographer, editor and others). Crew are your master list of freelancers you assign to functions; they never sign in."
+  },
+  {
+    "question": "What can a photographer or editor see?",
+    "answer": "Only the bookings and functions they're assigned to, and uploads for those. Money screens stay hidden from them."
+  },
+  {
+    "question": "What can the AI assistant do?",
+    "answer": "Answer questions about your studio's data, and draft enquiries, bookings and payments from a sentence, a voice note or a screenshot. It always shows a draft first; nothing is saved until you apply it."
+  },
+  {
+    "question": "How do I switch to the dark theme?",
+    "answer": "Use the theme button at the foot of the sidebar (on a phone, in the menu). Your choice is kept on this device."
+  }
+]

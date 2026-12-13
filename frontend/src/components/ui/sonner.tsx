@@ -3,7 +3,7 @@
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
-const EDGE = "color-mix(in oklab, var(--color-paper) 14%, transparent)"
+const EDGE = "color-mix(in oklab, var(--c-paper) 14%, transparent)"
 
 /**
  * Dark espresso toasts on the light workspace (owner request 2026-12-11): paper text on ink (14.7:1).
@@ -23,20 +23,20 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }}
       style={
         {
-          "--normal-bg": "var(--color-ink)",
-          "--normal-text": "var(--color-paper)",
+          "--normal-bg": "var(--c-ink)",
+          "--normal-text": "var(--c-paper)",
           "--normal-border": EDGE,
-          "--success-bg": "var(--color-ink)",
-          "--success-text": "var(--color-paper)",
+          "--success-bg": "var(--c-ink)",
+          "--success-text": "var(--c-paper)",
           "--success-border": EDGE,
-          "--error-bg": "var(--color-ink)",
-          "--error-text": "var(--color-paper)",
+          "--error-bg": "var(--c-ink)",
+          "--error-text": "var(--c-paper)",
           "--error-border": EDGE,
-          "--warning-bg": "var(--color-ink)",
-          "--warning-text": "var(--color-paper)",
+          "--warning-bg": "var(--c-ink)",
+          "--warning-text": "var(--c-paper)",
           "--warning-border": EDGE,
-          "--info-bg": "var(--color-ink)",
-          "--info-text": "var(--color-paper)",
+          "--info-bg": "var(--c-ink)",
+          "--info-text": "var(--c-paper)",
           "--info-border": EDGE,
           "--border-radius": "var(--radius-xl)",
         } as React.CSSProperties

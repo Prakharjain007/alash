@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 import { moveItem, useDeleteTerms, useReorderTerms, useSaveTerms, useTermsLibrary } from "./api";
 
@@ -90,7 +91,12 @@ function TermsForm({ snippet, onDone }: { snippet?: S["TermsSnippetOut"]; onDone
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" form="terms-form" disabled={form.formState.isSubmitting}>
+        <Button
+          type="submit"
+          form="terms-form"
+          state={form.formState.isSubmitting ? "pending" : "idle"}
+          disabled={form.formState.isSubmitting}
+        >
           {form.formState.isSubmitting ? "Saving…" : "Save terms"}
         </Button>
       </DialogFooter>
@@ -113,7 +119,7 @@ export function TermsLibrary() {
         index,
         step,
       ),
-      { onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't change the order.") },
+      { onError: (e) => showError(e, "Couldn't change the order.") },
     );
   }
 
@@ -121,7 +127,7 @@ export function TermsLibrary() {
     if (!window.confirm(`Delete "${snippet.title}"? Quotations already sent keep their wording.`)) return;
     remove.mutate(snippet.id, {
       onSuccess: () => toast.success("Terms deleted"),
-      onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't delete the terms."),
+      onError: (e) => showError(e, "Couldn't delete the terms."),
     });
   }
 

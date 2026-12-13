@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { CalendarDays, CheckCircle2, FileText, Images, MapPin, Phone, Star } from "lucide-react";
 import { useState } from "react";
 
+import { imageBase64 } from "@/components/shared/proof-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +15,7 @@ import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 
+import { FamilyReviewCard } from "./family-review-form";
 import { PLAN_STATUS, planBadgeLabel } from "./payment-plan";
 import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
@@ -54,19 +56,6 @@ function countdown(iso: string | null): string | null {
   if (days === 1) return "Tomorrow";
   if (days === 0) return "Today";
   return null;
-}
-
-/** Shrinks a photo to a JPEG under the API's size limit and returns it as base64 (no data: prefix). */
-async function screenshotBase64(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const url = canvas.toDataURL("image/jpeg", 0.82);
-  return url.slice(url.indexOf(",") + 1);
 }
 
 function PaidForm({
@@ -112,7 +101,7 @@ function PaidForm({
             paid_on: paidOn,
             method,
             reference: reference.trim() || null,
-            screenshot: file ? await screenshotBase64(file) : null,
+            screenshot: file ? await imageBase64(file) : null,
           },
         }),
       );
@@ -546,9 +535,17 @@ export function WeddingTracker({
         </a>
       ) : null}
 
-      {tracking.review_url ? (
+      {tracking.can_review ? (
+        <FamilyReviewCard
+          token={token}
+          studioName={info.studio_name}
+          tracking={tracking}
+          onUpdate={onUpdate}
+          className={CARD}
+        />
+      ) : tracking.review_url ? (
         <section aria-labelledby="review-title" className={CARD}>
-          <h2 id="review-title" className="text-subsection font-semibold">
+          <h2 id="review-title" className="text-section font-semibold">
             Enjoyed working with {info.studio_name}?
           </h2>
           <p className="text-ink-soft text-sm">

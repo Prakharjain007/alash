@@ -33,6 +33,11 @@ async def overview(_: Admin, db: DbSession) -> schemas.Overview:
     return await service.overview(db)
 
 
+@router.get("/insights", response_model=schemas.Insights)
+async def insights(_: Admin, db: DbSession) -> schemas.Insights:
+    return await service.insights(db)
+
+
 @router.get("/studios", response_model=list[schemas.StudioRow])
 async def studios(
     _: Admin,

@@ -457,3 +457,133 @@ async def audit_log(
         )
         for a, studio_name, email in (await db.execute(query)).all()
     ]
+
+
+def _last_months(now: datetime, n: int = 12) -> list[str]:
+    y, m = now.year, now.month
+    out = []
+    for _ in range(n):
+        out.append(f"{y:04d}-{m:02d}")
+        y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+    return out[::-1]
+
+
+async def _by_month(
+    db: AsyncSession, column: Any, value: Any, *where: Any, since: datetime
+) -> dict[str, int]:
+    month = func.to_char(func.date_trunc("month", column), "YYYY-MM")
+    rows = await db.execute(select(month, value).where(column >= since, *where).group_by(month))
+    return {str(k): int(v or 0) for k, v in rows}
+
+
+async def _per_studio(db: AsyncSession, query: Any) -> dict[uuid.UUID, int]:
+    return {sid: int(n) for sid, n in await db.execute(query) if sid is not None}
+
+
+async def insights(db: AsyncSession) -> schemas.Insights:
+    from app.features.assistant.models import AssistantExchange
+    from app.features.support.models import SupportQuestion
+
+    now = _now()
+    months = _last_months(now)
+    year_start = datetime(int(months[0][:4]), int(months[0][5:]), 1, tzinfo=UTC)
+    since = now - timedelta(days=30)
+    net = PlatformPayment.amount_paise - PlatformPayment.refunded_paise
+    paid = PlatformPayment.status.in_(["captured", "refunded"])
+    revenue = await _by_month(db, PlatformPayment.captured_at, func.sum(net), paid, since=year_start)
+    signups = await _by_month(db, Studio.created_at, func.count(), since=year_start)
+    total = await db.scalar(select(func.coalesce(func.sum(net), 0)).where(paid))
+
+    plans = []
+    counts: dict[tuple[uuid.UUID, str], int] = {
+        (pid, status): int(n)
+        for pid, status, n in await db.execute(
+            select(Subscription.plan_id, Subscription.status, func.count()).group_by(
+                Subscription.plan_id, Subscription.status
+            )
+        )
+    }
+    for plan in await db.scalars(select(Plan).order_by(Plan.price_paise.nulls_first(), Plan.code)):
+        plans.append(
+            schemas.PlanMix(
+                code=plan.code,
+                name=plan.name,
+                price_paise=plan.price_paise,
+                interval=plan.interval,
+                active=counts.get((plan.id, "active"), 0),
+                trialing=counts.get((plan.id, "trialing"), 0),
+                past_due=counts.get((plan.id, "past_due"), 0),
+                cancelled=counts.get((plan.id, "cancelled"), 0),
+            )
+        )
+
+    assistant_q = (
+        select(Membership.studio_id, func.count())
+        .join(AssistantExchange, AssistantExchange.membership_id == Membership.id)
+        .where(AssistantExchange.created_at >= since)
+        .group_by(Membership.studio_id)
+    )
+    assistant = await _per_studio(db, assistant_q)
+    ai = schemas.AiUsage(
+        assistant_questions_30d=sum(assistant.values()),
+        faces_indexed_30d=await _count(db, Face, Face.created_at >= since),
+        guests_matched_30d=await _count(db, Guest, Guest.last_match_at >= since),
+        ai_credits_left=int(
+            await db.scalar(select(func.coalesce(func.sum(Subscription.ai_credits), 0))) or 0
+        ),
+    )
+
+    actions = await _per_studio(
+        db,
+        select(AuditLog.studio_id, func.count())
+        .where(AuditLog.studio_id.is_not(None), AuditLog.created_at >= since)
+        .group_by(AuditLog.studio_id),
+    )
+    last_active = {
+        sid: when
+        for sid, when in await db.execute(
+            select(AuditLog.studio_id, func.max(AuditLog.created_at))
+            .where(AuditLog.studio_id.is_not(None))
+            .group_by(AuditLog.studio_id)
+        )
+    }
+    bookings = await _per_studio(
+        db, select(Order.studio_id, func.count()).where(Order.created_at >= since).group_by(Order.studio_id)
+    )
+    photos = await _per_studio(
+        db, select(Photo.studio_id, func.count()).where(Photo.created_at >= since).group_by(Photo.studio_id)
+    )
+    subs = {s.studio_id: (s.plan_id, s.status) for s in await db.scalars(select(Subscription))}
+    plan_names = {p.id: p.name for p in await db.scalars(select(Plan))}
+    rows = []
+    for studio in await db.scalars(select(Studio).where(Studio.suspended_at.is_(None))):
+        plan_id, status = subs.get(studio.id, (None, "none"))
+        rows.append(
+            schemas.StudioActivity(
+                id=studio.id,
+                name=studio.name,
+                plan=plan_names.get(plan_id, "-") if plan_id else "-",
+                status=status,
+                signed_up_at=studio.created_at,
+                actions_30d=actions.get(studio.id, 0),
+                bookings_30d=bookings.get(studio.id, 0),
+                photos_30d=photos.get(studio.id, 0),
+                assistant_30d=assistant.get(studio.id, 0),
+                last_active_at=last_active.get(studio.id),
+            )
+        )
+
+    def score(r: schemas.StudioActivity) -> tuple[int, int, int]:
+        return (r.actions_30d + 5 * r.bookings_30d, r.photos_30d, r.assistant_30d)
+
+    settled = [r for r in rows if r.signed_up_at <= now - timedelta(days=14)]
+    return schemas.Insights(
+        revenue_total_paise=int(total or 0),
+        revenue_by_month=[schemas.MonthValue(month=m, value=revenue.get(m, 0)) for m in months],
+        signups_by_month=[schemas.MonthValue(month=m, value=signups.get(m, 0)) for m in months],
+        plans=plans,
+        ai=ai,
+        top_studios=sorted(rows, key=score, reverse=True)[:8],
+        least_active=sorted(settled, key=lambda r: (score(r), r.last_active_at or r.signed_up_at))[:8],
+        open_questions=await _count(db, SupportQuestion, SupportQuestion.status == "open"),
+    )
