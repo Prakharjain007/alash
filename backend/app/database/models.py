@@ -38,6 +38,7 @@ from app.features.gallery.models import Favourite, Gallery, GalleryView, Pick, S
 from app.features.gallery.renewals import GalleryRenewal
 from app.features.gallery.videos import GalleryVideo
 from app.features.guest_brand.models import GuestBrand
+from app.features.invitation_site import InvitationReply, InvitationSite
 from app.features.media.models import DriveConnection, Folder, Photo
 from app.features.notifications.models import MessageLog, Notification
 from app.features.packages.models import StudioPackage, StudioService
@@ -83,6 +84,8 @@ __all__ = [
     "GuestBrand",
     "GuestMatch",
     "Invitation",
+    "InvitationReply",
+    "InvitationSite",
     "Invoice",
     "InvoiceCounter",
     "InvoiceLine",

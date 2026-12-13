@@ -245,7 +245,12 @@ function VideoMaker({ studioId }: { studioId: string }) {
 
   return (
     <div className={styles.workspace}>
+      <nav className={styles.mobilePreviewNav} aria-label="Builder navigation">
+        <a href="#video-invitation-preview-editor">Edit</a>
+        <a href="#video-invitation-preview">Preview</a>
+      </nav>
       <form
+        id="video-invitation-preview-editor"
         className={styles.editor}
         onSubmit={(event) => {
           event.preventDefault();
@@ -505,7 +510,7 @@ function VideoMaker({ studioId }: { studioId: string }) {
         </button>
         <p role="status">{status}</p>
       </form>
-      <aside aria-label="Video invitation preview">
+      <aside id="video-invitation-preview" aria-label="Video invitation preview">
         {result && (
           <>
             <video src={result} controls playsInline className={styles.videoFrame} />
@@ -545,7 +550,7 @@ export function InvitationStudio({ studioId }: { studioId?: string }) {
         </button>
       </div>
       <div hidden={mode !== "website"}>
-        <InviteMaker />
+        <InviteMaker studioId={studioId} />
       </div>
       <div hidden={mode !== "video"}>
         {studioId ? (

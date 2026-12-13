@@ -54,6 +54,7 @@ export const inviteTemplates = occasions.flatMap((occasion, category) =>
 
 const text = (max: number) => z.string().max(max);
 const date = z.string().regex(/^(?:\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?)?$/);
+const photoUrl = z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(500)]);
 export const inviteSchema = z.object({
   template: z
     .number()
@@ -66,6 +67,8 @@ export const inviteSchema = z.object({
   address: text(180),
   note: text(400),
   phone: z.string().regex(/^\+?[0-9 ]{0,19}$/),
+  coverPhoto: photoUrl.default(""),
+  photos: z.array(photoUrl).max(6).default([]),
   schedule: z.array(z.object({ name: text(60), date, venue: text(120) })).max(8),
 });
 export type Invite = z.infer<typeof inviteSchema>;
@@ -77,6 +80,8 @@ export const emptyInvite: Invite = {
   address: "",
   note: "",
   phone: "",
+  coverPhoto: "",
+  photos: [],
   schedule: [],
 };
 

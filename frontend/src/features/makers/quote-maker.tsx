@@ -74,7 +74,12 @@ export function QuoteMaker() {
 
   return (
     <div className={styles.workspace}>
+      <nav className={styles.mobilePreviewNav} aria-label="Builder navigation">
+        <a href="#quotation-preview-editor">Edit</a>
+        <a href="#quotation-preview">Preview</a>
+      </nav>
       <form
+        id="quotation-preview-editor"
         className={styles.editor}
         onSubmit={(event) => {
           event.preventDefault();
