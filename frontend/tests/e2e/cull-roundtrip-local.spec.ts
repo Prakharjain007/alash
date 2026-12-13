@@ -21,10 +21,12 @@ test("private desktop delivery and submitted album return", async ({ page, conte
   mkdirSync(event);
   writeFileSync(join(event, "synthetic.png"), solidPng(180, 120, [200, 40, 40]));
   const token = randomBytes(24).toString("hex");
+  const executable = process.env.CULL_EXECUTABLE;
+  const python = process.env.CULL_PYTHON ?? resolve("../desktop-cull/.venv/Scripts/python.exe");
+  const engineArgs = ["--engine", "classic"];
   const local = spawn(
-    // The Cull app's own Python: CULL_PYTHON, else desktop-cull/.venv (see desktop-cull/README.md).
-    process.env.CULL_PYTHON ?? resolve("../desktop-cull/.venv/Scripts/python.exe"),
-    ["run.py", "--engine", "classic"],
+    executable ?? python,
+    executable ? engineArgs : ["run.py", ...engineArgs],
     {
       cwd: resolve("../desktop-cull"),
       windowsHide: true,
@@ -86,34 +88,40 @@ test("private desktop delivery and submitted album return", async ({ page, conte
     await page.getByRole("tab", { name: /Slate Cull · Other photos \(private\)/ }).click();
     await page.getByRole("button", { name: "Show folder in gallery" }).click();
     await expect(page.getByRole("tab", { name: /Slate Cull · Other photos/ })).not.toContainText("(private)");
-    const csrf = (await context.cookies()).find((c) => c.name === "csrf_token")!.value;
-    const gallery = await (
-      await page.request.patch("/api/v1/galleries/orders/" + id, {
-        headers: { "X-CSRF-Token": csrf },
-        data: { published: true, pin: "135724" },
-      })
-    ).json();
-    const couple = await browser.newContext({ baseURL: new URL(booking).origin });
-    const g = "/api/v1/g/" + gallery.code;
-    const selector = new URL(gallery.selectors[0].link).searchParams.get("s");
-    expect(
-      (await couple.request.post(g + "/access", { data: { pin: "135724", selector_token: selector } })).ok(),
-    ).toBeTruthy();
-    const meta = await (await couple.request.get(g)).json();
-    const folder = meta.folders.find((f: { name: string }) => f.name === "Slate Cull · Other photos");
-    const galleryPhotos = await (await couple.request.get(g + "/folders/" + folder.id + "/photos")).json();
-    const pick = await couple.request.put(g + "/picks/" + galleryPhotos.items[0].id, {
-      data: { mark: "selected" },
-    });
-    expect(pick.ok()).toBeTruthy();
-    expect((await couple.request.post(g + "/submit")).ok()).toBeTruthy();
+    await openBookingTab(page, "Album selection");
+    await page.getByRole("button", { name: "Set a PIN", exact: true }).click();
+    const settings = page.locator('section[aria-labelledby="selection-settings-title"]');
+    await settings.getByLabel("Set a PIN (6 digits)").fill("135724");
+    await settings.getByRole("button", { name: "Save PIN" }).click();
+    await expect(page.getByText("PIN saved").first()).toBeVisible();
+    await page.getByRole("button", { name: "Share the gallery" }).click();
+    await expect(page.getByRole("button", { name: "Stop sharing the gallery" })).toBeVisible();
+    const links = page.locator('section[aria-labelledby="selection-links-title"]');
+    const link = await links.locator("li p.font-mono").first().getAttribute("title");
+    expect(link).toBeTruthy();
+    const couple = await browser.newContext();
+    try {
+      const gallery = await couple.newPage();
+      await gallery.goto(link!);
+      await gallery.getByLabel("PIN").fill("135724");
+      await gallery.getByRole("button", { name: "Open gallery" }).click();
+      await gallery.getByRole("button", { name: /Open .*synthetic/i }).click();
+      const viewer = gallery.getByRole("dialog", { name: "Photo 1 of 1" });
+      await viewer.getByRole("button", { name: "Selected" }).click();
+      await viewer.getByRole("button", { name: "Close" }).click();
+      await gallery.getByRole("button", { name: "Submit selection" }).click();
+      await gallery.getByRole("alertdialog").getByRole("button", { name: "Submit selection" }).click();
+      await expect(gallery.getByText("Thank you. The studio has your selection.")).toBeVisible();
+    } finally {
+      await couple.close();
+    }
+
     await desktop.getByText("Submitted album picks", { exact: true }).click();
     await desktop.getByLabel("Album page layout").selectOption("pair");
     await desktop.getByRole("button", { name: "Export submitted album picks" }).click();
     await expect(desktop.getByText(/1 picks copied to/)).toBeVisible();
     expect(existsSync(join(event, "Album picks", "Originals", "0001-synthetic.png"))).toBeTruthy();
     expect(existsSync(join(event, "Album picks", "Album proof.pdf"))).toBeTruthy();
-    await couple.close();
   } finally {
     local.kill();
   }
