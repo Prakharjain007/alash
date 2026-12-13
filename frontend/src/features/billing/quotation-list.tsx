@@ -7,7 +7,7 @@ import { Panel } from "@/components/layout/page";
 import { RowActions } from "@/components/shared/row-actions";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useCan } from "@/features/auth/me-context";
 import type { S } from "@/features/studio-data";
 import { formatDate, formatPaise } from "@/lib/format";
@@ -25,6 +25,7 @@ export function QuotationList({
   clientId,
   orderId,
   unlinkedOnly = false,
+  readOnly = false,
 }: {
   clientId?: string;
   orderId?: string;
@@ -35,16 +36,55 @@ export function QuotationList({
   const can = useCan();
   const query = useQuotations({ client_id: clientId, order_id: orderId });
   const [revising, setRevising] = useState<S["QuotationOut"] | null>(null);
-  const items = (query.data ?? []).filter((q) => !unlinkedOnly || !q.order_id);
+  const [queue, setQueue] = useState<"all" | "follow-up" | "accepted">("all");
+  const all = (query.data ?? []).filter((q) => !unlinkedOnly || !q.order_id);
+  const needsFollowUp = (quote: S["QuotationOut"]) =>
+    !quote.accepted_version &&
+    !quote.client_accepted_version &&
+    quote.versions.some((version) => version.sent_at);
+  const readyToInvoice = (quote: S["QuotationOut"]) =>
+    Boolean(quote.accepted_version || quote.client_accepted_version) && quote.invoice_ids.length === 0;
+  const items =
+    queue === "follow-up"
+      ? all.filter(needsFollowUp)
+      : queue === "accepted"
+        ? all.filter(readyToInvoice)
+        : all;
   return (
     <div className="space-y-4">
+      {readOnly && query.data && (
+        <nav className="flex flex-wrap gap-2" aria-label="Quotation queues">
+          {(
+            [
+              ["all", "All quotations", all.length],
+              ["follow-up", "Awaiting a reply", all.filter(needsFollowUp).length],
+              ["accepted", "Ready to invoice", all.filter(readyToInvoice).length],
+            ] as const
+          ).map(([key, label, count]) => (
+            <Button
+              key={key}
+              type="button"
+              variant={queue === key ? "default" : "outline"}
+              size="sm"
+              aria-pressed={queue === key}
+              onClick={() => setQueue(key)}
+            >
+              {label} ({count})
+            </Button>
+          ))}
+        </nav>
+      )}
       {query.isPending ? <RowsSkeleton rows={2} /> : null}
       {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
       {query.data && items.length === 0 ? (
         <EmptyState
           tone="gold"
-          title="No quotations yet"
-          body="Make or upload a quotation on a booking's Quotation tab. It shows up here too."
+          title={queue === "all" ? "No quotations yet" : "No quotations in this queue"}
+          body={
+            queue === "all"
+              ? "Make or upload a quotation on a booking’s Quotation tab. It shows up here too."
+              : "Quotations will appear here when their status changes."
+          }
         />
       ) : null}
       {items.length > 0 ? (
@@ -97,6 +137,21 @@ export function QuotationList({
                     >
                       Open
                     </a>
+                    {q.invoice_ids[0] ? (
+                      <Link
+                        href={`/billing/invoices/${q.invoice_ids[0]}`}
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
+                      >
+                        View invoice
+                      </Link>
+                    ) : can("billing.manage") && readyToInvoice(q) ? (
+                      <Link
+                        href={`/billing/invoices/new?${new URLSearchParams({ client: q.client_id, quotation: q.id, ...(q.order_id ? { order: q.order_id } : {}) })}`}
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
+                      >
+                        Create invoice
+                      </Link>
+                    ) : null}
                     {q.order_id ? (
                       <Link
                         href={`/bookings/${q.order_id}?tab=quotation`}

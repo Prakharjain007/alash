@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { z } from "zod";
 import { percentToAmount, quoteTotals } from "@/features/billing/quote-totals";
 import { formatPaise } from "@/lib/format";
 import styles from "./makers.module.css";
@@ -55,7 +56,36 @@ function priceLines<T extends typeof blankLine>(items: T[], subtotal: number, de
   });
 }
 
-export function QuoteMaker() {
+const draftSchema = z.object({
+  info: z.object(
+    Object.fromEntries(Object.keys(identity).map((key) => [key, z.string()])) as {
+      [K in keyof typeof identity]: z.ZodString;
+    },
+  ),
+  lines: z
+    .array(
+      z.object({
+        id: z.number().int(),
+        functionName: z.string(),
+        date: z.string(),
+        service: z.string(),
+        details: z.string(),
+        quantity: z.number(),
+        price: z.number(),
+        gst: z.number(),
+      }),
+    )
+    .min(1),
+  nextId: z.number().int(),
+  discount: z.number(),
+  advance: z.number(),
+  terms: z.string(),
+  design: z.number().int().min(0).max(4),
+});
+
+export function QuoteMaker({ draftId = "public" }: { draftId?: string }) {
+  const storageKey = "slate-quotation-draft:" + draftId;
+  const [ready, setReady] = useState(false);
   const [info, setInfo] = useState(identity);
   const [lines, setLines] = useState([{ ...blankLine, id: 0 }]);
   const [nextId, setNextId] = useState(1);
@@ -63,6 +93,50 @@ export function QuoteMaker() {
   const [advance, setAdvance] = useState(30);
   const [terms, setTerms] = useState("");
   const [design, setDesign] = useState(0);
+
+  useEffect(() => {
+    function restore() {
+      try {
+        const stored = draftSchema.safeParse(JSON.parse(localStorage.getItem(storageKey) ?? "null"));
+        if (stored.success) {
+          const saved = stored.data;
+          setInfo(saved.info);
+          setLines(saved.lines);
+          setNextId(saved.nextId);
+          setDiscount(saved.discount);
+          setAdvance(saved.advance);
+          setTerms(saved.terms);
+          setDesign(saved.design);
+        }
+      } catch {
+        // The quotation remains usable without storage.
+      }
+      setReady(true);
+    }
+    restore();
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify({ info, lines, nextId, discount, advance, terms, design }),
+      );
+    } catch {
+      /* The current draft is still available in the editor. */
+    }
+  }, [ready, storageKey, info, lines, nextId, discount, advance, terms, design]);
+
+  function resetDraft() {
+    setInfo(identity);
+    setLines([{ ...blankLine, id: 0 }]);
+    setNextId(1);
+    setDiscount(0);
+    setAdvance(30);
+    setTerms("");
+    setDesign(0);
+  }
 
   const items = lines.filter((line) => line.service.trim());
   const subtotal = items.reduce((sum, line) => sum + paise(line.price) * line.quantity, 0);
@@ -76,6 +150,7 @@ export function QuoteMaker() {
     <div className={styles.workspace}>
       <nav className={styles.mobilePreviewNav} aria-label="Builder navigation">
         <a href="#quotation-preview-editor">Edit</a>
+        <a href="#quotation-design">Design</a>
         <a href="#quotation-preview">Preview</a>
       </nav>
       <form
@@ -86,25 +161,55 @@ export function QuoteMaker() {
           window.print();
         }}
       >
+        <div className={styles.row}>
+          <p>Draft changes stay in this browser.</p>
+          <a className="hidden lg:inline" href="#quotation-design">
+            Choose a design
+          </a>
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm("Discard this quotation draft?")) resetDraft();
+            }}
+          >
+            Start over
+          </button>
+        </div>
         <fieldset>
           <legend>Studio and client</legend>
           <div className={styles.fields}>
-            {Object.keys(identity).map((name, index) => {
-              const key = name as keyof typeof identity;
-              return (
-                <label key={key}>
-                  {identityLabels[index]}
-                  <input
-                    required={key === "business" || key === "client"}
-                    type={key === "issued" ? "date" : "text"}
-                    value={info[key]}
-                    maxLength={key === "gstin" ? 15 : 160}
-                    onChange={(event) => setInfo({ ...info, [key]: event.target.value })}
-                  />
-                </label>
-              );
-            })}
+            {(["business", "client"] as const).map((key) => (
+              <label key={key}>
+                {key === "business" ? "Studio name" : "Client name"}
+                <input
+                  required
+                  value={info[key]}
+                  maxLength={160}
+                  onChange={(event) => setInfo({ ...info, [key]: event.target.value })}
+                />
+              </label>
+            ))}
           </div>
+          <details>
+            <summary>Additional studio and quote details</summary>
+            <div className={styles.fields}>
+              {(Object.keys(identity) as (keyof typeof identity)[])
+                .filter((key) => key !== "business" && key !== "client")
+                .map((key) => (
+                  <label key={key}>
+                    {identityLabels[Object.keys(identity).indexOf(key)]}
+                    <input
+                      type={
+                        key === "issued" ? "date" : key === "phone" || key === "clientPhone" ? "tel" : "text"
+                      }
+                      value={info[key]}
+                      maxLength={key === "gstin" ? 15 : 160}
+                      onChange={(event) => setInfo({ ...info, [key]: event.target.value })}
+                    />
+                  </label>
+                ))}
+            </div>
+          </details>
         </fieldset>
         <fieldset>
           <legend>Services</legend>
@@ -203,7 +308,7 @@ export function QuoteMaker() {
             <textarea value={terms} onChange={(event) => setTerms(event.target.value)} />
           </label>
         </fieldset>
-        <fieldset>
+        <fieldset id="quotation-design">
           <legend>Design</legend>
           <div className={styles.options}>
             {formats.map((name, index) => (

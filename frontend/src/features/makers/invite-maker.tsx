@@ -1,6 +1,8 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import Image from "next/image";
+import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,8 +15,10 @@ import {
   RefreshCw,
   Send,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { useEffect, useId, useState, type CSSProperties } from "react";
+import { z } from "zod";
 
 import { CopyButton } from "@/components/shared/copy-button";
 import { Field } from "@/components/shared/form-layout";
@@ -25,11 +29,15 @@ import { buttonVariants } from "@/components/ui/button-variants";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { ErrorState, RowsSkeleton } from "@/components/shared/states";
+import { useBooking } from "@/features/studio-data";
 import { cn } from "@/lib/utils";
 
 import {
   emptyInvite,
+  INVITATION_PHOTO_LIMIT,
   indiaTime,
+  invitationPhotoUrl,
   inviteDate,
   inviteSchema,
   inviteTemplates,
@@ -39,14 +47,6 @@ import {
 } from "./invite-data";
 import styles from "./makers.module.css";
 
-function isPhotoLink(value: string) {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
 function palette(template: (typeof inviteTemplates)[number]) {
   return {
     "--card-paper": template.paper,
@@ -55,7 +55,7 @@ function palette(template: (typeof inviteTemplates)[number]) {
   } as CSSProperties;
 }
 
-async function invitationApi(path: string, method = "GET", body?: object) {
+async function invitationApi(path: string, method = "GET", body?: object | FormData) {
   const token = document.cookie
     .split("; ")
     .find((cookie) => cookie.startsWith("csrf_token="))
@@ -64,10 +64,10 @@ async function invitationApi(path: string, method = "GET", body?: object) {
     method,
     cache: "no-store",
     headers: {
-      ...(body && { "Content-Type": "application/json" }),
+      ...(body && !(body instanceof FormData) && { "Content-Type": "application/json" }),
       ...(token && { "X-CSRF-Token": decodeURIComponent(token) }),
     },
-    body: body && JSON.stringify(body),
+    body: body instanceof FormData ? body : body && JSON.stringify(body),
   });
   if (!response.ok) throw new Error("The invitation request failed.");
   return response.json();
@@ -91,6 +91,15 @@ export function Invitation({
   const date = indiaTime(data.date);
   const phone = data.phone.replace(/\D/g, "");
   const location = [data.venue, data.address].filter(Boolean).join(", ");
+  const coverUrl = invitationPhotoUrl(data.coverPhoto, siteId, data.bookingId);
+  const photoUrls = data.photos
+    .map((photo) => invitationPhotoUrl(photo, siteId, data.bookingId))
+    .filter(Boolean);
+  const maps = data.mapUrl?.startsWith("https://")
+    ? data.mapUrl
+    : location
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`
+      : "";
 
   useEffect(() => {
     if (!opened) return;
@@ -126,10 +135,10 @@ export function Invitation({
             <h2>{data.names || "Your celebration"}</h2>
             <p>{inviteDate(data.date)}</p>
           </header>
-          {isPhotoLink(data.coverPhoto) && (
+          {coverUrl && (
             <Image
               className={styles.invitePhoto}
-              src={data.coverPhoto}
+              src={coverUrl}
               alt="Invitation cover photo"
               unoptimized
               width={720}
@@ -162,16 +171,21 @@ export function Invitation({
                     <li key={index}>
                       <strong>{event.name}</strong>
                       <p>{[inviteDate(event.date), event.venue].filter(Boolean).join(" · ")}</p>
+                      {event.mapUrl?.startsWith("https://") && (
+                        <a href={event.mapUrl} target="_blank" rel="noreferrer">
+                          Directions
+                        </a>
+                      )}
                     </li>
                   ))}
               </ol>
             </section>
           )}
-          {data.photos.some(isPhotoLink) && (
+          {photoUrls.length > 0 && (
             <section>
               <h3>Photos</h3>
               <div className={styles.invitePhotos}>
-                {data.photos.filter(isPhotoLink).map((photo, index) => (
+                {photoUrls.map((photo, index) => (
                   <Image
                     key={index}
                     className={styles.invitePhoto}
@@ -185,15 +199,11 @@ export function Invitation({
               </div>
             </section>
           )}
-          {location && (
+          {maps && (
             <section>
               <h3>Venue</h3>
-              <p>{location}</p>
-              <a
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`}
-                target="_blank"
-                rel="noreferrer"
-              >
+              {location && <p>{location}</p>}
+              <a href={maps} target="_blank" rel="noreferrer">
                 Open in Maps
               </a>
             </section>
@@ -294,8 +304,9 @@ export function Invitation({
 const draftKey = "slate-website-invitation-draft-v1";
 const draftSchema = inviteSchema.extend({
   phone: inviteSchema.shape.names,
-  coverPhoto: inviteSchema.shape.note,
-  photos: inviteSchema.shape.note.array().max(6),
+  coverPhoto: z.string().max(500),
+  photos: z.array(z.string().max(500)).max(INVITATION_PHOTO_LIMIT),
+  mapUrl: z.string().max(500).optional(),
 });
 const steps = ["Design", "Details", "Schedule", "Photos", "Share"] as const;
 const schedulePresets = ["Haldi", "Mehendi", "Sangeet", "Muhurtham", "Reception"];
@@ -311,15 +322,77 @@ const NOTICE_TONE = {
   success: "border-success/25 bg-success-subtle text-success",
 } as const;
 
-export function InviteMaker({ studioId }: { studioId?: string }) {
+export function InviteMaker({ studioId, bookingId }: { studioId?: string; bookingId?: string }) {
+  return studioId && bookingId ? (
+    <BookingInviteMaker key={bookingId} studioId={studioId} bookingId={bookingId} />
+  ) : (
+    <InviteEditor studioId={studioId} initial={emptyInvite} />
+  );
+}
+
+/** Starts an invitation from a booking: names, the main ceremony and every function, with map links. */
+function BookingInviteMaker({ bookingId, studioId }: { bookingId: string; studioId: string }) {
+  const booking = useBooking(bookingId);
+  if (booking.isPending) return <RowsSkeleton rows={4} />;
+  if (booking.error || !booking.data) {
+    return <ErrorState error={booking.error} onRetry={() => void booking.refetch()} />;
+  }
+  const order = booking.data;
+  const functions = [...order.functions].sort(
+    (a, b) =>
+      (a.event_date ?? "9999").localeCompare(b.event_date ?? "9999") ||
+      (a.start_time ?? "99:99").localeCompare(b.start_time ?? "99:99"),
+  );
+  const when = (event: (typeof functions)[number]) =>
+    event.event_date ? event.event_date + (event.start_time ? "T" + event.start_time.slice(0, 5) : "") : "";
+  const https = (url?: string | null) => (url?.startsWith("https://") ? url.slice(0, 500) : undefined);
+  const dated = functions.filter((event) => event.event_date && !event.date_tentative);
+  const ceremony = dated.find((event) => /wedding|muhurtham|ceremony|phera/i.test(event.name)) ?? dated[0];
+  const initial: Invite = {
+    ...emptyInvite,
+    bookingId,
+    names: ([order.bride_name, order.groom_name].filter(Boolean).join(" & ") || order.title).slice(0, 100),
+    venue: ceremony?.venue?.slice(0, 120) ?? "",
+    mapUrl: https(ceremony?.map_url),
+    date: ceremony ? when(ceremony) : "",
+    schedule: functions.slice(0, 8).map((event) => ({
+      name: event.name.slice(0, 60),
+      date: event.date_tentative ? "" : when(event),
+      venue: event.venue?.slice(0, 120) ?? "",
+      mapUrl: https(event.map_url),
+    })),
+  };
+  return (
+    <div className="space-y-4">
+      <div className="border-line bg-hero shadow-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-4">
+        <div className="min-w-0">
+          <p className="text-ink text-sm font-semibold">Started from {order.title}</p>
+          <p className="text-ink-soft text-sm">
+            Names, dates, venues and map links come from the booking. Review them, then pick photos from its
+            gallery.
+            {functions.length > 8 ? " Only the first eight functions were copied." : ""}
+          </p>
+        </div>
+        <Link href={`/bookings/${bookingId}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+          <ArrowLeft aria-hidden />
+          Back to booking
+        </Link>
+      </div>
+      <InviteEditor studioId={studioId} initial={initial} />
+    </div>
+  );
+}
+
+function InviteEditor({ studioId, initial }: { studioId?: string; initial: Invite }) {
   const uid = useId();
-  const storageKey = draftKey + (studioId ? ":" + studioId : "");
+  const storageKey =
+    draftKey + (studioId ? ":" + studioId : "") + (initial.bookingId ? ":" + initial.bookingId : "");
   const [siteId, setSiteId] = useState("");
   const [sites, setSites] = useState<Site[]>([]);
   const [replies, setReplies] = useState<Reply[] | null>(null);
   const [loadingReplies, setLoadingReplies] = useState(false);
   const [publishing, setPublishing] = useState<"idle" | "pending" | "success">("idle");
-  const [data, setData] = useState(emptyInvite);
+  const [data, setData] = useState(initial);
   const [step, setStep] = useState(0);
   const [restored, setRestored] = useState(false);
   const [occasion, setOccasion] = useState("Wedding");
@@ -352,13 +425,19 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
     let active = true;
     invitationApi("")
       .then((result) => {
-        if (active) setSites(result);
+        // A booking shows only its own invitations; the plain maker shows the ones not tied to a booking.
+        if (active)
+          setSites(
+            (result as Site[]).filter(
+              (site) => (site.design.bookingId ?? null) === (initial.bookingId ?? null),
+            ),
+          );
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [studioId]);
+  }, [studioId, initial.bookingId]);
 
   function save(next: Invite, id = siteId) {
     try {
@@ -378,6 +457,12 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
     if (data.schedule.length >= 8) return;
     update({ ...data, schedule: [...data.schedule, { name, date: "", venue: "" }] });
   }
+  function setFunction(index: number, change: Partial<Invite["schedule"][number]>) {
+    update({
+      ...data,
+      schedule: data.schedule.map((item, position) => (position === index ? { ...item, ...change } : item)),
+    });
+  }
   function goTo(index: number) {
     setStep(index);
     setNotice(null);
@@ -391,6 +476,17 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
     ) {
       setStep(3);
       setNotice({ tone: "danger", text: "Every photo needs a direct link that starts with https://." });
+      return;
+    }
+    if (
+      !parsed.success &&
+      parsed.error.issues.some((issue) => issue.path[0] === "mapUrl" || issue.path[2] === "mapUrl")
+    ) {
+      setStep(parsed.error.issues.some((issue) => issue.path[0] === "mapUrl") ? 1 : 2);
+      setNotice({
+        tone: "danger",
+        text: "Map links must start with https://. Fix the link or leave it empty.",
+      });
       return;
     }
     if (
@@ -506,7 +602,7 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                     value={siteId}
                     onChange={(event) => {
                       const selected = sites.find((site) => site.id === event.target.value);
-                      const design = selected?.design ?? emptyInvite;
+                      const design = selected?.design ?? initial;
                       setSiteId(selected?.id ?? "");
                       setReplies(null);
                       setNotice(null);
@@ -651,14 +747,11 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                       onChange={(event) => update({ ...data, names: event.target.value })}
                     />
                   </Field>
-                  <Field label="Date and time (India)" htmlFor={`${uid}-date`} required>
-                    <Input
-                      id={`${uid}-date`}
-                      type="datetime-local"
-                      value={data.date}
-                      onChange={(event) => update({ ...data, date: event.target.value })}
-                    />
-                  </Field>
+                  <EventDate
+                    id={`${uid}-date`}
+                    value={data.date}
+                    onChange={(date) => update({ ...data, date })}
+                  />
                   <Field
                     label="RSVP WhatsApp number"
                     htmlFor={`${uid}-phone`}
@@ -686,6 +779,20 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                       maxLength={180}
                       value={data.address}
                       onChange={(event) => update({ ...data, address: event.target.value })}
+                    />
+                  </Field>
+                  <Field
+                    label="Map link"
+                    htmlFor={`${uid}-map`}
+                    hint="Optional. Without it, guests get a Maps search for the venue."
+                    className="sm:col-span-2"
+                  >
+                    <Input
+                      id={`${uid}-map`}
+                      type="url"
+                      maxLength={500}
+                      value={data.mapUrl ?? ""}
+                      onChange={(event) => update({ ...data, mapUrl: event.target.value || undefined })}
                     />
                   </Field>
                 </div>
@@ -750,31 +857,44 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                             <Trash2 aria-hidden />
                           </Button>
                         </div>
-                        <div className="grid gap-4 sm:grid-cols-3">
+                        <div className="grid gap-4 sm:grid-cols-2">
                           {(
                             [
-                              ["name", "Function", "text", 60],
-                              ["date", "Date and time (India)", "datetime-local", undefined],
-                              ["venue", "Venue", "text", 120],
+                              ["name", "Function", 60],
+                              ["venue", "Venue", 120],
                             ] as const
-                          ).map(([key, label, type, limit]) => (
+                          ).map(([key, label, limit]) => (
                             <Field key={key} label={label} htmlFor={`${uid}-f${index}-${key}`}>
                               <Input
                                 id={`${uid}-f${index}-${key}`}
-                                type={type}
                                 value={event[key]}
                                 maxLength={limit}
-                                onChange={(change) =>
-                                  update({
-                                    ...data,
-                                    schedule: data.schedule.map((item, position) =>
-                                      position === index ? { ...item, [key]: change.target.value } : item,
-                                    ),
-                                  })
-                                }
+                                onChange={(change) => setFunction(index, { [key]: change.target.value })}
                               />
                             </Field>
                           ))}
+                          <EventDate
+                            id={`${uid}-f${index}-date`}
+                            value={event.date}
+                            optional
+                            onChange={(date) => setFunction(index, { date })}
+                          />
+                          <Field
+                            label="Map link"
+                            htmlFor={`${uid}-f${index}-map`}
+                            hint="Optional. Shows a Directions link."
+                            className="sm:col-span-2"
+                          >
+                            <Input
+                              id={`${uid}-f${index}-map`}
+                              type="url"
+                              maxLength={500}
+                              value={event.mapUrl ?? ""}
+                              onChange={(change) =>
+                                setFunction(index, { mapUrl: change.target.value || undefined })
+                              }
+                            />
+                          </Field>
                         </div>
                       </li>
                     ))}
@@ -793,56 +913,7 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
             ) : null}
 
             {current === "Photos" ? (
-              <div className="space-y-4">
-                <p className="text-ink-soft text-sm">
-                  Add a cover and up to six photos as direct image links that start with https://.
-                </p>
-                <Field label="Cover photo link" htmlFor={`${uid}-cover`}>
-                  <Input
-                    id={`${uid}-cover`}
-                    type="url"
-                    maxLength={500}
-                    value={data.coverPhoto}
-                    onChange={(event) => update({ ...data, coverPhoto: event.target.value })}
-                  />
-                </Field>
-                {data.photos.map((photo, index) => (
-                  <div key={index} className="flex items-end gap-2">
-                    <Field label={`Photo ${index + 1} link`} htmlFor={`${uid}-p${index}`} className="flex-1">
-                      <Input
-                        id={`${uid}-p${index}`}
-                        type="url"
-                        maxLength={500}
-                        value={photo}
-                        onChange={(event) =>
-                          update({
-                            ...data,
-                            photos: data.photos.map((url, i) => (i === index ? event.target.value : url)),
-                          })
-                        }
-                      />
-                    </Field>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Remove photo ${index + 1}`}
-                      onClick={() => update({ ...data, photos: data.photos.filter((_, i) => i !== index) })}
-                    >
-                      <Trash2 aria-hidden />
-                    </Button>
-                  </div>
-                ))}
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={data.photos.length >= 6}
-                  onClick={() => update({ ...data, photos: [...data.photos, ""] })}
-                >
-                  <ImagePlus aria-hidden />
-                  Add photo
-                </Button>
-              </div>
+              <InvitationPhotos uid={uid} data={data} update={update} studio={Boolean(studioId)} />
             ) : null}
 
             {current === "Share" ? (
@@ -990,6 +1061,330 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
           <Invitation key={data.template} data={data} sample />
         </aside>
       </div>
+    </div>
+  );
+}
+
+type GalleryPage = { items: { ref: string; name: string; url: string }[]; has_more: boolean };
+const isRef = (value: string) => value.startsWith("gallery:") || value.startsWith("upload:");
+
+/** A date with an optional time: a function without a fixed time shows the date alone. */
+function EventDate({
+  id,
+  value,
+  onChange,
+  optional = false,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  optional?: boolean;
+}) {
+  const [day, time = ""] = value.split("T");
+  return (
+    <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
+      <Field label="Date" htmlFor={id} required={!optional}>
+        <Input
+          id={id}
+          type="date"
+          value={day}
+          onChange={(event) =>
+            onChange(event.target.value ? event.target.value + (time ? "T" + time : "") : "")
+          }
+        />
+      </Field>
+      <Field label="Time (India)" htmlFor={id + "-time"}>
+        <Input
+          id={id + "-time"}
+          type="time"
+          disabled={!day}
+          value={time}
+          onChange={(event) => onChange(day + (event.target.value ? "T" + event.target.value : ""))}
+        />
+      </Field>
+    </div>
+  );
+}
+
+function InvitationPhotos({
+  uid,
+  data,
+  update,
+  studio,
+}: {
+  uid: string;
+  data: Invite;
+  update: (next: Invite) => void;
+  studio: boolean;
+}) {
+  const [offset, setOffset] = useState(0);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const full = data.photos.length >= INVITATION_PHOTO_LIMIT;
+  const gallery = useQuery({
+    queryKey: ["invitation-booking-photos", data.bookingId, offset],
+    enabled: Boolean(studio && data.bookingId),
+    queryFn: () =>
+      invitationApi(`/booking-photos/${data.bookingId}?offset=${offset}`) as Promise<GalleryPage>,
+  });
+
+  async function upload(file: File | undefined, cover: boolean) {
+    if (!file) return;
+    setPending(true);
+    setError("");
+    try {
+      const body = new FormData();
+      body.set("file", file);
+      const { ref } = await invitationApi("/photo-upload", "POST", body);
+      update(cover ? { ...data, coverPhoto: ref } : { ...data, photos: [...data.photos, ref] });
+    } catch {
+      setError("The photo couldn't be uploaded. Choose a JPEG, PNG or WebP under 8 MB and try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const thumb = (ref: string) => invitationPhotoUrl(ref, undefined, data.bookingId);
+  const uploadButton = (cover: boolean) => (
+    <label
+      className={cn(
+        buttonVariants({ variant: "outline" }),
+        "cursor-pointer has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50",
+      )}
+    >
+      <Upload aria-hidden />
+      {cover ? "Upload a cover" : "Upload a photo"}
+      <input
+        type="file"
+        className="sr-only"
+        accept="image/jpeg,image/png,image/webp"
+        disabled={pending || (!cover && full)}
+        onChange={(event) => {
+          void upload(event.target.files?.[0], cover);
+          event.target.value = "";
+        }}
+      />
+    </label>
+  );
+
+  return (
+    <div className="space-y-5">
+      <p className="text-ink-soft text-sm">
+        {studio
+          ? `Choose a cover and up to ${INVITATION_PHOTO_LIMIT} photos. Guests see them after you publish.`
+          : `Add a cover and up to ${INVITATION_PHOTO_LIMIT} photos as direct image links that start with https://.`}
+      </p>
+
+      {studio ? (
+        <div className="flex flex-wrap gap-2">
+          {uploadButton(true)}
+          {uploadButton(false)}
+        </div>
+      ) : null}
+
+      {studio && data.bookingId ? (
+        <section aria-labelledby={`${uid}-gallery`} className="space-y-3">
+          <h3 id={`${uid}-gallery`} className="text-subsection font-semibold">
+            From this booking&apos;s gallery
+          </h3>
+          {gallery.isPending ? (
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4" aria-hidden>
+              {Array.from({ length: 8 }, (_, index) => (
+                <div key={index} className="bg-surface-sunken shimmer aspect-[4/3] rounded-lg" />
+              ))}
+            </div>
+          ) : gallery.isError ? (
+            <ErrorState error={gallery.error} onRetry={() => void gallery.refetch()} />
+          ) : gallery.data.items.length === 0 ? (
+            <p className="border-line text-ink-muted rounded-xl border border-dashed px-4 py-6 text-center text-sm">
+              No ready photos yet. Photos appear here once the booking&apos;s upload has finished processing.
+            </p>
+          ) : (
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+              {gallery.data.items.map((photo) => {
+                const added = data.photos.includes(photo.ref);
+                const cover = data.coverPhoto === photo.ref;
+                return (
+                  <li
+                    key={photo.ref}
+                    className={cn(
+                      "bg-surface overflow-hidden rounded-xl border",
+                      added || cover ? "border-peacock ring-peacock/20 ring-3" : "border-line",
+                    )}
+                  >
+                    <Image
+                      src={photo.url}
+                      alt={photo.name}
+                      unoptimized
+                      width={320}
+                      height={240}
+                      className="aspect-[4/3] w-full object-cover"
+                    />
+                    <div className="grid grid-cols-2 gap-1 p-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={cover ? "secondary" : "ghost"}
+                        aria-label={`Use ${photo.name} as cover`}
+                        aria-pressed={cover}
+                        onClick={() => update({ ...data, coverPhoto: cover ? "" : photo.ref })}
+                      >
+                        {cover ? <Check aria-hidden /> : null}
+                        Cover
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={added ? "secondary" : "ghost"}
+                        aria-label={`Add ${photo.name} to photos`}
+                        aria-pressed={added}
+                        disabled={full && !added}
+                        onClick={() =>
+                          update({
+                            ...data,
+                            photos: added
+                              ? data.photos.filter((ref) => ref !== photo.ref)
+                              : [...data.photos, photo.ref],
+                          })
+                        }
+                      >
+                        {added ? <Check aria-hidden /> : null}
+                        Photo
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {offset > 0 || gallery.data?.has_more ? (
+            <div className="flex justify-between gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={offset === 0}
+                onClick={() => setOffset(Math.max(0, offset - 24))}
+              >
+                <ArrowLeft aria-hidden />
+                Previous
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!gallery.data?.has_more}
+                onClick={() => setOffset(offset + 24)}
+              >
+                More photos
+                <ArrowRight aria-hidden />
+              </Button>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      <section aria-labelledby={`${uid}-chosen`} className="border-line space-y-3 border-t pt-4">
+        <h3 id={`${uid}-chosen`} className="text-subsection font-semibold">
+          On the invitation
+        </h3>
+        {isRef(data.coverPhoto) ? (
+          <div className="flex items-center gap-3">
+            <Image
+              src={thumb(data.coverPhoto)}
+              alt="Cover photo"
+              unoptimized
+              width={96}
+              height={64}
+              className="h-16 w-24 rounded-lg object-cover"
+            />
+            <span className="text-ink flex-1 text-sm font-medium">Cover photo</span>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label="Remove cover photo"
+              onClick={() => update({ ...data, coverPhoto: "" })}
+            >
+              <Trash2 aria-hidden />
+            </Button>
+          </div>
+        ) : (
+          <Field label="Cover photo link" htmlFor={`${uid}-cover`}>
+            <Input
+              id={`${uid}-cover`}
+              type="url"
+              maxLength={500}
+              value={data.coverPhoto}
+              onChange={(event) => update({ ...data, coverPhoto: event.target.value })}
+            />
+          </Field>
+        )}
+        {data.photos.map((photo, index) => (
+          <div key={index} className="flex items-end gap-2">
+            {isRef(photo) ? (
+              <div className="flex flex-1 items-center gap-3">
+                <Image
+                  src={thumb(photo)}
+                  alt={`Photo ${index + 1}`}
+                  unoptimized
+                  width={96}
+                  height={64}
+                  className="h-16 w-24 rounded-lg object-cover"
+                />
+                <span className="text-ink text-sm font-medium">Photo {index + 1}</span>
+              </div>
+            ) : (
+              <Field label={`Photo ${index + 1} link`} htmlFor={`${uid}-p${index}`} className="flex-1">
+                <Input
+                  id={`${uid}-p${index}`}
+                  type="url"
+                  maxLength={500}
+                  value={photo}
+                  onChange={(event) =>
+                    update({
+                      ...data,
+                      photos: data.photos.map((url, i) => (i === index ? event.target.value : url)),
+                    })
+                  }
+                />
+              </Field>
+            )}
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label={`Remove photo ${index + 1}`}
+              onClick={() => update({ ...data, photos: data.photos.filter((_, i) => i !== index) })}
+            >
+              <Trash2 aria-hidden />
+            </Button>
+          </div>
+        ))}
+        <Button
+          type="button"
+          variant="outline"
+          disabled={full}
+          onClick={() => update({ ...data, photos: [...data.photos, ""] })}
+        >
+          <ImagePlus aria-hidden />
+          Add photo by link
+        </Button>
+      </section>
+
+      {pending ? (
+        <p role="status" className="text-ink-soft text-sm">
+          Uploading photo…
+        </p>
+      ) : null}
+      {error ? (
+        <p
+          role="alert"
+          className="border-danger/25 bg-danger-subtle text-danger rounded-lg border px-3 py-2 text-sm"
+        >
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

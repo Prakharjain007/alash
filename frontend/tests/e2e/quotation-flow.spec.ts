@@ -136,5 +136,9 @@ test("a query gets a quotation from the maker, survives closing midway, is sent 
   await confirm.getByRole("button", { name: "Mark as booked" }).click();
   await expect(page.getByText("Booked. Advance of ₹50,000 recorded.")).toBeVisible();
   await expect(page.getByText("Agreed, version 1")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Create invoice" })).toBeVisible();
+  await expect(
+    page
+      .getByRole("link", { name: "Create invoice from accepted quote" })
+      .or(page.getByRole("link", { name: "View invoice" })),
+  ).toBeVisible();
 });

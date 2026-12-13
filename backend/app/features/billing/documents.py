@@ -369,7 +369,13 @@ def _file_url(q: Quotation, v: QuotationVersion) -> str:
 
 async def _quotation_out(db: AsyncSession, q: Quotation) -> schemas.QuotationOut:
     client_name = await db.scalar(select(Client.full_name).where(Client.id == q.client_id)) or ""
-    invoice_ids = list(await db.scalars(select(Invoice.id).where(Invoice.quotation_id == q.id)))
+    invoice_ids = list(
+        await db.scalars(
+            select(Invoice.id)
+            .where(Invoice.quotation_id == q.id, Invoice.status == InvoiceStatus.ISSUED)
+            .order_by(Invoice.created_at.desc(), Invoice.id)
+        )
+    )
     latest = _latest(q)
     editable = latest.kind == QuoteKind.BUILT and latest.sent_at is None
     booking = await _booking(db, q.studio_id, q.order_id)
@@ -847,14 +853,15 @@ async def mark_sent(db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUI
 
 
 async def accept_for_order(db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID) -> int | None:
-    """When a booking is confirmed: the latest sent version (or the latest) is the agreed quote."""
+    """Confirm the family's accepted version, falling back to the latest sent quote."""
     q = await _order_quotation(db, ctx, order_id)
     if q is None:
         return None
     sent = [v for v in q.versions if v.sent_at is not None]
     if q.accepted_version and any(v.version == q.accepted_version for v in sent):
         return q.accepted_version  # the studio already confirmed the agreed version
-    agreed = max(sent or q.versions, key=lambda v: v.version)
+    client_agreement = next((v for v in sent if v.version == q.client_accepted_version), None)
+    agreed = client_agreement or max(sent or q.versions, key=lambda v: v.version)
     if agreed.sent_at is None:
         await _freeze_sent(db, q)
     q.accepted_version = agreed.version
@@ -876,16 +883,21 @@ async def invoice_lines(
     lines = content_lines(content, total_only=price_display(content, ctx.studio) == "total_only")
     if not lines:
         raise UnprocessableError("The quotation has no price to invoice.", code="quotation_not_itemised")
-    return schemas.QuoteInvoiceLines(tax_mode=content.tax_mode, lines=lines)
+    return schemas.QuoteInvoiceLines(
+        tax_mode=content.tax_mode, lines=lines, business_profile_id=content.business_profile_id
+    )
 
 
 def agreed_content(q: Quotation) -> schemas.QuoteContent | None:
-    """The agreed (else latest) made-in-app version's content; None for uploaded quotations."""
-    built = [v for v in q.versions if v.kind == QuoteKind.BUILT]
-    chosen = next((v for v in built if v.version == q.accepted_version), None) or max(
-        built, key=lambda v: v.version, default=None
-    )
-    return _content_of(chosen) if chosen else None
+    """Use the exact accepted version, including a family acceptance before booking."""
+    accepted = q.accepted_version or q.client_accepted_version
+    if accepted is not None:
+        chosen = next((v for v in q.versions if v.version == accepted), None)
+    else:
+        chosen = max(
+            (v for v in q.versions if v.kind == QuoteKind.BUILT), key=lambda v: v.version, default=None
+        )
+    return _content_of(chosen) if chosen is not None and chosen.kind == QuoteKind.BUILT else None
 
 
 async def order_quote_content(

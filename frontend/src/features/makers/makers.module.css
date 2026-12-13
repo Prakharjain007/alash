@@ -455,19 +455,6 @@
   .mobilePreviewNav {
     display: none !important;
   }
-  body :global(*:not(:has(#quotation-preview)):not(#quotation-preview):not(#quotation-preview *)) {
-    display: none !important;
-  }
-  body :global(*:has(#quotation-preview)) {
-    display: block !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    width: auto !important;
-    max-width: none !important;
-    height: auto !important;
-    overflow: visible !important;
-    transform: none !important;
-  }
   .quotePreview {
     box-shadow: none;
     print-color-adjust: exact;
@@ -532,4 +519,19 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.625rem;
+}
+.editor details summary {
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.editor details[open] > summary {
+  margin-bottom: 0.75rem;
+}
+.editor fieldset[id] {
+  scroll-margin-top: 9rem;
+}
+.link {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }

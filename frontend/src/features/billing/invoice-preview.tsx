@@ -95,11 +95,23 @@ export function InvoicePdfPreview({
         {status}
       </p>
       {shown ? (
-        <iframe
-          title="Invoice preview"
-          src={`${shown.src}#toolbar=0&navpanes=0&view=FitH`}
-          className="border-line bg-surface min-h-0 w-full flex-1 rounded-lg border"
-        />
+        <>
+          {!paused && shown.key === key && (
+            <a
+              href={shown.src}
+              target="_blank"
+              rel="noreferrer"
+              className="text-ink w-fit rounded-md px-2 py-2 text-sm font-medium underline underline-offset-4"
+            >
+              Open PDF in a new tab
+            </a>
+          )}
+          <iframe
+            title="Invoice preview"
+            src={`${shown.src}#toolbar=0&navpanes=0&view=FitH`}
+            className="border-line bg-surface min-h-0 w-full flex-1 rounded-lg border"
+          />
+        </>
       ) : (
         <div className="border-line bg-surface flex min-h-0 w-full flex-1 items-center justify-center rounded-lg border">
           <FileText className="text-ink-muted size-8" aria-hidden />
