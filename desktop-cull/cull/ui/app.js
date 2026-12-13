@@ -775,12 +775,13 @@ function selectionPanel(summary) {
 function backupCatalogDialog() {
   const folder = el("input", { type: "text", required: true });
   const status = el("p", { class: "hint", role: "status" });
+  const previews = el("input", { type: "checkbox", checked: true });
   const save = el("button", { type: "button", class: "primary", onclick: async () => {
     if (!folder.reportValidity()) return;
     save.disabled = true;
     status.textContent = "Verifying backup…";
     try {
-      const backup = await api("/api/catalog-backup", { method: "POST", body: { folder: folder.value.trim() } });
+      const backup = await api("/api/catalog-backup", { method: "POST", body: { folder: folder.value.trim(), include_previews: previews.checked } });
       status.textContent = `Backup verified: ${backup.path}`;
     } catch (error) {
       status.textContent = error.message;
@@ -790,8 +791,146 @@ function backupCatalogDialog() {
   } }, "Back up catalog");
   dialog(el("h2", {}, "Back up catalog"),
     el("p", { class: "hint" }, "Saves picks, ratings, edits and analysis. Back up your photos separately."),
-    el("label", {}, "Existing backup folder outside the event", folder), status,
+    el("label", {}, "Existing backup folder outside the event", folder),
+    el("label", { class: "field-inline check" }, previews, "Include review previews"), status,
     el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: close }, "Close"), save));
+}
+
+function recoverCatalogDialog(relink = false) {
+  const directory = el("input", { type: "text", required: true });
+  const backup = el("input", { type: "text", required: true });
+  const replace = el("input", { type: "checkbox" });
+  const status = el("p", { role: "status" });
+  const run = el("button", { type: "button", class: "primary", onclick: async () => {
+    if (!directory.reportValidity() || (!relink && !backup.reportValidity())) return;
+    run.disabled = true;
+    status.textContent = "Checking the catalog and originals…";
+    try {
+      const result = await api(relink ? "/api/catalog-relink" : "/api/catalog-restore", {
+        method: "POST", body: relink ? { path: directory.value.trim() }
+          : { folder: directory.value.trim(), backup: backup.value.trim(), replace_registration: replace.checked },
+      });
+      close();
+      await openEvent(result.folder);
+      if (relink && result.relink.missing) toast(`${result.relink.missing} originals still missing.`);
+    } catch (error) { status.textContent = error.message; }
+    finally { run.disabled = false; }
+  } }, relink ? "Verify and relink" : "Restore catalog");
+  dialog(el("h2", {}, relink ? "Relink event originals" : "Restore a Slate catalog"),
+    relink ? null : el("label", {}, "Backup folder or catalog.db path", backup),
+    el("label", {}, relink ? "New originals folder" : "Originals folder path, even if offline", directory), status,
+    relink ? null : el("label", { class: "field-inline check" }, replace, "Open the restored copy in place of an existing local catalog"),
+    el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: close }, "Cancel"), run));
+}
+$("restore-catalog-btn").onclick = () => recoverCatalogDialog();
+
+async function holdCatalogOffline() {
+  try {
+    S.summary = await api("/api/catalog-keep-offline", { method: "POST", body: {} });
+    void openWorkspace("overview");
+    toast("Catalog and available previews are now stored on this computer.");
+  } catch (error) { toast(error.message); }
+}
+
+async function mountShotChecklist(root) {
+  const panel = el("section", { class: "coverage-section" });
+  root.append(panel);
+  const status = el("p", { role: "status" });
+  const content = el("div", { class: "workspace-list" });
+  const customers = el("div", { class: "row" });
+  panel.append(el("h3", {}, "Must-have shots"), customers, status, content);
+  let results;
+  const fields = ["id", "title", "function", "crew", "due", "people", "confirmed_by_studio", "confirmed_by_couple"];
+  const editable = () => results.items.map(row => Object.fromEntries(fields.map(key => [key, row[key]])));
+  async function request(path, method, body) {
+    for (const button of panel.querySelectorAll("button")) button.disabled = true;
+    try {
+      results = await api(path, { method, body });
+      if (panel.isConnected) render();
+      status.textContent = results.notice || "";
+    } catch (error) { status.textContent = error.message; }
+    finally { for (const button of panel.querySelectorAll("button")) button.disabled = false; }
+  }
+  const put = items => request("/api/shot-checklist", "PUT", { items });
+  const evidence = (id, body) => request(`/api/shot-checklist/${id}/evidence`, "PUT", body);
+  const button = (label, action) => el("button", { type: "button", class: "outline", onclick: action }, label);
+  const itemRow = (title, fn = "") => ({ id: crypto.randomUUID(), title, function: fn, crew: "",
+    due: null, people: [], confirmed_by_studio: false });
+  function render() {
+    const input = el("input", { type: "text", maxlength: 160, placeholder: "e.g. Couple with both families" });
+    customers.replaceChildren(
+      button("Load booking checklist", () => request("/api/shot-checklist/sync", "POST", {})),
+      button("Sync with booking", () => request("/api/shot-checklist/sync?send=true", "POST", {})),
+      button("Check client gallery", () => request("/api/shot-checklist/delivery", "POST", {})),
+      !results.items.length ? button("Add wedding template", () =>
+        put(results.template.map(([title, fn]) => itemRow(title, fn)))) : null);
+    content.replaceChildren(el("div", { class: "row" }, el("label", {}, "Required shot", input),
+      button("Add shot", () => { if (input.value.trim()) void put([...editable(), itemRow(input.value.trim())]); })));
+    if (results.delivery_checked) content.append(el("p", { class: "hint" },
+      "Gallery visibility last checked " + new Date(results.delivery_checked * 1000).toLocaleString()));
+    for (const shot of results.items) {
+      const crew = el("input", { type: "text", maxlength: 120, value: shot.crew });
+      const fn = el("select", {}, el("option", { value: "" }, "Any function"),
+        ...["jaimala", "baraat", "haldi", "mehendi", "mandir", "lagun", "pheras", "sangeet", "portraits", "stage", "ceremony"].map(
+          name => el("option", { value: name }, name)));
+      fn.value = shot.function;
+      const people = el("select", { multiple: true, size: Math.min(5, Math.max(2, results.people.length)) },
+        ...results.people.map(person => el("option", { value: person.id, selected: shot.people.includes(person.id) }, person.name)));
+      const studio = el("input", { type: "checkbox", checked: shot.confirmed_by_studio });
+      const due = el("input", { type: "datetime-local" });
+      if (shot.due) {
+        const time = new Date(shot.due);
+        due.value = new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      }
+      const file = el("input", { type: "text", placeholder: "Function/photo.JPG" });
+      const title = el("input", { type: "text", value: shot.title, maxlength: 160 });
+      const proof = shot.proof;
+      const candidates = shot.candidates.map(candidate => el("div", { class: "coverage-card" },
+        el("img", { src: img(candidate.id, "thumb"), alt: "", loading: "lazy" }),
+        el("div", {}, el("strong", {}, candidate.file), el("p", { class: "hint" }, candidate.reasons.join(" · ")),
+          button("Confirm this frame", () => evidence(shot.id, { photo: candidate.id })))));
+      content.append(el("details", { class: "coverage-section" },
+        el("summary", {}, shot.title + " · " + shot.status + (shot.crew ? " · " + shot.crew : "")),
+        el("div", { class: "workspace-list" },
+          el("p", { class: "hint" }, [shot.confirmed_by_couple ? "Confirmed by the couple" : "Awaiting couple confirmation",
+            shot.remote_captured && !shot.proof ? "Crew reported captured · link evidence to verify" : null].filter(Boolean).join(" · ")),
+          proof ? el("div", { class: "coverage-card" }, el("img", { src: img(proof.id, "thumb"), alt: "" }),
+            el("div", {}, el("strong", {}, proof.file),
+              el("p", {}, [proof.selected ? "In Final Selection" : "Outside Final Selection",
+                proof.original_available ? "Original online" : "Original offline",
+                proof.verified_backup ? "Verified backup recorded" : "Backup unverified",
+                proof.saved_edit ? "Edit saved" : "No individual edit",
+                proof.exported ? "Gallery export available" : "Gallery export unverified",
+                "Gallery: " + proof.delivery].join(" · ")),
+              !proof.selected ? button("Add to Final Selection", async () => {
+                try {
+                  await api(`/api/final-selection/${proof.id}`, { method: "POST", body: { selected: true } });
+                  await refreshAll();
+                } catch (error) { status.textContent = error.message; }
+              }) : null,
+              button("Remove evidence", () => evidence(shot.id, {})))) : null,
+          candidates.length ? el("p", { class: "hint" }, "Possible matches. Confirm the exact moment or family group.") : null,
+          ...candidates, el("label", {}, "Link a frame by its event-relative filename", file),
+          button("Confirm filename", () => { if (file.value.trim()) return evidence(shot.id, { file: file.value.trim() }); }),
+          el("details", {}, el("summary", {}, "Edit checklist item"), el("label", {}, "Shot name", title),
+            el("label", {}, "Function", fn), el("label", {}, "Crew assignment", crew),
+            el("label", {}, "Review by", due), results.people.length ? el("label", {}, "Required people", people) : null,
+            el("label", { class: "field-inline check" }, studio, "Studio confirmed requirement"),
+            button("Save item", () => {
+              if (!title.value.trim()) return;
+              return put(editable().map(item => item.id !== shot.id ? item : {
+                ...item, title: title.value.trim(), function: fn.value, crew: crew.value.trim(),
+                due: due.value ? new Date(due.value).toISOString() : null, confirmed_by_studio: studio.checked,
+                people: Array.from(people.selectedOptions, option => Number(option.value)),
+              }));
+            }),
+            button("Remove item", () => put(editable().filter(item => item.id !== shot.id)))))));
+    }
+  }
+  try {
+    results = await api("/api/shot-checklist");
+    if (panel.isConnected) render();
+  } catch (error) { status.textContent = error.message; }
 }
 
 async function editFinalPicks(mode) {
@@ -858,6 +997,12 @@ async function openWorkspace(workspace, focusHeading = false) {
     );
     shortcuts.append(workspaceAction("Back up catalog", null, backupCatalogDialog,
       "Save a verified copy of decisions and edits", "overview"));
+    if (S.summary.local_catalog) shortcuts.append(workspaceAction("Relink originals", null, () => recoverCatalogDialog(true),
+      "Point this catalog to the moved event or reconnected drive", "overview"));
+    else shortcuts.append(workspaceAction("Keep available offline", null, holdCatalogOffline,
+      "Store this catalog and its review previews on this computer", "overview"));
+    if (!S.summary.originals_online) root.append(el("p", { role: "status" },
+      "Originals are offline. Review and rate available previews, then relink before export."));
     const panel = selectionPanel(S.summary);
     const steps = el("ol", { class: "workspace-list workflow-steps", role: "list", "aria-label": "Event workflow" },
       [...list.children].map((button) => el("li", {}, button)));
@@ -907,6 +1052,7 @@ async function openWorkspace(workspace, focusHeading = false) {
       }, "Review the best available frame from each unrepresented moment", "inbox", true));
     } catch (error) { toast(error.message); }
   } else if (workspace === "coverage") {
+    void mountShotChecklist(root);
     list.append(workspaceAction("Choose important people", S.people.filter((person) => person.vip).length,
       priorityPeopleDialog, "Prioritise selected people when rebuilding automatic picks", "coverage", true));
     if (S.summary.final_count) list.append(workspaceAction("AI Edit", null, () => editFinalPicks("edit"),
@@ -1562,6 +1708,7 @@ async function exportDialog() {
         el("ul", {}, preflight.missing.map((path) => el("li", {}, path))));
       checks.append(paths);
     }
+    if (preflight.coverage_open?.length) warnings.push("Unresolved must-have shots: " + preflight.coverage_open.join(", ") + ".");
     if (warnings.length) checks.append(el("ul", {}, warnings.map((warning) => el("li", {}, warning))),
       el("button", { type: "button", class: "link", onclick: () => { close(); openWorkspace("coverage"); } }, "Check coverage"));
   } catch (error) {

@@ -115,8 +115,37 @@ to check progress and file failures. Source files remain untouched.
 
 If a file was unreadable and the event drive is available again, use **Smart review → Retry
 unreadable photos**. Use **Project overview → Back up catalog** to save a verified SQLite copy
-to another folder. Keep the event's original photos and its preview cache in your separate
-backup. The desktop workflow does not currently include an automatic catalog restore screen.
+and optional review previews to another folder. Back up original photos separately.
+Choose **Keep available offline** before disconnecting a drive. This switches the active event to
+a catalog and previews stored on this computer. Reopen it from Recent events to review and rate
+cached photos while the originals are offline. Use **Relink originals** after moving an event or
+changing drive letters. Slate checks event-relative paths, sizes and modification times before
+changing the link. Use **Restore catalog** in the header to open a verified backup. Restoring
+creates a separate local catalog. Replacing a registration keeps its previous files available.
+
+### Required shots and delivery verification
+
+In **Coverage → Must-have shots**, add a wedding template or enter requirements individually.
+Give each one a crew assignment, review deadline and, when applicable, function and named people.
+Slate searches the full catalog, including rejects, and offers up to three alternatives. Matching
+a function or people produces a suggestion. The exact moment or family combination requires
+photographer confirmation. Link a frame from the short list or by its event-relative path.
+Unresolved requirements appear in export preflight.
+
+Connect Slate web and link a booking in **Review and export**. **Load booking checklist** pulls
+the studio and couple's changes and **Sync with booking** publishes the desktop list and its
+human-confirmed coverage states. The booking's **Photos → Wedding photo checklist** works on a
+phone and updates while open. Crew or studio staff with the booking permission can mark capture as
+confirmed. Request a separate couple review link in that panel. It exposes only the checklist
+titles and functions and replaces the previous link. The desktop previews and source paths
+stay local.
+
+**Check client gallery** checks the ready status and current visibility of the uploaded export
+attached to a confirmed frame. It distinguishes hidden folders, unpublished or expired
+galleries, processing and failures. A published status means the frame is available to the
+booking gallery's authorised clients. It does not indicate that the couple opened the photo.
+Verified backup evidence comes from matching card or camera import manifests; older or manual
+copies may show as unverified. A photo edited again needs a new gallery export.
 
 For client delivery, open **Review and export**. Slate groups delivery JPEGs by recognized function
 and puts unclassified frames in **Other photos**.
@@ -134,6 +163,24 @@ crop. The Capture One and Photo Mechanic option writes ratings, labels and keywo
 PNG or JPEG when the destination needs the visible retouch or a faithful copy of the Slate look.
 
 ## Tests and speed
+
+### RAW compatibility
+
+Slate discovers Canon CR2/CR3, Nikon NEF/NRW, Sony ARW, Fujifilm RAF, Adobe DNG,
+Panasonic RW2, Olympus ORF, Pentax PEF, Samsung SRW, Hasselblad 3FR, and Phase One IIQ.
+The exact camera, compression mode and installed LibRaw version determine decoding support.
+A RAW can have a readable camera preview while full edited export still needs a compatible decoder.
+Before a paid shoot, run `python tools/check_raw.py --render <camera-sample-file>` with a sample
+from each camera and recording mode. The tool checks review preview and full RAW decode.
+See the [LibRaw camera list](https://www.libraw.org/supported-cameras) for the upstream coverage.
+
+### Large wedding review benchmark
+
+On a Windows laptop with a Ryzen 9 5900HX and 15 GiB usable RAM, a cached catalog of 1,693
+wedding photos returned review data in **64.5 ms median** and **191.7 ms at the 95th percentile**
+across 40 requests split between All Photos, Final Selection, Needs review, and Duplicates.
+This measures the local review API with an already analysed catalog. It excludes image
+painting, photographer review time, and a cold analysis of the event.
 
 ```powershell
 .venv/Scripts/python.exe -m pytest tests -q
@@ -181,6 +228,12 @@ In an enabled build Slate checks on open and caches checks for 12 hours while th
 running. It verifies the signed release notice, downloads the appropriate installer on request,
 checks the size and digest, and offers the verified file. Close Slate before running its installer.
 Local and unsigned builds require no network for editing and have no update feed by default.
+
+After platform signing and macOS notarization, generate the feed with
+`python tools/build_update_feed.py --version VERSION --feed HTTPS_FEED --key RELEASE_KEY_PEM --installer PLATFORM FILE HTTPS_URL --output manifest.json`.
+Repeat `--installer` per platform. Publish installer files before switching the feed. Keep the
+private key in release infrastructure and bundle only its public key with the app. Run an update
+from the preceding signed release before opening distribution.
 
 Successive exports use a fresh directory. Import collisions are reported and existing files are preserved.
 

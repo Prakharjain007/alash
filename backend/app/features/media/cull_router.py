@@ -1,11 +1,11 @@
 """Scoped desktop access to booking summaries and private photo uploads."""
 
 import uuid
-from datetime import date, datetime
-from typing import Annotated
+from datetime import UTC, date, datetime
+from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
 from app.core import security
@@ -20,7 +20,7 @@ from app.features.bookings import storage
 from app.features.bookings.models import Order
 from app.features.gallery.models import Gallery, Mark, Pick, Selector
 from app.features.media import schemas, service
-from app.features.media.models import Folder, Photo
+from app.features.media.models import Folder, Photo, PhotoStatus
 from app.features.studios.dependencies import CurrentStudio, StudioContext, studio_context
 
 router = APIRouter(prefix="/cull", tags=["desktop cull"])
@@ -94,6 +94,213 @@ async def list_bookings(
 
 class CullFolderOut(BaseModel):
     id: uuid.UUID
+
+
+class ChecklistItem(BaseModel):
+    id: uuid.UUID
+    title: str = Field(min_length=1, max_length=160)
+    function: str = Field(default="", max_length=32)
+    crew: str = Field(default="", max_length=120)
+    due: datetime | None = None
+    confirmed_by_studio: bool = False
+    confirmed_by_couple: bool = False
+    captured: bool = False
+    selected: bool = False
+
+
+class Checklist(BaseModel):
+    revision: int = Field(default=0, ge=0)
+    items: list[ChecklistItem] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def distinct_items(self) -> Self:
+        if len({item.id for item in self.items}) != len(self.items):
+            raise ValueError("Checklist item IDs must be unique.")
+        return self
+
+
+async def coverage_order(order_id: uuid.UUID, studio: StudioContext, db: DbSession) -> Order:
+    await service.order_for_media(db, studio, order_id, write=True)
+    order = await db.scalar(
+        select(Order).where(Order.id == order_id).with_for_update().execution_options(populate_existing=True)
+    )
+    if order is None:
+        raise NotFoundError("Booking not found.")
+    return order
+
+
+async def read_checklist(order_id: uuid.UUID, studio: StudioContext, db: DbSession) -> Checklist:
+    order = await service.order_for_media(db, studio, order_id, write=False)
+    return Checklist.model_validate(order.cull_checklist or {})
+
+
+async def save_checklist(
+    order_id: uuid.UUID, body: Checklist, studio: StudioContext, db: DbSession
+) -> Checklist:
+    order = await coverage_order(order_id, studio, db)
+    previous = Checklist.model_validate(order.cull_checklist or {})
+    if body.revision != previous.revision:
+        raise ConflictError("Coverage changed on another device. Refresh before saving.")
+    prior = {item.id: item for item in previous.items}
+    for item in body.items:
+        old = prior.get(item.id)
+        item.confirmed_by_couple = bool(
+            old and old.title == item.title and old.function == item.function and old.confirmed_by_couple
+        )
+    body.revision += 1
+    order.cull_checklist = body.model_dump(mode="json") | {
+        "client_nonce": (order.cull_checklist or {}).get("client_nonce")
+    }
+    await db.commit()
+    return body
+
+
+@router.get("/bookings/{order_id}/checklist")
+async def desktop_checklist(order_id: uuid.UUID, studio: CullStudio, db: DbSession) -> Checklist:
+    return await read_checklist(order_id, studio, db)
+
+
+@router.post("/bookings/{order_id}/checklist")
+async def write_desktop_checklist(
+    order_id: uuid.UUID, body: Checklist, studio: CullStudio, db: DbSession
+) -> Checklist:
+    return await save_checklist(order_id, body, studio, db)
+
+
+@router.get("/studio/{order_id}/checklist")
+async def studio_checklist(order_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> Checklist:
+    studio.require(Capability.MEDIA_MANAGE)
+    return await read_checklist(order_id, studio, db)
+
+
+@router.post("/studio/{order_id}/checklist")
+async def write_studio_checklist(
+    order_id: uuid.UUID, body: Checklist, studio: CurrentStudio, db: DbSession
+) -> Checklist:
+    studio.require(Capability.MEDIA_MANAGE)
+    return await save_checklist(order_id, body, studio, db)
+
+
+class ChecklistLink(BaseModel):
+    token: str
+
+
+def checklist_key() -> str:
+    return "couple-shot-checklist:" + get_settings().secret_key.get_secret_value()
+
+
+@router.post("/studio/{order_id}/checklist-link")
+async def issue_checklist_link(order_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> ChecklistLink:
+    studio.require(Capability.MEDIA_MANAGE)
+    order = await coverage_order(order_id, studio, db)
+    nonce = uuid.uuid4().hex
+    order.cull_checklist = (order.cull_checklist or {}) | {"client_nonce": nonce}
+    await db.commit()
+    return ChecklistLink(
+        token=security.sign_payload(
+            checklist_key(),
+            {"order": str(order_id), "studio": str(studio.studio_id), "nonce": nonce},
+            7 * 86400,
+        )
+    )
+
+
+class CoupleChecklistRequest(BaseModel):
+    token: str = Field(max_length=2048)
+    revision: int | None = Field(default=None, ge=0)
+    confirmed: list[uuid.UUID] | None = Field(default=None, max_length=100)
+
+
+class CoupleShot(BaseModel):
+    id: uuid.UUID
+    title: str
+    function: str
+    confirmed: bool
+
+
+class CoupleChecklist(BaseModel):
+    title: str
+    revision: int
+    items: list[CoupleShot]
+
+
+@router.post("/client-checklist")
+async def couple_checklist(
+    body: CoupleChecklistRequest, db: DbSession, response: Response
+) -> CoupleChecklist:
+    response.headers["Cache-Control"] = "no-store"
+    token = security.verify_signed_payload(checklist_key(), body.token)
+    if not token:
+        raise UnauthorizedError("This checklist link expired. Ask your studio for a new link.")
+    order = await db.scalar(
+        select(Order)
+        .where(Order.id == uuid.UUID(token["order"]), Order.studio_id == uuid.UUID(token["studio"]))
+        .with_for_update()
+    )
+    if order is None or (order.cull_checklist or {}).get("client_nonce") != token["nonce"]:
+        raise UnauthorizedError("This checklist link was replaced. Ask your studio for the latest link.")
+    data = Checklist.model_validate(order.cull_checklist or {})
+    if body.confirmed is not None:
+        if body.revision != data.revision:
+            raise ConflictError("The studio updated your checklist. Reload it before confirming.")
+        chosen = set(body.confirmed)
+        if not chosen <= {item.id for item in data.items}:
+            raise ConflictError("One of these shots is no longer on the checklist.")
+        for item in data.items:
+            item.confirmed_by_couple = item.id in chosen
+        data.revision += 1
+        order.cull_checklist = data.model_dump(mode="json") | {"client_nonce": token["nonce"]}
+        await db.commit()
+    return CoupleChecklist(
+        title=order.title,
+        revision=data.revision,
+        items=[
+            CoupleShot(
+                id=item.id, title=item.title, function=item.function, confirmed=item.confirmed_by_couple
+            )
+            for item in data.items
+        ],
+    )
+
+
+class DeliveryCheck(BaseModel):
+    ids: list[uuid.UUID] = Field(max_length=100)
+
+
+class DeliveryPhoto(BaseModel):
+    id: uuid.UUID
+    status: Literal["processing", "failed", "hidden", "unpublished", "expired", "published"]
+
+
+@router.post("/bookings/{order_id}/delivery-status")
+async def delivery_status(
+    order_id: uuid.UUID, body: DeliveryCheck, studio: CullStudio, db: DbSession
+) -> list[DeliveryPhoto]:
+    await service.order_for_media(db, studio, order_id, write=False)
+    gallery = await db.scalar(select(Gallery).where(Gallery.order_id == order_id))
+    rows = await db.execute(
+        select(Photo, Folder.hidden)
+        .join(Folder, Folder.id == Photo.folder_id)
+        .where(Photo.order_id == order_id, Photo.id.in_(body.ids), Photo.is_raw.is_(False))
+    )
+    result = []
+    for photo, hidden in rows:
+        if photo.status == PhotoStatus.FAILED:
+            status: Literal["processing", "failed", "hidden", "unpublished", "expired", "published"] = (
+                "failed"
+            )
+        elif photo.status != PhotoStatus.READY or not photo.thumb_key or not photo.display_key:
+            status = "processing"
+        elif hidden:
+            status = "hidden"
+        elif gallery is None or not gallery.published:
+            status = "unpublished"
+        elif gallery.expires_at < datetime.now(UTC):
+            status = "expired"
+        else:
+            status = "published"
+        result.append(DeliveryPhoto(id=photo.id, status=status))
+    return result
 
 
 class CullAlbumPhoto(BaseModel):

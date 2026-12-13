@@ -79,6 +79,10 @@ def photo_recipes(cat: Catalog, pid: int | None = None) -> dict[int, dict]:
                              (pid,) if pid is not None else ())}
 
 
+def recipe_digest(recipe: dict | None) -> str:
+    return hashlib.sha256(json.dumps(recipe, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def face_boxes(cat: Catalog, pid: int, size) -> list:
     width, height = size
     boxes = []
@@ -287,7 +291,8 @@ def export_edited(cat: Catalog, dest: Path | None = None, *, auto_tone: bool = T
                 develop.save_render(result, partial, image_format, quality, profile)
                 partial.replace(target)
                 if group_functions:
-                    manifest.append({"id": row["id"], "rel": row["rel"], "path": str(target), "digest": _digest(target)})
+                    manifest.append({"id": row["id"], "rel": row["rel"], "path": str(target), "digest": _digest(target),
+                                     "recipe_digest": recipe_digest(recipes.get(row["id"]))})
                     folders[section] = folders.get(section, 0) + 1
                 written.append(str(target))
                 rendered += 1
