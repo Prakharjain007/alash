@@ -103,3 +103,38 @@ async def test_desktop_booking_upload_and_guest_visibility(make_client: ClientFa
     assert stats == {"photos_indexed": 0, "guests_searched": 1, "guests_matched": 0}
     assert (await owner.post("/api/v1/auth/logout")).status_code == 204
     assert (await desktop.get(f"{base}/bookings")).status_code == 401
+
+
+async def test_booking_storage_hand_entered_and_reported_by_cull(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    order = (
+        await owner.post("/api/v1/bookings", json=booking_payload(await create_client_record(owner)))
+    ).json()["id"]
+    url = f"/api/v1/bookings/{order}/storage"
+    empty = (await owner.get(url)).json()
+    assert empty == {"drives": [], "disk": None, "local_path": None}  # no Drive connected yet
+
+    desktop = await make_client()
+    desktop.headers["Authorization"] = (
+        f"Bearer {(await owner.post('/api/v1/cull/connection')).json()['token']}"
+    )
+    reported = await desktop.put(
+        f"/api/v1/cull/bookings/{order}/storage", json={"disk": "WD_4TB", "local_path": r"E:\\2027\\Nisha"}
+    )
+    assert reported.status_code == 200 and reported.json()["disk"] == "WD_4TB"
+
+    # The studio's own name for the disk wins; the cull app only fills it while it's empty.
+    named = (await owner.patch(url, json={"disk": "Disk 07, shelf B"})).json()
+    assert named["disk"] == "Disk 07, shelf B" and named["local_path"] == r"E:\\2027\\Nisha"
+    again = (
+        await desktop.put(
+            f"/api/v1/cull/bookings/{order}/storage", json={"disk": "WD_4TB", "local_path": r"F:\\N"}
+        )
+    ).json()
+    assert again["disk"] == "Disk 07, shelf B" and again["local_path"] == r"F:\\N"
+    assert (await owner.patch(url, json={"disk": ""})).json()["disk"] is None
+    assert (await owner.patch(url, json={"disk": "x" * 121})).status_code == 422
+
+    other = await owner_with_studio(make_client, email="storage-other@example.com")
+    assert (await other.get(url)).status_code == 404
+    assert (await other.patch(url, json={"disk": "Mine"})).status_code == 404

@@ -24,7 +24,8 @@ import { quoteStatus } from "@/features/billing/quote-status";
 import { StatusBadge } from "@/features/bookings/parts";
 import { useBookings, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate, formatPaise } from "@/lib/format";
 
 function when(b: S["OrderSummary"]): string {
@@ -64,7 +65,7 @@ function QuoteDrop({ booking, clientId }: { booking: S["OrderSummary"]; clientId
           refresh();
           toast.success(`${booking.title}: quotation version ${q.current_version} added`);
         } catch (e) {
-          toast.error(e instanceof ApiError ? e.message : "The upload didn't finish. Try again.");
+          showError(e, "The upload didn't finish. Try again.");
         } finally {
           setBusy(false);
         }

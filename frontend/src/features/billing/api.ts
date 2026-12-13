@@ -32,6 +32,7 @@ export function useRefreshBilling() {
     void qc.invalidateQueries({ queryKey: billingKeys.all });
     void qc.invalidateQueries({ queryKey: ["booking"] });
     void qc.invalidateQueries({ queryKey: ["bookings"] });
+    void qc.invalidateQueries({ queryKey: ["reports"] });
   };
 }
 
@@ -496,5 +497,6 @@ export const PAYMENT_STATE_LABELS: Record<S["InvoiceSummary"]["payment_state"], 
   unpaid: "Unpaid",
   partial: "Part paid",
   paid: "Paid",
+  credited: "Credited",
   cancelled: "Cancelled",
 };

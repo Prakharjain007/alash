@@ -18,7 +18,7 @@ export function FeaturesHub() {
     <>
       <PageHero
         title="Built around four jobs."
-        lede="Guest face search, the family's photo selection, quotations and event dates each have their own page. Everything else Studio Slate does is listed below, grouped by area."
+        lede="Find Me (guest face search), the family's photo selection, quotations and event dates each have their own page. Everything else Studio Slate does is listed below, grouped by area."
         align="start"
         secondary={{ href: "#everything", label: "See everything else" }}
         className="pb-12 lg:pb-16"

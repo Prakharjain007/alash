@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PoweredBy } from "@/components/layout/brand";
 import { CalendarClock, CheckCircle2, FileText } from "lucide-react";
 import { useState } from "react";
 
@@ -270,6 +271,7 @@ export function QuoteAccept({ token }: { token: string }) {
           </>
         ) : null}
       </div>
+      {info.data ? <PoweredBy className="text-ink-soft mt-6" whiteLabel={info.data.white_label} /> : null}
     </main>
   );
 }

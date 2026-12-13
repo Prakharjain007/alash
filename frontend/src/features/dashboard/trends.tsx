@@ -79,6 +79,7 @@ export function DashboardTrends({ showMoney }: { showMoney: boolean }) {
     <div className={showMoney ? "grid gap-4 lg:grid-cols-2" : "grid gap-4"}>
       {showMoney ? (
         <Section
+          look="band"
           icon={IndianRupee}
           eyebrow="Last 6 months"
           title="Money in and out"
@@ -96,6 +97,7 @@ export function DashboardTrends({ showMoney }: { showMoney: boolean }) {
         </Section>
       ) : null}
       <Section
+        look="ruled"
         icon={CalendarRange}
         eyebrow="Next 6 months"
         title="The season ahead"

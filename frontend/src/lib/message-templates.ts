@@ -89,7 +89,7 @@ export const TEMPLATES: { key: TemplateKey; title: string; when: string; tags: T
   },
   {
     key: "guest_link",
-    title: "Guest selfie link",
+    title: "Find Me link",
     when: "When you share the guest link for an event",
     tags: ["studio", "booking", "link", "code"],
   },

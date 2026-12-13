@@ -119,7 +119,7 @@ export default function GalleriesPage() {
           body={
             q || status
               ? "Try another filter or search."
-              : "A gallery is made when you open a booking's Gallery tab."
+              : "A gallery is made when you open a booking's Album selection tab."
           }
         />
       ) : (
@@ -140,7 +140,7 @@ export default function GalleriesPage() {
                 <TableRow key={g.id} className="relative">
                   <TableCell className="pl-5">
                     <Link
-                      href={`/bookings/${g.order_id}?tab=gallery`}
+                      href={`/bookings/${g.order_id}?tab=selection`}
                       className="text-ink font-medium after:absolute after:inset-0 hover:underline"
                     >
                       {g.title}

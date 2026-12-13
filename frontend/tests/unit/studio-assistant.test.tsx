@@ -202,7 +202,7 @@ it("sends on Enter, keeps Shift+Enter for a new line, and shows the question at 
 
   expect(input).toHaveValue("");
   expect(screen.getByRole("log")).toHaveTextContent("Line one");
-  expect(screen.getByRole("status")).toHaveTextContent("Getting an answer");
+  expect(screen.getByRole("status")).toHaveTextContent("Thinking");
   await act(async () => finish(streamed({ answer: "Done." })));
   expect(screen.getByText("Done.")).toBeVisible();
   expect(input).toHaveFocus();
@@ -339,10 +339,10 @@ it("keeps waiting past five seconds and displays the completed reply", async () 
   vi.useFakeTimers();
   try {
     fireEvent.click(screen.getByRole("button", { name: "Send question" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Getting an answer");
-    expect(screen.getByRole("status").querySelectorAll(".motion-safe\\:animate-bounce")).toHaveLength(3);
+    expect(screen.getByRole("status")).toHaveTextContent("Thinking");
+    expect(screen.getByRole("status").querySelectorAll(".typing-dot")).toHaveLength(3);
     await act(async () => vi.advanceTimersByTimeAsync(5000));
-    expect(screen.getByRole("status")).toHaveTextContent("Still working on your request");
+    expect(screen.getByRole("status")).toHaveTextContent("Still working on it");
     expect((post.mock.calls[0]?.[1] as RequestInit).signal?.aborted).toBe(false);
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(screen.getByText("Here is your studio summary.")).toBeVisible();

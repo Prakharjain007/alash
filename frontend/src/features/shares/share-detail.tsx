@@ -1,8 +1,21 @@
 "use client";
 
-import { ExternalLink, ImagePlus, Images, Settings2, Trash2, X } from "lucide-react";
+import {
+  ExternalLink,
+  File as FileIcon,
+  FileArchive,
+  FileImage,
+  FilePlus,
+  FileText,
+  FileVideo,
+  ImagePlus,
+  Images,
+  Settings2,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader, Panel, Section } from "@/components/layout/page";
@@ -29,6 +42,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { formatBytes } from "@/features/media/drive-space";
 import type { S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
 
@@ -53,6 +67,7 @@ export function ShareDetail({ id }: { id: string }) {
   const remove = useDeleteShare();
   const [confirm, setConfirm] = useState(false);
   const [adding, setAdding] = useState(false);
+  const filePicker = useRef<HTMLInputElement>(null);
 
   if (share.isPending) return <RowsSkeleton rows={4} />;
   if (share.isError) return <ErrorState error={share.error} onRetry={() => share.refetch()} />;
@@ -95,11 +110,11 @@ export function ShareDetail({ id }: { id: string }) {
         <Section
           tone="peacock"
           icon={Images}
-          title={`Photos (${s.photo_count})`}
+          title={`Photos and files (${s.photo_count})`}
           description={
             s.photo_count > s.ready_count
-              ? `${plural(s.photo_count - s.ready_count, "photo")} being prepared. They appear on the link as soon as they're ready.`
-              : "What people see on the link, in this order."
+              ? `${plural(s.photo_count - s.ready_count, "item")} being prepared. They appear on the link as soon as they're ready.`
+              : "Photos show as a gallery on the link. Other files (RAW, edits, video, documents) are offered as downloads from your Drive."
           }
           actions={
             <>
@@ -114,9 +129,33 @@ export function ShareDetail({ id }: { id: string }) {
                 </a>
               ) : null}
               {s.expired ? null : (
-                <Button variant="outline" onClick={() => setAdding(true)}>
-                  <ImagePlus aria-hidden /> Add photos
-                </Button>
+                <>
+                  <Button variant="outline" onClick={() => filePicker.current?.click()}>
+                    <FilePlus aria-hidden /> Add files
+                  </Button>
+                  <Button variant="outline" onClick={() => setAdding(true)}>
+                    <ImagePlus aria-hidden /> Add photos
+                  </Button>
+                  <input
+                    ref={filePicker}
+                    type="file"
+                    multiple
+                    hidden
+                    aria-label="Files to share"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files ?? []);
+                      e.target.value = "";
+                      if (!files.length) return;
+                      const n = shareUploads.add(
+                        s.id,
+                        files.map((file) => ({ file, source: null })),
+                      );
+                      toast.success(`Uploading ${plural(n, "file")}`, {
+                        description: "Keep this tab open until they finish.",
+                      });
+                    }}
+                  />
+                </>
               )}
             </>
           }
@@ -164,10 +203,10 @@ function UploadProgress({ shareId, rows }: { shareId: string; rows: ShareUpload[
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-ink min-w-0 flex-1 text-sm font-medium" role="status">
           {left
-            ? `Uploading ${plural(left, "photo")}: ${percent}%`
+            ? `Uploading ${plural(left, "file")}: ${percent}%`
             : failed.length
-              ? `${plural(failed.length, "photo")} didn't upload`
-              : `${plural(rows.length, "photo")} uploaded`}
+              ? `${plural(failed.length, "file")} didn't upload`
+              : `${plural(rows.length, "file")} uploaded`}
         </p>
         {!left && failed.length ? (
           <Button size="sm" variant="outline" onClick={() => shareUploads.retry(shareId)}>
@@ -194,32 +233,95 @@ function UploadProgress({ shareId, rows }: { shareId: string; rows: ShareUpload[
         </ul>
       ) : left ? (
         <p className="text-ink-soft text-caption">
-          Originals go straight to your Google Drive. Keep this tab open; you can send the link now and photos
-          appear on it as they finish.
+          Originals go straight to your Google Drive. Keep this tab open; you can send the link now and
+          everything appears on it as it finishes.
         </p>
       ) : null}
     </Panel>
   );
 }
 
+function fileIcon(type: string | null | undefined) {
+  if (!type) return FileIcon;
+  if (type.startsWith("image/")) return FileImage;
+  if (type.startsWith("video/")) return FileVideo;
+  if (/zip|rar|7z|tar|compressed/.test(type)) return FileArchive;
+  if (type.startsWith("text/") || /pdf|word|document|sheet|presentation/.test(type)) return FileText;
+  return FileIcon;
+}
+
 function SharePhotos({ share }: { share: S["PhotoShareDetail"] }) {
   const remove = useRemoveSharePhoto(share.id);
+  const photos = share.photos.filter((p) => p.kind !== "file");
+  const files = share.photos.filter((p) => p.kind === "file");
+  const drop = (p: S["SharePhotoOut"]) =>
+    remove.mutate(p.id, { onError: (e) => toast.error(message(e, "Couldn't remove it.")) });
   if (share.photos.length === 0) {
     return (
       <EmptyState
         tone="peacock"
         icon={Images}
-        title={share.expired ? "This share has ended" : "No photos yet"}
+        title={share.expired ? "This share has ended" : "Nothing shared yet"}
         body={
-          share.expired ? "Its photos were deleted when the link ended." : "Add photos from this computer."
+          share.expired
+            ? "Its web copies were deleted when the link ended."
+            : "Add photos for a gallery, or any files (RAW, edits, video, documents) as downloads."
         }
       />
     );
   }
   return (
+    <div className="space-y-4">
+      {files.length ? (
+        <Panel flush>
+          <ul aria-label="Shared files" className="divide-line divide-y">
+            {files.map((f) => {
+              const Icon = fileIcon(f.content_type);
+              return (
+                <li key={f.id} className="flex items-center gap-3 py-3 pr-3 pl-5">
+                  <span className="bg-peacock-subtle text-peacock grid size-9 shrink-0 place-items-center rounded-lg">
+                    <Icon aria-hidden className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="text-ink block truncate text-sm font-medium">{f.filename}</span>
+                    <span className="text-ink-muted text-caption tabular-nums">
+                      {formatBytes(f.size_bytes)}
+                      {f.status === "ready" ? " · Download on the link" : " · Uploading…"}
+                    </span>
+                  </span>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={`Remove ${f.filename}`}
+                    disabled={remove.isPending}
+                    onClick={() => drop(f)}
+                  >
+                    <X aria-hidden />
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </Panel>
+      ) : null}
+      {photos.length ? <PhotoGrid photos={photos} busy={remove.isPending} onRemove={drop} /> : null}
+    </div>
+  );
+}
+
+function PhotoGrid({
+  photos,
+  busy,
+  onRemove,
+}: {
+  photos: S["SharePhotoOut"][];
+  busy: boolean;
+  onRemove: (p: S["SharePhotoOut"]) => void;
+}) {
+  return (
     <Panel>
       <ul aria-label="Shared photos" className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-7">
-        {share.photos.map((p) => (
+        {photos.map((p) => (
           <li key={p.id} className="group relative">
             <span className="bg-surface-sunken border-line block aspect-square overflow-hidden rounded-lg border">
               {p.thumb_url ? (
@@ -235,10 +337,8 @@ function SharePhotos({ share }: { share: S["PhotoShareDetail"] }) {
             <button
               type="button"
               aria-label={`Remove ${p.filename}`}
-              disabled={remove.isPending}
-              onClick={() =>
-                remove.mutate(p.id, { onError: (e) => toast.error(message(e, "Couldn't remove the photo.")) })
-              }
+              disabled={busy}
+              onClick={() => onRemove(p)}
               className="bg-surface/95 text-ink hover:text-danger border-line focus-visible:ring-ring/50 absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-full border opacity-100 outline-none focus-visible:ring-3 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
             >
               <X aria-hidden className="size-3.5" />
@@ -347,6 +447,7 @@ function LinkSettings({ share }: { share: S["PhotoShareDetail"] }) {
               <Button
                 type="button"
                 variant="ghost"
+                state={update.status}
                 disabled={update.isPending}
                 onClick={() =>
                   void save({ remove_pin: true }, "PIN removed. Anyone with the link can open it.")
@@ -355,7 +456,7 @@ function LinkSettings({ share }: { share: S["PhotoShareDetail"] }) {
                 Remove PIN
               </Button>
             ) : null}
-            <Button type="submit" variant="outline" disabled={update.isPending}>
+            <Button type="submit" variant="outline" state={update.status} disabled={update.isPending}>
               Save settings
             </Button>
           </FormActions>

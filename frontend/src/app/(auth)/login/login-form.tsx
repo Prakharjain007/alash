@@ -84,7 +84,13 @@ function EmailLogin() {
           Forgot password?
         </Link>
       </p>
-      <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting}>
+      <Button
+        type="submit"
+        size="lg"
+        className="w-full"
+        state={form.formState.isSubmitting ? "pending" : "idle"}
+        disabled={form.formState.isSubmitting}
+      >
         {form.formState.isSubmitting ? "Signing in…" : "Sign in"}
       </Button>
     </form>
@@ -178,7 +184,13 @@ function PhoneLogin() {
               {...pinForm.register("pin")}
             />
           </Field>
-          <Button type="submit" size="lg" className="w-full" disabled={pinForm.formState.isSubmitting}>
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            state={pinForm.formState.isSubmitting ? "pending" : "idle"}
+            disabled={pinForm.formState.isSubmitting}
+          >
             {pinForm.formState.isSubmitting ? "Signing in…" : "Sign in with MPIN"}
           </Button>
         </form>
@@ -197,7 +209,13 @@ function PhoneLogin() {
               {...phoneForm.register("phone")}
             />
           </Field>
-          <Button type="submit" size="lg" className="w-full" disabled={phoneForm.formState.isSubmitting}>
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            state={phoneForm.formState.isSubmitting ? "pending" : "idle"}
+            disabled={phoneForm.formState.isSubmitting}
+          >
             {phoneForm.formState.isSubmitting ? "Sending…" : "Send code"}
           </Button>
         </form>
@@ -224,7 +242,13 @@ function PhoneLogin() {
               {...codeForm.register("code")}
             />
           </Field>
-          <Button type="submit" size="lg" className="w-full" disabled={codeForm.formState.isSubmitting}>
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            state={codeForm.formState.isSubmitting ? "pending" : "idle"}
+            disabled={codeForm.formState.isSubmitting}
+          >
             {codeForm.formState.isSubmitting ? "Checking…" : "Sign in"}
           </Button>
         </form>

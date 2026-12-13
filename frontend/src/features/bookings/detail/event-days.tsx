@@ -69,7 +69,7 @@ function DateTile({ date, next }: { date: string | null; next: boolean }) {
         </span>
         <span
           className={cn(
-            "font-display order-first text-3xl leading-9 font-semibold sm:order-none sm:text-4xl sm:leading-11",
+            "font-display order-first text-3xl leading-9 font-semibold tabular-nums sm:order-none sm:text-4xl sm:leading-11",
             next ? "text-paper" : "text-oxblood",
           )}
         >

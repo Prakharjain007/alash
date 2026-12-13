@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ConfigProvider, Select, type ThemeConfig } from "antd";
+import { ConfigProvider, Select } from "antd";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Search, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { FilmStrip } from "@/components/film-strip";
+import { Stepper } from "@/components/shared/stepper";
 import { Field, FormActions, FormSection, FormSections } from "@/components/shared/form-layout";
 import { FieldError } from "@/components/shared/states";
 import {
@@ -54,22 +55,11 @@ import { useRegion } from "@/lib/region";
 
 import styles from "./booking-surface.module.css";
 import { mapUrl, suggestedTitle } from "./api";
+import { useBookingControlTheme } from "./antd-theme";
 import { AvailabilityCalendar } from "./availability-calendar";
 import { BookingReview, DayWarnings } from "./booking-review";
 import { ClashList, PeoplePicker } from "./parts";
 import { rememberJustSaved } from "./share-confirmation-dialog";
-
-const bookingControlTheme: ThemeConfig = {
-  token: {
-    colorPrimary: "#65283d",
-    colorBorder: "#cfc3b3",
-    colorText: "#292421",
-    colorBgContainer: "#ffffff",
-    borderRadius: 8,
-    controlHeight: 40,
-    fontFamily: "var(--font-sans)",
-  },
-};
 
 const money = z.string().refine((v) => rupeesToPaise(v) !== null, "Enter an amount in rupees, e.g. 250000");
 const functionDate = z.iso.date();
@@ -316,6 +306,7 @@ export function BookingForm({
   initialLeadId?: string;
 } = {}) {
   const { symbol } = useRegion();
+  const controlTheme = useBookingControlTheme();
   const router = useRouter();
   const refresh = useRefreshBookings();
   const can = useCan();
@@ -533,7 +524,7 @@ export function BookingForm({
     .sort((a, b) => a.event_date.localeCompare(b.event_date));
 
   return (
-    <ConfigProvider theme={bookingControlTheme}>
+    <ConfigProvider theme={controlTheme}>
       <form
         onSubmit={(event) => {
           if (step === STEPS.length - 1) {
@@ -557,28 +548,13 @@ export function BookingForm({
         noValidate
         className="[&_fieldset>div>legend]:text-burgundy space-y-6 [&_fieldset>div>legend]:text-xl"
       >
-        <nav aria-label="Booking steps" className="border-line bg-surface rounded-xl border p-2">
-          <div className="grid grid-cols-5 gap-1">
-            {STEPS.map(({ label }, index) => (
-              <button
-                key={label}
-                type="button"
-                aria-current={index === step ? "step" : undefined}
-                disabled={form.formState.isSubmitting}
-                onClick={() => void navigateStep(index)}
-                className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-xs font-bold sm:flex-row sm:gap-2 sm:text-sm ${index === step ? "bg-oxblood text-paper" : index < step ? "text-oxblood hover:bg-surface-sunken" : "text-ink-soft hover:bg-champagne-subtle"}`}
-              >
-                <span
-                  className="rounded-full border border-current px-1.5 leading-5 tabular-nums"
-                  aria-hidden
-                >
-                  {index + 1}
-                </span>
-                {label}
-              </button>
-            ))}
-          </div>
-        </nav>
+        <Stepper
+          label="Booking steps"
+          steps={STEPS.map((s) => s.label)}
+          current={step}
+          disabled={form.formState.isSubmitting}
+          onSelect={(index) => void navigateStep(index)}
+        />
         <div>
           <p className="text-ink-muted text-sm">
             Step {step + 1} of {STEPS.length}
@@ -1168,7 +1144,12 @@ export function BookingForm({
               Back
             </Button>
           )}
-          <Button type="submit" size="lg" disabled={form.formState.isSubmitting}>
+          <Button
+            type="submit"
+            size="lg"
+            state={form.formState.isSubmitting ? "pending" : "idle"}
+            disabled={form.formState.isSubmitting}
+          >
             {step < STEPS.length - 1
               ? `Continue to ${STEPS[step + 1].label.toLowerCase()}`
               : form.formState.isSubmitting

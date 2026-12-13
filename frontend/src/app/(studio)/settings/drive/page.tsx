@@ -16,7 +16,8 @@ import { mediaKeys, useDriveStatus } from "@/features/media/api";
 import { StorageBar } from "@/features/media/drive-space";
 import { SettingSwitch } from "@/components/shared/setting-row";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 function Drive() {
@@ -34,7 +35,7 @@ function Drive() {
       await qc.invalidateQueries({ queryKey: mediaKeys.drive });
       toast.success(done);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "That didn't work. Try again.");
+      showError(e, "That didn't work. Try again.");
     }
   }
 
@@ -70,6 +71,7 @@ function Drive() {
       ) : null}
 
       <Section
+        look="band"
         tone="peacock"
         icon={HardDrive}
         id="connection"
@@ -219,7 +221,7 @@ function Drive() {
           <Panel>
             <SettingSwitch
               label="When a Drive is full, use my next Drive with room"
-              help="The rest of that booking's or share's originals go to the next Drive in the list above that has space, and you get a note saying where. Face search, selection and share links keep working either way."
+              help="The rest of that booking's or share's originals go to the next Drive in the list above that has space, and you get a note saying where. Find Me, selection and share links keep working either way."
               checked={d.spillover}
               disabled={!manage}
               onChange={(v) =>
@@ -233,7 +235,7 @@ function Drive() {
         ) : null}
       </Section>
 
-      <Section tone="peacock" icon={FolderTree} id="how" title="How originals are stored">
+      <Section look="ruled" tone="peacock" icon={FolderTree} id="how" title="How originals are stored">
         <Panel>
           <p className="text-ink-soft text-sm">
             Full-size photos and RAW files are saved in your own Google Drive, in a folder called Studio

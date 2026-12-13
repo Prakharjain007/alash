@@ -14,6 +14,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { useStudio, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { useRegion } from "@/lib/region";
 import { cn } from "@/lib/utils";
 
@@ -124,7 +125,7 @@ function Editor({ initial }: { initial: Layout }) {
       qc.setQueryData(["billing", "invoice-design"], saved);
       toast.success("Invoice design saved. New invoices, receipts and booking sheets use it.");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't save the design.");
+      showError(e, "Couldn't save the design.");
     } finally {
       setBusy(false);
     }

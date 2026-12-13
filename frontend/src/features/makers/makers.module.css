@@ -12,7 +12,7 @@
 .editor fieldset {
   display: grid;
   gap: 0.85rem;
-  border: 1px solid var(--color-line, #ddd2be);
+  border: 1px solid var(--c-line, #ddd2be);
   border-radius: 0.85rem;
   padding: 1rem;
   min-width: 0;
@@ -40,8 +40,8 @@
   max-width: 100%;
   border: 1px solid #a79e92;
   border-radius: 0.35rem;
-  background: var(--color-surface, #fffdfa);
-  color: var(--color-ink, #29231c);
+  background: var(--c-surface, #fffdfa);
+  color: var(--c-ink, #29231c);
   padding: 0.55rem;
   min-height: 2.6rem;
 }
@@ -89,7 +89,7 @@
 }
 .line {
   padding: 0.8rem 0;
-  border-bottom: 1px solid var(--color-line, #ddd2be);
+  border-bottom: 1px solid var(--c-line, #ddd2be);
   display: grid;
   gap: 0.5rem;
 }
@@ -422,9 +422,9 @@
     top: 4.5rem;
     z-index: 20;
     padding: 0.375rem;
-    border: 1px solid var(--color-line);
+    border: 1px solid var(--c-line);
     border-radius: 0.75rem;
-    background: var(--color-surface, #fffdfa);
+    background: var(--c-surface, #fffdfa);
   }
   .mobilePreviewNav a {
     flex: 1;
@@ -482,7 +482,7 @@
   gap: 0.4rem;
 }
 .inviteSteps button[aria-pressed="true"] {
-  background: var(--color-ink, #29231c);
+  background: var(--c-ink, #29231c);
   color: #fff;
 }
 .draftNotice {

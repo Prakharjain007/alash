@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Share2 } from "lucide-react";
+import { Share2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -10,10 +10,10 @@ import { z } from "zod";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { FieldError } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/shared/copy-button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { optionalMobile } from "@/lib/phone";
@@ -78,15 +78,6 @@ export function FamilyInviteDialog({
     }
   });
 
-  async function copy(m: S["FamilyMember"]) {
-    try {
-      await navigator.clipboard.writeText(m.link);
-      toast.success(`Copied ${m.name}'s link`);
-    } catch {
-      toast.error("Couldn't copy. Long-press the link to copy it.");
-    }
-  }
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -108,15 +99,13 @@ export function FamilyInviteDialog({
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-1">
-                  <Button
+                  <CopyButton
                     variant="ghost"
                     size="icon"
                     className="size-11"
                     aria-label={`Copy ${m.name}'s link`}
-                    onClick={() => void copy(m)}
-                  >
-                    <Copy className="size-4" aria-hidden />
-                  </Button>
+                    text={m.link}
+                  />
                   <a
                     className="hover:bg-surface-sunken inline-flex size-11 items-center justify-center rounded-lg"
                     aria-label={`Send ${m.name}'s link on WhatsApp`}
@@ -145,7 +134,12 @@ export function FamilyInviteDialog({
               <PhoneInput id="fam-phone" {...form.register("phone")} />
               <FieldError message={form.formState.errors.phone?.message} />
             </div>
-            <Button type="submit" className={cn(TAP, "w-full")} disabled={form.formState.isSubmitting}>
+            <Button
+              type="submit"
+              className={cn(TAP, "w-full")}
+              state={form.formState.isSubmitting ? "pending" : "idle"}
+              disabled={form.formState.isSubmitting}
+            >
               {form.formState.isSubmitting ? "Adding…" : "Add to selection"}
             </Button>
           </form>

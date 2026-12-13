@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import UnprocessableError
 from app.core.permissions import Capability
+from app.features.billing import service as billing_service
 from app.features.billing.models import Expense, Invoice, InvoiceStatus, Payment
 from app.features.bookings.models import EventFunction, FunctionCrew, Order, OrderStatus
 from app.features.clients.models import Client
@@ -66,7 +67,7 @@ async def monthly(db: AsyncSession, ctx: StudioContext, start: date, end: date) 
 
     invoiced = await by_month(
         Invoice.issue_date,
-        Invoice.total_paise,
+        billing_service.net_total(),
         Invoice.studio_id == ctx.studio_id,
         Invoice.status == InvoiceStatus.ISSUED,
     )
@@ -111,7 +112,7 @@ async def dues(db: AsyncSession, ctx: StudioContext) -> schemas.DuesReport:
     invoiced: dict[uuid.UUID, int] = defaultdict(int)
     invoiced_orders: set[uuid.UUID] = set()
     for client_id, order_id, total in await db.execute(
-        select(Invoice.client_id, Invoice.order_id, Invoice.total_paise).where(
+        select(Invoice.client_id, Invoice.order_id, billing_service.net_total()).where(
             Invoice.studio_id == ctx.studio_id, Invoice.status == InvoiceStatus.ISSUED
         )
     ):

@@ -31,7 +31,7 @@ import {
   useSubscription,
 } from "@/features/subscription/api";
 import { ChoosePlanDialog, PlanCards } from "@/features/subscription/plan-picker";
-import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate, formatPaise } from "@/lib/format";
 
 const STATUS: Record<string, string> = {
@@ -93,7 +93,7 @@ export default function PlanPage() {
     <>
       <PageHeader
         title="Plan and AI credits"
-        description="Your plan sets how many galleries you can run and how long they stay live. AI credits turn on selfie search for one event each."
+        description="Your plan sets how many galleries you can run and how long they stay live. AI credits turn on Find Me for one event each."
       />
 
       <section aria-labelledby="current">
@@ -116,11 +116,7 @@ export default function PlanPage() {
             value={`${s.active_events}${limit ? ` / ${limit}` : ""}`}
             hint={limit ? "Published galleries that haven't expired" : "No limit on this plan"}
           />
-          <Stat
-            label="AI credits"
-            value={s.ai_credits}
-            hint="One credit turns on selfie search for one event"
-          />
+          <Stat label="AI credits" value={s.ai_credits} hint="One credit turns on Find Me for one event" />
         </StatGroup>
       </section>
 
@@ -169,6 +165,7 @@ export default function PlanPage() {
       ) : null}
 
       <Section
+        look="band"
         tone="gold"
         icon={Gem}
         id="plans"
@@ -186,11 +183,12 @@ export default function PlanPage() {
       </Section>
 
       <Section
+        look="ruled"
         tone="gold"
         icon={Sparkles}
         id="packs"
         title="AI event packs"
-        description="Each event in a pack turns on selfie search for one wedding."
+        description="Each event in a pack turns on Find Me for one wedding."
       >
         {s.packs.length === 0 ? (
           <EmptyState
@@ -236,7 +234,7 @@ export default function PlanPage() {
       </Section>
 
       {can("finance.read") ? (
-        <Section tone="gold" icon={Receipt} id="invoices" title="Payments and invoices">
+        <Section look="ruled" tone="gold" icon={Receipt} id="invoices" title="Payments and invoices">
           {payments.isPending ? <RowsSkeleton rows={2} /> : null}
           {payments.isError ? <ErrorState error={payments.error} onRetry={() => payments.refetch()} /> : null}
           {payments.data?.length === 0 ? (
@@ -312,8 +310,7 @@ export default function PlanPage() {
                     setConfirmCancel(false);
                     toast.success("Renewal cancelled");
                   },
-                  onError: (e) =>
-                    toast.error(e instanceof ApiError ? e.message : "Couldn't cancel the renewal."),
+                  onError: (e) => showError(e, "Couldn't cancel the renewal."),
                 })
               }
             >

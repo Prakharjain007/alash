@@ -406,7 +406,11 @@ export default function StudioSettingsPage() {
               <p className="text-ink-muted text-caption mr-auto">
                 Saves the studio details and contact links.
               </p>
-              <Button type="submit" disabled={form.formState.isSubmitting}>
+              <Button
+                type="submit"
+                state={form.formState.isSubmitting ? "pending" : "idle"}
+                disabled={form.formState.isSubmitting}
+              >
                 {form.formState.isSubmitting ? "Saving…" : "Save changes"}
               </Button>
             </FormActions>

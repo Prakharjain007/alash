@@ -9,8 +9,6 @@ import {
   ArrowUpRight,
   ArrowUp,
   CalendarDays,
-  Check,
-  Copy,
   History,
   Languages,
   ListTodo,
@@ -23,12 +21,15 @@ import {
   UserPlus,
   Users,
   Paperclip,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { AiFillButton } from "@/components/shared/ai-fill";
+import { imageBase64 } from "@/components/shared/proof-picker";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { CopyMorphIcon } from "@/components/shared/copy-button";
 import {
   Dialog,
   DialogClose,
@@ -48,6 +49,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import type { components } from "@/lib/api/schema";
+import { showError } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 import { AssistantReply } from "./assistant-reply";
@@ -143,6 +145,12 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
   const [open, setOpen] = useState(false);
   const visible = fullPage || open;
   const [attachmentKind, setAttachmentKind] = useState<AttachmentKind | "">("");
+  // A payment screenshot or photo: sent once for the assistant to read, then attached to the payment
+  // it records when the proposal is applied.
+  const [paymentImage, setPaymentImage] = useState<string | null>(null);
+  const proofForApply = useRef<string | null>(null);
+  const paymentFiles = useRef<HTMLInputElement>(null);
+  const paymentCamera = useRef<HTMLInputElement>(null);
   const [serviceOptions, setServiceOptions] = useState<
     NonNullable<components["schemas"]["Extraction"]["services"]>["services"]
   >([]);
@@ -257,9 +265,21 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
     return () => controller.abort();
   }, [visible]);
 
+  async function pickPaymentImage(file: File | undefined) {
+    if (!file) return;
+    try {
+      setPaymentImage(await imageBase64(file));
+      if (!draft.trim()) setDraft("Record this payment");
+      input.current?.focus();
+    } catch {
+      setError("Couldn't read that image. Try a PNG or JPEG.");
+    }
+  }
+
   async function send(text: string) {
     const message = text.trim();
     if (!message || request.current || proposal || voice.state) return;
+    const image = paymentImage;
     const controller = new AbortController();
     request.current = controller;
     refocus.current = document.activeElement === input.current;
@@ -279,9 +299,13 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
     };
     undoSend.current = restore;
     try {
-      const result = await streamChat({ message, language }, controller.signal, (text) => {
-        if (!controller.signal.aborted) setPartial((current) => current + text);
-      });
+      const result = await streamChat(
+        image ? { message, language, image } : { message, language },
+        controller.signal,
+        (text) => {
+          if (!controller.signal.aborted) setPartial((current) => current + text);
+        },
+      );
       if (controller.signal.aborted) return;
       setPartial("");
       setMessages((previous) => [
@@ -298,6 +322,10 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
       ]);
       setProposal(result.proposal ?? null);
       setActionId(result.action_id ?? null);
+      if (image) {
+        proofForApply.current = result.proposal ? image : null;
+        setPaymentImage(null);
+      }
     } catch (failure) {
       if (controller.signal.aborted) return;
       setPartial("");
@@ -363,6 +391,24 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
       ]);
       setProposal(null);
       setActionId(null);
+      const proof = proofForApply.current;
+      proofForApply.current = null;
+      if (proof && result.payment_id) {
+        try {
+          await call(
+            api.PUT("/api/v1/billing/payments/{payment_id}/proof", {
+              params: { path: { payment_id: result.payment_id } },
+              body: { image: proof },
+            }),
+          );
+          setMessages((previous) => [
+            ...previous,
+            { from: "assistant", text: "The screenshot is attached to the payment as proof." },
+          ]);
+        } catch (failure) {
+          showError(failure, "The payment is recorded, but the proof couldn't be attached.");
+        }
+      }
       void queries.invalidateQueries();
     } catch (failure) {
       if (controller.signal.aborted) return;
@@ -697,11 +743,7 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
                         className="-my-1.5 -me-1 shrink-0"
                         onClick={() => void copyReply(message)}
                       >
-                        {copyResult?.message === message && copyResult.success ? (
-                          <Check aria-hidden />
-                        ) : (
-                          <Copy aria-hidden />
-                        )}
+                        <CopyMorphIcon copied={copyResult?.message === message && copyResult.success} />
                       </Button>
                     </div>
                     <AssistantReply text={message.text} />
@@ -864,18 +906,20 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
           ) : pending === "chat" ? (
             <p
               role="status"
-              className="border-line bg-surface text-ink-soft mt-3 inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border px-3 py-2 text-sm"
+              className="border-line bg-paper text-ink-soft mt-3 inline-flex items-center gap-2.5 rounded-2xl rounded-bl-sm border px-3.5 py-2.5 text-sm"
             >
-              <span aria-hidden className="inline-flex gap-1">
-                {[0, 120, 240].map((delay) => (
+              <Sparkles aria-hidden className="text-rani size-3.5" />
+              <span className="sr-only">Studio assistant is thinking. </span>
+              <span aria-hidden className="inline-flex items-center gap-1 py-1">
+                {[0, 160, 320].map((delay) => (
                   <span
                     key={delay}
                     style={{ animationDelay: `${delay}ms` }}
-                    className="bg-burgundy size-1.5 rounded-full motion-safe:animate-bounce"
+                    className="typing-dot bg-rani size-1.5 rounded-full"
                   />
                 ))}
               </span>
-              {slow ? "Still working on your request…" : "Getting an answer…"}
+              {slow ? "Still working on it…" : "Thinking…"}
             </p>
           ) : null}
           {error ? (
@@ -973,6 +1017,55 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
             {voice.state === "recording" && <VoiceWaveform stream={voice.stream} />}
           </p>
         ) : null}
+        {paymentImage ? (
+          <div className="border-line bg-surface-sunken mx-auto flex max-w-2xl items-center gap-3 rounded-xl border p-2">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a local data URL, not a remote image */}
+            <img
+              src={`data:image/jpeg;base64,${paymentImage}`}
+              alt="Attached payment screenshot"
+              className="size-12 rounded-lg object-cover"
+            />
+            <p className="text-ink-soft min-w-0 flex-1 text-xs">
+              Payment proof attached. The assistant reads the amount, date and method, and keeps the image
+              with the payment.
+            </p>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Remove payment screenshot"
+              disabled={pending !== null}
+              onClick={() => setPaymentImage(null)}
+            >
+              <X aria-hidden />
+            </Button>
+          </div>
+        ) : null}
+        <input
+          ref={paymentFiles}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(event) => {
+            void pickPaymentImage(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
+        <input
+          ref={paymentCamera}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(event) => {
+            void pickPaymentImage(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
         <div className="border-line bg-paper focus-within:border-ring/60 mx-auto flex max-w-2xl flex-wrap items-center gap-1 rounded-2xl border p-1.5">
           <label htmlFor={questionId} className="sr-only">
             Ask the studio assistant
@@ -1014,6 +1107,12 @@ export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
                 Bill or receipt
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setAttachmentKind("services")}>Rate card</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => paymentFiles.current?.click()}>
+                Payment screenshot
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => paymentCamera.current?.click()}>
+                Photo of payment
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <Button

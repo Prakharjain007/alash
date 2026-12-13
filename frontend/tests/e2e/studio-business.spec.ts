@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { createBooking, registerOwner } from "./helpers";
+import { createBooking, openBookingTab, registerOwner } from "./helpers";
 
 test("owner manages tasks, enquiries and sees their plan", async ({ page, browser }) => {
   await registerOwner(page, { studio: "Golden Hour Films" });
@@ -48,8 +48,8 @@ test("owner manages tasks, enquiries and sees their plan", async ({ page, browse
     .getByRole("link", { name: /Sana Khan/ })
     .first()
     .click();
-  // The guest event code sits in the booking's "Share gallery links" panel.
-  await page.getByText("Share gallery links").click();
+  // The guest event code sits on the Find Me link card.
+  await openBookingTab(page, "Find Me");
   const code = (
     await page
       .getByText(/Event code/)

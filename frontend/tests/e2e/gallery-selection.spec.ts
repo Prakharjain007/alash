@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { createBooking, gallerySettings, openBookingTab, registerOwner, solidPng } from "./helpers";
+import { createBooking, openBookingTab, registerOwner, solidPng } from "./helpers";
 
 test("owner uploads and shares a gallery; the couple picks photos and submits", async ({ page, browser }) => {
   await registerOwner(page);
@@ -37,30 +37,24 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
   await page.locator('section[aria-labelledby="photos"] input[id^="files-"]').setInputFiles(files);
   await expect(page.getByText("3 of 3 uploaded")).toBeVisible({ timeout: 30_000 });
 
-  // Gallery tab: the status bar asks for a PIN first (Gallery settings opens on it), then shares.
-  await openBookingTab(page, "Gallery");
+  // Album selection: the status card asks for a PIN first (it takes you to the field), then shares.
+  await openBookingTab(page, "Album selection");
   await page.getByRole("button", { name: "Set a PIN", exact: true }).click();
-  const access = gallerySettings(page);
-  await access.getByLabel("Set a PIN (6 digits)").fill("246813");
-  await access.getByRole("button", { name: "Save PIN" }).click();
+  const settings = page.locator('section[aria-labelledby="selection-settings-title"]');
+  await expect(settings.getByLabel("Set a PIN (6 digits)")).toBeFocused();
+  await settings.getByLabel("Set a PIN (6 digits)").fill("246813");
+  await settings.getByRole("button", { name: "Save PIN" }).click();
   await expect(page.getByText("PIN saved").first()).toBeVisible();
-  await openBookingTab(page, "Gallery");
-  const gallery = page.locator('section[aria-labelledby="gallery"]');
   await page.getByRole("button", { name: "Share the gallery" }).click();
-  await expect(gallery.getByRole("button", { name: "Stop sharing the gallery" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop sharing the gallery" })).toBeVisible();
 
-  // The couple's personal selection link is in their WhatsApp button in Album selection (step 2).
-  await openBookingTab(page, "Selection");
-  const selectionTab = page.locator('section[aria-labelledby="selection"]');
-  await expect(selectionTab.getByText("0 of 1", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Picks and download", exact: true }).click();
+  // The couple's own album selection link is on their card.
+  await expect(page.getByText(/0 of 1 submitted/)).toBeVisible();
   await expect(
-    page.locator('section[aria-labelledby="picks"]').getByText("Nothing picked yet"),
+    page.locator('section[aria-labelledby="picks-title"]').getByText("Nothing picked yet"),
   ).toBeVisible();
-  const href = await selectionTab.getByRole("link", { name: "WhatsApp" }).first().getAttribute("href");
-  const link = decodeURIComponent(href ?? "").match(
-    /https?:\/\/[^\s]+\/g\/[A-Za-z0-9]+\?s=[A-Za-z0-9_-]+/,
-  )?.[0];
+  const links = page.locator('section[aria-labelledby="selection-links-title"]');
+  const link = await links.locator("li p.font-mono").first().getAttribute("title");
   expect(link).toBeTruthy();
   const selection = new URL(link!);
 
@@ -99,11 +93,9 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
 
   // The studio sees the submission and everyone's picks together in Album selection (step 2).
   await page.reload();
-  const sel = page.locator('section[aria-labelledby="selection"]');
-  await expect(sel.getByText("1 of 1")).toBeVisible();
+  await expect(page.getByText(/1 of 1 submitted/)).toBeVisible();
   // Everyone's picks shows counts only (no photos) and the selection as a Drive download.
-  // With everyone submitted, step 4 is the one that opens.
-  const picks = page.locator('section[aria-labelledby="picks"]');
+  const picks = page.locator('section[aria-labelledby="picks-title"]');
   await expect(picks.getByRole("img")).toHaveCount(0);
   for (const label of ["Important", "Selected"]) {
     await expect(
@@ -121,7 +113,7 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
   ).toBeVisible();
 
   // The studio sees the submitted picks and a notification.
-  await page.goto(`${bookingUrl}?tab=selection`); // old link: opens Album selection
+  await page.goto(`${bookingUrl}?tab=gallery`); // old link: opens Album selection
   await expect(page.getByText(/1 selected, 1 important, 0 removed\. Submitted/)).toBeVisible();
   await page
     .getByRole("button", { name: /Notifications, \d+ unread/ })

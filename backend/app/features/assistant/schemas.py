@@ -25,6 +25,14 @@ SpeechLanguage = Literal["auto", "en", "hi", "hi-to-en", "ta", "te", "kn", "ml"]
 class ChatInput(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     language: Language = "auto"
+    image: str | None = Field(
+        default=None,
+        max_length=11_000_000,
+        description=(
+            "Base64 PNG or JPEG of a payment screenshot or photo. The assistant reads the amount, date, "
+            "method and reference from it; the image itself is not kept."
+        ),
+    )
 
 
 class ApplyInput(BaseModel):
@@ -278,6 +286,9 @@ class ChatResponse(BaseModel):
     links: list[ChatLink] = Field(default_factory=list)
     suggestions: list[str] = Field(default_factory=list)
     choices: list[ProposalChoice] = Field(default_factory=list)
+    payment_id: uuid.UUID | None = Field(
+        default=None, description="Set when applying recorded a payment, so its proof can be attached"
+    )
 
 
 class ExchangeOut(BaseModel):

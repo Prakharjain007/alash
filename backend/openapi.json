@@ -238,6 +238,130 @@
         "title": "ActiveStudioRequest",
         "type": "object"
       },
+      "AdminQuestion": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "answered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered At"
+          },
+          "asked_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asked By Email"
+          },
+          "asked_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asked By Name"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "answered",
+              "closed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "studio_id": {
+            "format": "uuid",
+            "title": "Studio Id",
+            "type": "string"
+          },
+          "studio_name": {
+            "title": "Studio Name",
+            "type": "string"
+          },
+          "topic": {
+            "enum": [
+              "bookings",
+              "billing",
+              "photos",
+              "selection",
+              "guest_ai",
+              "shares",
+              "invitations",
+              "team",
+              "account",
+              "other"
+            ],
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "topic",
+          "question",
+          "status",
+          "answer",
+          "answered_at",
+          "created_at",
+          "studio_id",
+          "studio_name",
+          "asked_by_email",
+          "asked_by_name",
+          "page"
+        ],
+        "title": "AdminQuestion",
+        "type": "object"
+      },
       "Ageing": {
         "description": "Money still owed, by how long it has been overdue.",
         "properties": {
@@ -291,6 +415,49 @@
           "version"
         ],
         "title": "AgreeIn",
+        "type": "object"
+      },
+      "AiUsage": {
+        "properties": {
+          "ai_credits_left": {
+            "title": "Ai Credits Left",
+            "type": "integer"
+          },
+          "assistant_questions_30d": {
+            "title": "Assistant Questions 30D",
+            "type": "integer"
+          },
+          "faces_indexed_30d": {
+            "title": "Faces Indexed 30D",
+            "type": "integer"
+          },
+          "guests_matched_30d": {
+            "title": "Guests Matched 30D",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assistant_questions_30d",
+          "faces_indexed_30d",
+          "guests_matched_30d",
+          "ai_credits_left"
+        ],
+        "title": "AiUsage",
+        "type": "object"
+      },
+      "AnswerIn": {
+        "properties": {
+          "answer": {
+            "maxLength": 4000,
+            "minLength": 2,
+            "title": "Answer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "AnswerIn",
         "type": "object"
       },
       "ApplyInput": {
@@ -1495,6 +1662,19 @@
       },
       "ChatInput": {
         "properties": {
+          "image": {
+            "anyOf": [
+              {
+                "maxLength": 11000000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 PNG or JPEG of a payment screenshot or photo. The assistant reads the amount, date, method and reference from it; the image itself is not kept.",
+            "title": "Image"
+          },
           "language": {
             "default": "auto",
             "enum": [
@@ -1576,6 +1756,19 @@
             },
             "title": "Links",
             "type": "array"
+          },
+          "payment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when applying recorded a payment, so its proof can be attached",
+            "title": "Payment Id"
           },
           "proposal": {
             "anyOf": [
@@ -2565,6 +2758,143 @@
           "contacts"
         ],
         "title": "ContactsReplace",
+        "type": "object"
+      },
+      "CreditNoteIn": {
+        "properties": {
+          "amount_paise": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 10000000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tax included; required unless full",
+            "title": "Amount Paise"
+          },
+          "full": {
+            "default": false,
+            "description": "Credit everything not yet credited on the invoice",
+            "title": "Full",
+            "type": "boolean"
+          },
+          "issue_date": {
+            "format": "date",
+            "title": "Issue Date",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "refund": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/app__features__billing__schemas__RefundIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Money paid back to the client now, if any"
+          }
+        },
+        "required": [
+          "issue_date",
+          "reason"
+        ],
+        "title": "CreditNoteIn",
+        "type": "object"
+      },
+      "CreditNoteOut": {
+        "properties": {
+          "cgst_paise": {
+            "title": "Cgst Paise",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "igst_paise": {
+            "title": "Igst Paise",
+            "type": "integer"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "issue_date": {
+            "format": "date",
+            "title": "Issue Date",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "refund_paise": {
+            "title": "Refund Paise",
+            "type": "integer"
+          },
+          "refund_payment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refund Payment Id"
+          },
+          "sgst_paise": {
+            "title": "Sgst Paise",
+            "type": "integer"
+          },
+          "taxable_paise": {
+            "title": "Taxable Paise",
+            "type": "integer"
+          },
+          "total_paise": {
+            "title": "Total Paise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "invoice_id",
+          "issue_date",
+          "reason",
+          "taxable_paise",
+          "cgst_paise",
+          "sgst_paise",
+          "igst_paise",
+          "total_paise",
+          "refund_paise",
+          "refund_payment_id",
+          "created_at"
+        ],
+        "title": "CreditNoteOut",
         "type": "object"
       },
       "CrewAssignmentIn": {
@@ -4124,6 +4454,48 @@
         "title": "DriveImportOut",
         "type": "object"
       },
+      "DriveLocation": {
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "account",
+          "path",
+          "url",
+          "is_default"
+        ],
+        "title": "DriveLocation",
+        "type": "object"
+      },
       "DriveOrderIn": {
         "description": "Every connected Drive, in the order they are used. The first becomes the active one.",
         "properties": {
@@ -5639,6 +6011,92 @@
           "submitted"
         ],
         "title": "FamilyMember",
+        "type": "object"
+      },
+      "FamilyReviewIn": {
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          },
+          "rating": {
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Rating",
+            "type": "integer"
+          },
+          "text": {
+            "maxLength": 600,
+            "minLength": 3,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "rating",
+          "text"
+        ],
+        "title": "FamilyReviewIn",
+        "type": "object"
+      },
+      "FamilyReviewOut": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "order_title": {
+            "title": "Order Title",
+            "type": "string"
+          },
+          "rating": {
+            "title": "Rating",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "hidden"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "order_title",
+          "name",
+          "rating",
+          "text",
+          "status",
+          "updated_at"
+        ],
+        "title": "FamilyReviewOut",
         "type": "object"
       },
       "FavouriteIn": {
@@ -7379,6 +7837,18 @@
             "title": "B2C Invoices",
             "type": "integer"
           },
+          "credit_notes": {
+            "default": 0,
+            "description": "Credit notes issued this month, netted into the output rows",
+            "title": "Credit Notes",
+            "type": "integer"
+          },
+          "credit_tax_paise": {
+            "default": 0,
+            "description": "Output tax those credit notes reversed",
+            "title": "Credit Tax Paise",
+            "type": "integer"
+          },
           "input": {
             "items": {
               "$ref": "#/components/schemas/InputRow"
@@ -7805,6 +8275,19 @@
             "title": "Downloads",
             "type": "boolean"
           },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last dated function, when it differs",
+            "title": "Ends On"
+          },
           "google_enabled": {
             "title": "Google Enabled",
             "type": "boolean"
@@ -7889,6 +8372,31 @@
             "title": "Signed In",
             "type": "boolean"
           },
+          "slate_review_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Studio Slate's own review link; none when the studio is white-label",
+            "title": "Slate Review Url"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first dated function of the wedding",
+            "title": "Starts On"
+          },
           "studio_country": {
             "default": "IN",
             "description": "Sets the phone code and currency shown",
@@ -7942,6 +8450,18 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where most of the functions were held",
+            "title": "Venue"
           },
           "whatsapp_enabled": {
             "description": "False until WhatsApp is set up: guests sign in with Google",
@@ -8724,6 +9244,71 @@
         "title": "InputRow",
         "type": "object"
       },
+      "Insights": {
+        "description": "The platform owner's business view: revenue, plans, AI usage and which studios struggle.",
+        "properties": {
+          "ai": {
+            "$ref": "#/components/schemas/AiUsage"
+          },
+          "least_active": {
+            "description": "Studios at least 14 days old, not suspended, with the least work in 30 days",
+            "items": {
+              "$ref": "#/components/schemas/StudioActivity"
+            },
+            "title": "Least Active",
+            "type": "array"
+          },
+          "open_questions": {
+            "title": "Open Questions",
+            "type": "integer"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/PlanMix"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
+          "revenue_by_month": {
+            "description": "Last 12 months, oldest first, after refunds",
+            "items": {
+              "$ref": "#/components/schemas/MonthValue"
+            },
+            "title": "Revenue By Month",
+            "type": "array"
+          },
+          "revenue_total_paise": {
+            "title": "Revenue Total Paise",
+            "type": "integer"
+          },
+          "signups_by_month": {
+            "items": {
+              "$ref": "#/components/schemas/MonthValue"
+            },
+            "title": "Signups By Month",
+            "type": "array"
+          },
+          "top_studios": {
+            "items": {
+              "$ref": "#/components/schemas/StudioActivity"
+            },
+            "title": "Top Studios",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revenue_total_paise",
+          "revenue_by_month",
+          "signups_by_month",
+          "plans",
+          "ai",
+          "top_studios",
+          "least_active",
+          "open_questions"
+        ],
+        "title": "Insights",
+        "type": "object"
+      },
       "InstagramStep": {
         "description": "A \"Follow us\" card for guests and view-only visitors: Instagram and/or Facebook links. It never\nblocks anything (it can be dismissed) and a follow can't be verified.",
         "properties": {
@@ -9238,6 +9823,11 @@
             "title": "Created At",
             "type": "string"
           },
+          "credited_paise": {
+            "description": "Lowered by credit notes; still owed = total - credited - paid",
+            "title": "Credited Paise",
+            "type": "integer"
+          },
           "due_date": {
             "anyOf": [
               {
@@ -9307,6 +9897,7 @@
               "unpaid",
               "partial",
               "paid",
+              "credited",
               "cancelled"
             ],
             "title": "Payment State",
@@ -9361,6 +9952,7 @@
           "order_id",
           "total_paise",
           "paid_paise",
+          "credited_paise",
           "status",
           "payment_state",
           "business_profile",
@@ -9399,6 +9991,11 @@
           "client_name": {
             "title": "Client Name",
             "type": "string"
+          },
+          "credited_paise": {
+            "description": "Lowered by credit notes; still owed = total - credited - paid",
+            "title": "Credited Paise",
+            "type": "integer"
           },
           "due_date": {
             "anyOf": [
@@ -9447,6 +10044,7 @@
               "unpaid",
               "partial",
               "paid",
+              "credited",
               "cancelled"
             ],
             "title": "Payment State",
@@ -9470,6 +10068,7 @@
           "order_id",
           "total_paise",
           "paid_paise",
+          "credited_paise",
           "status",
           "payment_state"
         ],
@@ -9670,7 +10269,9 @@
             "enum": [
               "invoice",
               "booking",
-              "payment"
+              "payment",
+              "refund",
+              "credit_note"
             ],
             "title": "Kind",
             "type": "string"
@@ -9714,6 +10315,11 @@
             "title": "Client Name",
             "type": "string"
           },
+          "credited_paise": {
+            "description": "Taken off invoices by credit notes",
+            "title": "Credited Paise",
+            "type": "integer"
+          },
           "entries": {
             "items": {
               "$ref": "#/components/schemas/LedgerEntry"
@@ -9726,6 +10332,7 @@
             "type": "integer"
           },
           "received_paise": {
+            "description": "Payments less refunds",
             "title": "Received Paise",
             "type": "integer"
           }
@@ -9736,6 +10343,7 @@
           "invoiced_paise",
           "agreed_paise",
           "received_paise",
+          "credited_paise",
           "balance_paise",
           "entries"
         ],
@@ -10502,6 +11110,24 @@
           "expenses_paise"
         ],
         "title": "MonthTrend",
+        "type": "object"
+      },
+      "MonthValue": {
+        "properties": {
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "value"
+        ],
+        "title": "MonthValue",
         "type": "object"
       },
       "MonthlyReport": {
@@ -13009,6 +13635,19 @@
             "description": "Who paid, when not the client (e.g. the bride's father); on the receipt",
             "title": "Payer Name"
           },
+          "proof_image": {
+            "anyOf": [
+              {
+                "maxLength": 11000000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 PNG or JPEG: a screenshot or photo of the payment",
+            "title": "Proof Image"
+          },
           "reference": {
             "anyOf": [
               {
@@ -13096,6 +13735,25 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "credit_note_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on a refund (a negative amount) paid back under this credit note",
+            "title": "Credit Note Id"
+          },
+          "has_proof": {
+            "default": false,
+            "description": "A screenshot or photo of the payment is attached",
+            "title": "Has Proof",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -13269,6 +13927,21 @@
           "reports"
         ],
         "title": "PaymentPlanOut",
+        "type": "object"
+      },
+      "PaymentProofIn": {
+        "properties": {
+          "image": {
+            "description": "Base64 PNG or JPEG: a screenshot or photo of the payment",
+            "maxLength": 11000000,
+            "title": "Image",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "title": "PaymentProofIn",
         "type": "object"
       },
       "PaymentReminderOut": {
@@ -14745,6 +15418,61 @@
         "title": "PlanItemOut",
         "type": "object"
       },
+      "PlanMix": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "interval": {
+            "title": "Interval",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "past_due": {
+            "title": "Past Due",
+            "type": "integer"
+          },
+          "price_paise": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Paise"
+          },
+          "trialing": {
+            "title": "Trialing",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "price_paise",
+          "interval",
+          "active",
+          "trialing",
+          "past_due",
+          "cancelled"
+        ],
+        "title": "PlanMix",
+        "type": "object"
+      },
       "PlanOut": {
         "properties": {
           "ai_events_included": {
@@ -16173,6 +16901,21 @@
             "title": "Expires At",
             "type": "string"
           },
+          "files": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PublicShareFile"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Files other than photos (RAW, edits, video, documents); null until the PIN",
+            "title": "Files"
+          },
           "message": {
             "anyOf": [
               {
@@ -16222,6 +16965,12 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "white_label": {
+            "default": false,
+            "description": "The studio hides Studio Slate on client pages",
+            "title": "White Label",
+            "type": "boolean"
           }
         },
         "required": [
@@ -16234,6 +16983,41 @@
           "photos"
         ],
         "title": "PublicShare",
+        "type": "object"
+      },
+      "PublicShareFile": {
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "download_url": {
+            "description": "Google Drive download link, open until the share ends",
+            "title": "Download Url",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "size_bytes",
+          "content_type",
+          "download_url"
+        ],
+        "title": "PublicShareFile",
         "type": "object"
       },
       "PublicSharePhoto": {
@@ -16570,6 +17354,129 @@
           "first_date"
         ],
         "title": "QrEvent",
+        "type": "object"
+      },
+      "QuestionIn": {
+        "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "pattern": "^/[\\w\\-/?=&.%]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The app path the person was on (no host)",
+            "title": "Page"
+          },
+          "question": {
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Question",
+            "type": "string"
+          },
+          "topic": {
+            "default": "other",
+            "enum": [
+              "bookings",
+              "billing",
+              "photos",
+              "selection",
+              "guest_ai",
+              "shares",
+              "invitations",
+              "team",
+              "account",
+              "other"
+            ],
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "QuestionIn",
+        "type": "object"
+      },
+      "QuestionOut": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "answered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "answered",
+              "closed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "topic": {
+            "enum": [
+              "bookings",
+              "billing",
+              "photos",
+              "selection",
+              "guest_ai",
+              "shares",
+              "invitations",
+              "team",
+              "account",
+              "other"
+            ],
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "topic",
+          "question",
+          "status",
+          "answer",
+          "answered_at",
+          "created_at"
+        ],
+        "title": "QuestionOut",
         "type": "object"
       },
       "QuotationBuildIn": {
@@ -18203,20 +19110,6 @@
         "title": "ReceivablesReport",
         "type": "object"
       },
-      "RefundIn": {
-        "properties": {
-          "amount_paise": {
-            "exclusiveMinimum": 0.0,
-            "title": "Amount Paise",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "amount_paise"
-        ],
-        "title": "RefundIn",
-        "type": "object"
-      },
       "RegisterRequest": {
         "properties": {
           "country": {
@@ -19374,13 +20267,10 @@
       "ShareFileIn": {
         "properties": {
           "content_type": {
-            "enum": [
-              "image/jpeg",
-              "image/png",
-              "image/webp",
-              "image/heic",
-              "image/heif"
-            ],
+            "default": "application/octet-stream",
+            "description": "JPEG, PNG, WebP and HEIC photos get web copies and show in the gallery; any other file (RAW, PSD, video, PDF, ZIP...) is kept in Drive only and offered as a download",
+            "maxLength": 80,
+            "pattern": "^[\\w.+-]+/[\\w.+-]+$",
             "title": "Content Type",
             "type": "string"
           },
@@ -19399,8 +20289,7 @@
         },
         "required": [
           "filename",
-          "size_bytes",
-          "content_type"
+          "size_bytes"
         ],
         "title": "ShareFileIn",
         "type": "object"
@@ -19673,6 +20562,17 @@
       },
       "SharePhotoOut": {
         "properties": {
+          "content_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Type"
+          },
           "filename": {
             "title": "Filename",
             "type": "string"
@@ -19680,6 +20580,15 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "photo",
+            "enum": [
+              "photo",
+              "file"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "size_bytes": {
@@ -19719,23 +20628,35 @@
             "type": "string"
           },
           "height": {
-            "exclusiveMinimum": 0.0,
-            "maximum": 2048.0,
-            "title": "Height",
-            "type": "integer"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 2048.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
           },
           "width": {
-            "description": "The display copy's size",
-            "exclusiveMinimum": 0.0,
-            "maximum": 2048.0,
-            "title": "Width",
-            "type": "integer"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 2048.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The display copy's size; photos only",
+            "title": "Width"
           }
         },
         "required": [
-          "drive_file_id",
-          "width",
-          "height"
+          "drive_file_id"
         ],
         "title": "ShareUploadDone",
         "type": "object"
@@ -19743,8 +20664,15 @@
       "ShareUploadTicket": {
         "properties": {
           "display": {
-            "$ref": "#/components/schemas/SignedPut",
-            "description": "PUT the 2048 px WebP display copy here"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedPut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PUT the 2048 px WebP display copy here; null for a file"
           },
           "drive_upload_url": {
             "description": "PUT the original here (Google Drive resumable session); it never reaches our storage",
@@ -19761,8 +20689,15 @@
             "type": "string"
           },
           "thumb": {
-            "$ref": "#/components/schemas/SignedPut",
-            "description": "PUT the 400 px WebP thumbnail here"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedPut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PUT the 400 px WebP thumbnail here; null for a file"
           }
         },
         "required": [
@@ -20130,6 +21065,162 @@
           "name"
         ],
         "title": "StateOut",
+        "type": "object"
+      },
+      "StatusIn": {
+        "properties": {
+          "status": {
+            "enum": [
+              "open",
+              "answered",
+              "closed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "StatusIn",
+        "type": "object"
+      },
+      "StorageIn": {
+        "properties": {
+          "disk": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk"
+          },
+          "local_path": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Path"
+          }
+        },
+        "title": "StorageIn",
+        "type": "object"
+      },
+      "StorageOut": {
+        "properties": {
+          "disk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk"
+          },
+          "drives": {
+            "items": {
+              "$ref": "#/components/schemas/DriveLocation"
+            },
+            "title": "Drives",
+            "type": "array"
+          },
+          "local_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Path"
+          }
+        },
+        "required": [
+          "drives",
+          "disk",
+          "local_path"
+        ],
+        "title": "StorageOut",
+        "type": "object"
+      },
+      "StudioActivity": {
+        "properties": {
+          "actions_30d": {
+            "title": "Actions 30D",
+            "type": "integer"
+          },
+          "assistant_30d": {
+            "title": "Assistant 30D",
+            "type": "integer"
+          },
+          "bookings_30d": {
+            "title": "Bookings 30D",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_active_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Active At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "photos_30d": {
+            "title": "Photos 30D",
+            "type": "integer"
+          },
+          "plan": {
+            "title": "Plan",
+            "type": "string"
+          },
+          "signed_up_at": {
+            "format": "date-time",
+            "title": "Signed Up At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "plan",
+          "status",
+          "signed_up_at",
+          "actions_30d",
+          "bookings_30d",
+          "photos_30d",
+          "assistant_30d",
+          "last_active_at"
+        ],
+        "title": "StudioActivity",
         "type": "object"
       },
       "StudioCreate": {
@@ -20782,6 +21873,12 @@
           "studio_name": {
             "title": "Studio Name",
             "type": "string"
+          },
+          "white_label": {
+            "default": false,
+            "description": "The studio hides Studio Slate on client pages",
+            "title": "White Label",
+            "type": "boolean"
           }
         },
         "required": [
@@ -22210,6 +23307,47 @@
         "title": "TrackReport",
         "type": "object"
       },
+      "TrackReview": {
+        "description": "The family's own review, as the tracking page shows it back to them.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rating": {
+            "title": "Rating",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "hidden"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "name",
+          "rating",
+          "text",
+          "status"
+        ],
+        "title": "TrackReview",
+        "type": "object"
+      },
       "Transcript": {
         "properties": {
           "text": {
@@ -22992,6 +24130,12 @@
             ],
             "title": "Bank Details"
           },
+          "can_review": {
+            "default": false,
+            "description": "Photos are delivered, so the family can leave a review",
+            "title": "Can Review",
+            "type": "boolean"
+          },
           "country": {
             "title": "Country",
             "type": "string"
@@ -23050,6 +24194,16 @@
               }
             ],
             "title": "Gallery Url"
+          },
+          "my_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "number": {
             "title": "Number",
@@ -23483,6 +24637,57 @@
         "title": "ZipOut",
         "type": "object"
       },
+      "app__features__admin__schemas__RefundIn": {
+        "properties": {
+          "amount_paise": {
+            "exclusiveMinimum": 0.0,
+            "title": "Amount Paise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amount_paise"
+        ],
+        "title": "RefundIn",
+        "type": "object"
+      },
+      "app__features__billing__schemas__RefundIn": {
+        "properties": {
+          "amount_paise": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000000000.0,
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "method": {
+            "$ref": "#/components/schemas/PaymentMethod"
+          },
+          "paid_on": {
+            "format": "date",
+            "title": "Paid On",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          }
+        },
+        "required": [
+          "amount_paise",
+          "method",
+          "paid_on"
+        ],
+        "title": "RefundIn",
+        "type": "object"
+      },
       "app__features__billing__schemas__UploadTicket": {
         "properties": {
           "expires_in": {
@@ -23825,6 +25030,97 @@
           }
         },
         "summary": "Audit Log",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/insights": {
+      "get": {
+        "operationId": "admin_insights",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Insights"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Insights",
         "tags": [
           "admin"
         ]
@@ -24229,7 +25525,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RefundIn"
+                "$ref": "#/components/schemas/app__features__admin__schemas__RefundIn"
               }
             }
           },
@@ -24864,6 +26160,350 @@
           }
         },
         "summary": "Update Studio",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/support": {
+      "get": {
+        "operationId": "admin_admin_list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "answered",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminQuestion"
+                  },
+                  "title": "Response Admin Admin List",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Admin List",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/support/{question_id}": {
+      "patch": {
+        "operationId": "admin_set_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Set Status",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/support/{question_id}/answer": {
+      "post": {
+        "operationId": "admin_answer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Answer",
         "tags": [
           "admin"
         ]
@@ -28996,6 +30636,105 @@
         ]
       }
     },
+    "/api/v1/billing/credit-notes/{credit_note_id}/pdf": {
+      "get": {
+        "operationId": "billing_credit_note_pdf",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "credit_note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Credit Note Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Credit Note Pdf",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/v1/billing/document-palettes": {
       "post": {
         "description": "The colour schemes made from one brand colour, every text colour checked to 4.5:1.",
@@ -31242,6 +32981,225 @@
           }
         },
         "summary": "Cancel Invoice",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/invoices/{invoice_id}/credit-notes": {
+      "get": {
+        "operationId": "billing_list_credit_notes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CreditNoteOut"
+                  },
+                  "title": "Response Billing List Credit Notes",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "List Credit Notes",
+        "tags": [
+          "billing"
+        ]
+      },
+      "post": {
+        "description": "Lowers what the invoice charges (GST credit note), optionally refunding money now.",
+        "operationId": "billing_create_credit_note",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditNoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Create Credit Note",
         "tags": [
           "billing"
         ]
@@ -34247,6 +36205,217 @@
           }
         },
         "summary": "Link Payment",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/payments/{payment_id}/proof": {
+      "get": {
+        "operationId": "billing_payment_proof",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Payment Proof",
+        "tags": [
+          "billing"
+        ]
+      },
+      "put": {
+        "description": "Attach a screenshot or photo of the payment (UPI screen, cheque, bank slip).",
+        "operationId": "billing_set_payment_proof",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentProofIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Set Payment Proof",
         "tags": [
           "billing"
         ]
@@ -41572,6 +43741,220 @@
         ]
       }
     },
+    "/api/v1/bookings/{order_id}/storage": {
+      "get": {
+        "operationId": "bookings_get_storage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Get Storage",
+        "tags": [
+          "bookings"
+        ]
+      },
+      "patch": {
+        "operationId": "bookings_set_storage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Set Storage",
+        "tags": [
+          "bookings"
+        ]
+      }
+    },
     "/api/v1/calendar": {
       "get": {
         "operationId": "bookings_calendar",
@@ -43671,6 +46054,120 @@
           }
         },
         "summary": "Private Folder",
+        "tags": [
+          "desktop cull"
+        ]
+      }
+    },
+    "/api/v1/cull/bookings/{order_id}/storage": {
+      "put": {
+        "description": "Where the culled originals sit on this computer, so the booking page shows the disk and folder.",
+        "operationId": "desktop_cull_report_storage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Report Storage",
         "tags": [
           "desktop cull"
         ]
@@ -58317,6 +60814,219 @@
         ]
       }
     },
+    "/api/v1/profile/reviews": {
+      "get": {
+        "description": "Reviews families left on their booking links, pending ones first.",
+        "operationId": "studio_page_family_reviews",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FamilyReviewOut"
+                  },
+                  "title": "Response Studio Page Family Reviews",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Family Reviews",
+        "tags": [
+          "studio page"
+        ]
+      }
+    },
+    "/api/v1/profile/reviews/{order_id}/{action}": {
+      "post": {
+        "description": "Approve shows the review on the studio page; hide keeps it off.",
+        "operationId": "studio_page_decide_review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "approve",
+                "hide"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyReviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Decide Review",
+        "tags": [
+          "studio page"
+        ]
+      }
+    },
     "/api/v1/public/shares/{code}": {
       "get": {
         "description": "The share's title and studio; its photos too unless it has a PIN.",
@@ -61647,6 +64357,119 @@
         ]
       }
     },
+    "/api/v1/share/{token}/review": {
+      "post": {
+        "description": "After delivery: the family's review on its booking link. The studio approves it before it\nshows on the studio page.",
+        "operationId": "share_family_review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FamilyReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Family Review",
+        "tags": [
+          "share"
+        ]
+      }
+    },
     "/api/v1/shares": {
       "get": {
         "description": "The studio's shares, newest first; `order_id` narrows to those made from one booking.",
@@ -64434,6 +67257,200 @@
         "summary": "Verify",
         "tags": [
           "subscription"
+        ]
+      }
+    },
+    "/api/v1/support/questions": {
+      "get": {
+        "operationId": "support_mine",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QuestionOut"
+                  },
+                  "title": "Response Support Mine",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Mine",
+        "tags": [
+          "support"
+        ]
+      },
+      "post": {
+        "operationId": "support_ask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Ask",
+        "tags": [
+          "support"
         ]
       }
     },

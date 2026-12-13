@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate } from "@/lib/format";
 
 const KEY = ["studio", "whatsapp-sender"];
@@ -49,7 +50,7 @@ export function WhatsAppNumber() {
       qc.setQueryData(KEY, await call(api.DELETE("/api/v1/studios/current/whatsapp")));
       toast.success("Messages go from Studio Slate's number again");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't disconnect.");
+      showError(e, "Couldn't disconnect.");
     } finally {
       setBusy(false);
     }

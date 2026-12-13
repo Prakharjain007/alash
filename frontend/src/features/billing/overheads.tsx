@@ -23,7 +23,8 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise, toIsoDate } from "@/lib/format";
 
 import {
@@ -35,7 +36,7 @@ import {
   useOverheads,
 } from "./api";
 
-const fail = (fallback: string) => (e: unknown) => toast.error(e instanceof ApiError ? e.message : fallback);
+const fail = (fallback: string) => (e: unknown) => showError(e, fallback);
 
 /** The category picker: built-in categories, then the studio's own. */
 function CategorySelect({

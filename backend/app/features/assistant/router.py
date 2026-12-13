@@ -91,6 +91,7 @@ async def _reply(
     token = runtime.current_timing.set(timings)
     status = "error"
     try:
+        body = await service.with_image_facts(body, ctx)
         result = await service.chat(body, ctx, db, session, on_answer=on_answer)
         if service.remember(db, ctx, body, result):
             await db.commit()

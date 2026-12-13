@@ -30,6 +30,8 @@ class Settings(BaseSettings):
 
     # Web
     frontend_url: str = "http://localhost:3000"
+    # Where Help & FAQ questions are emailed (the Studio Slate team); unset: they wait in /admin only.
+    support_email: str | None = None
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
     # Plan codes whose studios get the portfolio-style web quote ("*" = every plan). A paid feature:
     # which plans include it is decided by the owner, so it is configuration, never code.
@@ -52,6 +54,8 @@ class Settings(BaseSettings):
     email_provider: Literal["console", "resend"] = "console"
     # Platform name shown in emails and messages (the web app reads NEXT_PUBLIC_PRODUCT_NAME)
     product_name: str = "Studio Slate"
+    # Studio Slate's own Google review link, offered on guest pages (never when the studio is white-label)
+    slate_review_url: str | None = None
     email_from: str = "Studio Slate <no-reply@localhost>"
     resend_api_key: SecretStr | None = None
     # "off" until a provider is approved (beta): phone sign-in is hidden and refused

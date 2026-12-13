@@ -200,9 +200,12 @@ def test_desktop_delivery_resumes_and_does_not_reupload(tmp_path, monkeypatch):
     booking = str(uuid4())
     calls = []
 
-    def slate(token, path, body=None):
+    def slate(token, path, body=None, method=None):
         assert token == "local-test-connection"
         calls.append(path)
+        if path.endswith("/storage"):
+            assert method == "PUT" and body["local_path"]
+            return {}
         if path.startswith("/bookings?"):
             return {"items": [{"id": booking, "client_name": "Example Client"}], "total": 1}
         if path.endswith("/folder"):
@@ -238,9 +241,11 @@ def test_desktop_delivery_resumes_and_does_not_reupload(tmp_path, monkeypatch):
     assert client.post("/api/slate/connection", json={"token": "local-test-connection"}).json()["total"] == 1
     assert upload(render_first=True)["error"] == "Interrupted"
     assert upload()["done"] == 1
-    previous = calls.copy()
+    uploads_only = lambda: [c for c in calls if not c.endswith("/storage")]  # noqa: E731
+    previous = uploads_only()
     assert upload()["done"] == 1
-    assert calls == previous
+    assert uploads_only() == previous  # nothing re-uploaded; only where the originals sit is re-sent
+    assert f"/bookings/{booking}/storage" in calls
     assert calls.count("/folders/folder/uploads") == 1
     assert calls.count("/photos/photo/resume") == 1
     assert booking in client.get("/api/summary").json()["booking_link"]

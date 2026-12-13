@@ -16,6 +16,7 @@ from app.core.permissions import Capability
 from app.features.auth import service as auth
 from app.features.auth.dependencies import CurrentSession, DbSession
 from app.features.bookings import service as bookings
+from app.features.bookings import storage
 from app.features.bookings.models import Order
 from app.features.gallery.models import Gallery, Mark, Pick, Selector
 from app.features.media import schemas, service
@@ -155,6 +156,14 @@ async def private_folder(
         return CullFolderOut(id=existing)
     folder = await service.create_folder(db, studio, order_id, schemas.FolderIn(name=name), hidden=True)
     return CullFolderOut(id=folder.id)
+
+
+@router.put("/bookings/{order_id}/storage")
+async def report_storage(
+    order_id: uuid.UUID, body: storage.StorageIn, studio: CullStudio, db: DbSession
+) -> storage.StorageOut:
+    """Where the culled originals sit on this computer, so the booking page shows the disk and folder."""
+    return await storage.set_storage(db, studio, order_id, body, source="cull")
 
 
 @router.post("/folders/{folder_id}/uploads")

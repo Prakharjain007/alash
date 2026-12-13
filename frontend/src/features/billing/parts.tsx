@@ -11,6 +11,7 @@ const STATE_VARIANT = {
   paid: "success",
   partial: "warning",
   unpaid: "danger",
+  credited: "neutral",
   cancelled: "neutral",
 } as const;
 

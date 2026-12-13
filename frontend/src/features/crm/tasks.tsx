@@ -26,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/features/auth/me-context";
 import { useMembers, type S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDateTime, istLocalToUtc, utcToIstLocal } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -126,7 +127,7 @@ function TaskForm({
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={save.isPending || !title.trim()}>
+        <Button type="submit" state={save.status} disabled={save.isPending || !title.trim()}>
           {save.isPending ? "Saving…" : task ? "Save task" : "Add task"}
         </Button>
       </DialogFooter>
@@ -186,8 +187,11 @@ export function TaskList({
   const save = useSaveTask();
   const remove = useDeleteTask();
   const [dialog, setDialog] = useState<{ open: boolean; task?: Task }>({ open: false });
+  const [optimistic, setOptimistic] = useState<Record<string, boolean>>({});
 
   async function toggle(task: Task) {
+    // Strike it through at once; the server catches up, and a failure puts it back.
+    setOptimistic((o) => ({ ...o, [task.id]: !task.done }));
     try {
       await save.mutateAsync({
         id: task.id,
@@ -204,7 +208,12 @@ export function TaskList({
         },
       });
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't update the task.");
+      setOptimistic((o) => {
+        const next = { ...o };
+        delete next[task.id];
+        return next;
+      });
+      showError(e, "Couldn't update the task.");
     }
   }
   async function destroy(task: Task) {
@@ -212,7 +221,7 @@ export function TaskList({
       await remove.mutateAsync(task.id);
       toast.success("Task deleted");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't delete the task.");
+      showError(e, "Couldn't delete the task.");
     }
   }
 
@@ -243,20 +252,17 @@ export function TaskList({
           <ul className="divide-line divide-y">
             {tasks.data.map((t) => (
               <li key={t.id} className="flex items-start gap-3 px-4 py-3">
-                <input
-                  type="checkbox"
-                  className="accent-ink mt-0.5 size-4 shrink-0"
-                  checked={t.done}
+                <Checkbox
+                  className="mt-1 shrink-0"
+                  checked={optimistic[t.id] ?? t.done}
                   disabled={!writable}
                   aria-label={`Mark "${t.title}" ${t.done ? "not done" : "done"}`}
-                  onChange={() => toggle(t)}
+                  onCheckedChange={() => toggle(t)}
                 />
                 <div className="min-w-0 flex-1 space-y-1">
                   <p
-                    className={cn(
-                      "text-ink font-medium",
-                      t.done && "text-ink-muted font-normal line-through",
-                    )}
+                    data-done={(optimistic[t.id] ?? t.done) || undefined}
+                    className="strike-done text-ink data-done:text-ink-muted w-fit font-medium transition-colors duration-300"
                   >
                     {t.title}
                   </p>

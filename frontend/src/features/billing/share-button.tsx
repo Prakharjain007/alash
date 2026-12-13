@@ -6,11 +6,13 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/shared/copy-button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate } from "@/lib/format";
 
 import { billingKeys } from "./api";
@@ -48,7 +50,7 @@ function ShareBody({
       toast.success("Link withdrawn. Anyone opening it now sees an expired message.");
       await qc.invalidateQueries({ queryKey: billingKeys.shares(type, id) });
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't withdraw the link.");
+      showError(e, "Couldn't withdraw the link.");
     } finally {
       setRevoking(false);
     }
@@ -62,12 +64,9 @@ function ShareBody({
     <div className="space-y-4">
       <div className="flex gap-2">
         <Input readOnly value={url} aria-label="Share link" onFocus={(e) => e.target.select()} />
-        <Button
-          type="button"
-          onClick={() => navigator.clipboard.writeText(url).then(() => toast.success("Link copied"))}
-        >
-          <Link2 className="size-4" aria-hidden /> Copy
-        </Button>
+        <CopyButton text={url} icon={<Link2 className="size-4" />}>
+          Copy
+        </CopyButton>
       </div>
       <a
         className="text-success inline-flex items-center gap-1.5 text-sm hover:underline"

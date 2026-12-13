@@ -241,9 +241,28 @@ class DriveClient:
         data: dict[str, object] = response.json()
         return data
 
+    async def share_by_link(self, file_id: str) -> None:
+        """Lets anyone with the link download a file the app created (`download_link`). The share
+        page hands the link out only after its PIN, and `unshare` closes it when the share ends."""
+        await self._request(
+            "POST",
+            f"{API}/files/{file_id}/permissions",
+            params={"fields": "id"},
+            json={"type": "anyone", "role": "reader", "allowFileDiscovery": False},
+        )
+
+    async def unshare(self, file_id: str) -> None:
+        """Closes the anyone-with-the-link access `share_by_link` opened."""
+        with contextlib.suppress(DriveTransientError):  # already closed, or the file is gone
+            await self._request("DELETE", f"{API}/files/{file_id}/permissions/anyoneWithLink")
+
     async def download(self, file_id: str) -> bytes:
         response = await self._request("GET", f"{API}/files/{file_id}", params={"alt": "media"})
         return response.content
+
+
+def download_link(file_id: str) -> str:
+    return f"https://drive.google.com/uc?export=download&id={file_id}"
 
 
 def require_configured(settings: Settings) -> None:

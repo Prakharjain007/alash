@@ -12,7 +12,8 @@ import { Input } from "@/components/ui/input";
 import { useMe } from "@/features/auth/me-context";
 import { BusinessExport } from "@/features/studio/business-export";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 /** Data rights (DPDP): download everything, delete the studio, delete your own account. */
@@ -32,7 +33,7 @@ export default function DataPage() {
       router.replace("/onboarding");
       router.refresh();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't delete the studio.");
+      showError(e, "Couldn't delete the studio.");
     } finally {
       setBusy(false);
     }
@@ -45,7 +46,7 @@ export default function DataPage() {
       router.replace("/login");
       router.refresh();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't delete your account.");
+      showError(e, "Couldn't delete your account.");
     } finally {
       setBusy(false);
     }

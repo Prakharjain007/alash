@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ForbiddenError, UnprocessableError
 from app.core.permissions import Capability
+from app.features.billing import service as billing_service
 from app.features.billing.models import Invoice, InvoiceStatus, Payment
 from app.features.bookings.models import Order
 from app.features.calendar.schemas import CalendarItem, CalendarLayers, LayerKind
@@ -63,7 +64,7 @@ async def layers(
             .group_by(Payment.invoice_id)
             .subquery()
         )
-        balance = Invoice.total_paise - func.coalesce(paid.c.paid, 0)
+        balance = billing_service.net_total() - func.coalesce(paid.c.paid, 0)
         rows = await db.execute(
             select(
                 Invoice.id,

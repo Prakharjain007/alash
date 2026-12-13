@@ -14,6 +14,7 @@ import { useCan } from "@/features/auth/me-context";
 import { useStudio, type S } from "@/features/studio-data";
 import { WhiteLabelSetting } from "@/features/studio/white-label";
 import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 import {
@@ -96,7 +97,7 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
       await save.mutateAsync({ look, cover_key: keys.cover, logo_key: keys.logo });
       toast.success(orderId ? "Saved this event's guest page" : "Saved your guest page");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't save the guest page.");
+      showError(e, "Couldn't save the guest page.");
     }
   }
 
@@ -411,7 +412,7 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
           {!readOnly ? (
             <FormActions className="sticky bottom-0 z-10 mt-4 py-3">
               {dirty ? <span className="text-ink-muted mr-auto text-sm">Unsaved changes</span> : null}
-              <Button type="submit" disabled={save.isPending || !dirty}>
+              <Button type="submit" state={save.status} disabled={save.isPending || !dirty}>
                 {save.isPending ? "Saving…" : "Save guest page"}
               </Button>
             </FormActions>
@@ -768,11 +769,12 @@ function EventScope({ orderId, saved, dirty }: { orderId: string; saved: boolean
         <Button
           type="button"
           variant="outline"
+          state={reset.status}
           disabled={reset.isPending}
           onClick={() =>
             reset.mutate(undefined, {
               onSuccess: () => toast.success("This event uses the studio's look again"),
-              onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't change it."),
+              onError: (e) => showError(e, "Couldn't change it."),
             })
           }
         >
@@ -783,14 +785,15 @@ function EventScope({ orderId, saved, dirty }: { orderId: string; saved: boolean
   );
 }
 
-/** "Powered by Studio Slate" stays unless the studio's plan includes white label. */
+/** "Made with Studio Slate" stays on free plans and trials; paid plans with white label can hide it. */
 function Branding({ brand }: { brand: BrandOut }) {
   const studio = useStudio();
   if (brand.white_label_allowed && studio.data) return <WhiteLabelSetting studio={studio.data} />;
   return (
     <FormSection className={STACK} title="Our name on the page">
       <p className="text-ink-soft text-sm">
-        Guest pages end with a small &ldquo;Powered by&rdquo; line. Plans with white label can hide it.{" "}
+        Guest pages end with a small &ldquo;Made with Studio Slate&rdquo; credit. Paid plans with white label
+        can hide it; free plans and trials always show it.{" "}
         <Link href="/settings/plan" className="text-burgundy underline-offset-2 hover:underline">
           See plans
         </Link>

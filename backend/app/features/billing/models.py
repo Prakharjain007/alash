@@ -46,6 +46,9 @@ class BusinessProfile(UUIDPrimaryKey, Timestamps, Base):
     next_invoice_number: Mapped[int] = mapped_column(Integer, default=1)
     receipt_prefix: Mapped[str] = mapped_column(String(20), default="RCPT-")
     next_receipt_number: Mapped[int] = mapped_column(Integer, default=1)
+    # GST credit notes against invoices: "CN-0001" (B6, 2026-12-11).
+    credit_note_prefix: Mapped[str] = mapped_column(String(20), default="CN-", server_default="CN-")
+    next_credit_note_number: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
     # Each quotation gets its number when it is first made: "QT-0001".
     quote_prefix: Mapped[str] = mapped_column(String(20), default="QT-", server_default="QT-")
     next_quote_number: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
@@ -287,16 +290,58 @@ class Payment(UUIDPrimaryKey, Timestamps, Base):
     # Who actually paid, when not the client (the bride's father, the groom's side); on the receipt.
     payer_name: Mapped[str | None] = mapped_column(String(120))
     receipt_number: Mapped[str] = mapped_column(String(40))
+    # A screenshot or photo of the payment (UPI screen, cheque, bank slip), JPEG, at most 1600px.
+    proof_image: Mapped[bytes | None] = mapped_column(deferred=True)
     voided_at: Mapped[datetime | None]
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     # The recording form's random id: a double tap or retry returns the first payment.
     submission_key: Mapped[uuid.UUID | None] = mapped_column()
+    # Set on a refund: money paid back to the client under a credit note. Refunds are stored as
+    # negative payments so every balance and money-in figure nets them without special cases.
+    credit_note_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("credit_notes.id", ondelete="RESTRICT"), index=True
+    )
 
     __table_args__ = (
         UniqueConstraint("business_profile_id", "receipt_number"),
         UniqueConstraint("studio_id", "submission_key"),
-        CheckConstraint("amount_paise > 0", name="amount_positive"),
+        CheckConstraint(
+            "amount_paise > 0 OR (amount_paise < 0 AND credit_note_id IS NOT NULL)", name="amount_positive"
+        ),
         Index("ix_payments_studio_paid_on", "studio_id", "paid_on"),
+    )
+
+
+class CreditNote(UUIDPrimaryKey, Timestamps, Base):
+    """A GST credit note: lowers what an issued invoice charges (a cancelled function, a discount
+    after billing). The invoice itself is never changed; the credit note is its own numbered
+    document, and the GST report nets it in the month it is issued (B6, 2026-12-11)."""
+
+    __tablename__ = "credit_notes"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"))
+    business_profile_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("business_profiles.id", ondelete="RESTRICT")
+    )
+    invoice_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("invoices.id", ondelete="RESTRICT"), index=True)
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clients.id", ondelete="RESTRICT"))
+    order_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"))
+    number: Mapped[str] = mapped_column(String(40))
+    issue_date: Mapped[date]
+    reason: Mapped[str] = mapped_column(String(300))
+    # Split from the invoice's lines in proportion, per tax rate: [{"rate", "taxable", "tax"}].
+    by_rate: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    taxable_paise: Mapped[int] = mapped_column(BigInteger)
+    cgst_paise: Mapped[int] = mapped_column(BigInteger)
+    sgst_paise: Mapped[int] = mapped_column(BigInteger)
+    igst_paise: Mapped[int] = mapped_column(BigInteger)
+    total_paise: Mapped[int] = mapped_column(BigInteger)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+    __table_args__ = (
+        UniqueConstraint("business_profile_id", "number"),
+        CheckConstraint("total_paise > 0", name="total_positive"),
+        Index("ix_credit_notes_studio_issue", "studio_id", "issue_date"),
     )
 
 

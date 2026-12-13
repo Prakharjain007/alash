@@ -10,7 +10,7 @@ import { FilmStrip } from "@/components/film-strip";
 import { PageContainer, PageHeader, Panel, Section } from "@/components/layout/page";
 import styles from "@/features/bookings/booking-surface.module.css";
 import { SubNav, type SubNavItem } from "@/components/layout/sub-nav";
-import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
+import { DetailSkeleton, EmptyState, ErrorState } from "@/components/shared/states";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,13 +25,15 @@ import { Button } from "@/components/ui/button";
 import { useCan } from "@/features/auth/me-context";
 import { BookingMoney } from "@/features/billing/booking-money";
 import { BookingQuotation } from "@/features/billing/booking-quotation";
-import { BookingLinks } from "@/features/gallery/booking-links";
-import { StudioGalleryPanel } from "@/features/gallery/studio-gallery-panel";
+import { AlbumSelectionTab, FindMeTab } from "@/features/gallery/booking-gallery-tabs";
+import { FIND_ME } from "@/features/gallery/find-me";
+import { LockUploads } from "@/features/gallery/lock-uploads";
 import { PhotosPanel } from "@/features/media/photos-panel";
 import { BookingShares } from "@/features/shares/booking-shares";
 import { useBooking, useRefreshBookings, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDisplayName, toIsoDate } from "@/lib/format";
 
 import { BookingDetailsDialog, ContactsDialog } from "./booking-edit-dialogs";
@@ -52,7 +54,7 @@ import { RenewalsPanel } from "@/features/gallery/renewals-panel";
 import { ShareConfirmationDialog, takeJustSaved } from "./share-confirmation-dialog";
 import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
 
-type Tab = "functions" | "quotation" | "photos" | "gallery" | "insights" | "money";
+type Tab = "functions" | "quotation" | "photos" | "selection" | "find-me" | "delivery" | "money";
 
 /**
  * Clashes with other bookings, re-checked on the saved booking, so a double-booking stays visible
@@ -123,7 +125,7 @@ export function BookingDetail({ id }: { id: string }) {
   const [markingBooked, setMarkingBooked] = useState(false);
   const clashes = useSavedClashes(query.data);
 
-  if (query.isPending) return <RowsSkeleton rows={6} />;
+  if (query.isPending) return <DetailSkeleton />;
   if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
   const booking = query.data;
   const writable = can("bookings.write");
@@ -153,18 +155,25 @@ export function BookingDetail({ id }: { id: string }) {
       show: true,
     },
     {
-      tab: "gallery" as const,
-      href: `${base}?tab=gallery`,
-      label: "Gallery",
+      tab: "selection" as const,
+      href: `${base}?tab=selection`,
+      label: "Album selection",
       match: "query" as const,
       show: can("media.manage"),
     },
     {
-      tab: "insights" as const,
-      href: `${base}?tab=insights`,
-      label: "Insights",
+      tab: "find-me" as const,
+      href: `${base}?tab=find-me`,
+      label: FIND_ME,
       match: "query" as const,
       show: can("media.manage"),
+    },
+    {
+      tab: "delivery" as const,
+      href: `${base}?tab=delivery`,
+      label: "Delivery",
+      match: "query" as const,
+      show: true,
     },
     {
       tab: "money" as const,
@@ -174,10 +183,10 @@ export function BookingDetail({ id }: { id: string }) {
       show: hasMoney && can("finance.read"),
     },
   ].filter((t) => t.show);
-  // Selection and Access used to be tabs of their own; their old links open that step of Gallery.
+  // Older links: Gallery (and its Selection and Access steps) is now Album selection; Insights is Find Me.
   const asked = params.get("tab");
-  const requested = asked === "selection" || asked === "access" ? "gallery" : asked;
-  const galleryStep = asked === "selection" || asked === "access" ? asked : params.get("step");
+  const OLD: Record<string, Tab> = { gallery: "selection", access: "selection", insights: "find-me" };
+  const requested = (asked && OLD[asked]) ?? asked;
   const tab: Tab = tabs.find((t) => t.tab === requested)?.tab ?? "functions";
 
   async function setStatus(status: S["OrderStatus"]) {
@@ -197,7 +206,7 @@ export function BookingDetail({ id }: { id: string }) {
         }[status],
       );
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't update the booking.");
+      showError(e, "Couldn't update the booking.");
     }
   }
 
@@ -212,7 +221,7 @@ export function BookingDetail({ id }: { id: string }) {
       );
       toast.success(`${fn.name} removed`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't remove the function.");
+      showError(e, "Couldn't remove the function.");
     }
   }
 
@@ -337,9 +346,8 @@ export function BookingDetail({ id }: { id: string }) {
 
       {hasMoney ? <PaymentSummary booking={booking} onMoneyTab={tab === "money"} /> : null}
 
-      <BookingLinks orderId={booking.id} bookingUrl={base} />
-
-      {/* The section tabs sit below the gallery links, right above the content they switch (2026-12-11). */}
+      {/* The section tabs sit right above the content they switch. Album selection and Find Me are
+          separate flows with their own links and settings (2026-12-13). */}
       <SubNav
         prominent
         className="[&_a]:min-h-11 [&_a]:text-sm [&_a]:font-medium [&>ul]:flex-wrap"
@@ -353,6 +361,7 @@ export function BookingDetail({ id }: { id: string }) {
             <BookingFacts booking={booking} />
 
             <Section
+              look="band"
               icon={CalendarDays}
               id="functions"
               title="Functions"
@@ -378,6 +387,7 @@ export function BookingDetail({ id }: { id: string }) {
             </Section>
 
             <Section
+              look="ruled"
               icon={PhoneCall}
               id="contacts"
               title="Contacts on the day"
@@ -423,7 +433,7 @@ export function BookingDetail({ id }: { id: string }) {
             </Section>
 
             {booking.notes ? (
-              <Section icon={NotebookPen} id="notes" title="Notes">
+              <Section look="ruled" icon={NotebookPen} id="notes" title="Notes">
                 <Panel>
                   <p className="text-ink max-w-prose text-sm whitespace-pre-line">{booking.notes}</p>
                 </Panel>
@@ -448,41 +458,38 @@ export function BookingDetail({ id }: { id: string }) {
           </section>
         ) : null}
 
-        {tab === "gallery" ? (
-          <section aria-labelledby="gallery-tab" className="space-y-4">
+        {tab === "selection" ? (
+          <AlbumSelectionTab
+            orderId={booking.id}
+            clientPhone={booking.client.phone}
+            secondPhone={booking.couple_phone_2}
+            bookingUrl={base}
+          />
+        ) : null}
+
+        {tab === "find-me" ? (
+          <FindMeTab orderId={booking.id} clientPhone={booking.client.phone} bookingUrl={base} />
+        ) : null}
+
+        {tab === "delivery" ? (
+          <section aria-labelledby="delivery-tab" className="space-y-4">
             <div>
-              <h2 id="gallery-tab" className="text-ink text-section font-semibold">
-                Gallery and selection
+              <h2 id="delivery-tab" className="text-ink text-section font-bold">
+                Delivery
               </h2>
               <p className="text-ink-soft mt-0.5 max-w-prose text-sm">
-                Set how people get in, share the gallery, collect the album picks and download them. Open any
-                step; the next one to do is marked.
+                What the family receives and when: deliverables, films, editing access and renewals.
               </p>
             </div>
-            <StudioGalleryPanel
-              view="gallery"
-              orderId={booking.id}
-              clientPhone={booking.client.phone}
-              secondPhone={booking.couple_phone_2}
-              focus={galleryStep}
-            />
             <DeliverablesPanel
               orderId={booking.id}
               full={can("bookings.read_all") && can("bookings.write")}
             />
-            {can("media.manage") ? <RenewalsPanel orderId={booking.id} /> : null}
             {can("media.manage") ? <FilmsPanel orderId={booking.id} /> : null}
             {can("bookings.read_all") && can("bookings.write") ? <EditorsPanel orderId={booking.id} /> : null}
             <DeliveryPanel booking={booking} writable={can("bookings.write")} />
-          </section>
-        ) : null}
-
-        {tab === "insights" ? (
-          <section aria-labelledby="insights">
-            <h2 id="insights" className="sr-only">
-              Gallery insights
-            </h2>
-            <StudioGalleryPanel view="insights" orderId={booking.id} clientPhone={booking.client.phone} />
+            {can("media.manage") ? <RenewalsPanel orderId={booking.id} /> : null}
+            {can("media.manage") ? <LockUploads orderId={booking.id} /> : null}
           </section>
         ) : null}
 

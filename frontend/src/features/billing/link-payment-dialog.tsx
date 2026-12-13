@@ -39,7 +39,7 @@ function LinkBody({
   const open = (invoices.data?.items ?? []).filter(
     (i) =>
       i.status === "issued" &&
-      i.total_paise - i.paid_paise >= payment.amount_paise &&
+      i.total_paise - i.credited_paise - i.paid_paise >= payment.amount_paise &&
       (!payment.order_id || !i.order_id || i.order_id === payment.order_id),
   );
 
@@ -86,7 +86,7 @@ function LinkBody({
           <option value="">Choose an invoice</option>
           {open.map((i) => (
             <option key={i.id} value={i.id}>
-              {i.number}: {formatPaise(i.total_paise - i.paid_paise)} due
+              {i.number}: {formatPaise(i.total_paise - i.credited_paise - i.paid_paise)} due
             </option>
           ))}
         </NativeSelect>

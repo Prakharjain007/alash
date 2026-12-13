@@ -1,5 +1,6 @@
 "use client";
 
+import { Image as ImageIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -12,11 +13,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useCan } from "@/features/auth/me-context";
 import { METHOD_LABELS, useLinkPayment, usePayments, useRefreshBilling } from "@/features/billing/api";
 import { LinkPaymentDialog } from "@/features/billing/link-payment-dialog";
+import { PaymentProofDialog } from "@/features/billing/proof-dialog";
 import { useBillingRange, useRangePaging } from "@/features/billing/date-range";
 import { Pager, TABLE_FIGURE } from "@/features/billing/parts";
 import { ShareDialog } from "@/features/billing/share-button";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate, formatPaise } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +33,7 @@ export default function PaymentsPage() {
   const [offset, setOffset] = useRangePaging(range);
   const [sharing, setSharing] = useState<Payment | null>(null);
   const [linking, setLinking] = useState<Payment | null>(null);
+  const [proving, setProving] = useState<Payment | null>(null);
   const link = useLinkPayment();
   const query = usePayments({ offset, start: range.start, end: range.end });
   const refresh = useRefreshBilling();
@@ -43,7 +47,7 @@ export default function PaymentsPage() {
       refresh();
       toast.success(`Receipt ${receipt} voided`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't void the payment.");
+      showError(e, "Couldn't void the payment.");
     }
   }
 
@@ -90,6 +94,18 @@ export default function PaymentsPage() {
                           Voided
                         </Badge>
                       ) : null}
+                      {p.has_proof ? (
+                        <a
+                          href={`/api/v1/billing/payments/${p.id}/proof`}
+                          target="_blank"
+                          rel="noopener"
+                          className="text-peacock text-caption ml-2 inline-flex items-center gap-1 font-medium hover:underline"
+                          aria-label={`Proof of payment for receipt ${p.receipt_number}`}
+                        >
+                          <ImageIcon className="size-3.5" aria-hidden />
+                          Proof
+                        </a>
+                      ) : null}
                     </TableCell>
                     <TableCell>
                       <Link href={`/clients/${p.client_id}`} className="hover:underline">
@@ -132,6 +148,11 @@ export default function PaymentsPage() {
                               ),
                             hidden: !manage || p.voided || !p.invoice_id,
                           },
+                          {
+                            label: p.has_proof ? "Replace proof" : "Add proof",
+                            onSelect: () => setProving(p),
+                            hidden: !manage || p.voided,
+                          },
                           { label: "Share link", onSelect: () => setSharing(p), hidden: !manage || p.voided },
                           {
                             label: "Void payment",
@@ -160,6 +181,7 @@ export default function PaymentsPage() {
         />
       ) : null}
       <LinkPaymentDialog payment={linking} onOpenChange={(o) => !o && setLinking(null)} />
+      <PaymentProofDialog payment={proving} onOpenChange={(o) => !o && setProving(null)} />
     </Section>
   );
 }

@@ -30,6 +30,7 @@ import { useCan } from "@/features/auth/me-context";
 import { useRemoveService, useSaveService, useServices } from "@/features/packages/api";
 import type { S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 
 const KIND_LABEL: Record<S["ServiceOut"]["kind"], string> = {
@@ -147,7 +148,12 @@ function ServiceForm({ item, onDone }: { item?: S["ServiceOut"]; onDone: () => v
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" form="service-form" disabled={form.formState.isSubmitting}>
+        <Button
+          type="submit"
+          form="service-form"
+          state={form.formState.isSubmitting ? "pending" : "idle"}
+          disabled={form.formState.isSubmitting}
+        >
           {form.formState.isSubmitting ? "Saving…" : item ? "Save" : "Add"}
         </Button>
       </DialogFooter>
@@ -284,9 +290,7 @@ export default function PriceListPage() {
                                   remove
                                     .mutateAsync(s.id)
                                     .then(() => toast.success(`${s.name} removed`))
-                                    .catch((e: unknown) =>
-                                      toast.error(e instanceof ApiError ? e.message : "Couldn't remove it."),
-                                    ),
+                                    .catch((e: unknown) => showError(e, "Couldn't remove it.")),
                               },
                             ]}
                           />

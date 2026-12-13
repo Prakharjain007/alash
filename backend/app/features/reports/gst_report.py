@@ -1,7 +1,8 @@
 """The monthly GST report for the studio's accountant: output tax on invoices by the customer's
 state, B2B or B2C and rate; input tax on suppliers' bills (suppliers with a GSTIN); and the net.
 
-Indian studios only (GST). Amounts are integer paise. Cancelled invoices are left out.
+Indian studios only (GST). Amounts are integer paise. Cancelled invoices are left out. Credit notes
+issued in the month are netted into their invoice's state, kind and rate (B6, 2026-12-11).
 """
 
 import io
@@ -22,7 +23,7 @@ from app.core.errors import UnprocessableError
 from app.core.permissions import Capability
 from app.features.audit import service as audit
 from app.features.billing import gst
-from app.features.billing.models import Expense, Invoice, InvoiceStatus, Supplier
+from app.features.billing.models import CreditNote, Expense, Invoice, InvoiceStatus, Supplier
 from app.features.clients.models import Client
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.models import Studio
@@ -61,6 +62,10 @@ class GstReport(BaseModel):
     net_paise: int = Field(description="Output tax minus input tax credit; below zero carries forward")
     b2b_invoices: int
     b2c_invoices: int
+    credit_notes: int = Field(
+        default=0, description="Credit notes issued this month, netted into the output rows"
+    )
+    credit_tax_paise: int = Field(default=0, description="Output tax those credit notes reversed")
     auditor_email: str | None
 
 
@@ -114,6 +119,26 @@ async def report(db: AsyncSession, ctx: StudioContext, month: str) -> GstReport:
             b[2] += split.cgst_paise
             b[3] += split.sgst_paise
             b[4] += split.igst_paise
+    credits = (
+        await db.execute(
+            select(CreditNote, Invoice.place_of_supply, Client.gstin)
+            .join(Invoice, Invoice.id == CreditNote.invoice_id)
+            .join(Client, Client.id == CreditNote.client_id)
+            .where(CreditNote.studio_id == ctx.studio_id, CreditNote.issue_date.between(start, end))
+        )
+    ).all()
+    credit_tax = 0
+    for note, place, client_gstin in credits:
+        kind = "B2B" if client_gstin else "B2C"
+        intra = note.igst_paise == 0
+        for part in note.by_rate:
+            split = gst.totals([gst.LineAmounts(int(part["taxable"]), int(part["tax"]))], intra_state=intra)
+            b = buckets[(place, kind, float(part["rate"]))]
+            b[1] -= split.subtotal_paise
+            b[2] -= split.cgst_paise
+            b[3] -= split.sgst_paise
+            b[4] -= split.igst_paise
+            credit_tax += split.cgst_paise + split.sgst_paise + split.igst_paise
     output = [
         OutputRow(
             state_code=code,
@@ -166,6 +191,8 @@ async def report(db: AsyncSession, ctx: StudioContext, month: str) -> GstReport:
         net_paise=out_tax - in_tax,
         b2b_invoices=b2b,
         b2c_invoices=b2c,
+        credit_notes=len(credits),
+        credit_tax_paise=credit_tax,
         auditor_email=ctx.studio.auditor_email,
     )
 

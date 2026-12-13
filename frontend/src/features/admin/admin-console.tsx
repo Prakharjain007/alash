@@ -34,6 +34,8 @@ import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { formatDate, formatDateTime, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 
+import { BusinessInsights, SupportInbox, useInsights } from "./insights";
+
 const fail = (fallback: string) => (e: unknown) =>
   toast.error(e instanceof ApiError ? (Object.values(e.fieldErrors())[0] ?? e.message) : fallback);
 
@@ -56,12 +58,21 @@ function Overview() {
     queryKey: ["admin", "usage"],
     queryFn: () => call(api.GET("/api/v1/admin/usage")),
   });
+  const insights = useInsights();
   if (q.isPending) return <RowsSkeleton rows={2} />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const o = q.data;
   const u = usage.data;
   const a = o.attention;
+  const open = insights.data?.open_questions ?? 0;
   const todo = [
+    open
+      ? {
+          href: "/admin?tab=support",
+          text: `${open} ${open === 1 ? "question" : "questions"} from studios waiting`,
+          hint: "Sent from Help & FAQ. Answer them in Support.",
+        }
+      : null,
     a.trials_ending
       ? {
           href: "/admin?tab=studios&show=trial_ending",
@@ -94,7 +105,7 @@ function Overview() {
   return (
     <div className="space-y-section">
       {todo.length > 0 ? (
-        <Section icon={BellRing} id="ad-attention" title="Needs attention">
+        <Section look="band" icon={BellRing} id="ad-attention" title="Needs attention">
           <Panel flush>
             <ul className="divide-line divide-y">
               {todo.map((t) => (
@@ -115,7 +126,7 @@ function Overview() {
           </Panel>
         </Section>
       ) : null}
-      <Section icon={Building2} id="ad-business" title="Studios and revenue">
+      <Section look="band" icon={Building2} id="ad-business" title="Studios and revenue">
         <StatGroup>
           <Stat
             label="Studios"
@@ -129,8 +140,10 @@ function Overview() {
           <Stat label="Revenue, 30 days" value={formatPaise(o.revenue_30d_paise)} />
         </StatGroup>
       </Section>
+      <BusinessInsights />
       {u ? (
         <Section
+          look="ruled"
           icon={Calculator}
           id="ad-cost"
           title="Running costs"
@@ -240,12 +253,13 @@ function StudioEditor({
         <Button
           type="button"
           variant={studio.suspended ? "outline" : "destructive"}
+          state={save.status}
           disabled={save.isPending}
           onClick={() => save.mutate({ suspended: !studio.suspended })}
         >
           {studio.suspended ? "Lift suspension" : "Suspend studio"}
         </Button>
-        <Button type="submit" disabled={save.isPending || (!plan && !days && !credits)}>
+        <Button type="submit" state={save.status} disabled={save.isPending || (!plan && !days && !credits)}>
           Save changes
         </Button>
       </div>
@@ -469,6 +483,7 @@ function Studios() {
   });
   return (
     <Section
+      look="band"
       icon={Building2}
       id="ad-studios"
       title="Studios"
@@ -636,6 +651,7 @@ function PlanRow({ plan }: { plan: S["PlanIn"] }) {
       <TableCell className="text-right">
         <Button
           size="sm"
+          state={save.status}
           disabled={save.isPending || invalidPrice}
           onClick={() =>
             save.mutate({
@@ -697,6 +713,7 @@ function PackRow({ pack }: { pack: S["PackIn"] }) {
       <TableCell className="text-right">
         <Button
           size="sm"
+          state={save.status}
           disabled={save.isPending || (price !== "" && rupeesToPaise(price) === null)}
           onClick={() => save.mutate({ ...pack, price_paise: rupeesToPaise(price), is_public: visible })}
         >
@@ -719,6 +736,7 @@ function Pricing() {
   return (
     <div className="space-y-8">
       <Section
+        look="band"
         icon={Gem}
         id="ad-plans"
         title="Plans"
@@ -749,7 +767,7 @@ function Pricing() {
           </Table>
         </Panel>
       </Section>
-      <Section icon={Sparkles} id="ad-packs" title="AI event packs">
+      <Section look="ruled" icon={Sparkles} id="ad-packs" title="AI event packs">
         {packs.isPending ? <RowsSkeleton rows={2} /> : null}
         {packs.isError ? <ErrorState error={packs.error} onRetry={() => packs.refetch()} /> : null}
         <Panel flush>
@@ -803,6 +821,7 @@ function Payments() {
   const max = refunding ? refunding.amount_paise - refunding.refunded_paise : 0;
   return (
     <Section
+      look="band"
       icon={Banknote}
       id="ad-payments"
       title="Payments"
@@ -913,6 +932,7 @@ function Audit() {
   });
   return (
     <Section
+      look="ruled"
       icon={History}
       id="ad-audit"
       title="Activity log"
@@ -980,6 +1000,7 @@ const TABS = [
   { key: "studios", label: "Studios" },
   { key: "pricing", label: "Plans and packs" },
   { key: "payments", label: "Payments" },
+  { key: "support", label: "Support" },
   { key: "audit", label: "Activity log" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -994,7 +1015,7 @@ export function AdminConsole() {
       <div className="space-y-4">
         <PageHeader
           title={`${PRODUCT_NAME} admin`}
-          description="Run the platform: studios and their accounts, prices, payments and running costs."
+          description="Run the platform: studios and their plans, revenue, AI usage, prices, payments, support questions and running costs."
         />
         <SubNav
           label="Admin sections"
@@ -1005,6 +1026,7 @@ export function AdminConsole() {
       {tab === "studios" ? <Studios /> : null}
       {tab === "pricing" ? <Pricing /> : null}
       {tab === "payments" ? <Payments /> : null}
+      {tab === "support" ? <SupportInbox /> : null}
       {tab === "audit" ? <Audit /> : null}
     </PageContainer>
   );

@@ -8,6 +8,8 @@ import {
   Hourglass,
   IndianRupee,
   ListOrdered,
+  ReceiptText,
+  Undo2,
 } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
@@ -40,12 +42,14 @@ import {
   useRevisions,
 } from "@/features/billing/api";
 import { LockBillingButton } from "@/features/billing/billing-gate";
+import { CreditNoteDialog, CreditNotesTable, useCreditNotes } from "@/features/billing/credit-notes";
 import { PaymentDialog } from "@/features/billing/dialogs";
 import { PaymentStateBadge, TABLE_FIGURE } from "@/features/billing/parts";
 import { ShareButton } from "@/features/billing/share-button";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate, formatPaise } from "@/lib/format";
 import { useRegion } from "@/lib/region";
 import { cn } from "@/lib/utils";
@@ -61,6 +65,8 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
   const refresh = useRefreshBilling();
   const [paying, setPaying] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [crediting, setCrediting] = useState(false);
+  const creditNotes = useCreditNotes(id);
 
   if (invoice.isPending)
     return (
@@ -76,7 +82,17 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
     );
   const inv = invoice.data;
   const manage = can("billing.manage") && inv.status === "issued";
-  const due = inv.total_paise - inv.paid_paise;
+  const due = inv.total_paise - inv.credited_paise - inv.paid_paise;
+  // Once credited, the invoice is fixed: further changes are more credit notes.
+  const credited = inv.credited_paise > 0;
+  const moreActions = [
+    ...(inv.total_paise > inv.credited_paise
+      ? [{ label: "Issue credit note", onSelect: () => setCrediting(true) }]
+      : []),
+    ...(credited
+      ? []
+      : [{ label: "Cancel invoice", destructive: true, onSelect: () => setCancelling(true) }]),
+  ];
 
   async function cancel() {
     try {
@@ -86,7 +102,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
       refresh();
       toast.success(`Invoice ${inv.number} cancelled`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't cancel the invoice.");
+      showError(e, "Couldn't cancel the invoice.");
     }
   }
 
@@ -103,7 +119,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
       else window.location.href = r.whatsapp_url;
     } catch (e) {
       tab?.close();
-      toast.error(e instanceof ApiError ? e.message : "Couldn't prepare the reminder.");
+      showError(e, "Couldn't prepare the reminder.");
     }
   }
 
@@ -134,25 +150,24 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
             ) : null}
             {manage ? (
               <>
-                <Link
-                  href={`/billing/invoices/${id}/edit`}
-                  className={buttonVariants({ variant: "outline" })}
-                >
-                  Revise
-                </Link>
-                {inv.status === "issued" && inv.payment_state !== "paid" ? (
+                {credited ? null : (
+                  <Link
+                    href={`/billing/invoices/${id}/edit`}
+                    className={buttonVariants({ variant: "outline" })}
+                  >
+                    Revise
+                  </Link>
+                )}
+                {due > 0 ? (
                   <Button variant="outline" onClick={() => void remind()}>
                     <WhatsAppIcon data-icon="inline-start" aria-hidden />
                     Send reminder
                   </Button>
                 ) : null}
-                <Button onClick={() => setPaying(true)}>Record payment</Button>
-                <RowActions
-                  label={`More actions for invoice ${inv.number}`}
-                  actions={[
-                    { label: "Cancel invoice", destructive: true, onSelect: () => setCancelling(true) },
-                  ]}
-                />
+                {due > 0 ? <Button onClick={() => setPaying(true)}>Record payment</Button> : null}
+                {moreActions.length > 0 ? (
+                  <RowActions label={`More actions for invoice ${inv.number}`} actions={moreActions} />
+                ) : null}
               </>
             ) : null}
           </>
@@ -177,6 +192,9 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
 
       <StatGroup>
         <Stat featured icon={IndianRupee} label="Total" value={formatPaise(inv.total_paise)} />
+        {credited ? (
+          <Stat icon={ReceiptText} label="Credited" value={formatPaise(inv.credited_paise)} />
+        ) : null}
         <Stat icon={CircleCheck} label="Received" value={formatPaise(inv.paid_paise)} />
         <Stat
           icon={Hourglass}
@@ -187,7 +205,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
         />
       </StatGroup>
 
-      <Section tone="gold" icon={ListOrdered} id="inv-items" title="Items">
+      <Section look="band" tone="gold" icon={ListOrdered} id="inv-items" title="Items">
         <Panel flush>
           <Table>
             <TableHeader>
@@ -262,7 +280,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
         </Panel>
       </Section>
 
-      <Section tone="gold" icon={Banknote} id="inv-payments" title="Payments">
+      <Section look="ruled" tone="gold" icon={Banknote} id="inv-payments" title="Payments">
         {payments.isPending ? <RowsSkeleton rows={2} /> : null}
         {payments.data?.items.length === 0 ? (
           <EmptyState
@@ -286,12 +304,19 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
                 {payments.data.items.map((p) => (
                   <TableRow key={p.id} className={cn(p.voided && "text-ink-muted")}>
                     <TableCell>
-                      <a
-                        href={`/api/v1/billing/payments/${p.id}/receipt`}
-                        className={cn("text-ink font-medium hover:underline", p.voided && "line-through")}
-                      >
-                        Receipt {p.receipt_number}
-                      </a>
+                      {p.credit_note_id ? (
+                        <span className="text-ink inline-flex items-center gap-1.5 font-medium">
+                          <Undo2 className="text-ink-soft size-4" aria-hidden />
+                          Refund
+                        </span>
+                      ) : (
+                        <a
+                          href={`/api/v1/billing/payments/${p.id}/receipt`}
+                          className={cn("text-ink font-medium hover:underline", p.voided && "line-through")}
+                        >
+                          Receipt {p.receipt_number}
+                        </a>
+                      )}
                       {p.voided ? (
                         <Badge variant="neutral" className="ml-2">
                           Voided
@@ -315,8 +340,14 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
         {manage && due > 0 ? <UnlinkedPayments invoice={inv} due={due} /> : null}
       </Section>
 
+      {creditNotes.data && creditNotes.data.length > 0 ? (
+        <Section look="ruled" tone="gold" icon={ReceiptText} id="inv-credit-notes" title="Credit notes">
+          <CreditNotesTable notes={creditNotes.data} />
+        </Section>
+      ) : null}
+
       {revisions.data && revisions.data.length > 0 ? (
-        <Section tone="gold" icon={History} id="inv-history" title="Earlier versions">
+        <Section look="ruled" tone="gold" icon={History} id="inv-history" title="Earlier versions">
           <Panel flush>
             <ul className="divide-line divide-y text-sm">
               {revisions.data.map((r) => (
@@ -338,6 +369,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
         onOpenChange={setPaying}
         context={{ invoiceId: id, suggestedPaise: Math.max(due, 0) }}
       />
+      <CreditNoteDialog invoice={inv} open={crediting} onOpenChange={setCrediting} />
       <AlertDialog open={cancelling} onOpenChange={setCancelling}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -399,6 +431,7 @@ function UnlinkedPayments({ invoice, due }: { invoice: S["InvoiceOut"]; due: num
               <Button
                 size="sm"
                 variant="outline"
+                state={link.status}
                 disabled={link.isPending}
                 onClick={() =>
                   link.mutate(

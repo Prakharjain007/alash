@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.core.pagination import Page, PageParams, page_params
 from app.features.auth.dependencies import DbSession
-from app.features.bookings import capacity, deliverables, labels, schemas, service
+from app.features.bookings import capacity, deliverables, labels, schemas, service, storage
 from app.features.bookings import next_steps as next_steps_service
 from app.features.bookings.models import OrderStatus
 from app.features.studios.dependencies import CurrentStudio
@@ -262,3 +262,15 @@ async def calendar(
     studio: CurrentStudio, db: DbSession, start: date, end: date
 ) -> list[schemas.CalendarEntry]:
     return await service.calendar(db, studio, start, end)
+
+
+@router.get("/bookings/{order_id}/storage", response_model=storage.StorageOut)
+async def get_storage(order_id: uuid.UUID, ctx: CurrentStudio, db: DbSession) -> storage.StorageOut:
+    return await storage.get_storage(db, ctx, order_id)
+
+
+@router.patch("/bookings/{order_id}/storage", response_model=storage.StorageOut)
+async def set_storage(
+    order_id: uuid.UUID, body: storage.StorageIn, ctx: CurrentStudio, db: DbSession
+) -> storage.StorageOut:
+    return await storage.set_storage(db, ctx, order_id, body)

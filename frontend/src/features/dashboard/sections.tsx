@@ -207,7 +207,7 @@ export function NeedsAttention({
   const shownUncovered = (uncovered ?? []).slice(0, 3);
   const loadingTasks = showTasks && !tasks && !tasksError;
   return (
-    <Section id="attention" icon={BellRing} title="Needs attention">
+    <Section look="band" id="attention" icon={BellRing} title="Needs attention">
       {nextSteps && nextSteps.length > 0 ? (
         <AttentionGroup icon={ClipboardList} title="Next steps" count={nextSteps.length} action={null}>
           <ul className="divide-line divide-y" aria-label="Next steps">
@@ -463,6 +463,7 @@ export function UnpaidInvoices({
   const shown = unpaid.slice(0, SIDE_LIMIT);
   return (
     <Section
+      look="ruled"
       icon={Hourglass}
       id="unpaid"
       title="Unpaid invoices"
@@ -541,6 +542,7 @@ export function RecentActivity({ list }: { list: ReturnType<typeof useNotificati
   const unread = list.data?.unread ?? 0;
   return (
     <Section
+      look="ruled"
       icon={Activity}
       id="activity"
       title="Recent activity"

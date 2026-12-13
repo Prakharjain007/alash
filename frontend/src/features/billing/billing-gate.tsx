@@ -74,7 +74,12 @@ export function UnlockForm({ inline = false }: { inline?: boolean }) {
         />
         <FieldError message={form.formState.errors.passcode?.message ?? error ?? undefined} />
       </div>
-      <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+      <Button
+        type="submit"
+        className="w-full"
+        state={form.formState.isSubmitting ? "pending" : "idle"}
+        disabled={form.formState.isSubmitting}
+      >
         {form.formState.isSubmitting ? "Checking…" : "Unlock billing"}
       </Button>
     </form>

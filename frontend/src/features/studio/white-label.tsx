@@ -8,7 +8,8 @@ import { Panel } from "@/components/layout/page";
 import { SettingSwitch } from "@/components/shared/setting-row";
 import { keys, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 /** White label: client pages, titles, link previews and emails carry only the studio's brand. */
 export function WhiteLabelSetting({ studio }: { studio: S["StudioOut"] }) {
@@ -20,9 +21,9 @@ export function WhiteLabelSetting({ studio }: { studio: S["StudioOut"] }) {
     try {
       const saved = await call(api.PATCH("/api/v1/studios/current", { body: { white_label: on } }));
       qc.setQueryData(keys.studio, saved);
-      toast.success(on ? "Your pages now carry only your brand" : "White label off");
+      toast.success(on ? "White label on. It applies while you are on a paid plan." : "White label off");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't change it.");
+      showError(e, "Couldn't change it.");
     } finally {
       setBusy(false);
     }
@@ -32,7 +33,7 @@ export function WhiteLabelSetting({ studio }: { studio: S["StudioOut"] }) {
     <Panel>
       <SettingSwitch
         label="Only my brand on client pages"
-        help="Galleries, guest pages, your studio page and shared documents show your name and logo only; page titles and link previews use your studio name; emails to clients come from your studio name without our sign-off. Your own web address for these pages is set up separately."
+        help="Galleries, guest pages, your studio page and shared documents show your name and logo only; page titles and link previews use your studio name; emails to clients come from your studio name without our sign-off. Your own web address for these pages is set up separately. It takes effect on a paid plan; during a trial the Studio Slate credit stays."
         checked={studio.white_label ?? false}
         disabled={busy}
         onChange={change}

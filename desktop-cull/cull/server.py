@@ -89,7 +89,108 @@ def index() -> str:
     from cull.engines import current
 
     page = (STATIC / "index.html").read_text(encoding="utf-8").replace("{{v}}", str(v))
-    return page.replace("{{engine}}", current().label)
+    from cull import __version__
+
+    return page.replace("{{engine}}", current().label).replace("{{version}}", f"Version {__version__}")
+
+
+_update_lock = threading.Lock()
+_update_job = {"checking": False, "downloading": False, "downloaded": 0}
+_update_offer = None
+_update_path = None
+_update_cache = None
+_update_checked = 0
+
+
+@app.get("/api/updates")
+def update_status() -> dict:
+    try:
+        config = updates.load_config()
+    except (OSError, KeyError, ValueError, TypeError):
+        return {"enabled": False, "error": "The bundled release settings could not be loaded."}
+    with _update_lock:
+        offer = {"version": _update_offer.version, "size": _update_offer.size} if _update_offer else None
+        return {"enabled": bool(config and updates.target()), "current": config.version if config else None,
+                "offer": offer, "ready": _update_path is not None, **_update_job}
+
+
+@app.post("/api/updates/check")
+def check_updates(automatic: bool = False) -> dict:
+    global _update_checked
+    try:
+        config = updates.load_config()
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(503, "The bundled release settings could not be loaded.") from exc
+    with _update_lock:
+        if not config or not updates.target():
+            raise HTTPException(409, "This build has no update channel.")
+        if _update_job["checking"] or _update_job["downloading"]:
+            return dict(_update_job)
+        if automatic and _update_checked and time.monotonic() - _update_checked < 12 * 3600:
+            return dict(_update_job)
+        _update_checked = time.monotonic()
+        _update_job.update(checking=True, error=None)
+
+        def work():
+            global _update_offer, _update_path
+            try:
+                offer = updates.check(config)
+                with _update_lock:
+                    if offer != _update_offer:
+                        _update_path = None
+                    _update_offer = offer
+            except (OSError, ValueError, TypeError, KeyError):
+                with _update_lock:
+                    _update_job["error"] = "Could not verify updates. Check your connection and try again."
+            finally:
+                with _update_lock:
+                    _update_job["checking"] = False
+
+        threading.Thread(target=work, daemon=True).start()
+        return dict(_update_job)
+
+
+@app.post("/api/updates/stage")
+def download_update() -> dict:
+    config = updates.load_config()
+    with _update_lock:
+        offer = _update_offer
+        if not config or not offer or _update_job["checking"]:
+            raise HTTPException(409, "Check for an update first.")
+        if _update_path is not None or _update_job["downloading"]:
+            return dict(_update_job)
+        _update_job.update(downloading=True, downloaded=0, error=None)
+
+        def progress(n):
+            with _update_lock:
+                _update_job["downloaded"] = n
+
+        def work():
+            global _update_path, _update_cache
+            try:
+                if _update_cache is None:
+                    _update_cache = tempfile.TemporaryDirectory(prefix="slate-cull-update-")
+                path = updates.stage(config, offer, Path(_update_cache.name), progress)
+                with _update_lock:
+                    _update_path = path
+            except (OSError, ValueError, TypeError):
+                with _update_lock:
+                    _update_job["error"] = "The installer could not be downloaded and verified."
+            finally:
+                with _update_lock:
+                    _update_job["downloading"] = False
+
+        threading.Thread(target=work, daemon=True).start()
+        return dict(_update_job)
+
+
+@app.get("/api/updates/installer")
+def update_installer() -> FileResponse:
+    with _update_lock:
+        path = _update_path
+    if path is None or not path.is_file():
+        raise HTTPException(409, "Download and verify the installer first.")
+    return FileResponse(path, filename=path.name, media_type="application/octet-stream")
 
 
 _update_lock = threading.Lock()
@@ -1349,6 +1450,7 @@ def start_gallery_upload(body: GalleryUploadIn) -> dict:
                     with state.lock:
                         job.update(rendering=False, done=0)
                 slate_web.upload(c, token, booking_id, files, progress)
+                slate_web.report_storage(token, booking_id, c.folder)
             except (OSError, RuntimeError, ValueError) as exc:
                 with state.lock:
                     job["error"] = str(exc)

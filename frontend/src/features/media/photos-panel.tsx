@@ -9,15 +9,18 @@ import { toast } from "sonner";
 import { Panel } from "@/components/layout/page";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
+import { CopyButton, CopyMorphIcon, useCopy } from "@/components/shared/copy-button";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/features/auth/me-context";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 import { mediaKeys, useDriveSpace, useDriveStatus, useFolderSummary, useFolders } from "./api";
 import { DriveSpaceLine, NoRoomDialog, wontFit } from "./drive-space";
+import { BookingStorage } from "./booking-storage";
 import { DriveChooser } from "./drive-chooser";
 import { DriveImportButton } from "./drive-picker";
 import { filesFromDrop, isPhotoFile, PHOTO_ACCEPT } from "./folder-files";
@@ -406,7 +409,7 @@ function FolderProgress({ folderId }: { folderId: string }) {
       await qc.invalidateQueries({ queryKey: mediaKeys.summary(folderId) });
       toast.success("Photo removed.");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't remove the photo.");
+      showError(e, "Couldn't remove the photo.");
     }
   }
   if (summary.isPending) return <RowsSkeleton rows={2} />;
@@ -487,6 +490,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
   const [newFolder, setNewFolder] = useState("");
   const [cullBusy, setCullBusy] = useState(false);
   const [visibilityBusy, setVisibilityBusy] = useState(false);
+  const cullCopy = useCopy();
   const space = useDriveSpace(active ?? folders.data?.[0]?.id ?? null, drive.data?.connected ?? false);
   if (folders.isPending) return <RowsSkeleton rows={2} />;
   if (folders.isError) return <ErrorState error={folders.error} onRetry={() => folders.refetch()} />;
@@ -497,10 +501,10 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
     setCullBusy(true);
     try {
       const connection = await call(api.POST("/api/v1/cull/connection"));
-      await navigator.clipboard.writeText(connection.token);
-      toast.success("Connection code copied. Paste it in Slate Cull.");
+      if (await cullCopy.copy(connection.token))
+        toast.success("Connection code copied. Paste it in Slate Cull.");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn’t copy the Slate Cull connection code.");
+      showError(e, "Couldn’t copy the Slate Cull connection code.");
     } finally {
       setCullBusy(false);
     }
@@ -521,7 +525,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
         currentFolder.hidden ? "Folder visible in the gallery." : "Folder hidden from the gallery.",
       );
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn’t change gallery visibility.");
+      showError(e, "Couldn’t change gallery visibility.");
     } finally {
       setVisibilityBusy(false);
     }
@@ -539,7 +543,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
       setNewFolder("");
       await qc.invalidateQueries({ queryKey: mediaKeys.folders(orderId) });
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't add the folder.");
+      showError(e, "Couldn't add the folder.");
     }
   }
   const refresh = () => {
@@ -553,25 +557,18 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
         <div className="flex flex-wrap items-center gap-2">
           {can("bookings.read_all") ? (
             <Button variant="outline" size="sm" disabled={cullBusy} onClick={copyCullCode}>
+              <CopyMorphIcon copied={cullCopy.copied} />
               Copy Slate Cull connection code
             </Button>
           ) : null}
-          <Button
+          <CopyButton
             variant="outline"
             size="sm"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(
-                  new URL(`/bookings/${orderId}?tab=photos`, window.location.origin).href,
-                );
-                toast.success("Booking Photos link copied for Slate Cull.");
-              } catch {
-                toast.error("Couldn’t copy. Use the booking URL in your browser’s address bar.");
-              }
-            }}
+            text={() => new URL(`/bookings/${orderId}?tab=photos`, window.location.origin).href}
+            toastMessage="Booking Photos link copied for Slate Cull."
           >
             Copy booking link for Slate Cull
-          </Button>
+          </CopyButton>
         </div>
       )}
       {drive.data && !drive.data.connected ? (
@@ -588,6 +585,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
         </div>
       ) : null}
       <DriveChooser orderId={orderId} folder={currentFolder ?? null} canManage={can("media.manage")} />
+      <BookingStorage orderId={orderId} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label="Folders" className="flex flex-wrap gap-1.5">
           {folders.data.map((f) => (

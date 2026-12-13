@@ -29,6 +29,7 @@ import { useCan } from "@/features/auth/me-context";
 import { displayPhone } from "@/features/clients/people";
 import { useCrew, useDeleteCrew, useSaveCrew, type S } from "@/features/studio-data";
 import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { useFormDraft } from "@/lib/form-draft";
 import { formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -176,7 +177,12 @@ function CrewForm({ onOpenChange, member }: CrewDialogProps) {
         >
           Cancel
         </Button>
-        <Button type="submit" form="crew-form" disabled={form.formState.isSubmitting}>
+        <Button
+          type="submit"
+          form="crew-form"
+          state={form.formState.isSubmitting ? "pending" : "idle"}
+          disabled={form.formState.isSubmitting}
+        >
           {form.formState.isSubmitting ? "Saving…" : member ? "Save changes" : "Add crew member"}
         </Button>
       </DialogFooter>
@@ -199,7 +205,7 @@ export default function CrewPage() {
       await save.mutateAsync({ id: member.id, body: { is_active: !member.is_active } });
       toast.success(member.is_active ? `${member.name} marked inactive` : `${member.name} is active again`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't update.");
+      showError(e, "Couldn't update.");
     }
   }
 
@@ -208,7 +214,7 @@ export default function CrewPage() {
       await remove.mutateAsync(member.id);
       toast.success(`${member.name} removed`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't remove.");
+      showError(e, "Couldn't remove.");
     }
   }
 
@@ -222,6 +228,11 @@ export default function CrewPage() {
             <Link href="/crew/schedule" className={buttonVariants({ variant: "outline" })}>
               Schedule
             </Link>
+            {can("billing.manage") ? (
+              <Link href="/billing/reports?tab=crew" className={buttonVariants({ variant: "outline" })}>
+                Payouts
+              </Link>
+            ) : null}
             {writable ? <Button onClick={() => setDialog({ open: true })}>Add crew member</Button> : null}
           </>
         }

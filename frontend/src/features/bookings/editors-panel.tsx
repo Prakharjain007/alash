@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useMembers } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 /** Owners and managers: who may open this booking's photos and gallery to edit (and nothing else). */
 export function EditorsPanel({ orderId }: { orderId: string }) {
@@ -41,7 +42,7 @@ export function EditorsPanel({ orderId }: { orderId: string }) {
       setPicked(null);
       toast.success("Editing access saved");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't save who can edit.");
+      showError(e, "Couldn't save who can edit.");
     } finally {
       setBusy(false);
     }

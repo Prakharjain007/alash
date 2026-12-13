@@ -1,12 +1,12 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Copy, Download } from "lucide-react";
-import { toast } from "sonner";
+import { Download } from "lucide-react";
 
 import { Panel } from "@/components/layout/page";
 import { ErrorState, RowsSkeleton } from "@/components/shared/states";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
+import { CopyButton } from "@/components/shared/copy-button";
 import { api } from "@/lib/api/client";
 import { call } from "@/lib/api/errors";
 
@@ -33,21 +33,18 @@ export function StudioQrCard() {
       <div className="space-y-4">
         <p className="text-ink-soft text-sm">
           One code for every wedding. Guests scan it, type the couple&apos;s name to find their event, and
-          find their photos with a selfie. Right now{" "}
+          find their photos with Find Me. Right now{" "}
           <span className="text-ink font-medium">
             {listed} {listed === 1 ? "event is" : "events are"}
           </span>{" "}
-          listed. Add an event from its booking: Gallery, Gallery settings, Guest selfie search, &ldquo;List
-          on your studio QR&rdquo;.
+          listed. Add an event from its booking: Find Me tab, Find Me settings, &ldquo;List on your studio
+          QR&rdquo;.
         </p>
         <p className="text-ink bg-surface-sunken rounded-lg px-3 py-2 text-sm break-all">{url}</p>
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            onClick={() => void navigator.clipboard.writeText(url).then(() => toast.success("Link copied"))}
-          >
-            <Copy className="size-4" aria-hidden /> Copy link
-          </Button>
+          <CopyButton variant="outline" text={url}>
+            Copy link
+          </CopyButton>
           <a
             href="/api/v1/studio-qr/qr.svg"
             download="studio-qr.svg"

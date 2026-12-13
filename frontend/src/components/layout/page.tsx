@@ -77,10 +77,18 @@ export function PageHeader({
   );
 }
 
-/** A titled group of related content on a page. Use h2 headings; actions sit on the right. */
+/**
+ * A titled group of related content on a page. Use h2 headings; actions sit on the right.
+ * `look` sets the heading apart so neighbouring sections read as different topics (2026-12-13):
+ * - `plain` (default): icon tile, title and description on the workspace.
+ * - `band`: the heading sits on an oxblood band with light text, a gold icon and a rani glow. Use it
+ *   for the one or two sections a page is mostly about (at most two per page).
+ * - `ruled`: an editorial heading over a rani-to-gold rule, for supporting sections.
+ */
 export function Section({
   icon: Icon,
   tone = "brand",
+  look = "plain",
   eyebrow,
   title,
   description,
@@ -93,6 +101,7 @@ export function Section({
   icon?: LucideIcon;
   /** Topic colour of the icon tile: brand (bookings), gold (money), peacock (photos), info (people). */
   tone?: Tone;
+  look?: "plain" | "band" | "ruled";
   /** Optional short context label above the title, sentence case ("This week", "Up next"). */
   eyebrow?: ReactNode;
   title?: ReactNode;
@@ -102,36 +111,81 @@ export function Section({
   className?: string;
   id?: string;
 }) {
+  const band = look === "band";
   return (
     <section
       id={id}
+      data-look={look}
       aria-labelledby={id && title ? `${id}-title` : undefined}
       className={cn("space-y-4", className)}
     >
       {title || actions ? (
-        <div className="flex flex-wrap items-end justify-between gap-3">
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-3",
+            band &&
+              "bg-oxblood shadow-raised relative overflow-hidden rounded-2xl px-4 py-4 sm:px-5 [&>:not(.glow-rani)]:relative",
+            look === "ruled" && "relative items-end pb-3",
+          )}
+        >
+          {band ? <span aria-hidden className="glow-rani absolute -top-10 -left-6 size-40" /> : null}
           <div className="flex min-w-0 items-center gap-3">
             {Icon ? (
               <span
                 aria-hidden
-                className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl", TONE_TILE[tone])}
+                className={cn(
+                  "flex size-9 shrink-0 items-center justify-center rounded-xl",
+                  band ? "text-champagne bg-paper/10 ring-champagne/30 ring-1" : TONE_TILE[tone],
+                )}
               >
                 <Icon className="size-4.5" />
               </span>
             ) : null}
             <div className="min-w-0">
               {eyebrow ? (
-                <p className="text-champagne-deep text-caption mb-0.5 font-semibold">{eyebrow}</p>
+                <p
+                  className={cn(
+                    "text-caption mb-0.5 font-semibold",
+                    band ? "text-champagne-light" : "text-champagne-deep",
+                  )}
+                >
+                  {eyebrow}
+                </p>
               ) : null}
               {title ? (
-                <h2 id={id ? `${id}-title` : undefined} className="text-ink text-section font-bold">
+                <h2
+                  id={id ? `${id}-title` : undefined}
+                  className={cn("text-section font-bold", band ? "text-paper" : "text-ink")}
+                >
                   {title}
                 </h2>
               ) : null}
-              {description ? <p className="text-ink-soft mt-0.5 max-w-prose text-sm">{description}</p> : null}
+              {description ? (
+                <p
+                  className={cn(
+                    "mt-0.5 max-w-prose text-sm",
+                    band ? "text-champagne-light" : "text-ink-soft",
+                  )}
+                >
+                  {description}
+                </p>
+              ) : null}
             </div>
           </div>
-          {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+          {actions ? (
+            // On the band, actions sit on a light pill so ghost, outline and link buttons stay readable.
+            <div
+              className={cn(
+                "flex flex-wrap items-center gap-2",
+                band && "bg-surface shadow-card rounded-xl p-1",
+              )}
+            >
+              {actions}
+            </div>
+          ) : null}
+          {look === "ruled" ? (
+            <span aria-hidden className="rule-accent absolute inset-x-0 bottom-0 h-px" />
+          ) : null}
         </div>
       ) : null}
       {children}

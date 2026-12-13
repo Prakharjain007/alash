@@ -26,6 +26,7 @@ from app.features.assistant.provider import (
     draft_response,
     earlier_summary,
     extract_intent,
+    read_payment_image,
 )
 from app.features.assistant.schemas import (
     AddPaymentPlan,
@@ -61,6 +62,7 @@ from app.features.auth.models import AuthSession
 from app.features.billing import documents, plan
 from app.features.billing import schemas as billing_schemas
 from app.features.billing import service as billing
+from app.features.billing.images import screenshot_bytes as proof_bytes
 from app.features.billing.models import (
     Invoice,
     InvoiceStatus,
@@ -575,7 +577,7 @@ async def direct_read(
             .correlate(Invoice)
             .scalar_subquery()
         )
-        balance = (Invoice.total_paise - paid).label("balance")
+        balance = (billing.net_total() - paid).label("balance")
         overdue_rows = (
             await db.execute(
                 select(Invoice.number, Invoice.due_date, Client.full_name, balance)
@@ -662,6 +664,44 @@ async def grounded_reply(
     )
     result._keep_in_history = not show_billing
     return result
+
+
+METHOD_WORDS = {
+    "cash": "cash",
+    "upi": "UPI",
+    "bank_transfer": "bank transfer",
+    "card": "card",
+    "cheque": "cheque",
+    "other": "other",
+}
+
+
+async def with_image_facts(body: ChatInput, ctx: StudioContext) -> ChatInput:
+    """Turns an attached payment screenshot into words the usual chat flow understands, then drops the
+    image. Only people who can record payments may send one."""
+    if not body.image:
+        return body
+    billing.require_manage(ctx)
+    jpeg = proof_bytes(body.image)
+    assert jpeg is not None
+    facts = await read_payment_image(jpeg)
+    if not facts.is_payment:
+        raise UnprocessableError(
+            "That image doesn't look like a payment. Attach a UPI screen, bank slip or cheque photo.",
+            code="assistant_not_payment",
+        )
+    seen = [
+        f"amount ₹{facts.amount_rupees:g}" if facts.amount_rupees else None,
+        f"paid on {facts.paid_on.isoformat()}" if facts.paid_on else None,
+        f"by {METHOD_WORDS[facts.method]}" if facts.method else None,
+        f"reference {facts.reference[:60]}" if facts.reference else None,
+        f"from {facts.payer_name[:60]}" if facts.payer_name else None,
+    ]
+    note = "; ".join(part for part in seen if part)
+    text = body.message.strip()
+    note = note or "no readable details"
+    message = f"{text}\n(Record this payment. The attached payment screenshot shows: {note}.)"
+    return body.model_copy(update={"message": message[:2000], "image": None})
 
 
 async def chat(
@@ -1240,9 +1280,10 @@ async def _apply(payload: dict, ctx: StudioContext, db: AsyncSession) -> ChatRes
             await plan.save_plan(db, ctx, order.id, billing_schemas.PaymentPlanIn(items=create.items))
             return ChatResponse(answer="Payment plan created.")
         elif isinstance(create, RecordPayment):
-            await billing.create_payment(
+            recorded = await billing.create_payment(
                 db, ctx, billing_schemas.PaymentIn.model_validate(create.model_dump())
             )
+            return ChatResponse(answer="Payment recorded.", payment_id=recorded.id)
         elif isinstance(create, RecordExpense):
             await billing.save_expense(db, ctx, billing_schemas.ExpenseIn.model_validate(create.model_dump()))
         elif isinstance(create, UpdateDelivery):

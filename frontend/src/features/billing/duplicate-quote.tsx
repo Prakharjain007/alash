@@ -18,7 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { useBookings, type S } from "@/features/studio-data";
-import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate } from "@/lib/format";
 
 import { useDuplicateQuotation } from "./api";
@@ -111,8 +111,7 @@ export function DuplicateQuoteDialog({
                   onOpenChange(false);
                   router.push(`/bookings/${target}?tab=quotation`);
                 },
-                onError: (e) =>
-                  toast.error(e instanceof ApiError ? e.message : "Couldn't copy the quotation."),
+                onError: (e) => showError(e, "Couldn't copy the quotation."),
               })
             }
           >

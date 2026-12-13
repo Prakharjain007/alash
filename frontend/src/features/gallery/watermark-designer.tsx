@@ -292,7 +292,7 @@ function Designer({ data, onDone }: { data: S["WatermarkOut"]; onDone: () => voi
         <Button variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <Button onClick={submit} disabled={save.isPending}>
+        <Button onClick={submit} state={save.status} disabled={save.isPending}>
           Save watermark
         </Button>
       </DialogFooter>

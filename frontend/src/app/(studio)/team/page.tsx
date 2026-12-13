@@ -32,6 +32,7 @@ import { AccessDialog } from "@/features/team/access-dialog";
 import { keys, useInvitations, useMembers, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate } from "@/lib/format";
 
 const ROLES = [
@@ -128,7 +129,12 @@ function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button type="submit" form="invite-form" disabled={form.formState.isSubmitting}>
+          <Button
+            type="submit"
+            form="invite-form"
+            state={form.formState.isSubmitting ? "pending" : "idle"}
+            disabled={form.formState.isSubmitting}
+          >
             {form.formState.isSubmitting ? "Sending…" : "Send invitation"}
           </Button>
         </DialogFooter>
@@ -158,7 +164,7 @@ export default function TeamPage() {
       await qc.invalidateQueries({ queryKey: keys.members });
       toast.success(`${member.full_name ?? member.email} is now ${role}`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't change the role.");
+      showError(e, "Couldn't change the role.");
     }
   }
 
@@ -172,7 +178,7 @@ export default function TeamPage() {
       await qc.invalidateQueries({ queryKey: keys.members });
       toast.success(`${member.full_name ?? member.email} removed from the team`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't remove the member.");
+      showError(e, "Couldn't remove the member.");
     }
   }
 
@@ -186,7 +192,7 @@ export default function TeamPage() {
       await qc.invalidateQueries({ queryKey: keys.invitations });
       toast.success("Invitation withdrawn");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't withdraw the invitation.");
+      showError(e, "Couldn't withdraw the invitation.");
     }
   }
 
@@ -197,7 +203,7 @@ export default function TeamPage() {
         description="People who sign in to this studio. Freelance crew live on the Crew page."
         actions={manage ? <Button onClick={() => setInviting(true)}>Invite member</Button> : null}
       />
-      <Section tone="info" icon={Users} id="members" title="Members">
+      <Section look="band" tone="info" icon={Users} id="members" title="Members">
         {members.isPending ? <RowsSkeleton rows={3} /> : null}
         {members.isError ? <ErrorState error={members.error} onRetry={() => members.refetch()} /> : null}
         {members.data ? (
@@ -286,6 +292,7 @@ export default function TeamPage() {
 
       {manage && invitations.data && invitations.data.length > 0 ? (
         <Section
+          look="ruled"
           tone="info"
           icon={MailPlus}
           id="pending"

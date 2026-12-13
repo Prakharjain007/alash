@@ -38,6 +38,7 @@ function invoice(over: Partial<S["InvoiceSummary"]>): S["InvoiceSummary"] {
     client_name: "Priya Sharma",
     order_id: null,
     total_paise: 100_000,
+    credited_paise: 0,
     paid_paise: 0,
     status: "issued",
     payment_state: "unpaid",

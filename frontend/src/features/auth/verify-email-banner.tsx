@@ -29,7 +29,13 @@ export function VerifyEmailBanner() {
               {resend.error.message}
             </p>
           ) : null}
-          <Button size="sm" variant="outline" disabled={resend.isPending} onClick={() => resend.mutate()}>
+          <Button
+            size="sm"
+            variant="outline"
+            state={resend.status}
+            disabled={resend.isPending}
+            onClick={() => resend.mutate()}
+          >
             {resend.isPending ? "Sending…" : "Send a new link"}
           </Button>
         </div>

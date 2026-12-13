@@ -8,7 +8,7 @@ import { PRODUCT_NAME } from "@/lib/brand";
 
 export const metadata: Metadata = {
   title: "FAQ",
-  description: `Answers about ${PRODUCT_NAME}: originals in your Google Drive, album selection, guest face search and privacy, team roles and devices. Billing questions are on the pricing page.`,
+  description: `Answers about ${PRODUCT_NAME}: originals in your Google Drive, album selection, Find Me (guest face search) and privacy, team roles and devices. Billing questions are on the pricing page.`,
   robots: { index: true, follow: true },
 };
 

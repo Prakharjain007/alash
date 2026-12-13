@@ -94,7 +94,9 @@ export function RecordList({
         "group/records",
         view === "cards"
           ? cn(
-              "[&>li]:border-line [&>li]:bg-surface [&>li]:shadow-card grid gap-4 [&>li]:rounded-2xl [&>li]:border [&>li]:p-4 sm:[&>li]:p-5",
+              // Each card: a rani-to-gold hairline along the top, and a lift on hover (2026-12-13).
+              "[&>li]:border-line [&>li]:bg-surface [&>li]:shadow-card [&>li]:hover-lift grid gap-4 [&>li]:relative [&>li]:overflow-hidden [&>li]:rounded-2xl [&>li]:border [&>li]:p-4 sm:[&>li]:p-5",
+              "[&>li]:before:absolute [&>li]:before:inset-x-0 [&>li]:before:top-0 [&>li]:before:h-0.5 [&>li]:before:bg-(image:--rule-gradient) [&>li]:before:content-['']",
               wide
                 ? "grid-cols-[repeat(auto-fill,minmax(min(100%,28rem),1fr))]"
                 : "grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))]",

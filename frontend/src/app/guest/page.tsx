@@ -29,7 +29,7 @@ export default function GuestCodePage() {
           <span className="bg-champagne-subtle text-burgundy mx-auto flex size-12 items-center justify-center rounded-full">
             <ScanFace className="size-6" aria-hidden />
           </span>
-          <h1 className="text-title font-semibold">Find your photos</h1>
+          <h1 className="text-title font-semibold">Find Me</h1>
           <p className="text-ink-soft text-sm">
             Type the code from the poster at the venue. Next you&apos;ll agree to how your selfie is used and
             take one selfie. No app, no sign-up.

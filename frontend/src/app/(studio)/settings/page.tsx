@@ -37,7 +37,8 @@ import { useDriveStatus } from "@/features/media/api";
 import { formatBytes, StorageBar } from "@/features/media/drive-space";
 import { useStudio } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 /**
  * Settings home: every setting as one row, grouped. A row opens its own page (big forms), opens in
@@ -136,7 +137,7 @@ export default function SettingsHome() {
             href="/settings/guest-page"
             icon={ScanFace}
             title="Guest page"
-            summary="How the selfie search page looks: template, cover photo, colours, fonts"
+            summary="How the Find Me page looks: template, cover photo, colours, fonts"
           />
           <DialogRow
             icon={Droplet}
@@ -351,7 +352,7 @@ function StudioSwitches({ studio }: { studio: { lead_whatsapp_alerts: boolean; s
       await qc.invalidateQueries({ queryKey: ["studio"] });
       toast.success(done);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't save.");
+      showError(e, "Couldn't save.");
     }
   }
   return (

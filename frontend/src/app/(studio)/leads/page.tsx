@@ -27,7 +27,7 @@ import {
   type StatusFilter,
 } from "@/features/crm/leads";
 import { VIA_LABEL, useEnquiryFunnel, type Via } from "@/features/profile/api";
-import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 /** Which channel links bring enquiries, and how many become clients and bookings (last 90 days). */
 function Funnel() {
@@ -103,7 +103,7 @@ export default function LeadsPage() {
     try {
       await update.mutateAsync({ id: lead.id, status: next });
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't update the lead.");
+      showError(e, "Couldn't update the lead.");
     }
   }
   /** Lost is one click with an Undo in the toast (no reason is stored for lost leads yet). */
@@ -116,7 +116,7 @@ export default function LeadsPage() {
         action: { label: "Undo", onClick: () => void setStatus(lead, before) },
       });
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't update the lead.");
+      showError(e, "Couldn't update the lead.");
     }
   }
   /** Makes the client (if needed) and opens a new Query booking for them. */
@@ -125,7 +125,7 @@ export default function LeadsPage() {
       const done = lead.client_id ? lead : await convert.mutateAsync(lead.id);
       router.push(`/bookings/new?client=${done.client_id}&stage=query&lead=${lead.id}`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't add the client.");
+      showError(e, "Couldn't add the client.");
     }
   }
   async function makeClient(lead: Lead) {
@@ -133,7 +133,7 @@ export default function LeadsPage() {
       await convert.mutateAsync(lead.id);
       toast.success(`${lead.name} added to clients`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't add the client.");
+      showError(e, "Couldn't add the client.");
     }
   }
 

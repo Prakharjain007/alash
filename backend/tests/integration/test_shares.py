@@ -408,3 +408,60 @@ async def test_without_spillover_a_full_drive_stops_the_share(
     async with session_factory()() as db:
         left = await db.scalars(select(Photo).where(Photo.share_id == share["id"]))
         assert left.all() == []  # no half-made photo
+
+
+async def test_any_file_rides_along_in_drive_only(make_client: ClientFactory, drive: ShareDrive) -> None:
+    """A RAW, edit or video is kept only in the studio's Drive and offered as a Drive download link,
+    which closes again when the share ends."""
+    owner = await owner_with_studio(make_client)
+    await _connect_drive(owner)
+    share = await _share(owner, title="Raw files for the album designer")
+    with respx.mock(assert_all_called=False) as extra:
+        shared = extra.post(re.compile(r"https://www.googleapis.com/drive/v3/files/drv\w+/permissions")).mock(
+            return_value=httpx.Response(200, json={"id": "anyoneWithLink"})
+        )
+        closed = extra.delete(
+            re.compile(r"https://www.googleapis.com/drive/v3/files/drv\w+/permissions/anyoneWithLink")
+        ).mock(return_value=httpx.Response(204))
+        drive.mount(extra)
+        size = 60 * 1024 * 1024
+        start = await owner.post(
+            f"/api/v1/shares/{share['id']}/uploads",
+            json={
+                "files": [
+                    {"filename": "DSC_0001.NEF", "size_bytes": size, "content_type": "image/x-nikon-nef"},
+                    {"filename": "huge.mov", "size_bytes": 6 * 1024**3, "content_type": "video/quicktime"},
+                ]
+            },
+        )
+        assert start.status_code == 200, start.text
+        body = start.json()
+        (ticket,) = body["tickets"]
+        assert ticket["thumb"] is None and ticket["display"] is None
+        assert body["rejected"] == ["huge.mov: larger than 5 GB"]
+
+        wrong = await owner.post(
+            f"/api/v1/shares/{share['id']}/photos/{ticket['photo_id']}/complete",
+            json={"drive_file_id": "drvmissing0000"},
+        )
+        assert wrong.status_code == 422 and wrong.json()["error"]["code"] == "upload_incomplete"
+        file_id = drive.receive(share["title"], size)
+        done = await owner.post(
+            f"/api/v1/shares/{share['id']}/photos/{ticket['photo_id']}/complete",
+            json={"drive_file_id": file_id},
+        )
+        assert done.status_code == 200, done.text
+        assert done.json()["kind"] == "file" and done.json()["thumb_url"] is None
+        assert shared.call_count == 1
+
+        await share_upload(owner, share, drive, jpeg())
+        detail = (await owner.get(f"/api/v1/shares/{share['id']}")).json()
+        assert sorted(p["kind"] for p in detail["photos"]) == ["file", "photo"]
+
+        public = (await (await make_client()).get(f"/api/v1/public/shares/{_code(share)}")).json()
+        assert len(public["photos"]) == 1
+        (only,) = public["files"]
+        assert only["filename"] == "DSC_0001.NEF" and only["download_url"].endswith(file_id)
+
+        assert (await owner.delete(f"/api/v1/shares/{share['id']}")).status_code == 204
+        assert closed.call_count == 1

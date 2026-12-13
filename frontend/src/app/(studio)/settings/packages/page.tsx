@@ -12,7 +12,7 @@ import { useCan } from "@/features/auth/me-context";
 import { usePackages, useRemovePackage } from "@/features/packages/api";
 import { PackageDialog } from "@/features/packages/package-dialog";
 import type { S } from "@/features/studio-data";
-import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatPaise } from "@/lib/format";
 
 const summary = (p: S["PackageOut"]) =>
@@ -37,7 +37,7 @@ export default function PackagesSettingsPage() {
       await remove.mutateAsync(p.id);
       toast.success(`${p.name} removed. Bookings that used it keep its name.`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't remove the package.");
+      showError(e, "Couldn't remove the package.");
     }
   }
 
