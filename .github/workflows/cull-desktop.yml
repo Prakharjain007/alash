@@ -42,3 +42,5 @@ jobs:
           name: studio-slate-cull-${{ matrix.package }}-unsigned
           path: desktop-cull/dist/
           if-no-files-found: error
+          # Each build is ~210 MB; keep them only long enough to download and test.
+          retention-days: 3
