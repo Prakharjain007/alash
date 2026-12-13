@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 import re
 import shutil
@@ -18,10 +19,14 @@ import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from cull import develop, final_selection
+from PIL import Image
+
+from cull import develop, final_selection, portrait
 from cull.catalog import Catalog
 
 LABELS = {"red": "Red", "yellow": "Yellow", "green": "Green", "blue": "Blue", "purple": "Purple"}
+RENDER_FORMATS = {"jpeg": ("JPEG", ".jpg"), "tiff": ("TIFF", ".tif"), "webp": ("WEBP", ".webp"),
+                  "png": ("PNG", ".png")}
 
 
 def _digest(path: Path) -> str:
@@ -74,7 +79,44 @@ def photo_recipes(cat: Catalog, pid: int | None = None) -> dict[int, dict]:
                              (pid,) if pid is not None else ())}
 
 
-def xmp(rating: int, label: str | None, keywords: list[str], recipe: dict | None = None) -> str:
+def face_boxes(cat: Catalog, pid: int, size) -> list:
+    width, height = size
+    boxes = []
+    for row in cat.q("SELECT box FROM faces WHERE photo_id=? AND box IS NOT NULL ORDER BY size DESC, id", (pid,)):
+        x, y, w, h = json.loads(row["box"])
+        left, top = max(0, x), max(0, y)
+        right, bottom = min(width, x + w), min(height, y + h)
+        if right > left and bottom > top:
+            boxes.append([left / width, top / height, (right - left) / width, (bottom - top) / height])
+    return boxes
+
+
+def recipe_faces(cat: Catalog, pid: int, recipe: dict) -> list:
+    needs_crop = recipe.get("crop", "original") != "original" and recipe.get("face_crop")
+    if not needs_crop and recipe.get("portrait_settings") is None:
+        return []
+    try:
+        with Image.open(cat.cache_path(pid, "preview")) as preview:
+            return face_boxes(cat, pid, preview.size)
+    except OSError:
+        return []
+
+
+def style_data(cat: Catalog) -> dict:
+    return cat.get("edit_styles", {"presets": {}, "examples": {}})
+
+
+def resolved_tone(cat: Catalog, image, look: str, camera, auto=True, *, styles=None) -> dict:
+    styles = style_data(cat) if styles is None else styles
+    if look == "learned":
+        return develop.tone(image, examples=styles["examples"].values(), camera=camera, auto=auto)
+    if look in styles["presets"]:
+        return develop.tone(image, styles["presets"][look], auto=auto)
+    return develop.tone(image, look, auto=auto)
+
+
+def xmp(rating: int, label: str | None, keywords: list[str], recipe: dict | None = None,
+        crop=None) -> str:
     """A minimal XMP sidecar. Rating -1 is a reject in Lightroom; 0-5 are stars."""
     subjects = "".join(f"<rdf:li>{escape(k)}</rdf:li>" for k in keywords)
     label_attr = f' xmp:Label="{LABELS[label]}"' if label in LABELS else ""
@@ -85,6 +127,10 @@ def xmp(rating: int, label: str | None, keywords: list[str], recipe: dict | None
                            ("highlights", "Highlights2012"), ("shadows", "Shadows2012"),
                            ("saturation", "Saturation")):
             tone += f' crs:{field}="{float(recipe.get(key, 0)):.2f}"'
+        if crop:
+            tone += ' crs:HasCrop="True" crs:CropAngle="0"'
+            for value, edge in zip(crop, ("Left", "Top", "Right", "Bottom")):
+                tone += f' crs:Crop{edge}="{value:.6f}"'
     return f"""<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -118,7 +164,7 @@ def keepers(cat: Catalog, use_ai: bool = True) -> list[dict]:
 
 
 def export(cat: Catalog, dest: Path | None = None, files: str = "both", use_ai: bool = True,
-           sidecars: bool = True, progress=None) -> dict:
+           sidecars: bool = True, progress=None, editor: str = "lightroom") -> dict:
     """Copies the keepers. `files`: 'both' (RAW and JPEG), 'raw' (RAW, or the JPEG when there's no
     RAW) or 'jpeg'."""
     dest = _new_export_dir(dest or cat.folder / "Culled", cat.folder, dest is None)
@@ -134,6 +180,18 @@ def export(cat: Catalog, dest: Path | None = None, files: str = "both", use_ai: 
             sources.append(r["rel"])
         if files in ("both", "raw") and r["raw_rel"]:
             sources.append(r["raw_rel"])
+        recipe = recipes.get(r["id"]) if editor == "lightroom" else None
+        crop = None
+        if recipe and recipe.get("crop", "original") != "original":
+            try:
+                with Image.open(cat.cache_path(r["id"], "preview")) as preview:
+                    width, height = preview.size
+                box = develop.crop_box((width, height), recipe["crop"], recipe_faces(cat, r["id"], recipe))
+                crop = [value / size for value, size in zip(box, (width, height, width, height))]
+            except OSError:
+                # Preview loss must not prevent handing off originals and ratings.
+                pass
+        written_sides = set()
         for rel in sources:
             try:
                 target = dest / rel
@@ -141,9 +199,11 @@ def export(cat: Catalog, dest: Path | None = None, files: str = "both", use_ai: 
                 written.append(str(target))
                 if sidecars:
                     side = target.with_suffix(".xmp")
-                    side.write_text(xmp(max(1, r["rating"] or 0), r["color"], words.get(r["id"], []),
-                                        recipes.get(r["id"])), encoding="utf-8")
-                    written.append(str(side))
+                    if side not in written_sides:
+                        side.write_text(xmp(max(1, r["rating"] or 0), r["color"], words.get(r["id"], []),
+                                            recipe, crop), encoding="utf-8")
+                        written.append(str(side))
+                        written_sides.add(side)
             except OSError as exc:
                 failed.append(f"{rel}: {exc}")
         if progress:
@@ -163,10 +223,14 @@ def export(cat: Catalog, dest: Path | None = None, files: str = "both", use_ai: 
 
 
 def export_edited(cat: Catalog, dest: Path | None = None, *, auto_tone: bool = True,
-                  skin: int = 0, sidecars: bool = True, progress=None, group_functions: bool = False) -> dict:
-    """Render the approved selection to separate, full-size JPEGs."""
-    if skin and not develop.MASK.is_file():
+                  skin: int = 0, sidecars: bool = True, progress=None, group_functions: bool = False,
+                  format: str = "jpeg", max_edge: int | None = None, quality: int = 95,
+                  look: str = "Neutral", crop: str = "original", face_crop: bool = False,
+                  portrait_preset: str | None = None) -> dict:
+    """Render the approved selection using one snapshot of saved edits and style examples."""
+    if (skin or portrait_preset) and not develop.MASK.is_file():
         raise ValueError("Skin smoothing requires the MediaPipe skin segmentation model.")
+    batch_portrait = portrait.PRESETS[portrait_preset] if portrait_preset else None
     chosen = keepers(cat, use_ai=False)
     if not chosen:
         raise ValueError("Add photos to Final Selection before exporting.")
@@ -174,6 +238,8 @@ def export_edited(cat: Catalog, dest: Path | None = None, *, auto_tone: bool = T
     root = cat.folder.resolve()
     words = _keywords(cat) if sidecars else {}
     recipes = photo_recipes(cat)
+    styles = style_data(cat)
+    image_format, extension = RENDER_FORMATS["jpeg" if group_functions else format]
     functions = {}
     folders: dict[str, int] = {}
     if group_functions:
@@ -187,28 +253,38 @@ def export_edited(cat: Catalog, dest: Path | None = None, *, auto_tone: bool = T
         for index, row in enumerate(chosen, 1):
             relative = Path(row["rel"])
             source = (root / relative).resolve()
-            target = output / relative.parent / f"{relative.name}-edited.jpg"
+            target = output / relative.parent / f"{relative.name}-edited{extension}"
             if group_functions:
                 function = functions[row["id"]]
                 section = {"jaimala": "Jaimala", "couple": "Couple portraits"}.get(function, function.title() if function else "Other photos")
                 target = output / section / f"{row['id']}-{relative.stem}.jpg"
 
-            partial = target.with_suffix(".jpg.partial")
+            partial = target.with_suffix(extension + ".partial")
             try:
                 if not source.is_relative_to(root):
                     raise ValueError("The photo is outside the event folder.")
                 photo = develop.load_original(source)
                 profile = photo.info.get("icc_profile")
                 if row["id"] in recipes:
-                    recipe = recipes[row["id"]]
+                    recipe = recipes[row["id"]].copy()
+                    modes = recipe.pop("edit_modes", None)
+                    if modes is not None:
+                        if "edit" not in modes:
+                            recipe.update(resolved_tone(cat, photo, look, row.get("camera"), auto_tone, styles=styles),
+                                          crop=crop, face_crop=face_crop)
+                        if "retouch" not in modes:
+                            recipe["skin"] = skin
+                            recipe["portrait_settings"] = batch_portrait
                 else:
-                    exposure, warmth = develop.suggest(photo) if auto_tone else (0, 0)
-                    recipe = {"exposure": exposure, "warmth": warmth, "skin": skin}
-                if (recipe["skin"] or recipe.get("background")) and not develop.MASK.is_file():
+                    recipe = {**resolved_tone(cat, photo, look, row.get("camera"), auto_tone, styles=styles),
+                              "skin": skin, "crop": crop, "face_crop": face_crop, "portrait_settings": batch_portrait}
+                if requires_mask(recipe) and not develop.MASK.is_file():
                     raise ValueError("The saved edit needs the segmentation model.")
-                result = develop.develop(photo, **recipe, retoucher=retoucher)
+                result = render_photo(cat, row["id"], photo, recipe, retoucher=retoucher)
+                if max_edge and not group_functions:
+                    result.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                result.save(partial, format="JPEG", quality=95, icc_profile=profile)
+                develop.save_render(result, partial, image_format, quality, profile)
                 partial.replace(target)
                 if group_functions:
                     manifest.append({"id": row["id"], "rel": row["rel"], "path": str(target), "digest": _digest(target)})
@@ -233,6 +309,25 @@ def export_edited(cat: Catalog, dest: Path | None = None, *, auto_tone: bool = T
             **({"manifest": manifest} if group_functions else {}),
             "function_folders": [{"name": name, "photos": count, "path": str(output / name)}
                                  for name, count in sorted(folders.items())]}
+
+
+def requires_mask(recipe: dict) -> bool:
+    return recipe.get("portrait_settings") is not None or any(
+        recipe.get(key) for key in ("skin", "background", "background_colour", "background_asset", "cutout"))
+
+
+def render_photo(cat, pid, photo, recipe, retoucher=None):
+    settings = recipe.copy()
+    asset = settings.pop("background_asset", None)
+    replacement = None
+    if asset:
+        rows = cat.q("SELECT image FROM edit_backgrounds WHERE id=?", (asset,))
+        if not rows:
+            raise ValueError("The saved background is missing.")
+        with Image.open(io.BytesIO(rows[0]["image"])) as source:
+            replacement = source.convert("RGB")
+    return develop.develop(photo, **settings, faces=recipe_faces(cat, pid, settings),
+                           retoucher=retoucher, replacement_image=replacement)
 
 
 def export_highlights(cat: Catalog, ids: list[int], per_chapter: bool = False) -> dict:

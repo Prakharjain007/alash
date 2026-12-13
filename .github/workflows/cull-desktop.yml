@@ -19,6 +19,9 @@ jobs:
           - runner: macos-15
             package: macos-arm64
             executable: Studio Slate Cull
+          - runner: macos-15-intel
+            package: macos-x64
+            executable: Studio Slate Cull
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     defaults:

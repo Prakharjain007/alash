@@ -18,6 +18,7 @@
   <button id="filters-btn" class="outline" aria-controls="side" aria-expanded="false" hidden>Browse &amp; filters</button>
   <button id="undo-btn" hidden class="ghost" title="Undo (Ctrl+Z)">Undo</button>
   <button id="help-btn" class="ghost" title="Keyboard shortcuts (?)">Shortcuts</button>
+  <button id="updates-btn" class="ghost" type="button" hidden>Updates</button>
   <button id="export-btn" class="primary" hidden>Export final selection</button>
 </header>
 
@@ -153,7 +154,8 @@
         <div class="toolbar-actions">
           <button class="outline" type="button" id="prev-photo" aria-label="Previous photo">Previous</button>
           <button class="outline" type="button" id="next-photo" aria-label="Next photo">Next</button>
-          <button class="outline" type="button" id="develop-btn">Edit photo</button>
+          <button class="outline" type="button" id="develop-btn">AI Edit</button>
+          <button class="outline" type="button" id="retouch-btn">AI Retouch</button>
           <button class="outline" type="button" id="compare-btn">Battle Mode</button>
         </div>
       </div>
@@ -206,10 +208,18 @@
     <form method="dialog"><button class="outline">Close</button></form>
   </header>
   <div class="develop-body">
-    <div class="develop-preview"><img id="develop-preview" alt="Photo being edited"></div>
+    <div class="develop-preview"><span class="develop-image"><img id="develop-preview" alt="Photo being edited"><span id="develop-markers"></span></span></div>
     <div class="develop-tools">
-      <h3>AI Edit</h3>
+      <div class="develop-controls" id="develop-edit-controls">
       <button class="outline" id="develop-auto" type="button">Auto-adjust tone</button>
+      <label>Colour look <select id="develop-look"><option value="">Choose a look</option></select></label>
+      <details>
+        <summary>Save a look or teach your style</summary>
+        <label>Look name <input id="develop-look-name" maxlength="50" placeholder="e.g. Reception"></label>
+        <button class="outline" id="develop-look-save" type="button">Save named look</button>
+        <button class="outline" id="develop-learn" type="button">Use this edit as an example</button>
+        <button class="ghost" id="develop-unlearn" type="button">Remove this example</button>
+      </details>
       <label for="develop-exposure">Exposure <output id="develop-exposure-value" for="develop-exposure"></output>
         <input id="develop-exposure" type="range" min="-2" max="2" step="0.05" value="0">
       </label>
@@ -220,22 +230,53 @@
       <label>Highlights <output id="develop-highlights-value"></output><input id="develop-highlights" type="range" min="-100" max="100" value="0"></label>
       <label>Shadows <output id="develop-shadows-value"></output><input id="develop-shadows" type="range" min="-100" max="100" value="0"></label>
       <label>Saturation <output id="develop-saturation-value"></output><input id="develop-saturation" type="range" min="-100" max="100" value="0"></label>
-      <label>Centred crop
+      <label>Crop ratio
         <select id="develop-crop"><option value="original">Original</option><option>3:2</option><option>4:5</option><option>1:1</option><option>16:9</option></select>
       </label>
-      <h3>AI Retouch</h3>
-      <label for="develop-skin">Skin smoothing <output id="develop-skin-value" for="develop-skin"></output>
+      <label class="field-inline check"><input id="develop-face-crop" type="checkbox"> Frame detected faces</label>
+      </div>
+      <div class="develop-controls" id="develop-retouch-controls" hidden>
+      <label>Skin retouch <select id="portrait-preset"></select></label>
+      <label for="develop-skin" id="quick-skin-field">Skin smoothing <output id="develop-skin-value" for="develop-skin"></output>
         <input id="develop-skin" type="range" min="0" max="100" value="0">
       </label>
+      <section id="portrait-controls" class="develop-controls" aria-label="Portrait skin adjustments" hidden>
+        <label>Apply to <select id="portrait-face"></select></label>
+        <button class="outline" id="portrait-mask" type="button" aria-pressed="false">Show skin mask</button>
+        <details>
+          <summary>Texture and mask</summary>
+          <div id="portrait-texture" class="develop-controls"></div>
+        </details>
+        <details>
+          <summary>Skin colour and light</summary>
+          <div id="portrait-tone" class="develop-controls"></div>
+        </details>
+      </section>
       <label>Background blur <output id="develop-background-value"></output><input id="develop-background" type="range" min="0" max="100" value="0"></label>
-      <p class="muted" id="develop-model" hidden>Skin smoothing and background blur require the MediaPipe model.</p>
+      <label>Background <select id="develop-background-mode"><option value="original">Keep or blur</option><option value="colour">Replace with colour</option><option value="image">Replace with an image</option><option value="cutout">Transparent cutout</option></select></label>
+      <label id="develop-colour-field" hidden>Replacement colour <input id="develop-colour" type="color" value="#ece5dc"></label>
+      <div id="develop-background-images" hidden>
+        <label>Saved background <select id="develop-background-asset"></select></label>
+        <label>Import an image <input id="develop-background-file" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      </div>
+      <p class="muted" id="develop-model" hidden>Skin smoothing and background tools require the MediaPipe model.</p>
+      <fieldset id="develop-faces" hidden>
+        <legend>Adjust a face</legend>
+        <label>Face <select id="develop-face"></select></label>
+        <label>Face lighting <output id="develop-face-light-value" for="develop-face-light"></output><input id="develop-face-light" type="range" min="-100" max="100" value="0"></label>
+        <label>Brighten eyes <output id="develop-face-eyes-value" for="develop-face-eyes"></output><input id="develop-face-eyes" type="range" min="0" max="100" value="0"></label>
+      </fieldset>
+      <button class="outline" id="develop-suggest-spots" type="button">Find possible blemishes</button>
+      <div id="develop-spot-results" aria-label="Suggested blemishes"></div>
       <button class="outline" id="develop-spot" type="button" aria-pressed="false">Heal spots</button>
+      <label>Healing brush <select id="develop-brush"><option value=".006">Small</option><option value=".012" selected>Medium</option><option value=".025">Large</option></select></label>
       <button class="ghost" id="develop-unspot" type="button" disabled>Undo last spot</button>
       <p class="muted" id="develop-spot-help" hidden>Click a spot on the original preview. Switch back to edits to inspect it.</p>
+      </div>
       <button class="outline" id="develop-before" type="button" aria-pressed="false">Show original</button>
       <button class="outline" id="develop-recipe" type="button">Save settings for export</button>
       <button class="ghost" id="develop-reset" type="button" hidden>Clear saved settings</button>
-      <button class="primary" id="develop-save" type="button">Download edited JPEG</button>
+      <button class="primary" id="develop-save" type="button">Download edited copy</button>
       <p class="muted" id="develop-status" role="status"></p>
     </div>
   </div>
