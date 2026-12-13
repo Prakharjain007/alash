@@ -13,6 +13,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, Timestamps, UUIDPrimaryKey
@@ -73,6 +74,7 @@ class Order(UUIDPrimaryKey, Timestamps, Base):
     storage_local_path: Mapped[str | None] = mapped_column(String(400))
 
     booking_details_reminded_on: Mapped[date | None]
+    cull_checklist: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
 
     client: Mapped[Client] = relationship(lazy="raise")
     functions: Mapped[list[EventFunction]] = relationship(
