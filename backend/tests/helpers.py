@@ -1,6 +1,8 @@
+
 """Seed helpers that drive the real API, so tests exercise the same paths users do."""
 
 import re
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -138,3 +140,20 @@ async def pass_admin_mfa(api: Api) -> str:
     confirmed = await api.post("/api/v1/auth/mfa/confirm", json={"code": totp.code_at(setup["secret"])})
     assert confirmed.status_code == 204, confirmed.text
     return str(setup["secret"])
+
+
+async def make_paying(studio_id: str, plan_code: str = "studio") -> None:
+    """Puts the studio on an active paid plan (white label only applies there, never on a trial)."""
+    from sqlalchemy import select
+
+    from app.database.session import session_factory
+    from app.features.studios.models import Studio
+    from app.features.subscriptions import service as plans
+    from app.features.subscriptions.models import Plan
+
+    async with session_factory()() as db:
+        studio = await db.get_one(Studio, uuid.UUID(studio_id))
+        sub = await plans.ensure(db, studio)
+        sub.plan_id = await db.scalar(select(Plan.id).where(Plan.code == plan_code))
+        sub.status = "active"
+        await db.commit()

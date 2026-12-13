@@ -10,7 +10,7 @@ component only when two or more features need it, and list it here.
 | `AppShell` (`app-shell.tsx`) | — | Oxblood sidebar, grouped nav, phone top bar + sheet. Rendered by `app/(studio)/layout.tsx` |
 | `PageContainer` (`page.tsx`) | `width: "page" \| "detail" \| "form"` | Width + `space-y` between sections |
 | `PageHeader` | `title, description?, actions?, back?: {href,label}, meta?, eyebrow?, plain?` | The only h1. Actions: secondary first, primary last. `eyebrow` = a gold context line above the title (date, area); a rani-to-gold rule sits under it unless `plain` (inside a hero card). The back link is the breadcrumb pill |
-| `Section` | `icon?, tone?, eyebrow?, title?, description?, actions?, id?` | h2 group. `icon` (lucide) shows a tone tile (`tone`: brand bookings, gold money, peacock photos, info people) so sections are told apart; one icon per topic. Eyebrow is a short sentence-case context label |
+| `Section` | `icon?, tone?, look?, eyebrow?, title?, description?, actions?, id?` | h2 group. `look`: `plain` (default), `band` (heading on an oxblood band, light text, gold icon, actions on a light pill; at most two per page, for what the page is mostly about) or `ruled` (heading over a rani-to-gold rule, for supporting sections). `icon` (lucide) shows a tone tile (`tone`: brand bookings, gold money, peacock photos, info people) so sections are told apart; one icon per topic. Eyebrow is a short sentence-case context label |
 | `Panel` | `flush?` | The card: surface, `rounded-2xl`, 1px line, `shadow-card`; `flush` for tables/lists |
 | `SubNav` (`sub-nav.tsx`) | `items: {href,label,match?}[], label` | Tabs as links; `match: "query"` for `?tab=` |
 | Settings layout | — | `app/(studio)/settings/layout.tsx` side list |
@@ -26,14 +26,17 @@ component only when two or more features need it, and list it here.
 | Component | Use |
 |---|---|
 | `StatGroup` + `Stat` (`stat.tsx`) | Stat cards with large numbers (default `variant="cards"`); `icon` adds a tile; at most one `featured` (oxblood) per group; `tone` for status; `columns` fixes the count. `variant="strip"` only for a dense set of 5+ related figures |
-| `Table` family (`ui/table.tsx`) | Inside `Panel flush`. Roomy edge padding, ink-soft headers, sticky last column on phones |
+| `Table` family (`ui/table.tsx`) | Inside `Panel flush`. Roomy edge padding, ink-soft headers. When it doesn't fit, it steps down by itself: first `compact` (tighter cells, 13px), then `cards` (one card per row, headers as labels, the first cell as the title, a last "Actions" column along the foot). `stack={false}` keeps a grid that must stay a table |
 | `RowActions` (`row-actions.tsx`) | "…" row menu; `label="Actions for <name>"`; destructive items last |
 | `Badge` (`ui/badge.tsx`) | `success \| warning \| danger \| info \| neutral` pills carry a dot + text. Domain wrappers: `StatusBadge` (bookings), `PaymentStateBadge` (billing) |
 | `FilmStrip` (`film-strip.tsx`) | A wedding's functions as frames; the brand's signature element. Use for function sequences only |
 | `Pager` (`features/billing/parts.tsx`) | Page navigation for long lists |
-| `MoneyByMonthChart`, `SeasonChart` (`charts.tsx`) | shadcn/ReUI Chart (recharts). Load with `next/dynamic` so recharts only ships where a chart is shown. Oxblood main series, champagne comparison, burgundy line. Always pair with a text summary |
+| `MoneyByMonthChart`, `SeasonChart`, `TrendChart` (`charts.tsx`) | shadcn/ReUI Chart (recharts, MIT). Load with `next/dynamic` where it matters so recharts only ships where a chart is shown. Oxblood-to-rani gradient bars for the main series, gold gradient for the comparison, burgundy line; `TrendChart` is one series as a rani area. Interactive: the hovered bar is outlined, the tooltip gives exact figures and legend chips show or hide a series. Always pair with a text summary |
 | `BillingRangeFilter` + `useBillingRange` (`features/billing/date-range.tsx`) | One period for the whole billing area, kept in the URL; presets plus custom from/to |
-| `BookingLinks` (`features/gallery/booking-links.tsx`) | Strip between the booking's figures and tabs: couple's selection link, view-only link, guest link + event code, QR poster. Each link's Message opens `ShareLinkDialog` (what the link allows + an editable WhatsApp message) |
+| `AlbumSelectionTab`, `FindMeTab` (`features/gallery/booking-gallery-tabs.tsx`) | The booking's two sharing flows, same shape top to bottom: a status card (hero wash, tone tile, "Links are live" badge, one next action, Stop sharing), a `band` section of `LinkCard`s, a `ruled` work section (picks and reports / usage and people), then `SettingsArea` |
+| `LinkCard` (`features/gallery/link-card.tsx`) | One link to send, as a card: tone rule on top (rani = album selection, peacock = Find Me, gold = viewing), icon tile, who it is for, the link in a sunken mono field, what goes with it (PIN, album ID, event code), a gold `card` Copy button, then WhatsApp/QR as outline or ghost. Message opens `ShareLinkDialog` |
+| `SettingsArea` (`features/gallery/gallery-settings.tsx`) | A flow's settings on a recessed parchment surface with a dashed edge, so they read apart from the work above: an Essentials card with the two or three controls people change, then "More options" as an accordion with a one-line summary per group. Controls save on change. Never label anything "default" |
+| `FIND_ME` (`features/gallery/find-me.ts`) | The one product name for guest face search. Use the constant in studio UI; never "selfie search" or "face search" in copy |
 | `PhoneActions` (`phone-actions.tsx`) | A phone number with one-tap Call and WhatsApp icon buttons; `name` makes the labels unique in lists. Use wherever a client, contact or crew mobile shows |
 | `ShareConfirmationDialog` (`features/bookings/share-confirmation-dialog.tsx`) | After a booking is saved (`?share=1`) or from Share booking: ready, editable WhatsApp messages for the family and each crew member. Opens WhatsApp on the studio's phone; nothing is sent by us |
 | `QuoteLayoutEditor` (`features/billing/quote-layout.tsx`) | The quotation maker's How it prints block: style, program columns, line prices, discount, section order/headings/visibility, closing note |
@@ -78,7 +81,7 @@ component only when two or more features need it, and list it here.
 
 ## Buttons
 
-`variant`: `default` (oxblood, one per view) · `outline` · `secondary` (parchment) · `ghost` · `destructive` · `link`.
+`variant`: `default` (oxblood, one per view) · `card` (gold gradient, espresso text: the one action on a record card, so it never competes with the page's primary) · `outline` · `secondary` (parchment) · `ghost` · `destructive` · `link`.
 `size`: `default` 40px · `sm` 36px · `lg` 44px · `icon` 40px · `icon-sm` 32px. For links styled as buttons use
 `buttonVariants({...})` (already merged with tailwind-merge).
 
@@ -116,7 +119,7 @@ component only when two or more features need it, and list it here.
 | Component | Use |
 |---|---|
 | `SearchDialog` + `useSearchShortcut` (`features/search/search-dialog.tsx`) | Ctrl K / ⌘K search over records and app destinations (`destinations.ts`), filtered by capability. Opened from the sidebar's Search button |
-| `ViewToggle` + `RecordList` (`shared/record-view.tsx`) | Cards \| List switch for record lists (Bookings, Clients, Leads); the toggle is a labelled group. `wide` gives ~28rem cards for records with many details (Leads) |
+| `ViewToggle` + `RecordList` (`shared/record-view.tsx`) | Cards \| List switch for record lists (Bookings, Clients, Leads); the toggle is a labelled group. Cards carry a rani-to-gold hairline on top and lift on hover; a card's one action is a `card` button. `wide` gives ~28rem cards for records with many details (Leads) |
 | `FilterChips` (`shared/filter-chips.tsx`) | One-of-many quick filters as pill toggles with counts (`aria-pressed`, labelled group; selected = `bg-primary` CTA gradient with its glow). Leads status filter. 44px tall on phones |
 | `LeadCard`, `LeadFilterBar` (`features/crm/leads.tsx`) | A lead with its status badge, Call/WhatsApp, an event date · asked about · source fact box, the message as a quote, and icon + label actions (Reply on WhatsApp, Turn into booking, Follow up, Add as client/Open client; Mark lost set apart on the right, undoable from the toast; Reopen when lost). Filter bar: search, received, event date, source (client-side) |
 | `StudioLoading` (`app/(studio)/loading.tsx`) | Route-level skeleton (header + `StatsSkeleton` + `RowsSkeleton`) with a screen-reader status |
@@ -131,7 +134,7 @@ component only when two or more features need it, and list it here.
 
 ## Not provided (on purpose)
 
-No dark theme in V1.
+No separate dark components: dark mode is a token switch (DESIGN_SYSTEM.md, Dark theme).
 
 ## Adding more components (ReUI)
 

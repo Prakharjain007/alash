@@ -59,7 +59,7 @@ export function GuestPreview({
               ))}
             </ol>
             <div className="space-y-3 rounded-[var(--g-radius)] border border-[var(--g-line)] bg-[var(--g-surface)] p-4">
-              <h2 className="text-lg font-semibold">Find your photos</h2>
+              <h2 className="text-lg font-semibold">Find Me</h2>
               <p className="text-sm text-[var(--g-soft)]">
                 Take a selfie and see every photo you&apos;re in.
               </p>

@@ -13,10 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rate_limit, security
 from app.core.config import get_settings
-from app.core.errors import ConflictError, NotFoundError, UnprocessableError
+from app.core.errors import AppError, ConflictError, NotFoundError, UnprocessableError
 from app.core.permissions import Capability
 from app.core.region import format_money
-from app.features.assistant import guardrails
+from app.features.assistant import guardrails, lifecycle, runtime
 from app.features.assistant.context import build_context
 from app.features.assistant.models import AssistantExchange
 from app.features.assistant.provider import (
@@ -25,6 +25,8 @@ from app.features.assistant.provider import (
     AnswerSink,
     draft_response,
     earlier_summary,
+    extract_intent,
+    read_payment_image,
 )
 from app.features.assistant.schemas import (
     AddPaymentPlan,
@@ -39,6 +41,7 @@ from app.features.assistant.schemas import (
     Draft,
     Edit,
     InviteMember,
+    Language,
     NewBooking,
     NewClient,
     NewLead,
@@ -59,6 +62,7 @@ from app.features.auth.models import AuthSession
 from app.features.billing import documents, plan
 from app.features.billing import schemas as billing_schemas
 from app.features.billing import service as billing
+from app.features.billing.images import screenshot_bytes as proof_bytes
 from app.features.billing.models import (
     Invoice,
     InvoiceStatus,
@@ -137,14 +141,21 @@ LOOKUP_ALIASES = {
     "what bookings are coming up": "upcoming bookings",
     "what are my upcoming bookings": "upcoming bookings",
     "show me upcoming bookings": "upcoming bookings",
+    "list upcoming bookings": "upcoming bookings",
+    "show upcoming confirmed bookings": "upcoming bookings",
     "which studio tasks are still open": "open tasks",
     "which tasks are open": "open tasks",
     "show me open tasks": "open tasks",
+    "which tasks are still open": "open tasks",
+    "list open tasks": "open tasks",
     "show me recent leads": "recent leads",
+    "show recent leads": "recent leads",
+    "list recent leads": "recent leads",
 }
 SIMPLE_CLIENT = re.compile(
     r"(?i:add a client named) ([A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)*(?: [A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)*){0,2})"
 )
+SIMPLE_TASK = re.compile(r"(?:create|add) a task (?:to|called|named) ([^\n]{1,200})", re.I)
 CLIENT_COUNT = {
     # Typos ("cleints") and dropped words ("how many clients i have") still count.
     "en": re.compile(
@@ -170,16 +181,95 @@ MONTHLY_BOOKINGS = {
     ),
     "hi": re.compile(
         r"(?:(?:मेरे|हमारे) )?(इस|पिछले) महीने (?:में )?कितन[ेीा] (?:कन्फर्म )?"
-        r"बुकिंग(?:्स)? (?:थ[ीेा]|है[ंँ]?)"
+        r"बुकिंग(?:्स)? (?:थ[ीेा][ंँ]?|है[ंँ]?)"
+    ),
+    "hinglish": re.compile(
+        r"(?:mere|hamare)?\s*(is|pichhle|pichle) mahine (?:mein |me )?kitni bookings? (?:thi|thin|hain|hui)"
     ),
 }
+INTENT_READS = {
+    "client_count": "How many clients do I have?",
+    "bookings_this_month": "How many bookings this month?",
+    "bookings_last_month": "How many bookings last month?",
+    "upcoming": "Upcoming bookings",
+    "tasks": "List open tasks",
+    "leads": "Recent leads",
+    "deliveries": "Show pending deliverables",
+    "overdue": "Show overdue balances",
+}
+READ_ALIASES: dict[str, tuple[str, Language]] = {
+    "आने वाली बुकिंग दिखाओ": (INTENT_READS["upcoming"], "hi"),
+    "मेरी अगली बुकिंग दिखाओ": (INTENT_READS["upcoming"], "hi"),
+    "बाकी काम दिखाओ": (INTENT_READS["tasks"], "hi"),
+    "नई लीड दिखाओ": (INTENT_READS["leads"], "hi"),
+    "कौन सी डिलीवरी बाकी हैं": (INTENT_READS["deliveries"], "hi"),
+    "बकाया भुगतान दिखाओ": (INTENT_READS["overdue"], "hi"),
+    "aane wali bookings dikhao": (INTENT_READS["upcoming"], "hinglish"),
+    "pending kaam dikhao": (INTENT_READS["tasks"], "hinglish"),
+    "nayi leads dikhao": (INTENT_READS["leads"], "hinglish"),
+    "kaunsi deliveries baki hain": (INTENT_READS["deliveries"], "hinglish"),
+    "baki payments dikhao": (INTENT_READS["overdue"], "hinglish"),
+    "any deliveries still outstanding": (INTENT_READS["deliveries"], "en"),
+    "what invoices are past due": (INTENT_READS["overdue"], "en"),
+}
+UNSUPPORTED_REPLY = {
+    "en": "I couldn't match that to a Slate action. Try naming one client, booking, task, or date.",
+    "hi": "मैं यह अनुरोध Slate में पहचान नहीं पाया। एक क्लाइंट, बुकिंग, काम या तारीख का नाम बताइए।",
+    "hinglish": "Yeh request Slate mein match nahi hui. Ek client, booking, task ya date batayein.",
+}
+
+
+def request_language(body: ChatInput) -> Language:
+    if body.language != "auto":
+        return body.language
+    if re.search(r"[\u0900-\u097f]", body.message):
+        return "hi"
+    if re.search(r"\b(?:kitn[ei]|dikhao|hamare|mahine|kaunsi|baki|baaki|hai|hain)\b", body.message, re.I):
+        return "hinglish"
+    return "en"
+
+
 CLIENT_LOOKUP = re.compile(r"(?:find|show(?: me)?) (?:the )?client (.+)")
+CLIENT_CITY = re.compile(r"(?:what|which) city (?:is|does) (.+?) (?:in|live in)")
+CLIENT_CITY_HI = re.compile(r"(.+?) (?:किस शहर में (?:है|हैं|रहते हैं|रहती हैं)|का शहर क्या है)")
+CLIENT_FIELD_CHANGE = re.compile(r"change ([^\n]{1,120}?)[\u2019']s (city|company) to ([^\n]{1,160})", re.I)
+CATALOGUE_PRICE = re.compile(r"set the (service|package) ([^\n]{1,120}) price to ₹\s*([0-9]{1,8})", re.I)
 MARKDOWN_CELL = str.maketrans({char: f"&#{ord(char)};" for char in "&|\\`*_~<>[]!"})
 
 
-def lookup_table(title: str, columns: tuple[tuple[str, str], ...], rows: list[dict[str, str]]) -> str:
+HINDI_TABLE_LABELS = {
+    "Matching clients": "मिलते हुए क्लाइंट",
+    "Upcoming confirmed bookings": "आने वाली पक्की बुकिंग",
+    "Open tasks": "बाकी काम",
+    "Recent leads": "हाल की लीड",
+    "Pending deliveries (up to 10)": "बाकी डिलीवरी (अधिकतम 10)",
+    "Overdue invoices (up to 10)": "समय से बकाया इनवॉइस (अधिकतम 10)",
+    "Client": "क्लाइंट",
+    "City": "शहर",
+    "Company": "कंपनी",
+    "Booking": "बुकिंग",
+    "Next date": "अगली तारीख",
+    "Task": "काम",
+    "Priority": "प्राथमिकता",
+    "Lead": "लीड",
+    "Event date": "इवेंट की तारीख",
+    "Status": "स्थिति",
+    "Deliverable": "डिलीवरी",
+    "Due": "अंतिम तारीख",
+    "Invoice": "इनवॉइस",
+    "Outstanding": "बकाया",
+}
+
+
+def lookup_table(
+    title: str, columns: tuple[tuple[str, str], ...], rows: list[dict[str, str]], *, language: Language = "en"
+) -> str:
+    if language == "hi":
+        title = HINDI_TABLE_LABELS.get(title, title)
+        columns = tuple((key, HINDI_TABLE_LABELS.get(label, label)) for key, label in columns)
     if not rows:
-        return f"**{title}**\n\nNo matching records found."
+        empty = {"hi": "कोई मिलते हुए रिकॉर्ड नहीं मिले।", "hinglish": "Koi matching records nahi mile."}
+        return f"**{title}**\n\n{empty.get(language, 'No matching records found.')}"
     header = "| " + " | ".join(label for _, label in columns) + " |"
     divider = "| " + " | ".join("---" for _ in columns) + " |"
     lines = [f"**{title}**", "", header, divider]
@@ -187,7 +277,7 @@ def lookup_table(title: str, columns: tuple[tuple[str, str], ...], rows: list[di
         values = [" ".join(row.get(key, "").split()).translate(MARKDOWN_CELL) or "—" for key, _ in columns]
         lines.append("| " + " | ".join(values) + " |")
     if len(rows) == 4:
-        lines.extend(("", "Showing the first 4 matches."))
+        lines.extend(("", "पहले 4 रिकॉर्ड दिखा रहे हैं।" if language == "hi" else "Showing the first 4 matches."))
     return "\n".join(lines)
 
 
@@ -209,6 +299,7 @@ def creation_proposal(
     changes: list[Change],
     *,
     proposal_id: uuid.UUID | None = None,
+    order_revision: tuple[uuid.UUID, str] | None = None,
 ) -> Proposal:
     token = security.sign_payload(
         secret(),
@@ -217,7 +308,9 @@ def creation_proposal(
             "studio": str(ctx.studio_id),
             "user": str(ctx.user.id),
             "proposal_id": str(proposal_id or uuid.uuid4()),
+            "tracked": True,
             "create": create.model_dump(mode="json"),
+            "order_revision": (str(order_revision[0]), order_revision[1]) if order_revision else None,
         },
         ttl_seconds=300,
     )
@@ -233,12 +326,48 @@ async def catalogue_price_target(
     query = select(model).where(
         model.studio_id == ctx.studio_id,
         model.archived.is_(False),
-        func.lower(model.name) == change.name.casefold(),
+        model.id == change.target_id
+        if lock and change.target_id
+        else func.lower(model.name) == change.name.lower(),
     )
-    row = await db.scalar(query.with_for_update() if lock else query)
-    if not isinstance(row, (StudioPackage, StudioService)):
+    rows = (await db.scalars((query.with_for_update() if lock else query).limit(2))).all()
+    if len(rows) > 1:
+        raise ConflictError("Several catalogue items match. Use the settings page to choose the exact item.")
+    if not rows:
         raise NotFoundError("I could not find that active catalogue item. Use its exact name.")
-    return row
+    return rows[0]
+
+
+async def crew_targets(
+    db: AsyncSession, ctx: StudioContext, create: AssignCrew, *, lock: bool = False
+) -> tuple[EventFunction, CrewMember]:
+    functions = (
+        select(EventFunction)
+        .where(
+            EventFunction.studio_id == ctx.studio_id,
+            EventFunction.order_id == create.order_id,
+            EventFunction.id == create.function_id
+            if lock and create.function_id
+            else func.lower(EventFunction.name) == create.function_name.lower(),
+        )
+        .limit(2)
+    )
+    members = (
+        select(CrewMember)
+        .where(
+            CrewMember.studio_id == ctx.studio_id,
+            CrewMember.is_active.is_(True),
+            CrewMember.id == create.crew_id
+            if lock and create.crew_id
+            else func.lower(CrewMember.name) == create.crew_name.lower(),
+        )
+        .limit(2)
+    )
+    matched_functions = (await db.scalars(functions.with_for_update() if lock else functions)).all()
+    matched_members = (await db.scalars(members.with_for_update() if lock else members)).all()
+    if len(matched_functions) != 1 or len(matched_members) != 1:
+        raise ConflictError("I could not identify one function and one active crew member. Check the names.")
+    return matched_functions[0], matched_members[0]
 
 
 async def booking_warnings(db: AsyncSession, ctx: StudioContext, day: date) -> str:
@@ -280,7 +409,6 @@ async def deterministic_reply(body: ChatInput, ctx: StudioContext, db: AsyncSess
     message = body.message.strip()
     if not message:
         return ChatResponse(answer="Enter a question or describe the change you want.")
-    english = body.language in ("auto", "en")
     normalized = " ".join(message.casefold().rstrip(".?!।").split())
     if ctx.can(Capability.CLIENTS_READ) and body.language in ("auto", "en", "hi", "hinglish"):
         for source, pattern in CLIENT_COUNT.items():
@@ -294,7 +422,7 @@ async def deterministic_reply(body: ChatInput, ctx: StudioContext, db: AsyncSess
         for source, pattern in MONTHLY_BOOKINGS.items():
             if period := pattern.fullmatch(normalized):
                 current_month = clients.studio_today(ctx).replace(day=1)
-                previous = period[1] in ("last", "पिछले")
+                previous = period[1] in ("last", "पिछले", "pichhle", "pichle")
                 start = (current_month - timedelta(days=1)).replace(day=1) if previous else current_month
                 end = (start + timedelta(days=32)).replace(day=1)
                 count = await db.scalar(
@@ -319,27 +447,39 @@ async def deterministic_reply(body: ChatInput, ctx: StudioContext, db: AsyncSess
                     month = "Last month" if previous else "This month"
                     answer = f"{month} has **{count}** confirmed or completed bookings by event date."
                 return ChatResponse(answer=answer)
-    lookup = QUICK_LOOKUPS.get(LOOKUP_ALIASES.get(normalized, normalized)) if english else None
+    lookup = QUICK_LOOKUPS.get(LOOKUP_ALIASES.get(normalized, normalized))
     if lookup and ctx.can(lookup[0]):
         _, query, category, title, columns = lookup
-        records = await build_context(db, ctx, query)
-        return ChatResponse(answer=lookup_table(title, columns, records.get(category, [])))
+        records = await build_context(db, ctx, query, only=category)
+        return ChatResponse(
+            answer=lookup_table(title, columns, records.get(category, []), language=request_language(body))
+        )
 
-    client_lookup = CLIENT_LOOKUP.fullmatch(normalized) if english else None
+    client_lookup = (
+        CLIENT_LOOKUP.fullmatch(normalized)
+        or CLIENT_CITY.fullmatch(normalized)
+        or CLIENT_CITY_HI.fullmatch(normalized)
+    )
     if client_lookup and ctx.can(Capability.CLIENTS_READ):
         name = client_lookup[1]
-        records = await build_context(db, ctx, f"client {name}")
-        matches = [
-            row for row in records.get("clients", []) if " ".join(row["title"].casefold().split()) == name
-        ]
-        if matches:
-            return ChatResponse(
-                answer=lookup_table(
-                    "Matching clients",
-                    (("title", "Client"), ("city", "City"), ("company", "Company")),
-                    matches,
-                )
+        # Compare the full name before limiting. Common surnames can fill lexical search's top four.
+        rows = await db.execute(
+            select(Client.full_name, Client.city, Client.company)
+            .where(Client.studio_id == ctx.studio_id, func.lower(Client.full_name) == name.lower())
+            .order_by(Client.id)
+            .limit(4)
+        )
+        return ChatResponse(
+            answer=lookup_table(
+                "Matching clients",
+                (("title", "Client"), ("city", "City"), ("company", "Company")),
+                [
+                    {"title": title, "city": city or "", "company": company or ""}
+                    for title, city, company in rows
+                ],
+                language=request_language(body),
             )
+        )
 
     return None
 
@@ -354,47 +494,44 @@ async def recent_turns(
     """
     rows = await db.execute(
         select(AssistantExchange.question, AssistantExchange.answer)
-        .where(
-            AssistantExchange.membership_id == ctx.membership.id,
-            AssistantExchange.access_updated_at == ctx.membership.updated_at,
-        )
+        .where(*lifecycle.scope(ctx))
         .order_by(AssistantExchange.id.desc())
         .offset(offset)
         .limit(limit)
     )
-    return [(question, answer) for question, answer in reversed(rows.all())]
+    return [
+        (lifecycle.redact(question), lifecycle.redact(answer)) for question, answer in reversed(rows.all())
+    ]
 
 
 def remember(db: AsyncSession, ctx: StudioContext, body: ChatInput, result: ChatResponse) -> bool:
-    """Queue the exchange for this member's history. Billing lookups behind the passcode are not kept."""
+    """Keep allowed turns for this member, excluding passcode-protected billing lookups."""
     message = body.message.strip()
-    if not message or message.casefold().rstrip("?.") in OVERDUE_QUESTIONS:
+    if not message or not result._keep_in_history or guardrails.refusal(message, body.language):
         return False
-    db.add(
-        AssistantExchange(
-            membership_id=ctx.membership.id,
-            access_updated_at=ctx.membership.updated_at,
-            question=body.message,
-            answer=result.answer,
-        )
+    row = AssistantExchange(
+        membership_id=ctx.membership.id,
+        access_updated_at=ctx.membership.updated_at,
+        question=lifecycle.redact(body.message),
+        answer=lifecycle.redact(result.answer),
     )
+    db.add(row)
+    lifecycle.remember_actions(db, row, result)
     return True
 
 
-async def chat(
-    body: ChatInput,
-    ctx: StudioContext,
-    db: AsyncSession,
-    session: AuthSession,
-    *,
-    on_answer: AnswerSink | None = None,
-) -> ChatResponse:
-    settings = get_settings()
-    backend = settings.assistant_backend
-    await rate_limit.hit(f"assistant:user:{ctx.user.id}", limit=15, window_seconds=60)
+async def direct_read(
+    body: ChatInput, ctx: StudioContext, db: AsyncSession, session: AuthSession
+) -> ChatResponse | None:
     message = body.message.strip()
-    if refused := guardrails.refusal(message):
-        return ChatResponse(answer=refused)
+    normalized = " ".join(message.casefold().rstrip(".?!।").split())
+    alias = READ_ALIASES.get(normalized)
+    if alias:
+        command, language = alias
+        body = body.model_copy(
+            update={"message": command, "language": language if body.language == "auto" else body.language}
+        )
+        message = body.message
     page = message.casefold().removeprefix("open ").rstrip(".")
     if message.casefold().startswith("open ") and page in WORKSPACE_PAGES:
         return ChatResponse(
@@ -415,6 +552,7 @@ async def chat(
                     }
                     for row in rows
                 ],
+                language=request_language(body),
             ),
             links=[
                 ChatLink(label=f"Open {number}", url=f"/bookings/{order_id}")
@@ -424,7 +562,7 @@ async def chat(
     availability = re.fullmatch(
         r"(?:check availability(?: on)?|is) (\d{4}-\d{2}-\d{2})(?: free)?[?.]?", message.casefold()
     )
-    if availability and body.language in ("en", "auto"):
+    if availability:
         try:
             day = date.fromisoformat(availability[1])
         except ValueError:
@@ -439,7 +577,7 @@ async def chat(
             .correlate(Invoice)
             .scalar_subquery()
         )
-        balance = (Invoice.total_paise - paid).label("balance")
+        balance = (billing.net_total() - paid).label("balance")
         overdue_rows = (
             await db.execute(
                 select(Invoice.number, Invoice.due_date, Client.full_name, balance)
@@ -454,7 +592,7 @@ async def chat(
                 .limit(10)
             )
         ).all()
-        return ChatResponse(
+        result = ChatResponse(
             suggestions=[f"Remind invoice {row.number}" for row in overdue_rows]
             if ctx.can(Capability.BILLING_MANAGE)
             else [],
@@ -470,28 +608,168 @@ async def chat(
                     }
                     for number, due, name, amount in overdue_rows
                 ],
+                language=request_language(body),
             ),
         )
-    if (reply := await deterministic_reply(body, ctx, db)) is not None:
+        result._keep_in_history = False
+        return result
+    return await deterministic_reply(body, ctx, db)
+
+
+READ_DOMAINS = (
+    re.compile(r"\b(?:clients?|customers?)\b|क्लाइंट|ग्राहक", re.I),
+    re.compile(r"\b(?:bookings?|events?|shoots?)\b|बुकिंग", re.I),
+    re.compile(r"\b(?:tasks?|deliver(?:ies|ables))\b|काम|डिलीवरी", re.I),
+    re.compile(r"\b(?:leads?|enquir(?:y|ies))\b|लीड", re.I),
+    re.compile(r"\b(?:payments?|invoices?|balances?|billing|quotes?)\b|भुगतान|बकाया", re.I),
+    re.compile(r"\b(?:galleries|gallery|crew|staff)\b|गैलरी|टीम", re.I),
+)
+
+
+def analysis_question(message: str) -> bool:
+    read = re.match(
+        r"(?:please )?(?:summari[sz]e|compare|show|give|review|what|which|how|tell)\b", message, re.I
+    )
+    write = re.search(
+        r"\b(?:create|delete|assign|cancel|update|change|record|send|mark|apply)\b", message, re.I
+    )
+    return bool(
+        read and not write and sum(pattern.search(message) is not None for pattern in READ_DOMAINS) >= 2
+    )
+
+
+async def grounded_reply(
+    body: ChatInput, ctx: StudioContext, db: AsyncSession, session: AuthSession
+) -> ChatResponse:
+    from app.features.search.answers import grounded_records_answer
+    from app.features.search.service import billing_visible
+
+    timing = runtime.current_timing.get()
+    if timing:
+        timing.route = "analysis"
+
+    wants_billing = bool(
+        re.search(
+            r"\b(?:payments?|billing|balances?|invoice[s]?|quotations?|quotes?|revenue|overdue|outstanding)\b"
+            r"|भुगतान|बकाया|इनवॉइस",
+            body.message,
+            re.I,
+        )
+    )
+    show_billing = wants_billing and billing_visible(ctx, session.billing_unlocked_until)
+    analysis = await grounded_records_answer(body, ctx, db, show_billing=show_billing, check_coverage=True)
+    result = ChatResponse(
+        answer=analysis.answer,
+        links=[ChatLink(label=source.title, url=source.href) for source in analysis.sources],
+    )
+    result._keep_in_history = not show_billing
+    return result
+
+
+METHOD_WORDS = {
+    "cash": "cash",
+    "upi": "UPI",
+    "bank_transfer": "bank transfer",
+    "card": "card",
+    "cheque": "cheque",
+    "other": "other",
+}
+
+
+async def with_image_facts(body: ChatInput, ctx: StudioContext) -> ChatInput:
+    """Turns an attached payment screenshot into words the usual chat flow understands, then drops the
+    image. Only people who can record payments may send one."""
+    if not body.image:
+        return body
+    billing.require_manage(ctx)
+    jpeg = proof_bytes(body.image)
+    assert jpeg is not None
+    facts = await read_payment_image(jpeg)
+    if not facts.is_payment:
+        raise UnprocessableError(
+            "That image doesn't look like a payment. Attach a UPI screen, bank slip or cheque photo.",
+            code="assistant_not_payment",
+        )
+    seen = [
+        f"amount ₹{facts.amount_rupees:g}" if facts.amount_rupees else None,
+        f"paid on {facts.paid_on.isoformat()}" if facts.paid_on else None,
+        f"by {METHOD_WORDS[facts.method]}" if facts.method else None,
+        f"reference {facts.reference[:60]}" if facts.reference else None,
+        f"from {facts.payer_name[:60]}" if facts.payer_name else None,
+    ]
+    note = "; ".join(part for part in seen if part)
+    text = body.message.strip()
+    note = note or "no readable details"
+    message = f"{text}\n(Record this payment. The attached payment screenshot shows: {note}.)"
+    return body.model_copy(update={"message": message[:2000], "image": None})
+
+
+async def chat(
+    body: ChatInput,
+    ctx: StudioContext,
+    db: AsyncSession,
+    session: AuthSession,
+    *,
+    on_answer: AnswerSink | None = None,
+) -> ChatResponse:
+    settings = get_settings()
+    backend = settings.assistant_backend
+    await rate_limit.hit(f"assistant:user:{ctx.user.id}", limit=15, window_seconds=60)
+    message = body.message.strip()
+    if refused := guardrails.refusal(message, body.language):
+        return ChatResponse(answer=refused)
+    if (reply := await direct_read(body, ctx, db, session)) is not None:
         return reply
     english = body.language in ("auto", "en")
-    if (
-        backend == "off"
-        or (backend == "anthropic" and not settings.anthropic_api_key)
-        or (backend == "sarvam" and not settings.sarvam_api_key)
-    ):
-        raise ConflictError(
-            "The studio assistant needs an enabled AI provider.", code="assistant_unavailable"
-        )
     allow_edit = ctx.can(Capability.CLIENTS_READ) and ctx.can(Capability.CLIENTS_WRITE)
     context: dict[str, list[dict[str, str]]] = {}
     named = SIMPLE_CLIENT.fullmatch(message.rstrip(".")) if english and allow_edit else None
+    client_change = CLIENT_FIELD_CHANGE.fullmatch(message.rstrip(".")) if english and allow_edit else None
+    catalogue_price = (
+        CATALOGUE_PRICE.fullmatch(message.rstrip(".")) if english and ctx.studio.country == "IN" else None
+    )
     blocked = re.fullmatch(r"block (?:date )?(\d{4}-\d{2}-\d{2})[.]?", message.casefold())
     whatsapp = re.fullmatch(
         r"(?:send (quote)|remind (invoice)) ([a-z0-9-]{1,40})(?: on whatsapp)?[.]?", message, re.I
     )
-    if named and len(named[1]) <= 120:
+    task = SIMPLE_TASK.fullmatch(message.rstrip(".")) if english else None
+    if task:
+        draft = Draft(answer="Review the new task.", create=NewTask(kind="task", name=task[1]))
+    elif named and len(named[1]) <= 120:
         draft = Draft(answer="Review the new client.", create=NewClient(kind="client", name=named[1]))
+    elif client_change:
+        matching = list(
+            await db.scalars(
+                select(Client.id)
+                .where(
+                    Client.studio_id == ctx.studio_id,
+                    func.lower(Client.full_name) == client_change[1].strip().lower(),
+                )
+                .limit(2)
+            )
+        )
+        if len(matching) != 1:
+            return ChatResponse(answer="I need one matching client. Use the exact full name or open Clients.")
+        client_id = matching[0]
+        context = {"clients": [{"id": str(client_id)}]}
+        draft = Draft(
+            answer="Review the client change.",
+            edit=Edit(
+                client_id=client_id,
+                field="city" if client_change[2].lower() == "city" else "company",
+                value=client_change[3].strip(),
+            ),
+        )
+    elif catalogue_price:
+        draft = Draft(
+            answer="Review the price change.",
+            create=UpdateCataloguePrice(
+                kind="catalogue price",
+                item="service" if catalogue_price[1].lower() == "service" else "package",
+                name=catalogue_price[2].strip(),
+                price_paise=int(catalogue_price[3]) * 100,
+            ),
+        )
     elif blocked:
         try:
             day = date.fromisoformat(blocked[1])
@@ -505,38 +783,80 @@ async def chat(
             create=ShareByWhatsApp(kind="WhatsApp draft", document=document, number=whatsapp[3]),
         )
     else:
+        timing = runtime.current_timing.get()
+        if timing:
+            timing.route = "intent" if backend == "ollama" else "legacy"
+        if (
+            backend == "off"
+            or (backend == "anthropic" and not settings.anthropic_api_key)
+            or (backend == "sarvam" and not settings.sarvam_api_key)
+        ):
+            raise ConflictError(
+                "The studio assistant needs an enabled AI provider.", code="assistant_unavailable"
+            )
         # Only model calls count toward the studio's daily AI allowance; database lookups are free.
         await rate_limit.hit(
             f"assistant:studio:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86400
         )
-        history = await recent_turns(db, ctx)
-        # The last few turns go word for word; older ones only as a short summary.
-        earlier = (
-            earlier_summary(await recent_turns(db, ctx, limit=EARLIER_TURNS, offset=HISTORY_TURNS))
-            if len(history) == HISTORY_TURNS
-            else None
-        )
-        # A follow-up ("and her phone?") names its subject in the previous question, so that
-        # question also steers which records are retrieved, after the current one.
-        context = await build_context(db, ctx, f"{message} {history[-1][0]}" if history else message)
-        today = clients.studio_today(ctx)
-        # Release the read connection before waiting on the provider.
-        await db.commit()
-        draft = await draft_response(
-            message,
-            context,
-            allow_edit,
-            body.language,
-            today=today,
-            history=history,
-            earlier=earlier,
-            on_answer=on_answer,
-        )
+        if backend == "ollama":
+            if analysis_question(message):
+                return await grounded_reply(body, ctx, db, session)
+            history = await recent_turns(db, ctx, limit=2)
+            prior = [question for question, _ in history]
+            context = await build_context(db, ctx, f"{message} {prior[-1]}" if prior else message)
+            today = clients.studio_today(ctx)
+            await db.commit()
+            async with runtime.inference():
+                intent = await extract_intent(message, context, prior, today)
+            if intent.lookup == "analysis":
+                return await grounded_reply(body, ctx, db, session)
+            if intent.lookup:
+                command = INTENT_READS.get(intent.lookup)
+                language = request_language(body)
+                if intent.lookup == "client":
+                    command = f"Find client {intent.argument}"
+                elif intent.lookup == "availability":
+                    try:
+                        day = date.fromisoformat(intent.argument or "")
+                    except ValueError:
+                        day = None
+                    command = f"Check availability on {day}" if day else None
+                if command:
+                    recognized = body.model_copy(update={"message": command, "language": language})
+                    if (reply := await direct_read(recognized, ctx, db, session)) is not None:
+                        return reply
+                return ChatResponse(answer=UNSUPPORTED_REPLY.get(language, UNSUPPORTED_REPLY["en"]))
+            draft = Draft(answer="Review the proposed change.", edit=intent.edit, create=intent.create)
+        else:
+            history = await recent_turns(db, ctx)
+            # The last few turns go word for word; older ones only as a short summary.
+            earlier = (
+                earlier_summary(await recent_turns(db, ctx, limit=EARLIER_TURNS, offset=HISTORY_TURNS))
+                if len(history) == HISTORY_TURNS
+                else None
+            )
+            # A follow-up ("and her phone?") names its subject in the previous question, so that
+            # question also steers which records are retrieved, after the current one.
+            context = await build_context(db, ctx, f"{message} {history[-1][0]}" if history else message)
+            today = clients.studio_today(ctx)
+            # Release the read connection before waiting on the provider.
+            await db.commit()
+            draft = await draft_response(
+                message,
+                context,
+                allow_edit,
+                body.language,
+                today=today,
+                history=history,
+                earlier=earlier,
+                on_answer=on_answer,
+            )
     if draft.create and draft.edit:
         return ChatResponse(answer="Ask for one change at a time.")
     if draft.create:
         create = draft.create
         require_creation_access(create, ctx)
+        order_revision = None
         kind = creation_name(create)
         discriminator = "operation" if isinstance(create, NewService) else "kind"
         changes = [
@@ -631,10 +951,35 @@ async def chat(
                 return ChatResponse(
                     answer="I could not verify that booking. Include its exact title or number."
                 )
+            if backend == "ollama" and not any(
+                order[field].casefold() in message.casefold()
+                for field in ("title", "number")
+                if order.get(field)
+            ):
+                return ChatResponse(answer="Include the exact booking title or number to review this change.")
+            current_order = await db.scalar(
+                select(Order).where(Order.id == create.order_id, Order.studio_id == ctx.studio_id)
+            )
+            if current_order is None:
+                raise NotFoundError("Booking not found.")
+            order_revision = (current_order.id, current_order.updated_at.isoformat())
             changes = [change for change in changes if change.field != "order_id"]
             changes.insert(
                 0, Change(field="booking", before=None, after=f"{order['number']} · {order['title']}")
             )
+        if isinstance(create, AssignCrew):
+            function, crew_member = await crew_targets(db, ctx, create)
+            create = create.model_copy(
+                update={
+                    "function_id": function.id,
+                    "function_revision": function.updated_at,
+                    "crew_id": crew_member.id,
+                    "crew_revision": crew_member.updated_at,
+                }
+            )
+            changes = [
+                change for change in changes if change.field in ("booking", "function_name", "crew_name")
+            ]
         if isinstance(create, AddPaymentPlan):
             changes = [change for change in changes if change.field != "items"]
             changes.extend(
@@ -652,6 +997,29 @@ async def chat(
         if isinstance(create, (RecordPayment, RecordExpense)):
             summary = f"Record {kind}"
         elif isinstance(create, ShareByWhatsApp):
+            await billing.ensure_unlocked(db, ctx, session)
+            document = Invoice if create.document == "invoice" else Quotation
+            row = (
+                await db.execute(
+                    select(document.id, document.updated_at, Client.updated_at)
+                    .join(Client, Client.id == document.client_id)
+                    .where(
+                        document.studio_id == ctx.studio_id,
+                        func.lower(document.number) == create.number.lower(),
+                    )
+                )
+            ).one_or_none()
+            if row is None:
+                return ChatResponse(answer="I couldn't find that document. Check its exact number.")
+            target_id, updated_at, recipient_updated_at = row
+            create = create.model_copy(
+                update={
+                    "target_id": target_id,
+                    "expected_updated_at": updated_at,
+                    "recipient_updated_at": recipient_updated_at,
+                }
+            )
+            changes = [change for change in changes if change.field in ("document", "number")]
             summary = f"Prepare {create.document} on WhatsApp"
         elif isinstance(create, (BlockDate, InviteMember, AssignCrew)):
             summary = {
@@ -683,7 +1051,13 @@ async def chat(
             ]
         elif isinstance(create, UpdateCataloguePrice):
             price_row = await catalogue_price_target(db, ctx, create)
-            create = create.model_copy(update={"expected_price_paise": price_row.price_paise})
+            create = create.model_copy(
+                update={
+                    "expected_price_paise": price_row.price_paise,
+                    "target_id": price_row.id,
+                    "expected_updated_at": price_row.updated_at,
+                }
+            )
             summary = f"Update price for {price_row.name}"
             changes = [
                 Change(
@@ -696,7 +1070,7 @@ async def chat(
             ]
         return ChatResponse(
             answer=answer,
-            proposal=creation_proposal(ctx, create, summary, changes),
+            proposal=creation_proposal(ctx, create, summary, changes, order_revision=order_revision),
         )
     edit = draft.edit
     if not edit:
@@ -705,6 +1079,22 @@ async def chat(
     if not allow_edit or str(edit.client_id) not in available:
         return ChatResponse(answer="I could not verify an editable client. Name the client and try again.")
     client = await clients.get_client(db, ctx, edit.client_id)
+    if backend == "ollama" and client.full_name.casefold() not in message.casefold():
+        return ChatResponse(answer="Include the exact client name to review this change.")
+    duplicates = list(
+        await db.scalars(
+            select(Client.id)
+            .where(
+                Client.studio_id == ctx.studio_id,
+                func.lower(Client.full_name) == client.full_name.lower(),
+            )
+            .limit(2)
+        )
+    )
+    if len(duplicates) > 1:
+        return ChatResponse(
+            answer="Multiple clients share that name. Open the correct client in Clients to edit it."
+        )
     after = getattr(validated_edit(edit), edit.field)
     before = getattr(client, edit.field)
     if not after or after == before:
@@ -715,6 +1105,8 @@ async def chat(
             "kind": "assistant.client_edit",
             "studio": str(ctx.studio_id),
             "user": str(ctx.user.id),
+            "proposal_id": str(uuid.uuid4()),
+            "tracked": True,
             "edit": edit.model_copy(update={"value": after}).model_dump(mode="json"),
             "before": before,
             "updated_at": client.updated_at.isoformat(),
@@ -742,13 +1134,55 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession, session:
         raise NotFoundError("This proposal is invalid or has expired.")
     if payload["kind"] == "assistant.create":
         try:
+            creation = CREATE.validate_python(payload.get("create"))
+        except ValidationError:
+            raise NotFoundError("This proposal is invalid or has expired.") from None
+        require_creation_access(creation, ctx)
+        if isinstance(creation, (RecordPayment, RecordExpense, ShareByWhatsApp, AddPaymentPlan)):
+            await billing.ensure_unlocked(db, ctx, session)
+    action_id = None
+    if payload.get("tracked"):
+        action_id = uuid.UUID(payload["proposal_id"])
+        action = await lifecycle.locked_action(db, ctx, action_id)
+        review = lifecycle.read_review(action)
+        tokens = [choice["proposal"]["token"] for choice in review.get("choices", [])]
+        if review.get("proposal"):
+            tokens.append(review["proposal"]["token"])
+        if body.token not in tokens:
+            raise NotFoundError("This proposal is invalid or has expired.")
+    try:
+        result = await _apply(payload, ctx, db)
+    except AppError as error:
+        if action_id and error.status_code in (400, 404, 409, 422):
+            await db.rollback()
+            await lifecycle.finish(db, action_id, failure=True)
+        raise
+    if action_id:
+        await lifecycle.finish(db, action_id)
+    return result
+
+
+async def _apply(payload: dict, ctx: StudioContext, db: AsyncSession) -> ChatResponse:
+    if payload["kind"] == "assistant.create":
+        try:
             proposal_id = uuid.UUID(payload["proposal_id"])
             create = CREATE.validate_python(payload.get("create"))
         except ValidationError, ValueError, KeyError, TypeError, AttributeError:
             raise NotFoundError("This proposal is invalid or has expired.") from None
         require_creation_access(create, ctx)
-        if isinstance(create, (RecordPayment, RecordExpense, ShareByWhatsApp, AddPaymentPlan)):
-            await billing.ensure_unlocked(db, ctx, session)
+        if bound_order := payload.get("order_revision"):
+            order = await db.scalar(
+                select(Order)
+                .where(
+                    Order.id == uuid.UUID(bound_order[0]),
+                    Order.studio_id == ctx.studio_id,
+                )
+                .with_for_update()
+            )
+            if order is None or order.updated_at.isoformat() != bound_order[1]:
+                raise ConflictError(
+                    "This booking changed after the proposal. Ask again.", code="assistant_stale"
+                )
         # Use the audit row's primary key to claim the proposal in the same transaction as creation.
         claimed = await db.scalar(
             insert(AuditLog)
@@ -846,9 +1280,10 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession, session:
             await plan.save_plan(db, ctx, order.id, billing_schemas.PaymentPlanIn(items=create.items))
             return ChatResponse(answer="Payment plan created.")
         elif isinstance(create, RecordPayment):
-            await billing.create_payment(
+            recorded = await billing.create_payment(
                 db, ctx, billing_schemas.PaymentIn.model_validate(create.model_dump())
             )
+            return ChatResponse(answer="Payment recorded.", payment_id=recorded.id)
         elif isinstance(create, RecordExpense):
             await billing.save_expense(db, ctx, billing_schemas.ExpenseIn.model_validate(create.model_dump()))
         elif isinstance(create, UpdateDelivery):
@@ -875,7 +1310,9 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession, session:
             )
         elif isinstance(create, UpdateCataloguePrice):
             row = await catalogue_price_target(db, ctx, create, lock=True)
-            if row.price_paise != create.expected_price_paise:
+            if row.price_paise != create.expected_price_paise or (
+                create.expected_updated_at is not None and row.updated_at != create.expected_updated_at
+            ):
                 raise ConflictError(
                     "The price changed since this proposal. Ask again.", code="assistant_stale"
                 )
@@ -894,38 +1331,22 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession, session:
             await team.invite(db, ctx, create)
             return ChatResponse(answer="Team invitation sent.")
         elif isinstance(create, AssignCrew):
-            functions = (
-                await db.scalars(
-                    select(EventFunction.id)
-                    .where(
-                        EventFunction.studio_id == ctx.studio_id,
-                        EventFunction.order_id == create.order_id,
-                        func.lower(EventFunction.name) == create.function_name.casefold(),
-                    )
-                    .limit(2)
+            function, crew_member = await crew_targets(db, ctx, create, lock=True)
+            if create.function_id and (
+                function.updated_at != create.function_revision
+                or crew_member.updated_at != create.crew_revision
+            ):
+                raise ConflictError(
+                    "The function or crew member changed. Ask for a new proposal.", code="assistant_stale"
                 )
-            ).all()
-            crew = (
-                await db.scalars(
-                    select(CrewMember.id)
-                    .where(
-                        CrewMember.studio_id == ctx.studio_id,
-                        CrewMember.is_active.is_(True),
-                        func.lower(CrewMember.name) == create.crew_name.casefold(),
-                    )
-                    .limit(2)
-                )
-            ).all()
-            if len(functions) != 1 or len(crew) != 1:
-                raise ConflictError("I could not identify one function and one crew member. Check the names.")
-            if await db.get(FunctionCrew, (functions[0], crew[0])) is None:
+            if await db.get(FunctionCrew, (function.id, crew_member.id)) is None:
                 await bookings.update_function(
                     db,
                     ctx,
                     create.order_id,
-                    functions[0],
+                    function.id,
                     booking_schemas.FunctionUpdate(
-                        crew_details=[booking_schemas.CrewAssignmentIn(crew_member_id=crew[0])]
+                        crew_details=[booking_schemas.CrewAssignmentIn(crew_member_id=crew_member.id)]
                     ),
                 )
             else:
@@ -937,11 +1358,30 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession, session:
             )
             return ChatResponse(answer=f"**{create.day}** is blocked.")
         elif isinstance(create, ShareByWhatsApp):
+            if create.target_id:
+                document = Invoice if create.document == "invoice" else Quotation
+                revision = (
+                    await db.execute(
+                        select(document.updated_at, Client.updated_at)
+                        .join(Client, Client.id == document.client_id)
+                        .where(document.id == create.target_id, document.studio_id == ctx.studio_id)
+                        .with_for_update(of=(document, Client))
+                    )
+                ).one_or_none()
+                if revision is None or tuple(revision) != (
+                    create.expected_updated_at,
+                    create.recipient_updated_at,
+                ):
+                    raise ConflictError(
+                        "The document or recipient changed. Ask for a new draft.", code="assistant_stale"
+                    )
             if create.document == "invoice":
                 invoice_id = await db.scalar(
                     select(Invoice.id).where(
                         Invoice.studio_id == ctx.studio_id,
-                        func.lower(Invoice.number) == create.number.casefold(),
+                        Invoice.id == create.target_id
+                        if create.target_id
+                        else func.lower(Invoice.number) == create.number.casefold(),
                     )
                 )
                 if invoice_id is None:
@@ -955,7 +1395,9 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession, session:
                         .join(Client, Client.id == Quotation.client_id)
                         .where(
                             Quotation.studio_id == ctx.studio_id,
-                            func.lower(Quotation.number) == create.number.casefold(),
+                            Quotation.id == create.target_id
+                            if create.target_id
+                            else func.lower(Quotation.number) == create.number.casefold(),
                         )
                     )
                 ).one_or_none()
@@ -1021,5 +1463,17 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession, session:
         entity_id=client.id,
         data={"field": edit.field},
     )
+    if payload.get("tracked"):
+        db.add(
+            AuditLog(
+                id=uuid.UUID(payload["proposal_id"]),
+                studio_id=ctx.studio_id,
+                actor_user_id=ctx.user.id,
+                action="assistant.edit_confirmed",
+                entity_type="client",
+                entity_id=client.id,
+                data={"field": edit.field},
+            )
+        )
     await clients.update_client(db, ctx, edit.client_id, update)
     return ChatResponse(answer="The client was updated.")

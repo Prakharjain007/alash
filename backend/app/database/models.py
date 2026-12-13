@@ -7,6 +7,7 @@ from app.features.audit.models import AuditLog
 from app.features.auth.models import AuthSession, AuthToken, OtpCode, User
 from app.features.billing.models import (
     BusinessProfile,
+    CreditNote,
     CustomExpenseCategory,
     Expense,
     Invoice,
@@ -38,10 +39,11 @@ from app.features.gallery.models import Favourite, Gallery, GalleryView, Pick, S
 from app.features.gallery.renewals import GalleryRenewal
 from app.features.gallery.videos import GalleryVideo
 from app.features.guest_brand.models import GuestBrand
+from app.features.invitation_site import InvitationReply, InvitationSite
 from app.features.media.models import DriveConnection, Folder, Photo
 from app.features.notifications.models import MessageLog, Notification
 from app.features.packages.models import StudioPackage, StudioService
-from app.features.profile.models import ProfileVisit, StudioProfile
+from app.features.profile.models import FamilyReview, ProfileVisit, StudioProfile
 from app.features.shares.models import Share
 from app.features.studios.models import Invitation, Membership, Studio
 from app.features.subscriptions.models import (
@@ -53,6 +55,7 @@ from app.features.subscriptions.models import (
     Subscription,
     SubscriptionCheckout,
 )
+from app.features.support.models import SupportQuestion
 
 __all__ = [
     "AiPack",
@@ -63,6 +66,7 @@ __all__ = [
     "Base",
     "BusinessProfile",
     "Client",
+    "CreditNote",
     "CrewMember",
     "CustomExpenseCategory",
     "DayLimit",
@@ -71,6 +75,7 @@ __all__ = [
     "EventFunction",
     "Expense",
     "Face",
+    "FamilyReview",
     "Favourite",
     "Folder",
     "FunctionCrew",
@@ -83,6 +88,8 @@ __all__ = [
     "GuestBrand",
     "GuestMatch",
     "Invitation",
+    "InvitationReply",
+    "InvitationSite",
     "Invoice",
     "InvoiceCounter",
     "InvoiceLine",
@@ -118,6 +125,7 @@ __all__ = [
     "Subscription",
     "SubscriptionCheckout",
     "Supplier",
+    "SupportQuestion",
     "Task",
     "User",
 ]

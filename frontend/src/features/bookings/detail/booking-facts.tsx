@@ -45,7 +45,7 @@ export function BookingFacts({ booking }: { booking: S["OrderOut"] }) {
   const address = [client.address, client.city].filter((v) => v?.trim()).join(", ");
   const couple = [booking.bride_name, booking.groom_name].filter((v) => v?.trim()).join(" and ");
   return (
-    <Section icon={Contact} id="booking-facts" title="Booking details">
+    <Section look="ruled" icon={Contact} id="booking-facts" title="Booking details">
       <Panel>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
           <Fact label="Client">

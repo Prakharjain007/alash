@@ -175,9 +175,9 @@ const DESTINATIONS = [
   },
   {
     title: "Guest page",
-    subtitle: "Design the selfie search page guests see",
+    subtitle: "Design the Find Me page guests see",
     href: "/settings/guest-page",
-    aliases: "guest page selfie face search theme template cover logo fonts colours branding",
+    aliases: "find me guest page selfie face search theme template cover logo fonts colours branding",
     needs: "media.manage",
   },
   {

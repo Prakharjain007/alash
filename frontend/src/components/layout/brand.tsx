@@ -85,10 +85,12 @@ export function PoweredBy({ className, whiteLabel = false }: { className?: strin
       {whiteLabel ? null : (
         <Link
           href="/register"
-          className="inline-flex items-center gap-1.5 opacity-70 transition-opacity hover:opacity-100"
+          className="inline-flex min-h-9 items-center gap-2 rounded-full border border-current/20 px-3.5 py-1.5 opacity-80 transition-opacity hover:opacity-100"
         >
           <SlateGlyph className="size-4" />
-          <span>Powered by {PRODUCT_NAME}</span>
+          <span>
+            Made with <span className="font-semibold">{PRODUCT_NAME}</span>
+          </span>
         </Link>
       )}
       <Link href="/privacy" className="opacity-70 transition-opacity hover:opacity-100">

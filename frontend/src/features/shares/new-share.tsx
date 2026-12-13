@@ -1,9 +1,9 @@
 "use client";
 
-import { FolderOpen, HardDrive, Link2 } from "lucide-react";
+import { File as FileIcon, FilePlus, FolderOpen, HardDrive, Link2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Panel, Section } from "@/components/layout/page";
@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatBytes } from "@/features/media/drive-space";
 import { useDriveStatus } from "@/features/media/api";
 import { useBooking } from "@/features/studio-data";
-import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { toIsoDate } from "@/lib/format";
 
 import { useCreateShare } from "./api";
@@ -32,8 +32,10 @@ function inDays(days: number): string {
 }
 
 /**
- * Pick photos from this computer, set how the link opens, then upload only the ticked photos.
- * `orderId` ties the share to a booking (it shows there); its photos still stay out of the album.
+ * Pick photos (a gallery on the link) and any other files (RAW, edits, video, documents: downloads)
+ * from this computer, set how the link opens, then upload only those. Shares stand apart from
+ * albums, selection and guest face search. `orderId` ties the share to a booking (it shows there);
+ * its contents still stay out of the album.
  */
 export function NewShare({ orderId }: { orderId?: string }) {
   const router = useRouter();
@@ -42,12 +44,16 @@ export function NewShare({ orderId }: { orderId?: string }) {
   const drive = useDriveStatus();
   const noDrive = drive.data ? !drive.data.connected : false;
   const [photos, setPhotos] = useState<LocalPhoto[]>([]);
+  const [files, setFiles] = useState<File[]>([]);
+  const filePicker = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
   const [expires, setExpires] = useState(inDays(DEFAULT_DAYS));
   const [pin, setPin] = useState("");
   const [message, setMessage] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const bytes = photos.reduce((sum, p) => sum + p.size, 0);
+  const bytes = photos.reduce((sum, p) => sum + p.size, 0) + files.reduce((sum, f) => sum + f.size, 0);
+  const count = photos.length + files.length;
+  const what = files.length ? plural(count, "item") : plural(photos.length, "photo");
   const shownTitle = title || (booking.data ? booking.data.title : "");
 
   async function submit() {
@@ -55,7 +61,7 @@ export function NewShare({ orderId }: { orderId?: string }) {
     if (!shownTitle.trim()) found.title = "Give the share a title.";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(expires)) found.expires = "Choose the last day the link works.";
     if (pin && !/^\d{4,8}$/.test(pin)) found.pin = "Use 4 to 8 digits, or leave it empty.";
-    if (!photos.length) found.photos = "Tick at least one photo.";
+    if (!count) found.photos = "Tick at least one photo or add a file.";
     setErrors(found);
     if (Object.keys(found).length) return;
     try {
@@ -66,14 +72,14 @@ export function NewShare({ orderId }: { orderId?: string }) {
         pin: pin || null,
         message: message.trim() || null,
       });
-      shareUploads.add(
-        share.id,
-        photos.map((p) => p.picked),
-      );
-      toast.success(`Uploading ${plural(photos.length, "photo")}. The link is ready to send.`);
+      shareUploads.add(share.id, [
+        ...photos.map((p) => p.picked),
+        ...files.map((file) => ({ file, source: null })),
+      ]);
+      toast.success(`Uploading ${what}. The link is ready to send.`);
       router.push(`/shares/${share.id}`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't make the share.");
+      showError(e, "Couldn't make the share.");
     }
   }
 
@@ -89,6 +95,7 @@ export function NewShare({ orderId }: { orderId?: string }) {
       }}
     >
       <Section
+        look="band"
         tone="peacock"
         icon={FolderOpen}
         title="Photos"
@@ -105,7 +112,66 @@ export function NewShare({ orderId }: { orderId?: string }) {
         </Panel>
       </Section>
 
-      <Section tone="peacock" icon={Link2} title="Link" description="How the link opens, and for how long.">
+      <Section
+        look="ruled"
+        tone="peacock"
+        icon={FileIcon}
+        title="Other files"
+        description="Optional. Any file: RAW, edited exports, PSDs, video, PDFs or ZIPs, up to 5 GB each. They go only to your Google Drive, and the link offers them as downloads."
+        actions={
+          <Button type="button" variant="outline" onClick={() => filePicker.current?.click()}>
+            <FilePlus aria-hidden /> Add files
+          </Button>
+        }
+      >
+        <input
+          ref={filePicker}
+          type="file"
+          multiple
+          hidden
+          aria-label="Files to share"
+          onChange={(e) => {
+            const picked = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            setFiles((have) => [
+              ...have,
+              ...picked.filter((f) => !have.some((h) => h.name === f.name && h.size === f.size)),
+            ]);
+          }}
+        />
+        {files.length ? (
+          <Panel flush>
+            <ul aria-label="Files to share" className="divide-line divide-y">
+              {files.map((f) => (
+                <li key={`${f.name}-${f.size}`} className="flex items-center gap-3 py-2.5 pr-3 pl-5">
+                  <FileIcon aria-hidden className="text-peacock size-4 shrink-0" />
+                  <span className="text-ink min-w-0 flex-1 truncate text-sm">{f.name}</span>
+                  <span className="text-ink-muted text-caption shrink-0 tabular-nums">
+                    {formatBytes(f.size)}
+                  </span>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={`Remove ${f.name}`}
+                    onClick={() => setFiles((have) => have.filter((h) => h !== f))}
+                  >
+                    <X aria-hidden />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        ) : null}
+      </Section>
+
+      <Section
+        look="ruled"
+        tone="peacock"
+        icon={Link2}
+        title="Link"
+        description="How the link opens, and for how long."
+      >
         <Panel className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
@@ -155,7 +221,7 @@ export function NewShare({ orderId }: { orderId?: string }) {
               />
             </Field>
           </div>
-          <Field label="Message" htmlFor="share-message" hint="Optional. Shown above the photos.">
+          <Field label="Message" htmlFor="share-message" hint="Optional. Shown at the top of the link.">
             <Textarea
               id="share-message"
               value={message}
@@ -169,12 +235,10 @@ export function NewShare({ orderId }: { orderId?: string }) {
 
       <FormActions>
         <p className="text-ink-soft mr-auto text-sm tabular-nums">
-          {photos.length
-            ? `${plural(photos.length, "photo")} · ${formatBytes(bytes)}`
-            : "No photos ticked yet"}
+          {count ? `${what} · ${formatBytes(bytes)}` : "Nothing picked yet"}
         </p>
-        <Button type="submit" disabled={create.isPending || noDrive}>
-          {photos.length ? `Upload ${plural(photos.length, "photo")} and make the link` : "Make the link"}
+        <Button type="submit" state={create.status} disabled={create.isPending || noDrive}>
+          {count ? `Upload ${what} and make the link` : "Make the link"}
         </Button>
       </FormActions>
     </form>
@@ -190,8 +254,8 @@ function ConnectDrive() {
     >
       <HardDrive aria-hidden className="text-warning size-5 shrink-0" />
       <p className="min-w-0 flex-1">
-        <span className="font-medium">Connect Google Drive first.</span> A share saves its original photos in
-        your Drive; Studio Slate keeps only the web-size copies the link shows.
+        <span className="font-medium">Connect Google Drive first.</span> A share saves its originals and files
+        in your Drive; Studio Slate keeps only the web-size photo copies the link shows.
       </p>
       <Link href="/settings/drive" className={buttonVariants({ variant: "outline", size: "sm" })}>
         Connect Google Drive

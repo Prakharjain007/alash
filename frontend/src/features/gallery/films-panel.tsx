@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 const ACCEPT = "video/mp4,video/quicktime,video/webm";
 const MAX = 4 * 1024 ** 3;
@@ -89,7 +90,7 @@ export function FilmsPanel({ orderId }: { orderId: string }) {
       qc.setQueryData(queryKey, list);
       toast.success(`${film.title} removed`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't remove the film.");
+      showError(e, "Couldn't remove the film.");
     }
   }
 

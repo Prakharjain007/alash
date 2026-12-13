@@ -67,6 +67,10 @@ class Order(UUIDPrimaryKey, Timestamps, Base):
     drive_connection_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("drive_connections.id", ondelete="SET NULL")
     )
+    # Where the originals live offline: the hard disk the studio names by hand, and the folder on it
+    # (typed, or reported by the desktop cull app when it hands the event off).
+    storage_disk: Mapped[str | None] = mapped_column(String(120))
+    storage_local_path: Mapped[str | None] = mapped_column(String(400))
 
     booking_details_reminded_on: Mapped[date | None]
 

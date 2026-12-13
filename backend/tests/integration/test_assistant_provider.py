@@ -83,6 +83,36 @@ async def test_ollama_structured_multilingual_reply(monkeypatch, done_reason):
         assert draft.edit and draft.edit.value == "मुंबई"
 
 
+async def test_ollama_stream_delivers_only_answer_text(monkeypatch):
+    settings = assistant.get_settings().model_copy(update={"assistant_provider": "ollama"})
+    monkeypatch.setattr(assistant, "get_settings", lambda: settings)
+    real_client = httpx.AsyncClient
+    chunks = [
+        {"done": False, "message": {"content": '{"answer":"आपके '}},
+        {"done": False, "message": {"content": 'क्लाइंट पुणे में हैं।","edit":null}'}},
+        {"done": True, "done_reason": "stop", "message": {"content": ""}},
+    ]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content)["stream"] is True
+        return httpx.Response(200, text="\n".join(json.dumps(chunk) for chunk in chunks))
+
+    monkeypatch.setattr(
+        assistant.httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(respond), **kwargs),
+    )
+    deltas = []
+
+    async def capture(text: str) -> None:
+        deltas.append(text)
+
+    draft = await assistant.draft_response("शहर बताओ", {}, False, "hi", on_answer=capture)
+    assert len(deltas) == 2
+    assert "".join(deltas) == draft.answer == "आपके क्लाइंट पुणे में हैं।"
+    assert draft.edit is None
+
+
 class _FakeStream:
     """Stands in for the SDK's beta message stream: yields text pieces, then the final message."""
 

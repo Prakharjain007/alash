@@ -339,6 +339,12 @@ async def test_white_label_follows_the_plan(make_client: ClientFactory) -> None:
     guest = await make_client()
     assert (await guest.get(f"/api/v1/guest/{event['guest_code']}")).json()["white_label"] is False
     assert (await owner.patch("/api/v1/studios/current", json={"white_label": True})).status_code == 200
+    # Saved during the trial, but trials always carry the Studio Slate credit...
+    assert (await guest.get(f"/api/v1/guest/{event['guest_code']}")).json()["white_label"] is False
+    # ...until a paid plan that includes white label is active.
+    from tests.helpers import make_paying
+
+    await make_paying((await owner.get("/api/v1/studios/current")).json()["id"])
     assert (await guest.get(f"/api/v1/guest/{event['guest_code']}")).json()["white_label"] is True
 
     await owner.patch("/api/v1/studios/current", json={"white_label": False})

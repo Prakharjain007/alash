@@ -6,10 +6,13 @@ import heapq
 import json
 import re
 from collections import Counter, defaultdict
+from pathlib import PurePosixPath
 from sqlite3 import Row
 from typing import TYPE_CHECKING
 
 import numpy as np
+
+from cull.quality import ActionChanges
 
 if TYPE_CHECKING:
     from cull.catalog import Catalog
@@ -45,11 +48,12 @@ FUNCTIONS = (
     ("lagun", r"a[ -]?lagun|lagun|lagan|sagai|tilak"),
     ("pheras", r"pheras?|saptapadi"),
     ("sangeet", r"sangeet"),
-    ("portraits", r"(?:couple |bridal |bride |groom |family )?portraits?"),
+    ("portraits", r"(?:couple |bridal |bride |groom |family )?(?:portraits?|potraits?|potrats?)"),
     ("stage", r"stage|reception"),
     ("ceremony", r"ceremony"),
 )
 FUNCTION_WEIGHT = {"jaimala": 0.85, "baraat": 0.75, "stage": 0.55, "portraits": 0.55}
+ACTION_FUNCTIONS = frozenset({"jaimala", "baraat", "haldi", "lagun", "mandir", "mehendi", "pheras", "stage", "ceremony"})
 
 
 def wedding_function(text: str) -> str | None:
@@ -108,7 +112,7 @@ def ensure_capacity(cat: Catalog, changes: dict[int, tuple[str | None, int | Non
 
 
 def _populate(cat: Catalog, maximum: int) -> None:
-    fields = "p.id, p.rel, p.burst, p.moment, p.captured, p.camera, p.dhash, p.descriptor, p.chapter, p.shot"
+    fields = "p.id, p.rel, p.burst, p.moment, p.captured, p.camera, p.dhash, p.descriptor, p.chapter, p.shot, p.buckets"
     manual = [dict(row) for row in cat.q(f"""
         SELECT {fields}, d.scene FROM photos p LEFT JOIN deep d ON d.photo_id = p.id
         WHERE {READY} AND p.label = 'pick'
@@ -137,20 +141,21 @@ def _populate(cat: Catalog, maximum: int) -> None:
                         + FUNCTION_WEIGHT.get(functions[row["id"]], 0)
                         + 0.45 * min(2, len(vips[row["id"]])))
     eligible.sort(key=lambda row: -row["value"])
-    bursts: set[tuple] = set()
-    moments: set[tuple] = set()
+    actions = ActionChanges(cat)
+    bursts: dict[tuple, list[int]] = defaultdict(list)
+    moments: dict[tuple, list[int]] = defaultdict(list)
     offsets = {row["camera"]: row["offset"] or 0 for row in cat.q("SELECT camera, offset FROM cameras")}
     window = 45
-    nearby: dict[tuple, list[tuple[float, int, np.ndarray]]] = defaultdict(list)
+    nearby: dict[tuple, list[tuple[int, float, int, np.ndarray]]] = defaultdict(list)
 
     def remember(row: dict, signature: tuple[float, int, np.ndarray] | None) -> None:
         function = functions[row["id"]]
         if row["burst"] is not None:
-            bursts.add((function, row["burst"]))
+            bursts[function, row["burst"]].append(row["id"])
         if row["moment"] is not None:
-            moments.add((function, row["moment"]))
+            moments[function, row["moment"]].append(row["id"])
         if signature is not None:
-            nearby[function, int(signature[0] // window)].append(signature)
+            nearby[function, int(signature[0] // window)].append((row["id"], *signature))
 
     def signature_for(row: dict) -> tuple[float, int, np.ndarray] | None:
         if not row["captured"] or not row["dhash"] or not row["descriptor"]:
@@ -165,7 +170,8 @@ def _populate(cat: Catalog, maximum: int) -> None:
     picks = []
     for row in eligible:
         function = functions[row["id"]]
-        if (function, row["burst"]) in bursts or (function, row["moment"]) in moments:
+        grouped = set(bursts.get((function, row["burst"]), ())) | set(moments.get((function, row["moment"]), ()))
+        if any(function not in ACTION_FUNCTIONS or not actions.changed(row["id"], other) for other in grouped):
             continue
         signature = signature_for(row)
         # Portrait sequences can span multiple timeline groups. Match only nearby frames
@@ -177,8 +183,9 @@ def _populate(cat: Catalog, maximum: int) -> None:
                    and ((abs(taken - time) <= 20 and (pixels ^ other_hash).bit_count() <= 14
                          and float(descriptor @ other) >= 0.94)
                         or ((pixels ^ other_hash).bit_count() <= 18 and float(descriptor @ other) >= 0.97))
+                   and (function not in ACTION_FUNCTIONS or not actions.changed(row["id"], other_id))
                    for bucket in range(slot - 1, slot + 2)
-                   for time, other_hash, other in nearby.get((function, bucket), ())):
+                   for other_id, time, other_hash, other in nearby.get((function, bucket), ())):
                 continue
         remember(row, signature)
         picks.append(row)
@@ -201,6 +208,11 @@ KEY_PEOPLE = 2  # without VIP marks, the two most photographed people are taken 
 RECURRING = 3  # a face cluster in at least this many photos is someone the album should show
 SHOT_TEXT = {"portrait": "a portrait", "group": "a group shot", "candid": "a candid",
              "detail": "a detail shot", "wide": "a wide shot"}
+PROTECTED_SHOTS = {
+    "low_key_portrait": ("low-key portrait", 2.5),
+    "ritual_detail": ("ritual detail", 2.5),
+    "ritual_action": ("distinct ritual action", 1.4),
+}
 
 
 def album(cat: Catalog, ranked: list[dict], manual: list[dict], remaining: int,
@@ -212,6 +224,15 @@ def album(cat: Catalog, ranked: list[dict], manual: list[dict], remaining: int,
     if remaining <= 0 or not ranked:
         return []
     rules = criteria(cat)
+    source_sizes = Counter(PurePosixPath(row["rel"]).parent for row in cat.q(f"SELECT rel FROM photos p WHERE {READY}"))
+    source_total = sum(source_sizes.values())
+    folder_targets = {name: (remaining + len(manual)) * count / source_total
+                      for name, count in source_sizes.items() if count >= 5}
+    source_picks: Counter = Counter()
+    protected_picks: Counter = Counter()
+    row_folders = {row["id"]: PurePosixPath(row["rel"]).parent for row in ranked + manual}
+    protected_of = {row["id"]: tuple(flag for flag in json.loads(row.get("buckets") or "[]")
+                                    if flag in PROTECTED_SHOTS) for row in ranked + manual}
     offsets = {row["camera"]: row["offset"] or 0 for row in cat.q("SELECT camera, offset FROM cameras")}
     chapters = {row["id"]: dict(row) for row in cat.q("SELECT id, name, start FROM chapters")}
     people_of: dict[int, set[int]] = defaultdict(set)
@@ -254,6 +275,8 @@ def album(cat: Catalog, ranked: list[dict], manual: list[dict], remaining: int,
     chosen_vectors: dict[object, list[np.ndarray]] = defaultdict(list)
 
     def take(row: dict) -> None:
+        source_picks[row_folders[row["id"]]] += 1
+        protected_picks.update(protected_of[row["id"]])
         covered_functions.add(functions.get(row["id"]))
         covered_chapters.add(row.get("chapter"))
         if shot(row) == "group":
@@ -270,6 +293,14 @@ def album(cat: Catalog, ranked: list[dict], manual: list[dict], remaining: int,
 
     def gain(row: dict) -> tuple[float, list[str]]:
         value, tags = row["value"], []
+        source = row_folders[row["id"]]
+        if target := folder_targets.get(source):
+            # A diminishing bonus keeps smaller folders represented without enforcing quotas.
+            value += 2.0 * max(0, 1 - source_picks[source] / target)
+        for flag in protected_of[row["id"]]:
+            label, bonus = PROTECTED_SHOTS[flag]
+            value += bonus / (1 + protected_picks[flag])
+            tags.append(label)
         function = functions.get(row["id"])
         chapter = row.get("chapter")
         if function and function not in covered_functions:

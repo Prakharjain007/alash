@@ -170,7 +170,7 @@ def rerank(
             _, previous_score = candidates.get(key, (row, 0.0))
             candidates[key] = row, previous_score + 1 / (60 + rank)
     query_words = set(terms)
-    kinds = {_TYPES.get(term, _TYPES.get(term.rstrip("s"))) for term in terms}
+    kinds = requested_kinds(terms)
 
     def score(item: tuple[dict[str, Any], float]) -> float:
         row, rrf = item
@@ -179,6 +179,10 @@ def rerank(
         return rrf + 0.012 * overlap + 0.006 * (row["kind"] in kinds)
 
     return [row for row, _ in sorted(candidates.values(), key=score, reverse=True)[:CONTEXT_LIMIT]]
+
+
+def requested_kinds(terms: list[str]) -> set[str]:
+    return {kind for term in terms if (kind := _TYPES.get(term, _TYPES.get(term.rstrip("s"))))}
 
 
 async def retrieve(

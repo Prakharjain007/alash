@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Copy, ExternalLink, ImagePlus, Plus, QrCode, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ExternalLink, ImagePlus, Plus, QrCode, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -9,6 +9,7 @@ import { Field, FormActions, FormSection, FormSections } from "@/components/shar
 import { SettingSwitch } from "@/components/shared/setting-row";
 import { ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { CopyButton } from "@/components/shared/copy-button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -24,7 +25,7 @@ import {
   type Via,
 } from "@/features/profile/api";
 import type { S } from "@/features/studio-data";
-import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatPaise } from "@/lib/format";
 
 type Photo = { key: string; caption: string; url: string };
@@ -73,13 +74,6 @@ function move<T>(list: T[], from: number, to: number): T[] {
   const [item] = next.splice(from, 1);
   next.splice(to, 0, item as T);
   return next;
-}
-
-function copy(text: string, what: string) {
-  navigator.clipboard
-    .writeText(text)
-    .then(() => toast.success(`${what} copied`))
-    .catch(() => toast.error("Couldn't copy. Select the text and copy it instead."));
 }
 
 function Editor({ page, readOnly }: { page: S["StudioPageOut"]; readOnly: boolean }) {
@@ -136,7 +130,7 @@ function Editor({ page, readOnly }: { page: S["StudioPageOut"]; readOnly: boolea
       setD(draftFrom(saved));
       toast.success(saved.published ? "Studio page saved and live" : "Studio page saved");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't save the page.");
+      showError(e, "Couldn't save the page.");
     }
   }
 
@@ -182,9 +176,9 @@ function Editor({ page, readOnly }: { page: S["StudioPageOut"]; readOnly: boolea
             >
               <ExternalLink data-icon="inline-start" aria-hidden /> View page
             </a>
-            <Button type="button" variant="ghost" size="sm" onClick={() => copy(page.url, "Link")}>
-              <Copy data-icon="inline-start" aria-hidden /> Copy link
-            </Button>
+            <CopyButton variant="ghost" size="sm" text={page.url}>
+              Copy link
+            </CopyButton>
           </div>
         ) : null}
       </FormSection>
@@ -613,15 +607,14 @@ function Editor({ page, readOnly }: { page: S["StudioPageOut"]; readOnly: boolea
                       <p className="text-ink-muted text-caption truncate">{link}</p>
                     </div>
                     <div className="flex gap-1">
-                      <Button
-                        type="button"
+                      <CopyButton
                         variant="ghost"
                         size="sm"
                         aria-label={`Copy the ${VIA_LABEL[via]} link`}
-                        onClick={() => copy(link, `${VIA_LABEL[via]} link`)}
+                        text={link}
                       >
-                        <Copy data-icon="inline-start" aria-hidden /> Copy
-                      </Button>
+                        Copy
+                      </CopyButton>
                       {via === "qr" ? (
                         <a
                           href="/api/v1/profile/qr.svg"
@@ -643,16 +636,21 @@ function Editor({ page, readOnly }: { page: S["StudioPageOut"]; readOnly: boolea
             >
               <Textarea id="embed" readOnly rows={3} value={embed} className="font-mono text-xs" />
             </Field>
-            <Button type="button" variant="outline" size="sm" onClick={() => copy(embed, "Website code")}>
-              <Copy data-icon="inline-start" aria-hidden /> Copy website code
-            </Button>
+            <CopyButton variant="outline" size="sm" text={embed}>
+              Copy website code
+            </CopyButton>
           </>
         )}
       </FormSection>
 
       {readOnly ? null : (
         <FormActions>
-          <Button type="button" disabled={save.isPending || uploading || d.slug.length < 3} onClick={onSave}>
+          <Button
+            type="button"
+            state={save.status}
+            disabled={save.isPending || uploading || d.slug.length < 3}
+            onClick={onSave}
+          >
             {save.isPending ? "Saving…" : "Save page"}
           </Button>
         </FormActions>

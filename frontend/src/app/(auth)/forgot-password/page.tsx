@@ -75,7 +75,13 @@ export default function ForgotPasswordPage() {
               />
             </IconInput>
           </Field>
-          <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting}>
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            state={form.formState.isSubmitting ? "pending" : "idle"}
+            disabled={form.formState.isSubmitting}
+          >
             {form.formState.isSubmitting ? "Sending…" : "Email me a reset link"}
           </Button>
         </form>

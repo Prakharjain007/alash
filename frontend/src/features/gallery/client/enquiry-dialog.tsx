@@ -117,7 +117,12 @@ export function EnquiryDialog({
               {...form.register("message")}
             />
           </div>
-          <Button type="submit" className={cn(TAP, "w-full")} disabled={form.formState.isSubmitting}>
+          <Button
+            type="submit"
+            className={cn(TAP, "w-full")}
+            state={form.formState.isSubmitting ? "pending" : "idle"}
+            disabled={form.formState.isSubmitting}
+          >
             {form.formState.isSubmitting ? "Sending…" : "Send enquiry"}
           </Button>
         </form>

@@ -1,13 +1,15 @@
 # Offline culling. Python 3.12. Models are in ./models (see models/README.md for sources and licences).
 opencv-contrib-python==4.11.0.86
 Pillow==12.2.0
-rawpy==0.26.1
+rawpy==0.26.1; sys_platform != "darwin" or platform_machine != "x86_64"
+rawpy==0.25.1; sys_platform == "darwin" and platform_machine == "x86_64"
 exifread==3.5.1
 mediapipe==0.10.21
 numpy<2
 fastapi>=0.115
 uvicorn>=0.30
 psutil>=6.0
+cryptography>=45
 onnxruntime>=1.18   # optional scene names (chapter labels)
 protobuf>=4.25,<5   # MediaPipe needs protobuf 4
 # tests

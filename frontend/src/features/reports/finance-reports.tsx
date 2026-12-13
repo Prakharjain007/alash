@@ -199,11 +199,11 @@ export function Receivables() {
 // --- Year view (R5) ---------------------------------------------------------------------------
 
 const yearConfig = {
-  booked_paise: { label: "This year", color: "var(--color-oxblood)" },
-  last_booked_paise: { label: "Last year", color: "var(--color-champagne)" },
+  booked_paise: { label: "This year", color: "var(--c-oxblood)" },
+  last_booked_paise: { label: "Last year", color: "var(--c-champagne)" },
 } satisfies ChartConfig;
 
-const AXIS = { stroke: "var(--color-ink-muted)", fontSize: 12, tickLine: false, axisLine: false } as const;
+const AXIS = { stroke: "var(--c-ink-muted)", fontSize: 12, tickLine: false, axisLine: false } as const;
 
 function YearChart({
   months,
@@ -221,11 +221,11 @@ function YearChart({
   return (
     <ChartContainer config={config} className="aspect-auto h-64 w-full">
       <BarChart data={months} margin={{ top: 8, right: 4, left: 4, bottom: 0 }}>
-        <CartesianGrid vertical={false} stroke="var(--color-line)" />
+        <CartesianGrid vertical={false} stroke="var(--c-line)" />
         <XAxis dataKey="label" {...AXIS} tickMargin={8} />
         <YAxis hide />
         <ChartTooltip
-          cursor={{ fill: "var(--color-surface-sunken)" }}
+          cursor={{ fill: "var(--c-surface-sunken)" }}
           content={
             <ChartTooltipContent
               formatter={(value, name) => (

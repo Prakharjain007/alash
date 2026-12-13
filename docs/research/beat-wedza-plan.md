@@ -1,5 +1,13 @@
 # Plan: beat Wedza in the eight areas where it leads
 
+> **Trimmed by the owner on 2026-12-11.** Wave 1 is built. Of Waves 4 and 6, only three items stay:
+> **B6 credit notes and refunds**, **T10 crew payouts** and **M3 collect reviews after delivery** (built next).
+> Dropped as overkill for 2–8 person studios: B7 TDS, R1 month close, R2 Tally export, R3 cash-flow forecast,
+> R7 saved views and scheduled email, R8 accountant polish, T1 new roles, T2 permission matrix, T3 own-only scope,
+> T4 Today per role, T5 crew board. Parked for later: M4 SEO, M7 wedding stories, M6, M8, B5 bank reconcile.
+> The GST report, Excel exports and full data download already cover what a CA needs; the crew schedule covers
+> who is where. Waves 2 (leads), 3 (selling quote) and 5 (after the shoot) stay as written, not started.
+
 Written 2026-12-08. A plan only: nothing here is built yet. Following the CAMTOM review decision, coding starts
 only when the owner says go, one wave at a time.
 
@@ -132,9 +140,9 @@ can import.
 | B2 | **Pay online with the studio's own Razorpay** ⚠️ | The studio connects its own Razorpay account (key and secret stored encrypted, like the WhatsApp token). Each instalment gets a payment link. A verified webhook records the payment, issues the receipt and moves the plan. The money never passes through us. ⚠️ Owner decision: connecting studio keys is a new integration; Razorpay Route/partner onboarding is the alternative | new `billing/collect.py`, webhook, `secure-code-guardian` review | L |
 | B3 | **UPI per instalment** | The exact-amount UPI QR and intent link for the **next due** instalment, not only the full balance, on the tracking page and in reminders | tracking page, invoice | S |
 | B4 | **Auto-match "I've paid"** | When a UTR is entered, check it isn't a duplicate. When a screenshot is sent, Claude reads amount, date and UTR into the approval form for the studio to confirm (extends Fill with AI) | `ai_entry`, plan approval | S |
-| B5 | **Bank statement reconcile** | Upload a bank CSV or XLS (HDFC, ICICI, SBI, Axis, Kotak formats + generic). Rows are matched to open instalments by amount, date and UTR. The studio ticks the matches and payments are created in bulk. The statement is parsed and dropped, never stored | new `billing/reconcile.py` | M |
+| B5 | ~~(Later 2026-12-11)~~ **Bank statement reconcile** | Upload a bank CSV or XLS (HDFC, ICICI, SBI, Axis, Kotak formats + generic). Rows are matched to open instalments by amount, date and UTR. The studio ticks the matches and payments are created in bulk. The statement is parsed and dropped, never stored | new `billing/reconcile.py` | M |
 | B6 | **Credit notes and refunds** | A GST credit note against an invoice (full or part), a cancellation refund with a reason, kept apart from the original invoice; the GST report nets them | billing models, render, `gst_report.py` | M |
-| B7 | **TDS received** | Mark that a corporate client deducted TDS (section, %, amount). The balance closes correctly and a TDS receivable line feeds reports | payments, reports | S |
+| B7 | ~~(Dropped 2026-12-11)~~ **TDS received** | Mark that a corporate client deducted TDS (section, %, amount). The balance closes correctly and a TDS receivable line feeds reports | payments, reports | S |
 | B8 | **Payment-plan presets** | Saved plans such as "30% booking / 40% a week before / 30% on delivery", picked on the booking, with dates worked out from the function dates | settings billing, `plan.py` | S |
 | B9 | **Receivables view** | Ageing (0–30, 31–60, 61–90, 90+) across bookings. "Due this week" on Today. One-tap reminder from each row | `reports/service.dues`, Today | S |
 | B10 | **Multiple payers** | Instalments can be paid by different family members (bride's side, groom's side), with the payer name on the receipt | payments | S |
@@ -202,11 +210,11 @@ get everything on WhatsApp plus a calendar file, and the studio can't double-boo
 
 | ID | Item | What exactly | Touches | Size |
 |---|---|---|---|---|
-| T1 | **Two new roles** | `crew_manager` (crew and assignments, booking read, no money) and `post_manager` (deliverables, editors, media; no money). Capability sets live in `permissions.py`, no new mechanism | `core/permissions.py`, team UI | S |
-| T2 | **Permission matrix screen** | A Roles screen with capabilities as rows and roles as columns. Built-in roles are read-only; a custom role can be cloned from one. Each capability has a one-line plain description | team settings | M |
-| T3 | **"Only what's mine" scope** | A `*.read_own` option for sales (bookings and enquiries they created or are tasked on) and editors (deliverables assigned). Enforced in services with `ctx.require` + filter, with tests for cross-member 404s | services, permissions | M |
-| T4 | **A Today for each role** | Today adapts by capability. Photographer: my next functions, call times, venue maps. Editor: my deliverables by due date. Accountant: due instalments and approvals. Sales: new enquiries and follow-ups. One page with role sections, not separate dashboards | Today page | M |
-| T5 | **Crew board** | A week or month grid of crew × days: assigned, free, marked unavailable, clash. Drag a crew chip onto a function to assign it; clash rules run on drop | `crew/schedule` | L |
+| T1 | ~~(Dropped 2026-12-11)~~ **Two new roles** | `crew_manager` (crew and assignments, booking read, no money) and `post_manager` (deliverables, editors, media; no money). Capability sets live in `permissions.py`, no new mechanism | `core/permissions.py`, team UI | S |
+| T2 | ~~(Dropped 2026-12-11)~~ **Permission matrix screen** | A Roles screen with capabilities as rows and roles as columns. Built-in roles are read-only; a custom role can be cloned from one. Each capability has a one-line plain description | team settings | M |
+| T3 | ~~(Dropped 2026-12-11)~~ **"Only what's mine" scope** | A `*.read_own` option for sales (bookings and enquiries they created or are tasked on) and editors (deliverables assigned). Enforced in services with `ctx.require` + filter, with tests for cross-member 404s | services, permissions | M |
+| T4 | ~~(Dropped 2026-12-11)~~ **A Today for each role** | Today adapts by capability. Photographer: my next functions, call times, venue maps. Editor: my deliverables by due date. Accountant: due instalments and approvals. Sales: new enquiries and follow-ups. One page with role sections, not separate dashboards | Today page | M |
+| T5 | ~~(Dropped 2026-12-11)~~ **Crew board** | A week or month grid of crew × days: assigned, free, marked unavailable, clash. Drag a crew chip onto a function to assign it; clash rules run on drop | `crew/schedule` | L |
 | T6 | **Crew unavailability** | The studio marks a crew member away (dates or a range, reason). The picker and the board show it, and assigning anyway warns. No crew login (rejected) | `crew` model, clash check | S |
 | T7 | **Overnight shifts and call times** | A function crossing midnight; a separate call time per crew member; travel time note | functions, brief | S |
 | T8 | **Crew brief v2 with a calendar file** | One WhatsApp per crew member per booking: dates, call times, venue map links, on-day contacts, the crew list with roles and phones, their brief and fee. Attached `.ics` via a signed link, read-only, no login. A re-send flags what changed since the last brief | crew share, new signed `.ics` route (rate limited) | M |
@@ -265,11 +273,11 @@ gallery → guest page → PDFs. Plus reviews collected at the happiest moment, 
 | M1 | **Page looks from the guest-brand system** | The studio page uses the same 6 looks, studio palette and cover as the guest pages (`features/guest-brand`), so one choice styles both | `profile` page, `guest-brand/look.ts` | M |
 | M2 | **Sections and order** | Cover, About, Featured weddings (galleries the couple allowed as public, chosen by the studio), Packages (from Settings, Packages, prices optional), Reviews, FAQ, Availability, Enquire. Each section can be shown or hidden and reordered | `profile` | M |
 | M3 | **Collect reviews after delivery** | When a gallery is delivered or the album dispatched, the family (not guests) gets an optional ask: stars and a few words on our page, with the Google review link shown after (allowed, never a gate). The studio approves before a review goes public | `profile` reviews, gallery, deliverables | M |
-| M4 | **SEO basics** | `schema.org` LocalBusiness + Review markup, OG images rendered in the studio's look, sitemap of public studio pages, fast LCP. The page is a real place the studio can rank | Next metadata, OG route | S |
+| M4 | ~~(Later 2026-12-11)~~ **SEO basics** | `schema.org` LocalBusiness + Review markup, OG images rendered in the studio's look, sitemap of public studio pages, fast LCP. The page is a real place the studio can rank | Next metadata, OG route | S |
 | M5 | **Own domain** ⚠️ | `photos.studio.com` for the page, quotes, galleries and guest pages through Cloudflare custom hostnames. ⚠️ Running cost per hostname: owner decision on price and plan; gated through config | infra, middleware | L |
-| M6 | **Instagram posts** | The studio picks posts to show (Instagram oEmbed, no stored copies), or uploads up to 12 photos as now | `profile` | S |
-| M7 | **Featured wedding stories** | A delivered gallery can become a public story: cover, 12–24 chosen photos, couple names (only with the couple's tick), the studio's note. It links back to Enquire. No face search, no guest data | `gallery` public flag, `profile` | M |
-| M8 | **Campaign links and QR kit** | Ready links and printable QR cards for Instagram bio, Google profile, expos and visiting cards, each tracked by `?via=` | `profile` | S |
+| M6 | ~~(Later 2026-12-11)~~ **Instagram posts** | The studio picks posts to show (Instagram oEmbed, no stored copies), or uploads up to 12 photos as now | `profile` | S |
+| M7 | ~~(Later 2026-12-11)~~ **Featured wedding stories** | A delivered gallery can become a public story: cover, 12–24 chosen photos, couple names (only with the couple's tick), the studio's note. It links back to Enquire. No face search, no guest data | `gallery` public flag, `profile` | M |
+| M8 | ~~(Later 2026-12-11)~~ **Campaign links and QR kit** | Ready links and printable QR cards for Instagram bio, Google profile, expos and visiting cards, each tracked by `?via=` | `profile` | S |
 
 **Beat test:** a couple finds the studio on Instagram, opens the link page, sees a past wedding story in the
 studio's look, checks their date, enquires. The quote, tracking page and gallery that follow all look the same.
@@ -289,14 +297,14 @@ forecast from the payment plans.
 
 | ID | Item | What exactly | Touches | Size |
 |---|---|---|---|---|
-| R1 | **Month close** | One screen per month:<br>• unreconciled payments (B5)<br>• missing bills<br>• GST summary and TDS<br>• "Send to CA": the GST Excel, sales and purchase registers, receipts list and Tally file, as one emailed ZIP link (signed, expiring)<br><br>A tick marks the month closed, and edits after that are flagged | `reports`, `exports` | M |
-| R2 | **Tally Prime export** | Sales vouchers, receipts, purchase vouchers (from expenses with a supplier GSTIN), credit notes, as Tally XML, with ledger name mapping saved per studio. A Zoho Books CSV is the second format | new `exports/tally.py` | L |
-| R3 | **Cash-flow forecast** | The next 12 weeks of money due in (instalments by due date, weighted by status), crew payouts owed (T10) and recurring expenses: "Expected in: ₹4.1 L, out: ₹1.3 L". Built from data we already have | `reports` | M |
+| R1 | ~~(Dropped 2026-12-11)~~ **Month close** | One screen per month:<br>• unreconciled payments (B5)<br>• missing bills<br>• GST summary and TDS<br>• "Send to CA": the GST Excel, sales and purchase registers, receipts list and Tally file, as one emailed ZIP link (signed, expiring)<br><br>A tick marks the month closed, and edits after that are flagged | `reports`, `exports` | M |
+| R2 | ~~(Dropped 2026-12-11)~~ **Tally Prime export** | Sales vouchers, receipts, purchase vouchers (from expenses with a supplier GSTIN), credit notes, as Tally XML, with ledger name mapping saved per studio. A Zoho Books CSV is the second format | new `exports/tally.py` | L |
+| R3 | ~~(Dropped 2026-12-11)~~ **Cash-flow forecast** | The next 12 weeks of money due in (instalments by due date, weighted by status), crew payouts owed (T10) and recurring expenses: "Expected in: ₹4.1 L, out: ₹1.3 L". Built from data we already have | `reports` | M |
 | R4 | **Booking cost sheet** ⚠️ | Per booking: agreed value, received, crew fees, suppliers and expenses linked to it, balance. ⚠️ "Profit per wedding" was rejected. This sheet shows costs against value **without** calling it profit. Owner decision: allow it, or keep costs only | `reports`, booking Money tab | M |
 | R5 | **Year view and comparisons** | This year vs last: bookings, booked value, received, average booking value, wedding-season months, by source (L9) | `reports` | S |
 | R6 | **Expense categories and overheads** | Categories (rent, equipment, software, travel, marketing) and a monthly overhead. The P&L by month (studio level, not per wedding) | expenses, reports | S |
-| R7 | **Saved views and scheduled email** | Any report filter saved, and a weekly or monthly email to the owner or the CA. The job runs on Procrastinate | reports, jobs | S |
-| R8 | **Accountant role polish** | The accountant opens straight into the month close; billing passcode rules apply | T4 | S |
+| R7 | ~~(Dropped 2026-12-11)~~ **Saved views and scheduled email** | Any report filter saved, and a weekly or monthly email to the owner or the CA. The job runs on Procrastinate | reports, jobs | S |
+| R8 | ~~(Dropped 2026-12-11)~~ **Accountant role polish** | The accountant opens straight into the month close; billing passcode rules apply | T4 | S |
 
 **Beat test:** on the 3rd of the month the accountant clicks "Send to CA". The CA imports the Tally file with no
 re-typing, and GST is filed from our report.

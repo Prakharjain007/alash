@@ -503,3 +503,37 @@ async def test_payment_recording_is_idempotent_and_stays_within_the_invoice(
     assert sorted(r.status_code for r in both) == [201, 422]
     state = (await owner.get(f"/api/v1/billing/invoices/{invoice['id']}")).json()
     assert state["paid_paise"] == 400_000 + half and state["payment_state"] == "partial"
+
+
+def _png() -> str:
+    import base64
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (40, 30), (20, 120, 90)).save(out, "PNG")
+    return base64.b64encode(out.getvalue()).decode()
+
+
+async def test_payment_proof_photo(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    _, client_id = await _setup(owner)
+    body = {"client_id": client_id, "amount_paise": 10000, "method": "upi", "paid_on": "2026-12-01"}
+    with_proof = await owner.post("/api/v1/billing/payments", json={**body, "proof_image": _png()})
+    assert with_proof.status_code == 201, with_proof.text
+    assert with_proof.json()["has_proof"] is True
+    image = await owner.get(f"/api/v1/billing/payments/{with_proof.json()['id']}/proof")
+    assert image.status_code == 200 and image.headers["content-type"] == "image/jpeg"
+    assert image.content.startswith(b"\xff\xd8")  # re-encoded as JPEG
+
+    later = (await owner.post("/api/v1/billing/payments", json=body)).json()
+    assert later["has_proof"] is False
+    assert (await owner.get(f"/api/v1/billing/payments/{later['id']}/proof")).status_code == 404
+    added = await owner.put(f"/api/v1/billing/payments/{later['id']}/proof", json={"image": _png()})
+    assert added.status_code == 200 and added.json()["has_proof"] is True
+
+    bad = await owner.put(f"/api/v1/billing/payments/{later['id']}/proof", json={"image": "bm90IGFuIGltYWdl"})
+    assert bad.status_code == 422 and bad.json()["error"]["code"] == "bad_proof_image"
+    other = await owner_with_studio(make_client, email="other-proof@example.com")
+    assert (await other.get(f"/api/v1/billing/payments/{later['id']}/proof")).status_code == 404

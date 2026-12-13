@@ -56,9 +56,18 @@ export async function streamChat(
   signal: AbortSignal,
   onDelta: (text: string) => void,
 ): Promise<ChatResponse> {
+  const started = performance.now();
   const body = await call(
     api.POST("/api/v1/assistant/chat/stream", { body: input, signal, parseAs: "stream" }),
   );
   if (!body) throw new ApiError(0, "network_error", CUT_OFF);
-  return readChatStream(body, onDelta);
+  const reply = await readChatStream(body, onDelta);
+  if (reply.route && !signal.aborted) {
+    void api
+      .POST("/api/v1/assistant/timing", {
+        body: { route: reply.route, duration_ms: performance.now() - started },
+      })
+      .catch(() => undefined);
+  }
+  return reply;
 }

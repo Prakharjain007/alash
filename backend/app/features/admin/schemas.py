@@ -137,3 +137,54 @@ class AuditRow(BaseModel):
 
 
 StudioDetail.model_rebuild()
+
+
+class MonthValue(BaseModel):
+    month: str  # YYYY-MM, in UTC
+    value: int
+
+
+class PlanMix(BaseModel):
+    code: str
+    name: str
+    price_paise: int | None
+    interval: str
+    active: int
+    trialing: int
+    past_due: int
+    cancelled: int
+
+
+class AiUsage(BaseModel):
+    assistant_questions_30d: int
+    faces_indexed_30d: int
+    guests_matched_30d: int
+    ai_credits_left: int  # across every studio
+
+
+class StudioActivity(BaseModel):
+    id: uuid.UUID
+    name: str
+    plan: str
+    status: str
+    signed_up_at: datetime
+    actions_30d: int  # audited studio actions in 30 days
+    bookings_30d: int
+    photos_30d: int
+    assistant_30d: int
+    last_active_at: datetime | None
+
+
+class Insights(BaseModel):
+    """The platform owner's business view: revenue, plans, AI usage and which studios struggle."""
+
+    revenue_total_paise: int
+    revenue_by_month: list[MonthValue] = Field(description="Last 12 months, oldest first, after refunds")
+    signups_by_month: list[MonthValue]
+    plans: list[PlanMix]
+    ai: AiUsage
+    top_studios: list[StudioActivity]
+    least_active: list[StudioActivity] = Field(
+        description="Studios at least 14 days old, not suspended, with the least work in 30 days"
+    )
+    open_questions: int

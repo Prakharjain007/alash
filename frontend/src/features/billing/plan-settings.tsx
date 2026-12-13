@@ -14,7 +14,8 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 import { usePlanPresets } from "./payment-plan";
 import { ANCHOR_LABELS, presetSplit } from "./reminder-draft";
@@ -37,7 +38,7 @@ export function PlanPresets() {
       setEditing(null);
       toast.success("Saved plans updated");
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't save the plans."),
+    onError: (e) => showError(e, "Couldn't save the plans."),
   });
   const list = presets.data ?? [];
   const commit = () => {
@@ -125,6 +126,7 @@ export function PlanPresets() {
                     variant="outline"
                     size="sm"
                     aria-label={`Edit ${p.name}`}
+                    state={save.status}
                     disabled={save.isPending}
                     onClick={() => setEditing({ index: i, preset: p })}
                   >
@@ -134,6 +136,7 @@ export function PlanPresets() {
                     variant="ghost"
                     size="sm"
                     aria-label={`Delete ${p.name}`}
+                    state={save.status}
                     disabled={save.isPending}
                     onClick={() => save.mutate(list.filter((_, j) => j !== i))}
                   >
@@ -234,10 +237,19 @@ export function PlanPresets() {
               </span>
             </div>
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" disabled={save.isPending} onClick={() => setEditing(null)}>
+              <Button
+                variant="ghost"
+                state={save.status}
+                disabled={save.isPending}
+                onClick={() => setEditing(null)}
+              >
                 Cancel
               </Button>
-              <Button disabled={save.isPending || !editing.preset.name.trim()} onClick={commit}>
+              <Button
+                state={save.status}
+                disabled={save.isPending || !editing.preset.name.trim()}
+                onClick={commit}
+              >
                 {save.isPending ? "Saving…" : "Save plan"}
               </Button>
             </div>
@@ -269,7 +281,7 @@ export function ReminderRuleSettings() {
       qc.setQueryData(["billing", "reminder-rule"], data);
       toast.success("Reminder rule saved");
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't save the rule."),
+    onError: (e) => showError(e, "Couldn't save the rule."),
   });
   const r = rule.data;
   const offsets = r?.offsets ?? [];
@@ -322,6 +334,7 @@ export function ReminderRuleSettings() {
                           size="sm"
                           variant={on ? "default" : "outline"}
                           aria-pressed={on}
+                          state={save.status}
                           disabled={save.isPending}
                           onClick={() => toggleOffset(d)}
                         >

@@ -51,7 +51,7 @@ export default function DeliverablesPage() {
         <EmptyState
           tone="peacock"
           title="Nothing to deliver"
-          body="Add deliverables on a booking's Gallery tab, or from its quotation."
+          body="Add deliverables on a booking's Delivery tab, or from its quotation."
         />
       ) : null}
       {late.length ? (
@@ -79,7 +79,7 @@ export default function DeliverablesPage() {
                       {d.name}
                     </button>
                     <p className="text-ink-muted text-caption">
-                      <Link href={`/bookings/${d.order_id}?tab=gallery`} className="hover:underline">
+                      <Link href={`/bookings/${d.order_id}?tab=delivery`} className="hover:underline">
                         {d.order_number} {d.order_title}
                       </Link>
                       {d.assignee_name ? ` · ${d.assignee_name}` : " · nobody yet"}

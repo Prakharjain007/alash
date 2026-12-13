@@ -190,7 +190,12 @@ function BookingDetailsDialogBody({
         >
           Cancel
         </Button>
-        <Button type="submit" form="details-form" disabled={form.formState.isSubmitting}>
+        <Button
+          type="submit"
+          form="details-form"
+          state={form.formState.isSubmitting ? "pending" : "idle"}
+          disabled={form.formState.isSubmitting}
+        >
           {form.formState.isSubmitting ? "Saving…" : "Save changes"}
         </Button>
       </DialogFooter>
@@ -348,7 +353,12 @@ function ContactsDialogBody({
         >
           Cancel
         </Button>
-        <Button type="submit" form="contacts-form" disabled={form.formState.isSubmitting}>
+        <Button
+          type="submit"
+          form="contacts-form"
+          state={form.formState.isSubmitting ? "pending" : "idle"}
+          disabled={form.formState.isSubmitting}
+        >
           {form.formState.isSubmitting ? "Saving…" : "Save contacts"}
         </Button>
       </DialogFooter>

@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 type Kind = S["ExtractIn"]["kind"];
 const ACCEPT = ["image/jpeg", "image/png", "image/webp"] as const;
@@ -90,7 +91,7 @@ export function AiFillButton({
       else toast.success("Filled in. Check the details before saving.");
     } catch (e) {
       if (e instanceof ApiError && e.code === "ai_off") toast.error("Fill with AI isn't turned on.");
-      else toast.error(e instanceof ApiError ? e.message : "Couldn't read that. Try again.");
+      else showError(e, "Couldn't read that. Try again.");
     } finally {
       setBusy(false);
     }

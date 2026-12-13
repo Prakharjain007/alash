@@ -59,3 +59,24 @@ class ProfileVisit(Base):
     via: Mapped[str] = mapped_column(String(20), primary_key=True)
     opens: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     starts: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+
+
+class FamilyReview(Base):
+    """A review the family left on their booking's tracking page after delivery (M3, 2026-12-11).
+    Never public until the studio approves it; approving copies it into the page's reviews."""
+
+    __tablename__ = "family_reviews"
+
+    order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), primary_key=True)
+    studio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studios.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    rating: Mapped[int] = mapped_column(SmallInteger)
+    text: Mapped[str | None] = mapped_column(String(600))
+    status: Mapped[str] = mapped_column(String(10), default="pending", server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        CheckConstraint("rating BETWEEN 1 AND 5", name="rating_range"),
+        CheckConstraint("status IN ('pending', 'approved', 'hidden')", name="status_valid"),
+    )

@@ -174,6 +174,7 @@ export function DateAgenda({
 
   return (
     <Section
+      look="ruled"
       icon={CalendarDays}
       id="agenda"
       title="Coming up"

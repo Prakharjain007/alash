@@ -154,47 +154,22 @@ export async function createBooking(page: Page, client: string, date = "2026-12-
   return page.url();
 }
 
-/** Opens a tab on the booking page (Functions, Photos, Gallery, Money). */
-const GALLERY_STEPS = { Access: "Gallery settings", Gallery: "Sharing", Selection: "Album selection" };
+const BOOKING_TABS = {
+  Functions: null,
+  Quotation: "quotation",
+  Photos: "photos",
+  "Album selection": "selection",
+  "Find Me": "find-me",
+  Delivery: "delivery",
+  Money: "money",
+} as const;
 
-/**
- * Opens a booking tab. Gallery (sharing) and Selection are steps of the Gallery tab; Access opens the
- * Gallery settings side panel there (use `gallerySettings(page)` to reach it).
- */
-export async function openBookingTab(
-  page: Page,
-  name: "Functions" | "Photos" | "Gallery" | "Selection" | "Access" | "Insights" | "Money",
-) {
-  const settings = gallerySettings(page);
-  if (await settings.isVisible()) {
-    await page.keyboard.press("Escape");
-    await expect(settings).toBeHidden();
-  }
-  const step = name in GALLERY_STEPS ? GALLERY_STEPS[name as keyof typeof GALLERY_STEPS] : null;
-  const tab = step ? "Gallery" : name;
-  if (!step || !/tab=gallery/.test(page.url())) {
-    await page
-      .getByRole("navigation", { name: "Booking sections" })
-      .getByRole("link", { name: tab, exact: true })
-      .click();
-    if (tab !== "Functions") await expect(page).toHaveURL(new RegExp(`tab=${tab.toLowerCase()}`));
-  }
-  if (name === "Access") {
-    await page.getByRole("button", { name: "Gallery settings", exact: true }).click();
-    await expect(settings).toBeVisible();
-  } else if (step) {
-    const header = page.getByRole("button", { name: step, exact: true });
-    if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
-  }
-}
-
-/** The booking gallery's settings side panel. */
-export function gallerySettings(page: Page) {
-  return page.getByRole("dialog", { name: "Gallery settings" });
-}
-
-/** Opens one group of the gallery settings panel (its title, e.g. "Downloads"). */
-export async function openSettingsGroup(page: Page, title: string) {
-  const trigger = gallerySettings(page).getByRole("button", { name: new RegExp(`^${title}`) });
-  if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+/** Opens a tab on the booking page by its visible name. */
+export async function openBookingTab(page: Page, name: keyof typeof BOOKING_TABS) {
+  await page
+    .getByRole("navigation", { name: "Booking sections" })
+    .getByRole("link", { name, exact: true })
+    .click();
+  const slug = BOOKING_TABS[name];
+  if (slug) await expect(page).toHaveURL(new RegExp(`tab=${slug}`));
 }

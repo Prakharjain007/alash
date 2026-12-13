@@ -25,8 +25,8 @@ function GuestPage() {
         back={orderId ? { href: `/bookings/${orderId}`, label: "Back to the booking" } : undefined}
         description={
           orderId
-            ? "How the selfie search page looks for this event's guests."
-            : "How the selfie search page looks to guests: the page they open from the QR poster. Every event uses this look unless you give it its own."
+            ? "How the Find Me page looks for this event's guests."
+            : "How the Find Me page looks to guests: the page they open from the QR poster. Every event uses this look unless you give it its own."
         }
       />
       <GuestBrandEditor orderId={orderId} />

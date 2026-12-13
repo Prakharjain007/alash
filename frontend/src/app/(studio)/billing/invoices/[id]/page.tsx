@@ -45,7 +45,8 @@ import { PaymentStateBadge, TABLE_FIGURE } from "@/features/billing/parts";
 import { ShareButton } from "@/features/billing/share-button";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate, formatPaise } from "@/lib/format";
 import { useRegion } from "@/lib/region";
 import { cn } from "@/lib/utils";
@@ -76,7 +77,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
     );
   const inv = invoice.data;
   const manage = can("billing.manage") && inv.status === "issued";
-  const due = inv.total_paise - inv.paid_paise;
+  const due = inv.total_paise - inv.credited_paise - inv.paid_paise;
 
   async function cancel() {
     try {
@@ -86,7 +87,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
       refresh();
       toast.success(`Invoice ${inv.number} cancelled`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't cancel the invoice.");
+      showError(e, "Couldn't cancel the invoice.");
     }
   }
 
@@ -103,7 +104,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
       else window.location.href = r.whatsapp_url;
     } catch (e) {
       tab?.close();
-      toast.error(e instanceof ApiError ? e.message : "Couldn't prepare the reminder.");
+      showError(e, "Couldn't prepare the reminder.");
     }
   }
 
@@ -187,7 +188,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
         />
       </StatGroup>
 
-      <Section tone="gold" icon={ListOrdered} id="inv-items" title="Items">
+      <Section look="band" tone="gold" icon={ListOrdered} id="inv-items" title="Items">
         <Panel flush>
           <Table>
             <TableHeader>
@@ -262,7 +263,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
         </Panel>
       </Section>
 
-      <Section tone="gold" icon={Banknote} id="inv-payments" title="Payments">
+      <Section look="ruled" tone="gold" icon={Banknote} id="inv-payments" title="Payments">
         {payments.isPending ? <RowsSkeleton rows={2} /> : null}
         {payments.data?.items.length === 0 ? (
           <EmptyState
@@ -316,7 +317,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
       </Section>
 
       {revisions.data && revisions.data.length > 0 ? (
-        <Section tone="gold" icon={History} id="inv-history" title="Earlier versions">
+        <Section look="ruled" tone="gold" icon={History} id="inv-history" title="Earlier versions">
           <Panel flush>
             <ul className="divide-line divide-y text-sm">
               {revisions.data.map((r) => (
@@ -399,6 +400,7 @@ function UnlinkedPayments({ invoice, due }: { invoice: S["InvoiceOut"]; due: num
               <Button
                 size="sm"
                 variant="outline"
+                state={link.status}
                 disabled={link.isPending}
                 onClick={() =>
                   link.mutate(

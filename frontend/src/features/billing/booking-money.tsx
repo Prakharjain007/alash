@@ -40,6 +40,7 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
   return (
     <div className="space-y-8">
       <Section
+        look="band"
         tone="gold"
         icon={Banknote}
         id="bm-payments"
@@ -96,6 +97,17 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
                     >
                       Receipt {p.receipt_number}
                     </a>
+                    {p.has_proof ? (
+                      <a
+                        className="text-peacock font-medium underline-offset-4 hover:underline"
+                        href={`/api/v1/billing/payments/${p.id}/proof`}
+                        target="_blank"
+                        rel="noopener"
+                        aria-label={`Proof of payment for receipt ${p.receipt_number}`}
+                      >
+                        Proof
+                      </a>
+                    ) : null}
                   </span>
                 </li>
               ))}
@@ -107,6 +119,7 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
       <PaymentPlanSection booking={booking} manage={manage} />
 
       <Section
+        look="ruled"
         tone="gold"
         icon={FileText}
         id="bm-invoices"
@@ -151,6 +164,7 @@ export function BookingMoney({ booking }: { booking: S["OrderOut"] }) {
       </Section>
 
       <Section
+        look="ruled"
         tone="gold"
         icon={Wallet}
         id="bm-expenses"

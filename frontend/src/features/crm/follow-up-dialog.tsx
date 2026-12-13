@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { useSaveTask } from "@/features/crm/api";
 import { useMembers, type S } from "@/features/studio-data";
 import { NativeSelect } from "@/components/ui/native-select";
-import { ApiError } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 function local(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -78,7 +78,7 @@ export function FollowUpDialog({
       toast.success("Follow-up added. You'll get a reminder.");
       onOpenChange(false);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't add the follow-up.");
+      showError(e, "Couldn't add the follow-up.");
     }
   }
 
@@ -128,7 +128,7 @@ export function FollowUpDialog({
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button type="button" disabled={save.isPending || !when} onClick={submit}>
+          <Button type="button" state={save.status} disabled={save.isPending || !when} onClick={submit}>
             {save.isPending ? "Saving…" : "Add follow-up"}
           </Button>
         </DialogFooter>

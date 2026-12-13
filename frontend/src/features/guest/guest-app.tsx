@@ -2,12 +2,14 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  CalendarDays,
   Camera,
   Check,
   ChevronLeft,
   ChevronRight,
   Download,
   Images,
+  MapPin,
   RefreshCw,
   ScanSearch,
   ShieldCheck,
@@ -27,6 +29,7 @@ import { Label } from "@/components/ui/label";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { isMobile, toE164 } from "@/lib/phone";
@@ -174,6 +177,7 @@ function Shell({
       ) : (
         <div className="h-8" />
       )}
+      {event ? <EventPlace event={event} /> : null}
       {event && hero === "full" && event.studio_links ? (
         <StudioLinkIcons
           studioName={event.studio_name}
@@ -387,10 +391,10 @@ function Consent({ code, event }: { code: string; event: Event }) {
     <section aria-labelledby="consent-title" className="max-w-xl space-y-5">
       <div className="space-y-1.5">
         <h2 id="consent-title" className="text-section font-semibold">
-          Find your photos
+          Find Me
         </h2>
         <p className="text-[var(--g-soft)]">
-          Take a selfie and see every photo you&apos;re in. No app and no sign-up.
+          Find your photos with one selfie: see every photo you&apos;re in. No app and no sign-up.
         </p>
       </div>
       <ol className="grid gap-2 sm:grid-cols-3">
@@ -463,6 +467,38 @@ function AskLabel({ htmlFor, ask, children }: { htmlFor: string; ask: Ask; child
       {children}
       {ask === "optional" ? <span className="font-normal text-[var(--g-soft)]"> (optional)</span> : null}
     </Label>
+  );
+}
+
+/** When and where the wedding was, under the hero: so a guest knows they opened the right event. */
+function EventPlace({ event }: { event: S["GuestEvent"] }) {
+  if (!event.starts_on && !event.venue) return null;
+  const when = event.starts_on
+    ? event.ends_on
+      ? `${formatDate(event.starts_on)} to ${formatDate(event.ends_on)}`
+      : formatDate(event.starts_on)
+    : null;
+  return (
+    <p className="mx-auto mt-3 flex max-w-3xl flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 text-sm text-[var(--g-soft)]">
+      {when ? (
+        <span className="inline-flex items-center gap-1.5">
+          <CalendarDays className="size-4 text-[var(--g-accent-text)]" aria-hidden />
+          <span className="tabular-nums">{when}</span>
+        </span>
+      ) : null}
+      {event.venue ? (
+        <a
+          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.venue)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 underline-offset-4 hover:underline"
+        >
+          <MapPin className="size-4 text-[var(--g-accent-text)]" aria-hidden />
+          {event.venue}
+          <span className="sr-only"> (opens in Maps)</span>
+        </a>
+      ) : null}
+    </p>
   );
 }
 
@@ -1290,7 +1326,9 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
           facebookUrl={event.instagram_step.facebook_url}
         />
       ) : null}
-      {yours.length ? <ReviewCard url={event.review_url} studioName={event.studio_name} /> : null}
+      {yours.length ? (
+        <ReviewCard url={event.review_url} studioName={event.studio_name} slateUrl={event.slate_review_url} />
+      ) : null}
       <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--g-line)] pt-6">
         <Button variant="ghost" className={cn(TAP, "text-danger")} disabled={forgetting} onClick={forget}>
           Forget me
@@ -1362,8 +1400,7 @@ function SearchReadyEmail({ code, requested }: { code: string; requested: boolea
   return (
     <div className={cn(CARD, "mb-5 p-4 text-sm")}>
       <p>
-        More photos are being prepared for face search. You can search now or come back when the batch is
-        ready.
+        More photos are being prepared for Find Me. You can search now or come back when the batch is ready.
       </p>
       {requested || save.isSuccess ? (
         <p className="mt-2" role="status">
@@ -1390,7 +1427,7 @@ function SearchReadyEmail({ code, requested }: { code: string; requested: boolea
               onChange={(event) => setEmail(event.target.value)}
             />
           </label>
-          <Button type="submit" disabled={save.isPending}>
+          <Button type="submit" state={save.status} disabled={save.isPending}>
             {save.isPending ? "Saving…" : "Email me when ready"}
           </Button>
         </form>

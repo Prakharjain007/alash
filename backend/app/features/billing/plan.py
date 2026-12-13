@@ -23,6 +23,7 @@ from app.features.ai_entry.service import Extraction
 from app.features.audit import service as audit
 from app.features.billing import reminders, schemas
 from app.features.billing import service as billing
+from app.features.billing.images import screenshot_bytes
 from app.features.billing.models import (
     BusinessProfile,
     Invoice,
@@ -35,9 +36,9 @@ from app.features.billing.models import (
     ShareDocument,
     ShareLink,
 )
-from app.features.billing.proofs import screenshot_bytes
 from app.features.bookings.models import Order, OrderStatus
 from app.features.notifications.service import notify
+from app.features.profile import reviews as family_reviews
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.models import Studio
 
@@ -632,6 +633,8 @@ async def tracking(db: AsyncSession, link: ShareLink, order: Order) -> schemas.W
         deliverables=tracked,
         gallery_url=gallery_url,
         review_url=studio.google_review_url if delivered else None,
+        can_review=delivered,
+        my_review=await family_reviews.for_order(db, order.id) if delivered else None,
     )
 
 

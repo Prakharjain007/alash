@@ -13,7 +13,7 @@ import { PRODUCT_NAME } from "@/lib/brand";
 
 export const metadata: Metadata = {
   title: "Pricing",
-  description: `${PRODUCT_NAME} plans for wedding photography studios: every plan has bookings, GST billing, galleries, album selection and guest face search. Start with a free trial.`,
+  description: `${PRODUCT_NAME} plans for wedding photography studios: every plan has bookings, GST billing, galleries, album selection and Find Me, the guest face search. Start with a free trial.`,
   robots: { index: true, follow: true },
 };
 
@@ -102,7 +102,7 @@ export default async function PricingPage() {
           tone="raised"
           label="Face-search packs"
           title="More guest face-search events."
-          lede="Guest face search is switched on per wedding, and each wedding that uses it is one event. When you use up the events in your plan, add a pack."
+          lede="Find Me is switched on per wedding, and each wedding that uses it is one event. When you use up the events in your plan, add a pack."
         >
           <PackCards packs={packs} />
         </MarketingSection>

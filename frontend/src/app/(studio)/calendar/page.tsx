@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  List as ListIcon,
   MapPin,
   Pencil,
   UserRound,
@@ -20,6 +21,7 @@ import { EmptyState, ErrorState } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCan } from "@/features/auth/me-context";
 import { BookingDetailsDialog, ContactsDialog } from "@/features/bookings/booking-edit-dialogs";
 import { FunctionDialog } from "@/features/bookings/function-dialog";
@@ -100,7 +102,7 @@ function ClashMarker({ entries, wrap }: { entries: S["CalendarEntry"][]; wrap?: 
 function itemHref(item: S["CalendarItem"]): string {
   if (item.kind === "payments" && item.invoice_id) return `/billing/invoices/${item.invoice_id}`;
   if (item.kind === "tasks") return item.order_id ? `/bookings/${item.order_id}` : "/tasks";
-  if (item.order_id) return `/bookings/${item.order_id}?tab=gallery`;
+  if (item.order_id) return `/bookings/${item.order_id}?tab=selection`;
   return "/calendar";
 }
 
@@ -659,7 +661,7 @@ export default function CalendarPage() {
                 >
                   <span
                     className={cn(
-                      "font-display block text-2xl leading-none font-semibold",
+                      "font-display block text-2xl leading-none font-semibold tabular-nums",
                       date === today ? "text-champagne-deep" : "text-ink",
                     )}
                   >
@@ -743,8 +745,23 @@ export default function CalendarPage() {
               className="hidden md:flex"
             >
               <TabsList aria-label="Calendar view">
-                <TabsTrigger value="month">Month</TabsTrigger>
-                <TabsTrigger value="list">List</TabsTrigger>
+                {(
+                  [
+                    ["month", "Month", CalendarDays, "Month grid: every function on its day"],
+                    ["list", "List", ListIcon, "List: functions in date order with crew and venue"],
+                  ] as const
+                ).map(([value, name, Icon, tip]) => (
+                  <Tooltip key={value}>
+                    <TooltipTrigger
+                      render={
+                        <TabsTrigger value={value} aria-label={name} className="px-2.5">
+                          <Icon className="size-4" aria-hidden />
+                        </TabsTrigger>
+                      }
+                    />
+                    <TooltipContent>{tip}</TooltipContent>
+                  </Tooltip>
+                ))}
               </TabsList>
             </Tabs>
             {!isThisMonth ? (
@@ -837,7 +854,7 @@ export default function CalendarPage() {
                             aria-label={formatDate(iso)}
                             aria-expanded={openDay === iso}
                             className={cn(
-                              "font-display inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-lg leading-none after:absolute after:inset-0",
+                              "font-display inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-lg leading-none tabular-nums after:absolute after:inset-0",
                               thisMonth ? "text-ink" : "text-ink-muted",
                               isToday && "bg-champagne-subtle text-champagne-deep font-semibold",
                             )}

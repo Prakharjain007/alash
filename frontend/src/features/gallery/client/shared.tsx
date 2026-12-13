@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { SocialIcon } from "@/components/shared/social-icon";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { PRODUCT_NAME } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
 type Palette = {
@@ -370,8 +371,17 @@ export function useInstagramPrompt(url: string | null | undefined) {
  * 2026-11-26). Never a gate: photos and downloads work the same whether or not anyone reviews.
  * "Not now" hides it on this phone.
  */
-export function ReviewCard({ url, studioName }: { url: string | null | undefined; studioName: string }) {
-  const key = `review-card:${url ?? ""}`;
+export function ReviewCard({
+  url,
+  studioName,
+  slateUrl,
+}: {
+  url: string | null | undefined;
+  studioName: string;
+  /** Studio Slate's own review link, offered beside the studio's (never on white-label pages). */
+  slateUrl?: string | null;
+}) {
+  const key = `review-card:${url ?? slateUrl ?? ""}`;
   const [hidden, setHidden] = useState(() => {
     try {
       return typeof window !== "undefined" && window.localStorage.getItem(key) === "hidden";
@@ -379,7 +389,7 @@ export function ReviewCard({ url, studioName }: { url: string | null | undefined
       return false;
     }
   });
-  if (!url || hidden) return null;
+  if ((!url && !slateUrl) || hidden) return null;
   function dismiss() {
     setHidden(true);
     try {
@@ -398,15 +408,30 @@ export function ReviewCard({ url, studioName }: { url: string | null | undefined
           Enjoyed your photos?
         </h2>
         <p className="max-w-md text-sm text-[var(--g-soft)]">
-          A short Google review helps {studioName} more than you&apos;d think.
+          {url
+            ? `A short Google review helps ${studioName} more than you'd think.`
+            : `A short Google review helps others find ${PRODUCT_NAME}.`}
         </p>
+        {url && slateUrl ? (
+          <p className="text-sm text-[var(--g-soft)]">
+            Liked finding your photos with a selfie?{" "}
+            <a
+              href={slateUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-[var(--g-accent-text)] underline underline-offset-4"
+            >
+              Review {PRODUCT_NAME} too
+            </a>
+          </p>
+        ) : null}
       </div>
       <div className="flex shrink-0 gap-2">
         <Button variant="ghost" className={TAP} onClick={dismiss}>
           Not now
         </Button>
         <a
-          href={url}
+          href={url || slateUrl || undefined}
           target="_blank"
           rel="noopener noreferrer"
           onClick={dismiss}

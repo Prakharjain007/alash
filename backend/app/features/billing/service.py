@@ -22,8 +22,10 @@ from app.core.region import format_money, region_of
 from app.features.audit import service as audit
 from app.features.auth.models import AuthSession, User
 from app.features.billing import gst, schemas
+from app.features.billing.images import screenshot_bytes as proof_bytes
 from app.features.billing.models import (
     BusinessProfile,
+    CreditNote,
     Expense,
     Invoice,
     InvoiceLine,
@@ -469,16 +471,51 @@ async def paid_by_invoice(db: AsyncSession, invoice_ids: list[uuid.UUID]) -> dic
     return {inv_id: int(total) for inv_id, total in rows if inv_id is not None}
 
 
-def payment_state(invoice: Invoice, paid: int) -> schemas.PaymentState:
+async def _credited(db: AsyncSession, invoice_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+    """What credit notes have taken off each invoice (B6)."""
+    if not invoice_ids:
+        return {}
+    rows = await db.execute(
+        select(CreditNote.invoice_id, func.sum(CreditNote.total_paise))
+        .where(CreditNote.invoice_id.in_(invoice_ids))
+        .group_by(CreditNote.invoice_id)
+    )
+    return {inv_id: int(total) for inv_id, total in rows}
+
+
+def net_total() -> Any:
+    """SQL: the invoice total less its credit notes, for queries over many invoices."""
+    credited = (
+        select(func.coalesce(func.sum(CreditNote.total_paise), 0))
+        .where(CreditNote.invoice_id == Invoice.id)
+        .correlate(Invoice)
+        .scalar_subquery()
+    )
+    return Invoice.total_paise - credited
+
+
+async def owed_on(db: AsyncSession, invoice: Invoice) -> int:
+    """What the invoice still charges after credit notes (before payments)."""
+    return invoice.total_paise - (await _credited(db, [invoice.id])).get(invoice.id, 0)
+
+
+def payment_state(invoice: Invoice, paid: int, credited: int = 0) -> schemas.PaymentState:
+    """Credit notes lower what is owed: total - credited."""
     if invoice.status == InvoiceStatus.CANCELLED:
         return "cancelled"
+    owed = invoice.total_paise - credited
     if paid <= 0:
-        return "unpaid"
-    return "paid" if paid >= invoice.total_paise else "partial"
+        return "credited" if owed <= 0 else "unpaid"
+    return "paid" if paid >= owed else "partial"
 
 
 def _invoice_out(
-    invoice: Invoice, profile: BusinessProfile, client: Client, paid: int, booking_changed: bool = False
+    invoice: Invoice,
+    profile: BusinessProfile,
+    client: Client,
+    paid: int,
+    booking_changed: bool = False,
+    credited: int = 0,
 ) -> schemas.InvoiceOut:
     return schemas.InvoiceOut(
         id=invoice.id,
@@ -490,8 +527,9 @@ def _invoice_out(
         order_id=invoice.order_id,
         total_paise=invoice.total_paise,
         paid_paise=paid,
+        credited_paise=credited,
         status=InvoiceStatus(invoice.status),
-        payment_state=payment_state(invoice, paid),
+        payment_state=payment_state(invoice, paid, credited),
         business_profile=profile_out(profile),
         quotation_id=invoice.quotation_id,
         place_of_supply=invoice.place_of_supply,
@@ -672,11 +710,12 @@ async def get_invoice(db: AsyncSession, ctx: StudioContext, invoice_id: uuid.UUI
     profile = await db.get_one(BusinessProfile, invoice.business_profile_id)
     client = await db.get_one(Client, invoice.client_id)
     paid = (await paid_by_invoice(db, [invoice.id])).get(invoice.id, 0)
+    credited = (await _credited(db, [invoice.id])).get(invoice.id, 0)
     changed = False
     if invoice.order_id and invoice.status == InvoiceStatus.ISSUED and invoice.source_total_paise is not None:
         order_total = await db.scalar(select(Order.total_amount_paise).where(Order.id == invoice.order_id))
         changed = order_total is not None and order_total != invoice.source_total_paise
-    return _invoice_out(invoice, profile, client, paid, changed)
+    return _invoice_out(invoice, profile, client, paid, changed, credited)
 
 
 async def create_invoice(db: AsyncSession, ctx: StudioContext, data: schemas.InvoiceIn) -> schemas.InvoiceOut:
@@ -725,6 +764,11 @@ async def update_invoice(
     invoice = await _load_invoice(db, ctx, invoice_id)
     if invoice.status == InvoiceStatus.CANCELLED:
         raise ConflictError("Cancelled invoices can't be edited.", code="invoice_cancelled")
+    if await _credited(db, [invoice.id]):
+        raise ConflictError(
+            "This invoice has a credit note, so it can't be revised. Issue another credit note instead.",
+            code="invoice_has_credit_notes",
+        )
     if data.business_profile_id and data.business_profile_id != invoice.business_profile_id:
         raise UnprocessableError(
             "An invoice can't move to another letterhead; cancel and reissue.",
@@ -779,6 +823,11 @@ async def cancel_invoice(db: AsyncSession, ctx: StudioContext, invoice_id: uuid.
         raise ConflictError(
             "Void the payments against this invoice before cancelling it.",
             code="invoice_has_payments",
+        )
+    if await _credited(db, [invoice.id]):
+        raise ConflictError(
+            "This invoice has a credit note, so it can't be cancelled. Credit the rest instead.",
+            code="invoice_has_credit_notes",
         )
     invoice.status = InvoiceStatus.CANCELLED
     audit.record(
@@ -853,6 +902,7 @@ async def list_invoices(
         )
     ).all()
     paid = await paid_by_invoice(db, [inv.id for inv, _ in rows])
+    credited = await _credited(db, [inv.id for inv, _ in rows])
     items = [
         schemas.InvoiceSummary(
             id=inv.id,
@@ -864,8 +914,9 @@ async def list_invoices(
             order_id=inv.order_id,
             total_paise=inv.total_paise,
             paid_paise=paid.get(inv.id, 0),
+            credited_paise=credited.get(inv.id, 0),
             status=InvoiceStatus(inv.status),
-            payment_state=payment_state(inv, paid.get(inv.id, 0)),
+            payment_state=payment_state(inv, paid.get(inv.id, 0), credited.get(inv.id, 0)),
         )
         for inv, name in rows
     ]
@@ -897,7 +948,11 @@ async def _payment_out(db: AsyncSession, payment: Payment) -> schemas.PaymentOut
         notes=payment.notes,
         payer_name=payment.payer_name,
         voided=payment.voided_at is not None,
+        has_proof=bool(
+            await db.scalar(select(Payment.proof_image.is_not(None)).where(Payment.id == payment.id))
+        ),
         created_at=payment.created_at,
+        credit_note_id=payment.credit_note_id,
     )
 
 
@@ -920,6 +975,7 @@ async def record_payment(
     # Checked again after each lock below, since a racing first send may commit while we wait.
     if prior := await _same_submission(db, ctx, data):
         return prior
+    proof = proof_bytes(data.proof_image)  # checked before a receipt number is taken
     client_id, order_id = data.client_id, data.order_id
     if data.invoice_id:
         # Locked so two payments recorded at once can't together pass the invoice total.
@@ -938,7 +994,7 @@ async def record_payment(
             raise UnprocessableError("That invoice is for a different booking.", code="order_mismatch")
         if prior := await _same_submission(db, ctx, data):
             return prior
-        due = invoice.total_paise - (await paid_by_invoice(db, [invoice.id])).get(invoice.id, 0)
+        due = await owed_on(db, invoice) - (await paid_by_invoice(db, [invoice.id])).get(invoice.id, 0)
         if data.amount_paise > due:
             raise UnprocessableError(
                 f"That's more than the {format_money(max(due, 0), ctx.studio.country)} still due on "
@@ -977,6 +1033,7 @@ async def record_payment(
         receipt_number=receipt_number,
         submission_key=data.submission_key,
         created_by=ctx.user.id,
+        proof_image=proof,
     )
     db.add(payment)
     await db.flush()
@@ -1019,7 +1076,7 @@ async def auto_link_payment(db: AsyncSession, payment: Payment) -> None:
         return
     invoice = invoices[0]
     paid = (await paid_by_invoice(db, [invoice.id])).get(invoice.id, 0)
-    if paid + payment.amount_paise <= invoice.total_paise:
+    if paid + payment.amount_paise <= await owed_on(db, invoice):
         payment.invoice_id = invoice.id
 
 
@@ -1029,6 +1086,7 @@ async def link_open_payments(db: AsyncSession, invoice: Invoice) -> None:
     if invoice.order_id is None:
         return
     paid = (await paid_by_invoice(db, [invoice.id])).get(invoice.id, 0)
+    owed = await owed_on(db, invoice)
     for p in await db.scalars(
         select(Payment)
         .where(
@@ -1039,7 +1097,7 @@ async def link_open_payments(db: AsyncSession, invoice: Invoice) -> None:
         )
         .order_by(Payment.paid_on, Payment.created_at)
     ):
-        if paid + p.amount_paise > invoice.total_paise:
+        if paid + p.amount_paise > owed:
             break
         p.invoice_id = invoice.id
         paid += p.amount_paise
@@ -1059,6 +1117,35 @@ async def get_payment(db: AsyncSession, ctx: StudioContext, payment_id: uuid.UUI
     return await _payment_out(db, await _get_payment(db, ctx, payment_id))
 
 
+async def set_payment_proof(
+    db: AsyncSession, ctx: StudioContext, payment_id: uuid.UUID, image: str
+) -> schemas.PaymentOut:
+    """Attaches (or replaces) the screenshot or photo of a payment recorded earlier."""
+    require_manage(ctx)
+    payment = await _get_payment(db, ctx, payment_id)
+    payment.proof_image = proof_bytes(image)
+    audit.record(
+        db,
+        "payment.proof_added",
+        actor_user_id=ctx.user.id,
+        studio_id=ctx.studio_id,
+        entity_type="payment",
+        entity_id=payment.id,
+    )
+    await db.commit()
+    return await _payment_out(db, payment)
+
+
+async def payment_proof(db: AsyncSession, ctx: StudioContext, payment_id: uuid.UUID) -> bytes:
+    require_read(ctx)
+    data = await db.scalar(
+        select(Payment.proof_image).where(Payment.id == payment_id, Payment.studio_id == ctx.studio_id)
+    )
+    if not data:
+        raise NotFoundError("No proof is attached to this payment.")
+    return data
+
+
 async def _link_payments(
     db: AsyncSession, ctx: StudioContext, invoice: Invoice, payment_ids: list[uuid.UUID]
 ) -> None:
@@ -1074,6 +1161,10 @@ async def _link_payments(
     if len(payments) != len(ids):
         raise UnprocessableError("Payment not found.", code="invalid_payment")
     for p in payments:
+        if p.credit_note_id is not None:
+            raise UnprocessableError(
+                "A refund stays on its credit note's invoice.", code="refund_not_linkable"
+            )
         if p.voided_at is not None:
             raise ConflictError(f"Receipt {p.receipt_number} is voided.", code="payment_voided")
         if p.client_id != invoice.client_id:
@@ -1090,7 +1181,7 @@ async def _link_payments(
             )
     already = (await paid_by_invoice(db, [invoice.id])).get(invoice.id, 0)
     adding = sum(p.amount_paise for p in payments if p.invoice_id != invoice.id)
-    if already + adding > invoice.total_paise:
+    if already + adding > await owed_on(db, invoice):
         raise UnprocessableError(
             "These payments add up to more than the invoice total.", code="payments_exceed_total"
         )
@@ -1204,11 +1295,18 @@ async def overdue_for_order(
         .group_by(Payment.invoice_id)
         .subquery()
     )
-    balance = Invoice.total_paise - func.coalesce(paid.c.paid, 0)
+    credited = (
+        select(CreditNote.invoice_id, func.sum(CreditNote.total_paise).label("credited"))
+        .where(CreditNote.studio_id == studio_id)
+        .group_by(CreditNote.invoice_id)
+        .subquery()
+    )
+    balance = Invoice.total_paise - func.coalesce(paid.c.paid, 0) - func.coalesce(credited.c.credited, 0)
     row = (
         await db.execute(
             select(func.coalesce(func.sum(balance), 0), func.min(Invoice.due_date))
             .outerjoin(paid, paid.c.invoice_id == Invoice.id)
+            .outerjoin(credited, credited.c.invoice_id == Invoice.id)
             .where(
                 Invoice.studio_id == studio_id,
                 Invoice.order_id == order_id,
@@ -1389,7 +1487,8 @@ async def list_expenses(
 async def ledger(db: AsyncSession, ctx: StudioContext, client_id: uuid.UUID) -> schemas.LedgerOut:
     """The client's account, oldest first. Charges are issued invoices, plus the agreed total of each
     booked booking that has no invoice yet (so payments against a booking don't read as money owed
-    back). Payments are credits. Queries and cancelled bookings charge nothing."""
+    back). Payments and credit notes are credits; refunds are charges. Queries and cancelled
+    bookings charge nothing."""
     require_read(ctx)
     client = await db.scalar(select(Client).where(Client.id == client_id, Client.studio_id == ctx.studio_id))
     if client is None:
@@ -1451,18 +1550,41 @@ async def ledger(db: AsyncSession, ctx: StudioContext, client_id: uuid.UUID) -> 
                 ),
             )
         )
+    for cn in await db.scalars(
+        select(CreditNote).where(
+            CreditNote.studio_id == ctx.studio_id,
+            CreditNote.invoice_id.in_([inv.id for inv in invoices]),
+        )
+    ):
+        raw.append(
+            (
+                cn.issue_date,
+                1,
+                schemas.LedgerEntry(
+                    date=cn.issue_date,
+                    kind="credit_note",
+                    reference=cn.number,
+                    description="Credit note",
+                    debit_paise=0,
+                    credit_paise=cn.total_paise,
+                    balance_paise=0,
+                    document_id=cn.id,
+                ),
+            )
+        )
     for pay in payments:
+        refund = pay.amount_paise < 0
         raw.append(
             (
                 pay.paid_on,
-                1,
+                2,
                 schemas.LedgerEntry(
                     date=pay.paid_on,
-                    kind="payment",
+                    kind="refund" if refund else "payment",
                     reference=pay.receipt_number,
-                    description=f"Payment ({pay.method.replace('_', ' ')})",
-                    debit_paise=0,
-                    credit_paise=pay.amount_paise,
+                    description=f"{'Refund' if refund else 'Payment'} ({pay.method.replace('_', ' ')})",
+                    debit_paise=-pay.amount_paise if refund else 0,
+                    credit_paise=0 if refund else pay.amount_paise,
                     balance_paise=0,
                     document_id=pay.id,
                 ),
@@ -1476,14 +1598,18 @@ async def ledger(db: AsyncSession, ctx: StudioContext, client_id: uuid.UUID) -> 
         entries.append(entry.model_copy(update={"balance_paise": balance}))
     invoiced = sum(e.debit_paise for e in entries if e.kind == "invoice")
     agreed = sum(e.debit_paise for e in entries if e.kind == "booking")
-    received = sum(e.credit_paise for e in entries)
+    received = sum(e.credit_paise for e in entries if e.kind == "payment") - sum(
+        e.debit_paise for e in entries if e.kind == "refund"
+    )
+    credited = sum(e.credit_paise for e in entries if e.kind == "credit_note")
     return schemas.LedgerOut(
         client_id=client.id,
         client_name=client.full_name,
         invoiced_paise=invoiced,
         agreed_paise=agreed,
         received_paise=received,
-        balance_paise=invoiced + agreed - received,
+        credited_paise=credited,
+        balance_paise=invoiced + agreed - credited - received,
         entries=entries,
     )
 
@@ -1518,6 +1644,9 @@ async def trends(db: AsyncSession, ctx: StudioContext, months: int, today: date)
         Invoice.studio_id == ctx.studio_id,
         Invoice.status == InvoiceStatus.ISSUED,
     )
+    credited = await by_month(
+        CreditNote.issue_date, CreditNote.total_paise, CreditNote.studio_id == ctx.studio_id
+    )
     received = await by_month(
         Payment.paid_on, Payment.amount_paise, Payment.studio_id == ctx.studio_id, Payment.voided_at.is_(None)
     )
@@ -1525,7 +1654,7 @@ async def trends(db: AsyncSession, ctx: StudioContext, months: int, today: date)
     return [
         schemas.MonthTrend(
             month=(key := d.strftime("%Y-%m")),
-            invoiced_paise=invoiced.get(key, 0),
+            invoiced_paise=invoiced.get(key, 0) - credited.get(key, 0),
             received_paise=received.get(key, 0),
             expenses_paise=spent.get(key, 0),
         )
@@ -1542,6 +1671,16 @@ async def summary(db: AsyncSession, ctx: StudioContext, start: date, end: date) 
             Invoice.studio_id == ctx.studio_id,
             Invoice.status == InvoiceStatus.ISSUED,
             Invoice.issue_date.between(start, end),
+        )
+    )
+    credited = await db.scalar(
+        select(func.coalesce(func.sum(CreditNote.total_paise), 0)).where(
+            CreditNote.studio_id == ctx.studio_id, CreditNote.issue_date.between(start, end)
+        )
+    )
+    all_credited = await db.scalar(
+        select(func.coalesce(func.sum(CreditNote.total_paise), 0)).where(
+            CreditNote.studio_id == ctx.studio_id
         )
     )
     received = await db.scalar(
@@ -1573,10 +1712,10 @@ async def summary(db: AsyncSession, ctx: StudioContext, start: date, end: date) 
     return schemas.SummaryOut(
         start=start,
         end=end,
-        invoiced_paise=int(invoiced or 0),
+        invoiced_paise=int(invoiced or 0) - int(credited or 0),
         received_paise=int(received or 0),
         expenses_paise=int(spent or 0),
-        outstanding_paise=int((all_invoiced or 0) - (paid_against or 0)),
+        outstanding_paise=int((all_invoiced or 0) - (all_credited or 0) - (paid_against or 0)),
     )
 
 

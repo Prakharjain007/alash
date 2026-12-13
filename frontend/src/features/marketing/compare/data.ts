@@ -142,7 +142,7 @@ export const GROUPS: Group[] = [
     title: "Guests",
     rows: [
       {
-        feature: "Guest selfie finds their photos, searched within one event",
+        feature: "Find Me: a guest selfie finds their photos, searched within one event",
         cells: ["yes", ["partial", "Often a paid add-on"], "no", "no"],
       },
       { feature: "Liveness check before matching", cells: ["yes", ["partial", "Rarely"], "no", "no"] },

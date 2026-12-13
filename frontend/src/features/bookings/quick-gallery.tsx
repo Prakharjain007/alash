@@ -61,7 +61,7 @@ export function QuickGallery({ variant = "outline" }: { variant?: "outline" | "d
         }),
       );
       refresh(booking);
-      toast.success("Gallery ready. Upload the photos, then share it from the Gallery tab.");
+      toast.success("Gallery ready. Upload the photos, then share it from the Album selection tab.");
       setOpen(false);
       form.reset();
       router.push(`/bookings/${booking.id}?tab=photos`);
@@ -117,7 +117,11 @@ export function QuickGallery({ variant = "outline" }: { variant?: "outline" | "d
               <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={form.formState.isSubmitting}>
+              <Button
+                type="submit"
+                state={form.formState.isSubmitting ? "pending" : "idle"}
+                disabled={form.formState.isSubmitting}
+              >
                 {form.formState.isSubmitting ? "Creating…" : "Create and upload"}
               </Button>
             </div>

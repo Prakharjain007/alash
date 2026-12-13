@@ -85,7 +85,8 @@ Only these, each between neighbouring hues. No rainbow, neon, glow-on-text or gl
 | `--workspace-wash` (`bg-workspace`) | paper with faint rani and gold radial washes along the top edge | The signed-in workspace behind every page |
 | `--progress-gradient` | rani-deep → rani | Progress bars (brand), active tab underlines, the next-step edge |
 | `--rule-gradient` (`rule-accent`) | rani → gold → transparent | Hairline under page headers, top edge of the booking hero |
-| `glow-rani` | 45% rani radial | Corner glow inside the featured stat card only |
+| `glow-rani` | 45% rani radial | Corner glow inside the featured stat card and a `band` section heading only |
+| `bg-gold-cta` | 135°, champagne-light → champagne | The `card` button: a record card's one action (espresso text, 6.4:1 on its darker end) |
 | Booking date tile (`.dateTile`) | surface → rani-subtle; next tile uses the CTA gradient | Booking surfaces |
 | Photo scrim (unchanged) | oxblood → transparent from the bottom | Over photos |
 
@@ -105,15 +106,15 @@ and shadow overridden by tokens. Everywhere else uses shadcn/ReUI.
 | Page h1, wedding names | `text-title font-bold` (h1 gets Cormorant automatically) | Cormorant 34/40, 700 |
 | Section h2 | `text-section font-bold` | Cormorant 24/30, 700 |
 | Dialog/sheet titles | built into `DialogTitle`/`SheetTitle` | Cormorant 20/28, 600 |
-| Stat card numbers (money, counts) | built into `Stat` (`text-figure`) | Cormorant 40px, 700, lining tabular numerals |
-| Big dates and figures elsewhere | `font-display text-2xl…3xl font-semibold` | Cormorant, lining tabular numerals |
+| Stat card numbers (money, counts) | built into `Stat` (`text-figure`) | Inter 40px, 600, tabular numerals (2026-12-13: Cormorant numerals read badly) |
+| Big dates and figures elsewhere | `font-display tabular-nums text-2xl…3xl font-semibold` | Inter (any `font-display` element with `tabular-nums` or `lining-nums` is set in Inter) |
 | Card titles, form section titles (h3/legend) | `text-subsection font-semibold` | Inter 15/22, 600 |
 | Body, inputs, buttons, tables, nav | `text-sm` | Inter 14/20, 400–500 |
 | Page eyebrow (date, context) | `PageHeader eyebrow` | Inter 14/20, 600, `champagne-deep` |
 | Captions, hints, section eyebrows | `text-caption` | Inter 12/16 |
 
 High contrast where it matters: client and wedding names, event dates, booking statuses and payment amounts
-are the boldest things on their card (Cormorant 700 for names and figures, `font-semibold` Inter for dates
+are the boldest things on their card (Cormorant 700 for names, Inter 600 for figures, `font-semibold` Inter for dates
 and amounts in rows, status as a badge). Cormorant only at 20px and above (thin strokes blur when small).
 Money and dates inside tables and sentences stay Inter with `tabular-nums`. No all-caps labels, no
 letter-spaced eyebrows, no italic or coloured single-word accents in headings.
@@ -141,7 +142,7 @@ letter-spaced eyebrows, no italic or coloured single-word accents in headings.
 ## Cards and figures
 
 Content is organised in cards: every table, list, form section and settings topic sits in a `Panel` or a
-`FormSection` card. Key figures are stat cards with large bold Cormorant numbers, an optional tone tile
+`FormSection` card. Key figures are stat cards with large Inter numbers, an optional tone tile
 (`accent`: gold for money, peacock for photos, info for people; the status colour when `tone` is set), an
 optional thin progress bar (`progress`), and at most one featured (oxblood gradient, rani corner glow) card
 per group: the figure the page is about.
@@ -152,8 +153,8 @@ Every working view surfaces its next logical step (book → shoot → upload →
 says what that is, a `NextStep` card (hero wash, tone tile, rani edge, one sentence, one primary button)
 sits between the context header and the figures, and the header's other buttons step down to outline. The
 booking page derives it from the booking (overdue money, missing details, deliver photos, next function);
-the booking's Gallery tab marks its next `FlowStep` with the CTA gradient, a rani ring and a "Next step"
-badge. One primary button per view still holds.
+the booking's Album selection and Find Me tabs put their next step as the one primary button in their
+status card. One primary button per view still holds.
 
 ## Loading and empty
 
@@ -173,6 +174,27 @@ desktop, a Search button (Ctrl K / ⌘K) under the studio switcher opens the sea
 `bg-workspace`. Notices (verify email, uploads, letterhead) stack above the page with a 24px gap. Every page
 header carries a rani-to-gold hairline (`rule-accent`) and, on detail pages, a back link to its list as
 the breadcrumb. Phones: a sticky sidebar-gradient top bar → sidebar in a sheet.
+
+## Dark theme (2026-12-13)
+
+Light is the default; a person can switch the whole app to dark with the theme toggle in the sidebar footer
+(phones: in the menu sheet). The choice is kept in the browser (`next-themes`, `.dark` on `<html>`), applied
+before paint, and never taken from the OS setting.
+
+- **Tokens switch, classes don't.** Palette utilities read `--c-*` variables; `html.dark` in `globals.css`
+  redefines them. Feature code keeps using `text-ink`, `bg-surface`, `bg-paper` and never writes `dark:`.
+- **Dark values:** `paper` #161012, `surface` #201719, `surface-sunken` #2a1f23, `line` #3b2d33,
+  `line-strong` #54454b; `ink` #f4ece8, `ink-soft` #cdbfb9, `ink-muted` #ab9d96; text accents lighten
+  (`burgundy` #e0a3b2, `rani` #f06a9d, `rani-deep` #f59cbb, `peacock` #5ec9be, `champagne-deep` #dcbb80,
+  status #63c98f / #e8b250 / #f2877b / #88b0f0) and `-subtle` washes become low-light tints of the same hue.
+  `oxblood` used as text becomes #f0b7c5.
+- **Light islands.** Anything already on a deep or saturated fill keeps the light palette inside it, so
+  paper text stays light and the fill stays deep: the sidebar, `bg-oxblood`, `bg-primary`, solid status and
+  gold fills, the featured stat, selected chips and tabs, the film strip, toasts and marketing `.tone-dark`
+  bands. The list lives in `globals.css`; a new dark fill goes on it.
+- **antd** takes values, not variables: `features/bookings/antd-theme.ts` holds its light and dark maps.
+- Use `var(--c-*)` (not `var(--color-*)`) when CSS or inline styles need a palette colour, so light
+  islands work.
 
 ## Motion
 

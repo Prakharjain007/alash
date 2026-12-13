@@ -66,6 +66,7 @@ export default function BillingOverview() {
       </Section>
 
       <Section
+        look="ruled"
         tone="gold"
         icon={ChartColumn}
         id="by-month"
@@ -84,6 +85,7 @@ export default function BillingOverview() {
       </Section>
 
       <Section
+        look="ruled"
         tone="gold"
         icon={FileText}
         id="recent"

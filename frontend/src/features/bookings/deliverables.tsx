@@ -26,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useMembers, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate } from "@/lib/format";
 
 export type Deliverable = S["DeliverableOut"];
@@ -246,7 +247,7 @@ export function DeliverablesPanel({ orderId, full }: { orderId: string; full: bo
       qc.setQueryData(key, list);
       toast.success("Added from the quotation");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't read the quotation.");
+      showError(e, "Couldn't read the quotation.");
     }
   }
 

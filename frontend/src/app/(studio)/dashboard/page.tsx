@@ -12,6 +12,7 @@ import { useCan } from "@/features/auth/me-context";
 import { useInvoices, useLockStatus, useSummary } from "@/features/billing/api";
 import { useNotifications, useTasks } from "@/features/crm/api";
 import { GetStarted } from "@/features/dashboard/get-started";
+import { MustDoCard, mustDos } from "@/features/dashboard/must-do";
 import { DashboardTrends } from "@/features/dashboard/trends";
 import { daysBetween, formatLongToday, hasNobody, unpaidInvoices } from "@/features/dashboard/derive";
 import { RecentActivity, TodayGlance, UnpaidInvoices } from "@/features/dashboard/sections";
@@ -56,6 +57,8 @@ export default function DashboardPage() {
   const overdueTasks = openTasks.filter((t) => t.overdue).length;
   const unpaid = invoices.data ? unpaidInvoices(invoices.data.items, today) : [];
   const overdueInvoices = unpaid.filter((i) => i.overdue).length;
+  // The next step waits for every list it reads, so it never flips from "All clear" to a warning.
+  const ready = Boolean(calendar.data && (!billingOpen || invoices.data) && (!canClients || tasks.data));
 
   return (
     <PageContainer>
@@ -87,6 +90,9 @@ export default function DashboardPage() {
 
       {calendar.data ? (
         <>
+          {ready ? (
+            <MustDoCard items={mustDos({ today, entries, unpaid, tasks: tasks.data ?? null, canBook })} />
+          ) : null}
           <TodayGlance todays={todays} next={later[0]} />
 
           <StatGroup>

@@ -25,9 +25,15 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   // Reading the request makes every page render per request, so each response gets the fresh CSP
   // nonce from src/proxy.ts on its script tags (a page built ahead of time would have none).
-  await headers();
+  const csp = (await headers()).get("content-security-policy") ?? "";
+  const nonce = /'nonce-([^']+)'/.exec(csp)?.[1];
   return (
-    <html lang="en-IN" className={`${inter.variable} ${cormorant.variable} h-full antialiased`}>
+    // suppressHydrationWarning: the theme script sets the .dark class on <html> before React loads.
+    <html
+      lang="en-IN"
+      className={`${inter.variable} ${cormorant.variable} h-full antialiased`}
+      suppressHydrationWarning
+    >
       <body className="min-h-full">
         <a
           href="#main"
@@ -35,7 +41,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         >
           Skip to content
         </a>
-        <Providers>{children}</Providers>
+        <Providers nonce={nonce}>{children}</Providers>
       </body>
     </html>
   );

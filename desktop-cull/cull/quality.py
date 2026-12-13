@@ -317,6 +317,41 @@ def emptiness_problem(features: dict, faces: int) -> str | None:
 # --- catalogs analysed before these checks ---------------------------------------------------------
 
 
+class ActionChanges:
+    """Check close ritual frames for a meaningful change inside the composition."""
+
+    def __init__(self, cat):
+        from functools import lru_cache
+
+        @lru_cache(maxsize=256)
+        def thumbnail(pid):
+            path = cat.cache_path(pid, "preview")
+            try:
+                image = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+            except OSError:
+                return None
+            if image is None:
+                return None
+            small = cv2.resize(image, (128, 96), interpolation=cv2.INTER_AREA)
+            return cv2.GaussianBlur(small, (3, 3), 0).astype(np.float32)
+
+        self.thumbnail = thumbnail
+
+    def changed(self, first, second):
+        a, b = (self.thumbnail(pid) for pid in sorted((first, second)))
+        if a is None or b is None:
+            return False
+        (x, y), agreement = cv2.phaseCorrelate(a, b)
+        if agreement > 0.25 and max(abs(x), abs(y)) < 6:
+            b = cv2.warpAffine(b, np.float32([[1, 0, -x], [0, 1, -y]]), (128, 96),
+                               borderMode=cv2.BORDER_REPLICATE)
+        difference = a - b
+        difference -= np.median(difference)  # flash or exposure change across the whole frame
+        central = np.abs(difference).reshape(8, 12, 8, 16).mean(axis=(1, 3))[1:7, 1:7]
+        # shortcut: a visible-change check, not gesture recognition. Calibrate on held-out sequences.
+        return bool(central.max() >= 30 and np.percentile(central, 90) >= 18)
+
+
 def backfill(cat, threads: int = 4) -> int:
     """Measure photos analysed before these checks from their cached 1500 px previews.
 

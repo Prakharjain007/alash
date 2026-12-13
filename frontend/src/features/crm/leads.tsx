@@ -21,7 +21,7 @@ export type LeadStatus = S["LeadUpdate"]["status"];
 export const SOURCE: Record<string, string> = {
   gallery: "Gallery",
   portfolio: "Portfolio page",
-  guest: "Guest selfie page",
+  guest: "Find Me page",
   profile: "Studio page",
 };
 

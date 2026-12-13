@@ -8,6 +8,8 @@ import { dayState, useAvailabilityDays, type DayState } from "@/features/booking
 import { useCalendar, type S } from "@/features/studio-data";
 import { cn } from "@/lib/utils";
 
+import { useBookingControlTheme } from "./antd-theme";
+
 const STATE: Record<DayState, { legend: string; cell: string; dot: string }> = {
   free: { legend: "Free", cell: "bg-success-subtle text-success", dot: "bg-success" },
   hold: { legend: "Hold (query or tentative)", cell: "bg-warning-subtle text-warning", dot: "bg-warning" },
@@ -40,6 +42,7 @@ export function AvailabilityCalendar({
   selected: Date | undefined;
   onSelect: (date: Date) => void;
 }) {
+  const controlTheme = useBookingControlTheme();
   const [month, setMonth] = useState<Dayjs>(() => dayjs(selected ?? new Date()).startOf("month"));
   // The grid shows parts of the previous and next month too.
   const start = month.subtract(7, "day").format("YYYY-MM-DD");
@@ -68,7 +71,10 @@ export function AvailabilityCalendar({
 
   return (
     <div className="w-[min(22rem,calc(100vw-2rem))] p-1">
-      <ConfigProvider getPopupContainer={(trigger) => trigger?.parentElement ?? document.body}>
+      <ConfigProvider
+        theme={controlTheme}
+        getPopupContainer={(trigger) => trigger?.parentElement ?? document.body}
+      >
         <Calendar
           fullscreen={false}
           defaultValue={selected ? dayjs(selected) : undefined}

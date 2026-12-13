@@ -9,7 +9,8 @@ import { SettingSwitch } from "@/components/shared/setting-row";
 import { Button } from "@/components/ui/button";
 import { keys, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 type ReminderDetail = NonNullable<S["BookingReminderSettings"]["details"]>[number];
 
@@ -43,7 +44,7 @@ export function BookingReminders({ studio }: { studio: S["StudioOut"] }) {
       qc.setQueryData(keys.studio, saved);
       toast.success("Booking reminder settings saved");
     } catch (error) {
-      toast.error(error instanceof ApiError ? error.message : "Couldn't save booking reminders.");
+      showError(error, "Couldn't save booking reminders.");
     } finally {
       setBusy(false);
     }

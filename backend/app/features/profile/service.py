@@ -31,6 +31,7 @@ from app.features.crm import service as crm
 from app.features.crm.models import Lead
 from app.features.packages.models import StudioService
 from app.features.profile.models import ProfileVisit, StudioProfile
+from app.features.studios.branding import hides_slate
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.models import Studio
 from app.integrations.storage import get_storage, sniff_image
@@ -539,7 +540,7 @@ async def public_profile(db: AsyncSession, slug: str) -> PublicStudioPage:
     return PublicStudioPage(
         slug=profile.slug,
         studio_name=studio.name,
-        white_label=studio.white_label,
+        white_label=await hides_slate(db, studio),
         logo_url=storage.presign_download(studio.logo_key, 3600) if studio.logo_key else None,
         brand_color=studio.brand_color,
         country=studio.country,

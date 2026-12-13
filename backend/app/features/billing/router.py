@@ -13,6 +13,7 @@ from app.core.pagination import Page, PageParams, page_params
 from app.features.ai_entry.service import Extraction
 from app.features.auth.dependencies import CurrentSession, DbSession, OptionalSession
 from app.features.billing import (
+    credit_notes,
     documents,
     gst,
     overheads,
@@ -27,6 +28,7 @@ from app.features.billing import service as billing
 from app.features.billing import terms as terms_library
 from app.features.billing.models import ShareDocument
 from app.features.exports import service as exports
+from app.features.profile import reviews as family_reviews
 from app.features.studios.dependencies import CurrentStudio, StudioContext
 
 router = APIRouter(prefix="/billing", tags=["billing"])
@@ -337,6 +339,34 @@ async def cancel_invoice(invoice_id: uuid.UUID, ctx: Billing, db: DbSession) -> 
     return await billing.cancel_invoice(db, ctx, invoice_id)
 
 
+@router.get("/invoices/{invoice_id}/credit-notes", response_model=list[schemas.CreditNoteOut])
+async def list_credit_notes(
+    invoice_id: uuid.UUID, ctx: Billing, db: DbSession
+) -> list[schemas.CreditNoteOut]:
+    return await credit_notes.list_for_invoice(db, ctx, invoice_id)
+
+
+@router.post(
+    "/invoices/{invoice_id}/credit-notes",
+    response_model=schemas.CreditNoteOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_credit_note(
+    invoice_id: uuid.UUID, body: schemas.CreditNoteIn, ctx: Billing, db: DbSession
+) -> schemas.CreditNoteOut:
+    """Lowers what the invoice charges (GST credit note), optionally refunding money now."""
+    return await credit_notes.create(db, ctx, invoice_id, body)
+
+
+@router.get(
+    "/credit-notes/{credit_note_id}/pdf",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def credit_note_pdf(credit_note_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    return _pdf_response(await credit_notes.document(db, ctx, credit_note_id), inline=False)
+
+
 @router.get("/invoices/{invoice_id}/revisions", response_model=list[schemas.RevisionOut])
 async def invoice_revisions(invoice_id: uuid.UUID, ctx: Billing, db: DbSession) -> list[schemas.RevisionOut]:
     return await billing.invoice_revisions(db, ctx, invoice_id)
@@ -388,6 +418,25 @@ async def create_payment(body: schemas.PaymentIn, ctx: Billing, db: DbSession) -
 @router.get("/payments/{payment_id}", response_model=schemas.PaymentOut)
 async def get_payment(payment_id: uuid.UUID, ctx: Billing, db: DbSession) -> schemas.PaymentOut:
     return await billing.get_payment(db, ctx, payment_id)
+
+
+@router.put("/payments/{payment_id}/proof", response_model=schemas.PaymentOut)
+async def set_payment_proof(
+    payment_id: uuid.UUID, body: schemas.PaymentProofIn, ctx: Billing, db: DbSession
+) -> schemas.PaymentOut:
+    """Attach a screenshot or photo of the payment (UPI screen, cheque, bank slip)."""
+    return await billing.set_payment_proof(db, ctx, payment_id, body.image)
+
+
+@router.get(
+    "/payments/{payment_id}/proof", response_class=Response, responses={200: {"content": {"image/jpeg": {}}}}
+)
+async def payment_proof(payment_id: uuid.UUID, ctx: Billing, db: DbSession) -> Response:
+    return Response(
+        await billing.payment_proof(db, ctx, payment_id),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.post("/payments/{payment_id}/link", response_model=schemas.PaymentOut)
@@ -806,6 +855,22 @@ async def document_font(name: str) -> FileResponse:
     return FileResponse(
         path, media_type="font/woff2", headers={"Cache-Control": "public, max-age=31536000, immutable"}
     )
+
+
+@public_router.post(
+    "/share/{token}/review",
+    response_model=schemas.ShareInfo,
+    dependencies=[Depends(rate_limit.limit_by_ip("share-review", limit=10, window_seconds=3600))],
+)
+async def family_review(token: str, body: family_reviews.FamilyReviewIn, db: DbSession) -> schemas.ShareInfo:
+    """After delivery: the family's review on its booking link. The studio approves it before it
+    shows on the studio page."""
+    link = await documents._live_link(db, token, lock=True)
+    order = await plan.linked_order(db, link)
+    if order is None:
+        raise NotFoundError("This link doesn't take reviews.", code="not_trackable")
+    await family_reviews.submit(db, order, body)
+    return await documents.share_info(db, token)
 
 
 @public_router.post(

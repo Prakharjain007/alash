@@ -2,39 +2,122 @@
 
 import { Stamp } from "lucide-react";
 import Link from "next/link";
+import { useCallback, useState } from "react";
 
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useCan, useMe } from "@/features/auth/me-context";
 
+const LATER = "slate.letterhead-later";
+
 /**
- * Shown to people who handle billing until the studio has a letterhead (in India with its state, which
- * GST needs; elsewhere with an address): quotations, invoices and receipts print the letterhead.
+ * True until the studio has a letterhead (in India with its state, which GST needs; elsewhere with an
+ * address) for people who handle billing. Quotations, invoices and receipts print the letterhead, so
+ * we ask when the first one is started rather than showing a banner on every page.
  */
-export function LetterheadBanner() {
+function useNeedsLetterhead(): boolean {
   const me = useMe();
   const can = useCan();
   const studio = me.active_studio;
-  if (!studio?.onboarding_completed || studio.letterhead_ready || !can("billing.manage")) return null;
+  return Boolean(studio?.onboarding_completed && !studio.letterhead_ready && can("billing.manage"));
+}
 
+function LetterheadDialog({
+  open,
+  what,
+  onLater,
+  onOpenChange,
+}: {
+  open: boolean;
+  what: string;
+  onLater: () => void;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const me = useMe();
+  const gst = me.active_studio?.country === "IN" ? ", state and GSTIN" : "";
   return (
-    <div
-      role="status"
-      className="border-warning/25 bg-warning-subtle text-ink flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border px-4 py-3 text-sm"
-    >
-      <div className="flex min-w-0 items-start gap-2.5">
-        <Stamp className="text-warning mt-0.5 size-4 shrink-0" aria-hidden />
-        <p className="min-w-0">
-          <strong className="font-semibold">Set up your letterhead first.</strong> Quotations, invoices and
-          receipts print your business name, address{studio.country === "IN" ? ", state and GSTIN" : ""} from
-          it.
-        </p>
-      </div>
-      <Link
-        href="/settings/billing#letterheads"
-        className={buttonVariants({ size: "sm", variant: "outline" })}
-      >
-        Set up letterhead
-      </Link>
-    </div>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <span
+            aria-hidden
+            className="bg-champagne-wash text-champagne-deep mb-1 flex size-10 items-center justify-center rounded-xl"
+          >
+            <Stamp className="size-5" />
+          </span>
+          <DialogTitle>Add your letterhead before this {what}?</DialogTitle>
+          <DialogDescription>
+            Your {what} prints your business name, address{gst} from the letterhead. It takes a minute, and
+            every quotation, invoice and receipt after this uses it.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button
+            variant="outline"
+            onClick={() => {
+              sessionStorage.setItem(LATER, "1");
+              onLater();
+            }}
+          >
+            Not now
+          </Button>
+          <Link href="/settings/billing#letterheads" className={buttonVariants()}>
+            Set up letterhead
+          </Link>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
+}
+
+/** Asks once on arrival (the new-invoice page), unless the person chose "Not now" this session. */
+export function LetterheadAsk({ what }: { what: string }) {
+  const needs = useNeedsLetterhead();
+  const [later, setLater] = useState(
+    () => typeof window !== "undefined" && Boolean(sessionStorage.getItem(LATER)),
+  );
+  const [closed, setClosed] = useState(false);
+  return (
+    <LetterheadDialog
+      open={needs && !later && !closed}
+      what={what}
+      onLater={() => setLater(true)}
+      onOpenChange={(open) => setClosed(!open)}
+    />
+  );
+}
+
+/**
+ * For a button that starts a document: `guard(go)` runs `go` at once when a letterhead exists (or the
+ * person said "Not now"); otherwise it asks first, and "Not now" carries on with `go`.
+ */
+export function useLetterheadGuard(what: string) {
+  const needs = useNeedsLetterhead();
+  const [pending, setPending] = useState<(() => void) | null>(null);
+  const guard = useCallback(
+    (go: () => void) => {
+      if (needs && !sessionStorage.getItem(LATER)) setPending(() => go);
+      else go();
+    },
+    [needs],
+  );
+  const dialog = (
+    <LetterheadDialog
+      open={pending !== null}
+      what={what}
+      onLater={() => {
+        pending?.();
+        setPending(null);
+      }}
+      onOpenChange={(open) => (open ? null : setPending(null))}
+    />
+  );
+  return { guard, dialog };
 }

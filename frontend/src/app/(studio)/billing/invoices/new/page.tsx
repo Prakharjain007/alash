@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { PageContainer, PageHeader } from "@/components/layout/page";
 import { LockBillingButton } from "@/features/billing/billing-gate";
 import { InvoiceForm } from "@/features/billing/invoice-form";
+import { LetterheadAsk } from "@/features/billing/letterhead-banner";
 
 function NewInvoice() {
   const params = useSearchParams();
@@ -29,6 +30,7 @@ export default function NewInvoicePage() {
         description="The number is assigned from the letterhead's sequence when you save."
         actions={<LockBillingButton />}
       />
+      <LetterheadAsk what="invoice" />
       <Suspense>
         <NewInvoice />
       </Suspense>

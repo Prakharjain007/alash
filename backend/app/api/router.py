@@ -26,6 +26,8 @@ from app.features.gallery.studio_qr_router import router as studio_qr_router
 from app.features.growth.router import public_router as growth_public_router
 from app.features.growth.router import router as growth_router
 from app.features.guest_brand.router import router as guest_brand_router
+from app.features.invitation_site import router as invitation_site_router
+from app.features.invitation_video import router as invitation_video_router
 from app.features.media.cull_router import router as cull_router
 from app.features.media.router import router as media_router
 from app.features.notifications.router import router as notifications_router
@@ -43,6 +45,8 @@ from app.features.studios.router import router as studios_router
 from app.features.subscriptions.router import public_router as plans_public_router
 from app.features.subscriptions.router import router as subscription_router
 from app.features.subscriptions.router import webhook_router
+from app.features.support.router import admin_router as support_admin_router
+from app.features.support.router import router as support_router
 from app.features.team.router import router as team_router
 
 # Documented on every endpoint so the generated client knows the error shape.
@@ -74,6 +78,8 @@ def build_api_router(settings: Settings) -> APIRouter:
         gallery_router,
         gallery_public_router,
         guest_brand_router,
+        invitation_video_router,
+        invitation_site_router,
         studio_qr_router,
         studio_qr_public_router,
         images_router,
@@ -90,6 +96,8 @@ def build_api_router(settings: Settings) -> APIRouter:
         plans_public_router,
         webhook_router,
         admin_router,
+        support_router,
+        support_admin_router,
         privacy_router,
         search_router,
         ai_entry_router,

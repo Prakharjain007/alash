@@ -286,7 +286,12 @@ export function EnquiryForm({ page, via, compact = false }: { page: Page; via: V
           {form.formState.errors.root.message}
         </p>
       ) : null}
-      <Button type="submit" className="h-11 w-full sm:w-auto" disabled={form.formState.isSubmitting}>
+      <Button
+        type="submit"
+        className="h-11 w-full sm:w-auto"
+        state={form.formState.isSubmitting ? "pending" : "idle"}
+        disabled={form.formState.isSubmitting}
+      >
         {form.formState.isSubmitting ? "Sending…" : "Send enquiry"}
       </Button>
     </form>
@@ -349,11 +354,7 @@ export function StudioPublicPage({ slug, channel }: { slug: string; channel?: st
   const p = page.data;
   return (
     <main id="main" tabIndex={-1} className="bg-paper text-ink min-h-dvh pb-16">
-      <div
-        aria-hidden
-        className="h-1 w-full"
-        style={{ background: p.brand_color ?? "var(--color-oxblood)" }}
-      />
+      <div aria-hidden className="h-1 w-full" style={{ background: p.brand_color ?? "var(--c-oxblood)" }} />
       <div className="mx-auto w-full max-w-4xl space-y-12 px-4 pt-8 sm:px-6 sm:pt-12">
         <header className="space-y-4">
           <div className="flex items-center gap-4">

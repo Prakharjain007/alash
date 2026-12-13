@@ -29,7 +29,7 @@ export type ShareKind = "selection" | "view" | "guests";
 const TITLE: Record<ShareKind, string> = {
   selection: "Share the selection link",
   view: "Share the view-only link",
-  guests: "Share the guest selfie link",
+  guests: "Share the Find Me link",
 };
 
 const B = ({ children }: { children: ReactNode }) => (
@@ -132,7 +132,7 @@ function rules(g: S["GalleryOut"], kind: ShareKind): { key: string; on: boolean;
 
 /**
  * What must be done before the link works (owner request 2026-12-11): publish, and a PIN when the gallery
- * opens with one. Both can be fixed right here instead of hunting for them in Gallery settings.
+ * opens with one. Both can be fixed right here instead of hunting for them in the settings.
  */
 function BeforeSharing({ gallery }: { gallery: S["GalleryOut"] }) {
   const update = useUpdateGallery(gallery.order_id);

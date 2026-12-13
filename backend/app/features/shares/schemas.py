@@ -53,6 +53,8 @@ class SharePhotoOut(BaseModel):
     status: PhotoStatus
     size_bytes: int
     thumb_url: str | None
+    kind: Literal["photo", "file"] = "photo"
+    content_type: str | None = None
 
 
 class PhotoShareDetail(PhotoShareOut):
@@ -68,14 +70,26 @@ class PublicSharePhoto(BaseModel):
     download_url: str
 
 
+class PublicShareFile(BaseModel):
+    id: uuid.UUID
+    filename: str
+    size_bytes: int
+    content_type: str
+    download_url: str = Field(description="Google Drive download link, open until the share ends")
+
+
 class PublicShare(BaseModel):
     title: str
     message: str | None
     studio_name: str
     studio_logo_url: str | None
+    white_label: bool = Field(default=False, description="The studio hides Studio Slate on client pages")
     expires_at: datetime
     needs_pin: bool = Field(description="Ask for the PIN, then call open")
     photos: list[PublicSharePhoto] | None = Field(description="Null until the PIN is given")
+    files: list[PublicShareFile] | None = Field(
+        default=None, description="Files other than photos (RAW, edits, video, documents); null until the PIN"
+    )
 
 
 class OpenShareIn(BaseModel):
@@ -85,10 +99,23 @@ class OpenShareIn(BaseModel):
 # --- uploads: originals straight to Drive, web copies made in the browser ------------------
 
 
+WEB_IMAGE_TYPES = ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
+
+
 class ShareFileIn(BaseModel):
     filename: Annotated[str, StringConstraints(min_length=1, max_length=255)]
     size_bytes: int = Field(gt=0, description="The original's size; Drive must report the same")
-    content_type: Literal["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]
+    content_type: Annotated[str, StringConstraints(max_length=80, pattern=r"^[\w.+-]+/[\w.+-]+$")] = Field(
+        default="application/octet-stream",
+        description=(
+            "JPEG, PNG, WebP and HEIC photos get web copies and show in the gallery; any other file "
+            "(RAW, PSD, video, PDF, ZIP...) is kept in Drive only and offered as a download"
+        ),
+    )
+
+    @property
+    def is_photo(self) -> bool:
+        return self.content_type in WEB_IMAGE_TYPES
 
 
 class ShareUploadsIn(BaseModel):
@@ -106,8 +133,8 @@ class ShareUploadTicket(BaseModel):
     drive_upload_url: str = Field(
         description="PUT the original here (Google Drive resumable session); it never reaches our storage"
     )
-    thumb: SignedPut = Field(description="PUT the 400 px WebP thumbnail here")
-    display: SignedPut = Field(description="PUT the 2048 px WebP display copy here")
+    thumb: SignedPut | None = Field(description="PUT the 400 px WebP thumbnail here; null for a file")
+    display: SignedPut | None = Field(description="PUT the 2048 px WebP display copy here; null for a file")
 
 
 class ShareUploadsOut(BaseModel):
@@ -118,5 +145,5 @@ class ShareUploadsOut(BaseModel):
 
 class ShareUploadDone(BaseModel):
     drive_file_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_\-]{10,128}$")]
-    width: int = Field(gt=0, le=2048, description="The display copy's size")
-    height: int = Field(gt=0, le=2048)
+    width: int | None = Field(default=None, gt=0, le=2048, description="The display copy's size; photos only")
+    height: int | None = Field(default=None, gt=0, le=2048)

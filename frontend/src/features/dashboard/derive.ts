@@ -68,11 +68,11 @@ export function unpaidInvoices(invoices: S["InvoiceSummary"][], today: string): 
       (inv) =>
         inv.status === "issued" &&
         (inv.payment_state === "unpaid" || inv.payment_state === "partial") &&
-        inv.total_paise > inv.paid_paise,
+        inv.total_paise - inv.credited_paise > inv.paid_paise,
     )
     .map((inv) => ({
       ...inv,
-      balancePaise: inv.total_paise - inv.paid_paise,
+      balancePaise: inv.total_paise - inv.credited_paise - inv.paid_paise,
       overdue: inv.due_date !== null && inv.due_date < today,
     }))
     .sort((a, b) => {

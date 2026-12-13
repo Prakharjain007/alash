@@ -14,7 +14,8 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { useStudio, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 
 import { METHOD_LABELS, useRefreshBilling } from "./api";
@@ -103,7 +104,7 @@ function PlanReminders({
         }),
       ),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["billing", "plan", orderId] }),
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't update the reminder."),
+    onError: (e) => showError(e, "Couldn't update the reminder."),
   });
   const ready = reminders.filter((r) => r.status === "ready");
   const sent = reminders.filter((r) => r.status === "sent" || r.status === "auto_sent");
@@ -147,6 +148,7 @@ function PlanReminders({
                   <span className="flex gap-2">
                     <Button
                       variant="ghost"
+                      state={mark.status}
                       disabled={mark.isPending && mark.variables?.id === r.id}
                       onClick={() => mark.mutate({ id: r.id, action: "dismiss" })}
                     >
@@ -218,7 +220,7 @@ function ReportRow({
       setForm(null);
       toast.success(v.decision === "approve" ? "Payment recorded, with its receipt." : "Report declined.");
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't update the report."),
+    onError: (e) => showError(e, "Couldn't update the report."),
   });
   const read = useMutation({
     mutationFn: () =>
@@ -242,7 +244,7 @@ function ReportRow({
       setQuestions(data.questions ?? []);
       toast.success("Read from the screenshot. Check the figures before you approve.");
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't read the screenshot."),
+    onError: (e) => showError(e, "Couldn't read the screenshot."),
   });
   const open = (): Review => ({
     amount: paiseToRupeesInput(r.amount_paise),
@@ -393,7 +395,7 @@ export function PaymentPlanSection({ booking, manage }: { booking: S["OrderOut"]
       setRows(null);
       toast.success("Payment plan saved. The family sees it on their link.");
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't save the plan."),
+    onError: (e) => showError(e, "Couldn't save the plan."),
   });
   const data = plan.data;
   const editing = rows !== null;
@@ -440,7 +442,7 @@ export function PaymentPlanSection({ booking, manage }: { booking: S["OrderOut"]
           amount: paiseToRupeesInput(i.amount_paise),
         })),
       ),
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't use that saved plan."),
+    onError: (e) => showError(e, "Couldn't use that saved plan."),
   });
 
   return (
@@ -560,7 +562,13 @@ export function PaymentPlanSection({ booking, manage }: { booking: S["OrderOut"]
               <Button type="button" variant="ghost" onClick={() => setRows(null)}>
                 Cancel
               </Button>
-              <Button type="button" variant="outline" disabled={save.isPending} onClick={submit}>
+              <Button
+                type="button"
+                variant="outline"
+                state={save.status}
+                disabled={save.isPending}
+                onClick={submit}
+              >
                 {save.isPending ? "Saving…" : "Save plan"}
               </Button>
             </div>

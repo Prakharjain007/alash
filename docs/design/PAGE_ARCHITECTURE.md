@@ -91,7 +91,7 @@ history: **Needs PRD/API** (audit log has no studio endpoint).
 
 ### Events (Bookings)
 Couple/client and POCs, functions with venue, crew and team, money, photos, gallery and selection,
-deliverables (exports): **Built**, as tabs Functions · Quotation · Photos · Gallery · Insights · Money, with the links strip above the tabs. The Gallery tab is a status bar (one next action, Gallery settings button) over three steps; every gallery setting lives in the Gallery settings sheet. Settings, Gallery defaults sets what new galleries start with. Event cover image and an
+deliverables (exports): **Built**, as tabs Functions · Quotation · Photos · Album selection · Find Me · Delivery · Money. Album selection (couple and family pick photos) and Find Me (guests find their photos; the view-only link sits here too) are separate flows, each with a status card, link cards, its work, and its own settings (Essentials first, More options folded). Delivery holds deliverables, films, editing access, dispatch, renewals and the upload lock. Old `?tab=gallery|access` links open Album selection and `?tab=insights` opens Find Me. Settings, Gallery defaults sets what new galleries start with. Event cover image and an
 activity timeline: **Needs PRD/API**.
 
 ### Calendar

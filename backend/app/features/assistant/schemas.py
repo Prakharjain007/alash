@@ -4,7 +4,7 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from app.features.billing.models import ExpenseCategory, PaymentMethod
 from app.features.billing.schemas import Paise, PlanItemIn
@@ -25,6 +25,14 @@ SpeechLanguage = Literal["auto", "en", "hi", "hi-to-en", "ta", "te", "kn", "ml"]
 class ChatInput(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     language: Language = "auto"
+    image: str | None = Field(
+        default=None,
+        max_length=11_000_000,
+        description=(
+            "Base64 PNG or JPEG of a payment screenshot or photo. The assistant reads the amount, date, "
+            "method and reference from it; the image itself is not kept."
+        ),
+    )
 
 
 class ApplyInput(BaseModel):
@@ -123,6 +131,9 @@ class ShareByWhatsApp(BaseModel):
     kind: Literal["WhatsApp draft"]
     document: Literal["quote", "invoice"]
     number: str = Field(min_length=1, max_length=40)
+    target_id: uuid.UUID | None = None
+    expected_updated_at: datetime | None = None
+    recipient_updated_at: datetime | None = None
 
 
 class InviteMember(InvitationCreate):
@@ -136,6 +147,10 @@ class AssignCrew(BaseModel):
     order_id: uuid.UUID
     function_name: str = Field(min_length=1, max_length=120)
     crew_name: str = Field(min_length=1, max_length=120)
+    function_id: uuid.UUID | None = None
+    function_revision: datetime | None = None
+    crew_id: uuid.UUID | None = None
+    crew_revision: datetime | None = None
 
 
 class AddPaymentPlan(BaseModel):
@@ -152,6 +167,8 @@ class UpdateCataloguePrice(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     price_paise: Money
     expected_price_paise: Money | None = None
+    target_id: uuid.UUID | None = None
+    expected_updated_at: datetime | None = None
 
 
 class UpdateDelivery(BaseModel):
@@ -190,6 +207,38 @@ class Draft(BaseModel):
     create: Creation | None = None
 
 
+class AssistantIntent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    lookup: (
+        Literal[
+            "client_count",
+            "client",
+            "bookings_this_month",
+            "bookings_last_month",
+            "upcoming",
+            "tasks",
+            "leads",
+            "deliveries",
+            "availability",
+            "overdue",
+            "analysis",
+            "unsupported",
+        ]
+        | None
+    ) = None
+    argument: str | None = Field(default=None, min_length=1, max_length=120)
+    edit: Edit | None = None
+    create: Creation | None = None
+
+    @model_validator(mode="after")
+    def one_intent(self) -> AssistantIntent:
+        if sum(value is not None for value in (self.lookup, self.edit, self.create)) != 1:
+            raise ValueError("Choose exactly one intent")
+        if (self.lookup in ("client", "availability")) != (self.argument is not None):
+            raise ValueError("This lookup requires exactly the expected argument")
+        return self
+
+
 class GroundedDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
     answer: str = Field(min_length=1, max_length=3000)
@@ -208,6 +257,16 @@ class Proposal(BaseModel):
     summary: str
 
 
+class ActionOut(BaseModel):
+    id: uuid.UUID
+    summary: str
+    status: Literal["pending", "applied", "expired", "failed", "discarded"]
+    expires_at: datetime
+    audit_id: uuid.UUID | None = None
+    proposal: Proposal | None = None
+    choices: list[ProposalChoice] = Field(default_factory=list)
+
+
 class ChatLink(BaseModel):
     label: str
     url: str
@@ -219,11 +278,17 @@ class ProposalChoice(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    _keep_in_history: bool = PrivateAttr(default=True)
     answer: str
+    route: Literal["direct", "intent", "analysis", "legacy", "unknown"] | None = None
+    action_id: uuid.UUID | None = None
     proposal: Proposal | None = None
     links: list[ChatLink] = Field(default_factory=list)
     suggestions: list[str] = Field(default_factory=list)
     choices: list[ProposalChoice] = Field(default_factory=list)
+    payment_id: uuid.UUID | None = Field(
+        default=None, description="Set when applying recorded a payment, so its proof can be attached"
+    )
 
 
 class ExchangeOut(BaseModel):
@@ -231,3 +296,9 @@ class ExchangeOut(BaseModel):
     id: uuid.UUID
     question: str
     answer: str
+    actions: list[ActionOut] = Field(default_factory=list)
+
+
+class BrowserTiming(BaseModel):
+    route: Literal["direct", "intent", "analysis", "legacy", "unknown"]
+    duration_ms: float = Field(ge=0, le=300_000, allow_inf_nan=False)

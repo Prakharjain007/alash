@@ -43,6 +43,7 @@ from app.features.gallery.scoring import best_first, sharp_first
 from app.features.gallery.watermark import spec_for
 from app.features.media.models import Folder, Photo, PhotoStatus
 from app.features.notifications.service import notify
+from app.features.studios.branding import hides_slate
 from app.features.studios.links import social_links
 from app.features.studios.models import Studio
 from app.integrations.storage import get_storage
@@ -299,7 +300,7 @@ async def gallery_meta(
         code=g.code,
         title=g.title,
         studio_name=studio.name,
-        white_label=studio.white_label,
+        white_label=await hides_slate(db, studio),
         studio_country=studio.country,
         studio_logo_url=logo,
         brand_color=studio.brand_color,

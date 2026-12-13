@@ -228,3 +228,39 @@ def test_wedding_function_coverage_before_weighted_fill(tmp_path, monkeypatch):
     counts = {row["name"]: row["selected"] for row in client.get("/api/function-coverage").json()}
     assert counts["baraat"] == 2
     assert all(counts[name] == 1 for name in ("jaimala", "stage", "mehendi", "haldi", "mandir", "lagun"))
+
+
+def test_ritual_gesture_can_share_a_burst_but_a_repeat_cannot(tmp_path):
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    catalog = Catalog(tmp_path)
+    frames = []
+    for index, rank in enumerate((3, 2, 1)):
+        frames.append(catalog.x(
+            "INSERT INTO photos(rel, score, analysed, ai_label, burst, moment) VALUES (?, ?, 5, 'pick', 1, 1)",
+            (f"Jaimala/{index}.jpg", rank),
+        ))
+    neutral = np.random.default_rng(1).integers(72, 135, (96, 128), dtype=np.uint8)
+    lowered = Image.fromarray(neutral)
+    raised = lowered.copy()
+    ImageDraw.Draw(lowered).rectangle((34, 52, 87, 73), fill=235)
+    ImageDraw.Draw(raised).rectangle((34, 22, 87, 43), fill=235)
+    previously_seen = Image.fromarray(np.asarray(lowered) - 12)
+    for photo, frame in zip(frames, (lowered, raised, previously_seen)):
+        frame.save(catalog.cache_path(photo, "preview"))
+    final_selection.configure(catalog, 3, True)
+    assert {row["id"] for row in final_selection.selected_rows(catalog)} == set(frames[:2])
+
+
+def test_wedding_subject_exceptions_still_require_visible_detail():
+    assert not scoring._low_key_subject({"luminance_median": 4, "edge_density": 0})
+    assert scoring._low_key_subject({
+        "luminance_median": 4, "saliency_concentration": .7, "salient_area": .04,
+        "salient_sharpness": 2000, "salient_blur": .28, "edge_density": .007,
+    })
+    assert not scoring._ritual_detail({"salient_sharpness": 3000, "salient_area": .12, "salient_blur": .68})
+    assert scoring._ritual_detail({
+        "salient_sharpness": 1800, "background_sharpness": 230,
+        "salient_area": .13, "salient_blur": .51, "edge_density": .07,
+    })

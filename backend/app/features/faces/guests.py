@@ -6,7 +6,8 @@ Face matching itself is in `service.py`.
 
 import io
 import uuid
-from datetime import UTC, datetime, timedelta
+from collections import Counter
+from datetime import UTC, date, datetime, timedelta
 
 import segno
 from sqlalchemy import delete, select, update
@@ -26,6 +27,7 @@ from app.core.errors import (
 from app.core.permissions import Capability
 from app.features.audit import service as audit
 from app.features.auth.models import OtpCode
+from app.features.bookings.models import EventFunction
 from app.features.faces import schemas, service
 from app.features.faces.models import Face, Guest, GuestMatch, Person
 from app.features.gallery import growth
@@ -112,7 +114,9 @@ async def _merge_into(db: AsyncSession, current: Guest | None, found: Guest) -> 
     return found
 
 
-def event_info(gallery: Gallery, studio: Studio, guest: Guest | None) -> schemas.GuestEvent:
+def event_info(
+    gallery: Gallery, studio: Studio, guest: Guest | None, *, hidden: bool = False
+) -> schemas.GuestEvent:
     ask = growth.guest_details(gallery)
     return schemas.GuestEvent(
         instagram_step=growth.instagram_step(gallery, studio),
@@ -122,7 +126,7 @@ def event_info(gallery: Gallery, studio: Studio, guest: Guest | None) -> schemas
         download_size="web" if "web" in growth.guest_sizes(gallery) else "social",
         title=gallery.title,
         studio_name=studio.name,
-        white_label=studio.white_label,
+        white_label=hidden,
         studio_country=studio.country,
         studio_logo_url=get_storage().presign_download(studio.logo_key, 3600) if studio.logo_key else None,
         brand_color=studio.brand_color,
@@ -135,10 +139,27 @@ def event_info(gallery: Gallery, studio: Studio, guest: Guest | None) -> schemas
         downloads=gallery.guest_downloads,
         instagram_url=gallery.instagram_url,
         review_url=studio.google_review_url,
+        slate_review_url=None if hidden else get_settings().slate_review_url,
         studio_phone=studio.phone,
         studio_links=social_links(studio),
         theme=gallery.theme,
     )
+
+
+async def event_place(db: AsyncSession, gallery: Gallery) -> tuple[date | None, date | None, str | None]:
+    """When and where the wedding was, from its functions, for the guest page header."""
+    rows = (
+        await db.execute(
+            select(EventFunction.event_date, EventFunction.venue)
+            .where(EventFunction.order_id == gallery.order_id, EventFunction.studio_id == gallery.studio_id)
+            .order_by(EventFunction.event_date, EventFunction.position)
+        )
+    ).all()
+    dates = [d for d, _ in rows if d is not None]
+    # The most used venue; on a tie the later one, usually the wedding itself.
+    venues = Counter(v.strip() for _, v in reversed(rows) if v and v.strip())
+    first, last = (dates[0], dates[-1]) if dates else (None, None)
+    return first, (last if last != first else None), (venues.most_common(1)[0][0] if venues else None)
 
 
 # --- sign-in -------------------------------------------------------------------------------------

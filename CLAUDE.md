@@ -137,6 +137,8 @@ Use only these. Invoke the matching skill before that kind of work.
 | When | Skill |
 | --- | --- |
 | Any UI page or component | `studio-slate-design` (project), `frontend-design`, `fullstack-dev-skills:nextjs-developer`, `fullstack-dev-skills:react-expert` |
+| Polishing UI that looks generic / AI-made | `unslop` (project); its fixes must stay inside the Studio Slate tokens, never a new direction |
+| Transitions and animation (`motion` package) | `motion` (project); honour the Motion rules in DESIGN_SYSTEM.md and `prefers-reduced-motion` |
 | TypeScript types, shared packages | `fullstack-dev-skills:typescript-pro` |
 | FastAPI routes, dependencies, Pydantic | `fullstack-dev-skills:fastapi-expert`, `fullstack-dev-skills:python-pro` |
 | API design / OpenAPI | `fullstack-dev-skills:api-designer` |
@@ -153,7 +155,7 @@ Use only these. Invoke the matching skill before that kind of work.
 | Docs / PDFs / Excel output | `docs`, `pdf`, `xlsx` |
 | New repeatable conventions | `skill-creator` |
 
-Project skills: `studio-slate-design` (frontend design system). Planned custom project skills don't exist yet: prd-writer, fastapi-feature, db-schema, media-pipeline, face-ai, razorpay-payments, gst-invoicing, notifications, google-drive-integration, qa-e2e, devops, compliance. If one is needed, say it's missing and offer to build it.
+Project skills: `studio-slate-design` (frontend design system), `unslop` (UI polish, CC BY 4.0, from heydamir/unslop), `motion` (Motion animation, MIT, from secondsky/claude-skills). Planned custom project skills don't exist yet: prd-writer, fastapi-feature, db-schema, media-pipeline, face-ai, razorpay-payments, gst-invoicing, notifications, google-drive-integration, qa-e2e, devops, compliance. If one is needed, say it's missing and offer to build it.
 
 ## Commands
 

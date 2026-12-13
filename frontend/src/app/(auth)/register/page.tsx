@@ -199,7 +199,13 @@ function RegisterForm() {
             {...form.register("password")}
           />
         </Field>
-        <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting}>
+        <Button
+          type="submit"
+          size="lg"
+          className="w-full"
+          state={form.formState.isSubmitting ? "pending" : "idle"}
+          disabled={form.formState.isSubmitting}
+        >
           {form.formState.isSubmitting ? "Creating account…" : "Create account"}
         </Button>
       </form>

@@ -40,12 +40,13 @@ def request(req):
         raise SlateError("Could not reach Slate. Check your connection and try again.", 503) from exc
 
 
-def api(token, path, body=None):
+def api(token, path, body=None, method=None):
     origin = urlsplit(ORIGIN)
     if origin.scheme != "https" and origin.hostname not in {"127.0.0.1", "localhost"}:
         raise SlateError("Slate requires a secure web address.")
     req = Request(f"{ORIGIN}/api/v1/cull{path}", data=None if body is None else json.dumps(body).encode(),
-                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                  method=method)
     raw = request(req)
     try:
         return json.loads(raw)
@@ -68,6 +69,29 @@ def _put(url, data):
             if attempt == 2 or (exc.status != 429 and exc.status < 500):
                 raise
             time.sleep(2 ** attempt)
+
+
+def volume_label(folder):
+    """The disk's volume name on Windows ("WD_4TB"), or None; a starting name the studio can change."""
+    if os.name != "nt":
+        return None
+    import ctypes
+
+    drive = Path(folder).resolve().anchor
+    name = ctypes.create_unicode_buffer(261)
+    ok = ctypes.windll.kernel32.GetVolumeInformationW(ctypes.c_wchar_p(drive), name, 261, None, None, None, None, 0)
+    return name.value.strip() or None if ok else None
+
+
+def report_storage(token, booking_id, folder):
+    """Tells the booking where these originals sit on this computer. Best effort: never stops a delivery."""
+    body = {"local_path": str(Path(folder).resolve())[:400]}
+    if label := volume_label(folder):
+        body["disk"] = label[:120]
+    try:
+        api(token, f"/bookings/{booking_id}/storage", body, method="PUT")
+    except SlateError:
+        pass
 
 
 def receipt_key(booking_id, item):

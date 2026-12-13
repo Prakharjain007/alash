@@ -261,7 +261,8 @@ class LineOut(BaseModel):
     tax_paise: int
 
 
-PaymentState = Literal["unpaid", "partial", "paid", "cancelled"]
+# "credited": credit notes cover everything that was still owed, with nothing paid.
+PaymentState = Literal["unpaid", "partial", "paid", "credited", "cancelled"]
 
 
 class InvoiceSummary(BaseModel):
@@ -274,6 +275,7 @@ class InvoiceSummary(BaseModel):
     order_id: uuid.UUID | None
     total_paise: int
     paid_paise: int
+    credited_paise: int = Field(description="Lowered by credit notes; still owed = total - credited - paid")
     status: InvoiceStatus
     payment_state: PaymentState
 
@@ -305,6 +307,41 @@ class RevisionOut(BaseModel):
 # --- payments -------------------------------------------------------------------------------
 
 
+class RefundIn(BaseModel):
+    amount_paise: Paise
+    method: PaymentMethod
+    paid_on: date
+    reference: Text120 | None = None
+
+
+class CreditNoteIn(BaseModel):
+    full: bool = Field(default=False, description="Credit everything not yet credited on the invoice")
+    amount_paise: Paise | None = Field(default=None, description="Tax included; required unless full")
+    issue_date: date
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=300)]
+    refund: RefundIn | None = Field(default=None, description="Money paid back to the client now, if any")
+
+
+class CreditNoteOut(BaseModel):
+    id: uuid.UUID
+    number: str
+    invoice_id: uuid.UUID
+    issue_date: date
+    reason: str
+    taxable_paise: int
+    cgst_paise: int
+    sgst_paise: int
+    igst_paise: int
+    total_paise: int
+    refund_paise: int
+    refund_payment_id: uuid.UUID | None
+    created_at: datetime
+
+
+# About 8 MB of image once decoded; the server shrinks it to a 1600px JPEG.
+ProofImage = Annotated[str, StringConstraints(max_length=11_000_000)]
+
+
 class PaymentIn(BaseModel):
     client_id: uuid.UUID | None = Field(
         default=None, description="Required unless an invoice or booking is given"
@@ -324,6 +361,13 @@ class PaymentIn(BaseModel):
         default=None,
         description="A random id per form; sending the same one again returns the first payment",
     )
+    proof_image: ProofImage | None = Field(
+        default=None, description="Base64 PNG or JPEG: a screenshot or photo of the payment"
+    )
+
+
+class PaymentProofIn(BaseModel):
+    image: ProofImage = Field(description="Base64 PNG or JPEG: a screenshot or photo of the payment")
 
 
 class PaymentLinkIn(BaseModel):
@@ -345,7 +389,11 @@ class PaymentOut(BaseModel):
     notes: str | None
     payer_name: str | None = None
     voided: bool
+    has_proof: bool = Field(default=False, description="A screenshot or photo of the payment is attached")
     created_at: datetime
+    credit_note_id: uuid.UUID | None = Field(
+        default=None, description="Set on a refund (a negative amount) paid back under this credit note"
+    )
 
 
 # --- expenses -------------------------------------------------------------------------------
@@ -996,7 +1044,7 @@ class ShareAcceptIn(BaseModel):
 
 class LedgerEntry(BaseModel):
     date: date
-    kind: Literal["invoice", "booking", "payment"]
+    kind: Literal["invoice", "booking", "payment", "refund", "credit_note"]
     reference: str
     description: str
     debit_paise: int
@@ -1010,7 +1058,8 @@ class LedgerOut(BaseModel):
     client_name: str
     invoiced_paise: int
     agreed_paise: int = Field(description="Agreed totals of booked bookings without an invoice yet")
-    received_paise: int
+    received_paise: int = Field(description="Payments less refunds")
+    credited_paise: int = Field(description="Taken off invoices by credit notes")
     balance_paise: int = Field(description="Negative when the client has paid ahead (in credit)")
     entries: list[LedgerEntry]
 
@@ -1279,6 +1328,15 @@ class TrackReport(BaseModel):
     status: Literal["pending", "approved", "declined"]
 
 
+class TrackReview(BaseModel):
+    """The family's own review, as the tracking page shows it back to them."""
+
+    name: str
+    rating: int
+    text: str | None
+    status: Literal["pending", "approved", "hidden"]
+
+
 class WeddingTracking(BaseModel):
     """What the family sees on its booking link: schedule, money, documents and delivery."""
 
@@ -1306,6 +1364,10 @@ class WeddingTracking(BaseModel):
     deliverables: list[TrackDeliverable]
     gallery_url: str | None
     review_url: str | None
+    can_review: bool = Field(
+        default=False, description="Photos are delivered, so the family can leave a review"
+    )
+    my_review: TrackReview | None = None
 
 
 # --- the portfolio-style web quote (paid plans; owner decision 2026-12-06) ------------------------

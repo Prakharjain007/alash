@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { CalendarDays, CheckCircle2, FileText, Images, MapPin, Phone, Star } from "lucide-react";
 import { useState } from "react";
 
+import { imageBase64 } from "@/components/shared/proof-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,19 +57,6 @@ function countdown(iso: string | null): string | null {
   return null;
 }
 
-/** Shrinks a photo to a JPEG under the API's size limit and returns it as base64 (no data: prefix). */
-async function screenshotBase64(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const url = canvas.toDataURL("image/jpeg", 0.82);
-  return url.slice(url.indexOf(",") + 1);
-}
-
 function PaidForm({
   token,
   tracking,
@@ -112,7 +100,7 @@ function PaidForm({
             paid_on: paidOn,
             method,
             reference: reference.trim() || null,
-            screenshot: file ? await screenshotBase64(file) : null,
+            screenshot: file ? await imageBase64(file) : null,
           },
         }),
       );

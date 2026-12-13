@@ -956,6 +956,79 @@ def receipt_pdf(d: ReceiptData) -> bytes:
 
 
 @dataclass
+class CreditNoteData:
+    letterhead: Letterhead
+    number: str
+    issue_date: date
+    invoice_number: str
+    invoice_date: date
+    client_name: str
+    client_gstin: str | None
+    client_address: str | None
+    place_of_supply: str | None
+    reason: str
+    taxable_paise: int
+    cgst_paise: int
+    sgst_paise: int
+    igst_paise: int
+    total_paise: int
+    refund_paise: int
+    refund_method: str | None
+    refund_on: date | None
+
+
+def credit_note_pdf(d: CreditNoteData) -> bytes:
+    """A GST credit note: which invoice it lowers, why, and the tax it reverses."""
+    _COUNTRY.set(d.letterhead.country)
+    story = _header(
+        d.letterhead,
+        "CREDIT NOTE",
+        [("Credit note no.", d.number), ("Date", fmt_date(d.issue_date))],
+    )
+    rows: list[list[str]] = [
+        ["Issued to", d.client_name],
+        *([["Client GSTIN", d.client_gstin]] if d.client_gstin else []),
+        *([["Address", d.client_address]] if d.client_address else []),
+        *([["Place of supply", d.place_of_supply]] if d.place_of_supply else []),
+        ["Against invoice", f"{d.invoice_number}, dated {fmt_date(d.invoice_date)}"],
+        ["Reason", d.reason],
+        ["Taxable value", rupees(d.taxable_paise)],
+    ]
+    if _gst():
+        if d.igst_paise:
+            rows.append(["IGST", rupees(d.igst_paise)])
+        else:
+            rows += [["CGST", rupees(d.cgst_paise)], ["SGST", rupees(d.sgst_paise)]]
+    elif d.igst_paise or d.cgst_paise:
+        rows.append([_tax_word(), rupees(d.igst_paise + d.cgst_paise + d.sgst_paise)])
+    rows.append(["Total credit", rupees(d.total_paise)])
+    if d.refund_paise:
+        how = (d.refund_method or "").replace("_", " ")
+        rows.append(["Refunded", f"{rupees(d.refund_paise)}, {how} on {fmt_date(d.refund_on)}"])
+    t = Table(
+        [[r[0], Paragraph(_esc(r[1]), BODY)] for r in rows],
+        colWidths=[45 * mm, 120 * mm],
+    )
+    t.setStyle(
+        TableStyle(
+            [
+                ("FONT", (0, 0), (0, -1), "Helvetica-Bold", 10),
+                ("TEXTCOLOR", (0, 0), (-1, -1), INK),
+                ("LINEBELOW", (0, 0), (-1, -1), 0.4, LINE),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]
+        )
+    )
+    story += [t, *_signature(d.letterhead)]
+    story += [
+        Spacer(1, 10 * mm),
+        Paragraph("This credit note lowers the invoice above by the total credit shown.", SMALL),
+    ]
+    return _build(story, f"Credit note {d.number}")
+
+
+@dataclass
 class OrderFunctionData:
     name: str
     when: str

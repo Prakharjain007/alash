@@ -3,9 +3,14 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowLeft,
+  ArrowUpRight,
   ArrowUp,
   CalendarDays,
+  History,
+  Languages,
   ListTodo,
   MessageCircle,
   Mic,
@@ -16,11 +21,15 @@ import {
   UserPlus,
   Users,
   Paperclip,
+  X,
 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { AiFillButton } from "@/components/shared/ai-fill";
-import { Button } from "@/components/ui/button";
+import { imageBase64 } from "@/components/shared/proof-picker";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { CopyMorphIcon } from "@/components/shared/copy-button";
 import {
   Dialog,
   DialogClose,
@@ -40,6 +49,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import type { components } from "@/lib/api/schema";
+import { showError } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 import { AssistantReply } from "./assistant-reply";
@@ -53,9 +63,45 @@ type Message = {
   links?: components["schemas"]["ChatResponse"]["links"];
   suggestions?: string[];
   choices?: components["schemas"]["ChatResponse"]["choices"];
+  actionId?: string | null;
+  actions?: Action[];
+  route?: components["schemas"]["ChatResponse"]["route"];
 };
 type AttachmentKind = "client" | "expense" | "services";
 type Proposal = components["schemas"]["Proposal"];
+type Action = components["schemas"]["ActionOut"];
+
+function historyMessages(history: components["schemas"]["ExchangeOut"][]): Message[] {
+  return history.flatMap(({ question, answer, actions }) => [
+    { from: "you", text: question },
+    { from: "assistant", text: answer, actions },
+  ]);
+}
+
+function ReplyLinks({ links, sources }: { links: Message["links"]; sources: boolean }) {
+  const safeLinks = links?.filter(({ url }) => /^\/(?![\\/])/.test(url) || url.startsWith("https://wa.me/"));
+  if (!safeLinks?.length) return null;
+  return (
+    <div className="border-line mt-3 space-y-2 border-t pt-2.5">
+      <p className="text-ink-muted text-xs font-semibold">{sources ? "Sources" : "Related links"}</p>
+      <ul className="flex flex-wrap gap-1.5">
+        {safeLinks.map(({ url, label }) => (
+          <li key={`${url}:${label}`} className="max-w-full min-w-0">
+            <a
+              href={url}
+              target={url.startsWith("https:") ? "_blank" : undefined}
+              rel="noopener noreferrer"
+              className="border-line bg-paper text-burgundy hover:bg-champagne-subtle inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium wrap-break-word"
+            >
+              {label}
+              <ArrowUpRight aria-hidden className="size-3 shrink-0" />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 const LANGUAGES = {
   auto: "Match question",
@@ -95,29 +141,46 @@ const SUGGESTIONS = [
   { title: "Pending deliveries", prompt: "Show pending deliverables", icon: ListTodo },
 ];
 
-export function StudioAssistant() {
+export function StudioAssistant({ fullPage = false }: { fullPage?: boolean }) {
   const [open, setOpen] = useState(false);
+  const visible = fullPage || open;
   const [attachmentKind, setAttachmentKind] = useState<AttachmentKind | "">("");
+  // A payment screenshot or photo: sent once for the assistant to read, then attached to the payment
+  // it records when the proposal is applied.
+  const [paymentImage, setPaymentImage] = useState<string | null>(null);
+  const proofForApply = useRef<string | null>(null);
+  const paymentFiles = useRef<HTMLInputElement>(null);
+  const paymentCamera = useRef<HTMLInputElement>(null);
   const [serviceOptions, setServiceOptions] = useState<
     NonNullable<components["schemas"]["Extraction"]["services"]>["services"]
   >([]);
   const [draft, setDraft] = useState("");
   const [language, setLanguage] = useState<ResponseLanguage>("auto");
+  const [showLanguages, setShowLanguages] = useState(false);
   const [voiceLanguage, setVoiceLanguage] = useState<VoiceLanguage>("auto");
   const [messages, setMessages] = useState<Message[]>([]);
   const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [actionId, setActionId] = useState<string | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [managing, setManaging] = useState(false);
   const [pending, setPending] = useState<"chat" | "apply" | null>(null);
   // The answer as it is being written; replaced by the full reply when it arrives.
   const [partial, setPartial] = useState("");
+  const [slow, setSlow] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState<string | null>(null);
+  const [showLatest, setShowLatest] = useState(false);
+  const [copyResult, setCopyResult] = useState<{ message: Message; success: boolean } | null>(null);
+  const followLatest = useRef(true);
   const refocus = useRef(false);
   const undoSend = useRef<(() => void) | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const questionId = useId();
   const languageId = useId();
+  const languageControlsId = useId();
   const voiceLanguageId = useId();
   const request = useRef<AbortController | null>(null);
   const queries = useQueryClient();
@@ -132,12 +195,53 @@ export function StudioAssistant() {
 
   useEffect(() => {
     const element = list.current;
-    if (element) element.scrollTop = element.scrollHeight;
-  }, [messages, open, pending, proposal, error, partial]);
+    if (element && followLatest.current) element.scrollTop = element.scrollHeight;
+  }, [messages, visible, pending, proposal, error, partial]);
 
   useEffect(() => {
-    if (open && proposal && !pending) reviewHeading.current?.focus();
-  }, [open, pending, proposal]);
+    const viewport = window.visualViewport;
+    const surface = page.current;
+    if (!fullPage || !viewport || !surface) return;
+
+    function fitViewport() {
+      if (!viewport || !surface) return;
+      if (viewport.scale === 1) {
+        surface.style.setProperty("--assistant-viewport-height", `${viewport.height}px`);
+      } else {
+        surface.style.removeProperty("--assistant-viewport-height");
+      }
+      if (list.current && followLatest.current) list.current.scrollTop = list.current.scrollHeight;
+    }
+
+    fitViewport();
+    viewport.addEventListener("resize", fitViewport);
+    return () => viewport.removeEventListener("resize", fitViewport);
+  }, [fullPage]);
+
+  function jumpToLatest() {
+    followLatest.current = true;
+    setShowLatest(false);
+    if (list.current) list.current.scrollTop = list.current.scrollHeight;
+  }
+
+  async function copyReply(message: Message) {
+    try {
+      await navigator.clipboard.writeText(message.text);
+      setCopyResult({ message, success: true });
+    } catch {
+      setCopyResult({ message, success: false });
+    }
+  }
+
+  useEffect(() => {
+    if (visible && proposal && !pending) reviewHeading.current?.focus();
+  }, [visible, pending, proposal]);
+
+  useEffect(() => {
+    if (pending !== "chat") return;
+    const timer = window.setTimeout(() => setSlow(true), 2500);
+    return () => window.clearTimeout(timer);
+  }, [pending]);
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -148,39 +252,46 @@ export function StudioAssistant() {
   }, [pending, proposal]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!visible) return;
     const controller = new AbortController();
     void call(api.GET("/api/v1/assistant/history", { signal: controller.signal }))
       .then((history) => {
         if (controller.signal.aborted) return;
-        setMessages((previous) =>
-          previous.length
-            ? previous
-            : history.flatMap(({ question, answer }): Message[] => [
-                { from: "you", text: question },
-                { from: "assistant", text: answer },
-              ]),
-        );
+        setMessages((previous) => (previous.length ? previous : historyMessages(history)));
       })
       .catch(() => {
         if (!controller.signal.aborted) setError("Could not load previous messages.");
       });
     return () => controller.abort();
-  }, [open]);
+  }, [visible]);
+
+  async function pickPaymentImage(file: File | undefined) {
+    if (!file) return;
+    try {
+      setPaymentImage(await imageBase64(file));
+      if (!draft.trim()) setDraft("Record this payment");
+      input.current?.focus();
+    } catch {
+      setError("Couldn't read that image. Try a PNG or JPEG.");
+    }
+  }
 
   async function send(text: string) {
     const message = text.trim();
     if (!message || request.current || proposal || voice.state) return;
+    const image = paymentImage;
     const controller = new AbortController();
     request.current = controller;
     refocus.current = document.activeElement === input.current;
     const question: Message = { from: "you", text: message };
+    jumpToLatest();
     // Show the question at once and free the composer while the answer loads.
     setMessages((previous) => [...previous, question]);
     setDraft((current) => (current.trim() === message ? "" : current));
     setError("");
     setRetry(null);
     setPartial("");
+    setSlow(false);
     setPending("chat");
     const restore = () => {
       setMessages((previous) => previous.filter((entry) => entry !== question));
@@ -188,9 +299,13 @@ export function StudioAssistant() {
     };
     undoSend.current = restore;
     try {
-      const result = await streamChat({ message, language }, controller.signal, (text) => {
-        if (!controller.signal.aborted) setPartial((current) => current + text);
-      });
+      const result = await streamChat(
+        image ? { message, language, image } : { message, language },
+        controller.signal,
+        (text) => {
+          if (!controller.signal.aborted) setPartial((current) => current + text);
+        },
+      );
       if (controller.signal.aborted) return;
       setPartial("");
       setMessages((previous) => [
@@ -201,9 +316,16 @@ export function StudioAssistant() {
           links: result.links,
           suggestions: result.suggestions,
           choices: result.choices,
+          actionId: result.action_id,
+          route: result.route,
         },
       ]);
       setProposal(result.proposal ?? null);
+      setActionId(result.action_id ?? null);
+      if (image) {
+        proofForApply.current = result.proposal ? image : null;
+        setPaymentImage(null);
+      }
     } catch (failure) {
       if (controller.signal.aborted) return;
       setPartial("");
@@ -268,8 +390,46 @@ export function StudioAssistant() {
         { from: "assistant", text: result.answer, links: result.links },
       ]);
       setProposal(null);
+      setActionId(null);
+      const proof = proofForApply.current;
+      proofForApply.current = null;
+      if (proof && result.payment_id) {
+        try {
+          await call(
+            api.PUT("/api/v1/billing/payments/{payment_id}/proof", {
+              params: { path: { payment_id: result.payment_id } },
+              body: { image: proof },
+            }),
+          );
+          setMessages((previous) => [
+            ...previous,
+            { from: "assistant", text: "The screenshot is attached to the payment as proof." },
+          ]);
+        } catch (failure) {
+          showError(failure, "The payment is recorded, but the proof couldn't be attached.");
+        }
+      }
       void queries.invalidateQueries();
     } catch (failure) {
+      if (controller.signal.aborted) return;
+      if (
+        actionId &&
+        (!(failure instanceof ApiError) || [0, 409].includes(failure.status) || failure.status >= 500)
+      ) {
+        try {
+          const history = await call(api.GET("/api/v1/assistant/history", { signal: controller.signal }));
+          const action = history.flatMap((turn) => turn.actions ?? []).find((entry) => entry.id === actionId);
+          if (!controller.signal.aborted && action && action.status !== "pending") {
+            setMessages(historyMessages(history));
+            setProposal(null);
+            setActionId(null);
+            if (action.status === "applied") void queries.invalidateQueries();
+            return;
+          }
+        } catch {
+          // The same review can be retried if its status is still unavailable.
+        }
+      }
       if (controller.signal.aborted) return;
       if (failure instanceof ApiError && [400, 401, 403, 404, 409, 410, 422].includes(failure.status)) {
         setProposal(null);
@@ -281,10 +441,43 @@ export function StudioAssistant() {
     }
   }
 
-  function discard() {
-    setProposal(null);
-    setError("");
-    setRetry(null);
+  async function manageHistory(operation: "refresh" | "clear" | "discard") {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setManaging(true);
+    try {
+      if (operation === "clear") {
+        await call(api.DELETE("/api/v1/assistant/history", { signal: controller.signal }));
+        if (!controller.signal.aborted) setMessages([]);
+      } else {
+        if (operation === "discard" && actionId) {
+          await call(
+            api.DELETE("/api/v1/assistant/actions/{action_id}", {
+              params: { path: { action_id: actionId } },
+              signal: controller.signal,
+            }),
+          );
+        }
+        if (operation === "refresh" || actionId) {
+          const history = await call(api.GET("/api/v1/assistant/history", { signal: controller.signal }));
+          if (!controller.signal.aborted) setMessages(historyMessages(history));
+        }
+      }
+      if (controller.signal.aborted) return;
+      setProposal(null);
+      setActionId(null);
+      setError("");
+      setRetry(null);
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(chatError(failure));
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) {
+        setConfirmClear(false);
+        setManaging(false);
+      }
+    }
   }
 
   function applyExtracted(extracted: components["schemas"]["Extraction"]) {
@@ -305,6 +498,682 @@ export function StudioAssistant() {
     input.current?.focus();
   }
 
+  const content = (
+    <>
+      <header className="border-line bg-surface shrink-0 border-b">
+        <div
+          className={cn(
+            "bg-oxblood text-paper flex min-h-16 items-center gap-2.5 px-3 py-2.5 sm:px-4",
+            fullPage && "pt-[calc(0.625rem+env(safe-area-inset-top))]",
+          )}
+        >
+          <span className="bg-champagne-subtle text-burgundy grid size-8 shrink-0 place-items-center rounded-xl">
+            <Sparkles aria-hidden className="size-4" />
+          </span>
+          {fullPage ? (
+            <>
+              <Link
+                href="/dashboard"
+                aria-label="Back to dashboard"
+                className="order-first grid size-11 place-items-center rounded-xl hover:bg-white/15"
+              >
+                <ArrowLeft aria-hidden className="size-5" />
+              </Link>
+              <h1 className="text-paper min-w-0 flex-1 text-base font-bold tracking-tight">
+                Studio assistant
+              </h1>
+            </>
+          ) : (
+            <DialogTitle className="text-paper min-w-0 flex-1 font-bold tracking-tight">
+              Studio assistant
+            </DialogTitle>
+          )}
+          {fullPage && (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label="Language settings"
+              aria-controls={languageControlsId}
+              aria-expanded={showLanguages}
+              className="size-11 shrink-0 rounded-lg text-inherit hover:bg-white/15 hover:text-inherit md:hidden"
+              onClick={() => setShowLanguages((current) => !current)}
+            >
+              <Languages aria-hidden className="size-4" />
+            </Button>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="History"
+                  className={cn(
+                    "gap-1.5 rounded-lg text-inherit hover:bg-white/15 hover:text-inherit",
+                    fullPage && "max-md:size-11 max-md:px-0",
+                  )}
+                />
+              }
+            >
+              <History aria-hidden className="size-4" />
+              <span className={cn(fullPage && "hidden md:inline")}>History</span>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                disabled={Boolean(pending || managing)}
+                onClick={() => void manageHistory("refresh")}
+              >
+                Refresh history and actions
+              </DropdownMenuItem>
+              <DropdownMenuItem render={<a href="/api/v1/assistant/history/export" />}>
+                Download history
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={Boolean(pending || managing)} onClick={() => setConfirmClear(true)}>
+                Clear chat history
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {!fullPage && (
+            <DialogClose
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="text-inherit hover:bg-white/15 hover:text-inherit"
+                  aria-label="Minimize chat"
+                />
+              }
+            >
+              <Minus aria-hidden className="size-5" />
+            </DialogClose>
+          )}
+        </div>
+        <div
+          id={languageControlsId}
+          className={cn(
+            "grid grid-cols-2 gap-2 px-3 py-2.5 sm:px-4",
+            fullPage && !showLanguages && "max-md:hidden",
+          )}
+        >
+          <div className="min-w-0 space-y-1">
+            <label htmlFor={languageId} className="text-ink-soft text-xs font-medium">
+              Reply in
+            </label>
+            <NativeSelect
+              id={languageId}
+              value={language}
+              disabled={pending !== null || proposal !== null}
+              onChange={(event) => setLanguage(event.target.value as ResponseLanguage)}
+              className="bg-paper focus-visible:ring-ring pr-7 pl-2 text-xs focus-visible:ring-2"
+            >
+              {Object.entries(LANGUAGES).map(([value, name]) => (
+                <option key={value} value={value}>
+                  {name}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="min-w-0 space-y-1">
+            <label htmlFor={voiceLanguageId} className="text-ink-soft text-xs font-medium">
+              Spoken language
+            </label>
+            <NativeSelect
+              id={voiceLanguageId}
+              value={voiceLanguage}
+              disabled={voice.state !== null}
+              onChange={(event) => setVoiceLanguage(event.target.value as VoiceLanguage)}
+              className="bg-paper focus-visible:ring-ring pr-7 pl-2 text-xs focus-visible:ring-2"
+            >
+              {VOICE_LANGUAGES.map((value) => (
+                <option value={value} key={value}>
+                  {value === "auto"
+                    ? "Auto-detect"
+                    : value === "hi"
+                      ? "हिन्दी / Hinglish"
+                      : value === "hi-to-en"
+                        ? "Hindi to English"
+                        : LANGUAGES[value]}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+        </div>
+      </header>
+
+      <div className="bg-surface-sunken relative min-h-0 flex-1">
+        <div
+          ref={list}
+          onScroll={(event) => {
+            const area = event.currentTarget;
+            followLatest.current = area.scrollHeight - area.scrollTop - area.clientHeight < 64;
+            setShowLatest(!followLatest.current);
+          }}
+          className="h-full overflow-y-auto overscroll-contain px-3 py-5 sm:px-5"
+        >
+          {confirmClear && (
+            <section
+              aria-label="Confirm history deletion"
+              className="border-line mb-4 space-y-2 rounded-lg border p-3"
+            >
+              <p>Delete your saved chats and pending reviews for this studio?</p>
+              <Button size="sm" variant="ghost" disabled={managing} onClick={() => setConfirmClear(false)}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={managing || Boolean(pending)}
+                onClick={() => void manageHistory("clear")}
+              >
+                Delete history
+              </Button>
+            </section>
+          )}
+          {!fullPage && (
+            <DialogDescription className="sr-only">
+              Ask about studio bookings, tasks, leads or clients.
+            </DialogDescription>
+          )}
+          {messages.length === 0 && pending !== "chat" ? (
+            <div className="mx-auto max-w-xl space-y-5 py-2">
+              <div className="space-y-2">
+                <h2 className="text-ink text-2xl font-bold tracking-tight text-balance sm:text-3xl">
+                  How can I help?
+                </h2>
+                <p className="text-ink-soft max-w-sm text-sm leading-relaxed">
+                  Ask about your studio or choose a task to get started.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {SUGGESTIONS.map(({ title, prompt, icon: Icon }) => (
+                  <Button
+                    key={title}
+                    type="button"
+                    variant="outline"
+                    className="border-line bg-paper hover:bg-champagne-subtle h-auto min-h-14 w-full justify-start gap-2 rounded-xl px-2.5 py-2 text-left whitespace-normal sm:px-3"
+                    disabled={Boolean(draft.trim()) || pending !== null || voice.state !== null}
+                    onClick={() => {
+                      if (!prompt.endsWith(" ")) {
+                        void send(prompt);
+                        return;
+                      }
+                      setDraft(prompt);
+                      input.current?.focus();
+                    }}
+                  >
+                    <span className="bg-champagne-subtle text-burgundy grid size-7 shrink-0 place-items-center rounded-lg">
+                      <Icon aria-hidden className="size-3.5" />
+                    </span>
+                    <span className="leading-snug">{title}</span>
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div
+            role="log"
+            aria-label="Assistant conversation"
+            className="mx-auto flex max-w-2xl flex-col gap-3.5"
+          >
+            {messages.map((message, index) => (
+              <div
+                key={index}
+                className={cn(
+                  "min-w-0 rounded-2xl px-3.5 py-2.5 text-sm",
+                  message.from === "you"
+                    ? "bg-oxblood text-paper max-w-[88%] self-end rounded-br-sm"
+                    : "border-line bg-paper w-fit max-w-full self-start rounded-bl-sm border sm:max-w-[96%]",
+                )}
+              >
+                {message.from === "assistant" ? (
+                  <>
+                    <div className="text-ink-soft mb-2 flex items-center justify-between gap-6">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                        <Sparkles aria-hidden className="text-burgundy size-3.5" /> Studio assistant
+                      </span>
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label="Copy reply"
+                        title="Copy reply"
+                        className="-my-1.5 -me-1 shrink-0"
+                        onClick={() => void copyReply(message)}
+                      >
+                        <CopyMorphIcon copied={copyResult?.message === message && copyResult.success} />
+                      </Button>
+                    </div>
+                    <AssistantReply text={message.text} />
+                    {copyResult?.message === message && (
+                      <p role="status" className="text-ink-muted mt-1 text-xs">
+                        {copyResult.success
+                          ? "Reply copied"
+                          : "Couldn’t copy. Select the reply text to copy it."}
+                      </p>
+                    )}
+                    {message.actions?.map((action) => (
+                      <section
+                        key={action.id}
+                        className="border-line mt-2 border-t pt-2"
+                        aria-label="Action status"
+                      >
+                        <p className="font-medium">{action.summary}</p>
+                        <p className="text-ink-soft text-xs capitalize">{action.status}</p>
+                        {action.status === "pending" && action.proposal && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="mt-2"
+                            disabled={Boolean(pending || proposal || managing)}
+                            onClick={() => {
+                              setActionId(action.id);
+                              setProposal(action.proposal ?? null);
+                            }}
+                          >
+                            Resume review
+                          </Button>
+                        )}
+                        {action.status === "pending" &&
+                          action.choices?.map((choice) => (
+                            <Button
+                              key={choice.proposal.token}
+                              size="sm"
+                              variant="outline"
+                              className="mt-2"
+                              disabled={Boolean(pending || proposal || managing)}
+                              onClick={() => {
+                                setActionId(action.id);
+                                setProposal(choice.proposal);
+                              }}
+                            >
+                              {choice.label}
+                            </Button>
+                          ))}
+                      </section>
+                    ))}
+                    <ReplyLinks links={message.links} sources={message.route === "analysis"} />
+                    {message.choices?.map(({ label, proposal: choice }) => (
+                      <Button
+                        key={choice.token}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="mt-2"
+                        disabled={Boolean(pending || proposal || voice.state)}
+                        onClick={() => {
+                          setActionId(message.actionId ?? null);
+                          setProposal(choice);
+                          setMessages((current) =>
+                            current.map((entry) => (entry === message ? { ...entry, choices: [] } : entry)),
+                          );
+                        }}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                    {message.suggestions?.map((suggestion) => (
+                      <Button
+                        key={suggestion}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="me-2 mt-2"
+                        disabled={Boolean(draft.trim() || pending || proposal || voice.state)}
+                        onClick={() => {
+                          setDraft(suggestion);
+                          input.current?.focus();
+                        }}
+                      >
+                        {suggestion}
+                      </Button>
+                    ))}
+                  </>
+                ) : (
+                  <>
+                    <span className="sr-only">You</span>
+                    <p dir="auto" className="leading-relaxed wrap-break-word whitespace-pre-wrap">
+                      {message.text}
+                    </p>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {proposal ? (
+            <section
+              aria-label="Proposed changes"
+              className="border-line bg-paper mx-auto mt-4 max-w-2xl rounded-2xl border"
+            >
+              <div className="border-line bg-champagne-subtle rounded-t-2xl border-b px-4 py-3.5">
+                <h3 ref={reviewHeading} tabIndex={-1} className="flex items-center gap-2 font-semibold">
+                  <PencilLine aria-hidden className="text-burgundy size-4" />
+                  Review changes
+                </h3>
+                <p className="text-ink-soft mt-1 break-words">{proposal.summary}</p>
+                <p className="text-ink-muted text-caption mt-1">
+                  Nothing is saved until you press Apply changes.
+                </p>
+              </div>
+              <dl className="divide-line divide-y">
+                {proposal.changes.map(({ field, before, after }, index) => (
+                  <div key={index} className="space-y-1.5 px-4 py-3">
+                    <dt className="text-ink font-medium break-words first-letter:uppercase">
+                      {field.replaceAll("_", " ")}
+                    </dt>
+                    <dd className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2">
+                      <span className="bg-surface-sunken text-ink-soft min-w-0 rounded-lg p-2 break-words whitespace-pre-wrap">
+                        <span className="mb-1 block text-xs font-semibold">Before</span>
+                        {before || "Empty"}
+                      </span>
+                      <ArrowRight aria-hidden className="text-ink-muted mt-2.5 size-4" />
+                      <span className="bg-champagne-subtle text-ink min-w-0 rounded-lg p-2 break-words whitespace-pre-wrap">
+                        <span className="text-burgundy mb-1 block text-xs font-semibold">After</span>
+                        {after || "Empty"}
+                      </span>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="border-line bg-paper sticky bottom-0 flex flex-wrap justify-end gap-2 rounded-b-2xl border-t px-4 py-3">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={pending !== null || managing}
+                  onClick={() => void manageHistory("discard")}
+                >
+                  Discard
+                </Button>
+                <Button type="button" size="sm" disabled={pending !== null} onClick={() => void apply()}>
+                  {pending === "apply" ? "Applying…" : "Apply changes"}
+                </Button>
+              </div>
+            </section>
+          ) : null}
+
+          {pending === "chat" && partial ? (
+            <div
+              aria-busy="true"
+              className="border-line bg-surface mt-2.5 w-fit max-w-[92%] min-w-0 rounded-2xl rounded-bl-sm border px-3 py-2 text-sm"
+            >
+              <p className="sr-only">Studio assistant is writing</p>
+              <AssistantReply text={partial} />
+            </div>
+          ) : pending === "chat" ? (
+            <p
+              role="status"
+              className="border-line bg-paper text-ink-soft mt-3 inline-flex items-center gap-2.5 rounded-2xl rounded-bl-sm border px-3.5 py-2.5 text-sm"
+            >
+              <Sparkles aria-hidden className="text-rani size-3.5" />
+              <span className="sr-only">Studio assistant is thinking. </span>
+              <span aria-hidden className="inline-flex items-center gap-1 py-1">
+                {[0, 160, 320].map((delay) => (
+                  <span
+                    key={delay}
+                    style={{ animationDelay: `${delay}ms` }}
+                    className="typing-dot bg-rani size-1.5 rounded-full"
+                  />
+                ))}
+              </span>
+              {slow ? "Still working on it…" : "Thinking…"}
+            </p>
+          ) : null}
+          {error ? (
+            <div
+              role="alert"
+              className="border-destructive/40 text-destructive mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3"
+            >
+              <p className="min-w-0 flex-1">{error}</p>
+              {retry ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={pending !== null || voice.state !== null}
+                  onClick={() => void send(retry)}
+                >
+                  Try again
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        {showLatest && !proposal && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="bg-paper shadow-overlay absolute right-4 bottom-3 rounded-full"
+            onClick={jumpToLatest}
+          >
+            <ArrowDown aria-hidden className="size-4" /> Jump to latest
+          </Button>
+        )}
+      </div>
+
+      <form
+        onSubmit={ask}
+        className={cn(
+          "border-line bg-surface shrink-0 space-y-2 border-t p-3",
+          fullPage && "pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+        )}
+      >
+        {!pending && !proposal && !voice.state ? (
+          <>
+            {attachmentKind ? (
+              <AiFillButton
+                key={attachmentKind}
+                kind={attachmentKind}
+                submitLabel="Extract details"
+                open
+                onOpenChange={(open) => !open && setAttachmentKind("")}
+                onDraft={(extracted) => {
+                  setAttachmentKind("");
+                  applyExtracted(extracted);
+                }}
+              />
+            ) : null}
+            {serviceOptions.length > 0 ? (
+              <div className="max-h-24 overflow-y-auto" aria-label="Extracted services">
+                {serviceOptions.map((line, index) => (
+                  <Button
+                    key={index}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const price = line.price_rupees == null ? "" : ` for ₹${line.price_rupees}`;
+                      const unit = line.unit ? ` ${line.unit}` : "";
+                      setDraft((current) =>
+                        [current, `Create a ${line.kind ?? "service"} named ${line.name}${price}${unit}`]
+                          .filter(Boolean)
+                          .join("\n")
+                          .slice(0, 2000),
+                      );
+                      setServiceOptions([]);
+                      input.current?.focus();
+                    }}
+                  >
+                    {line.name}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+          </>
+        ) : null}
+        {voice.state ? (
+          <p role="status" className="text-ink-soft flex min-h-6 items-center gap-2 px-1 text-xs">
+            {voice.state === "recording"
+              ? "Listening… up to 30 seconds"
+              : voice.state === "starting"
+                ? "Waiting for microphone…"
+                : voiceLanguage === "hi-to-en"
+                  ? "Translating to English…"
+                  : "Transcribing your recording…"}
+            {voice.state === "recording" && <VoiceWaveform stream={voice.stream} />}
+          </p>
+        ) : null}
+        {paymentImage ? (
+          <div className="border-line bg-surface-sunken mx-auto flex max-w-2xl items-center gap-3 rounded-xl border p-2">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a local data URL, not a remote image */}
+            <img
+              src={`data:image/jpeg;base64,${paymentImage}`}
+              alt="Attached payment screenshot"
+              className="size-12 rounded-lg object-cover"
+            />
+            <p className="text-ink-soft min-w-0 flex-1 text-xs">
+              Payment proof attached. The assistant reads the amount, date and method, and keeps the image
+              with the payment.
+            </p>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Remove payment screenshot"
+              disabled={pending !== null}
+              onClick={() => setPaymentImage(null)}
+            >
+              <X aria-hidden />
+            </Button>
+          </div>
+        ) : null}
+        <input
+          ref={paymentFiles}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(event) => {
+            void pickPaymentImage(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
+        <input
+          ref={paymentCamera}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(event) => {
+            void pickPaymentImage(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
+        <div className="border-line bg-paper focus-within:border-ring/60 mx-auto flex max-w-2xl flex-wrap items-center gap-1 rounded-2xl border p-1.5">
+          <label htmlFor={questionId} className="sr-only">
+            Ask the studio assistant
+          </label>
+          <Textarea
+            ref={input}
+            id={questionId}
+            dir="auto"
+            className="[field-sizing:content] max-h-32 min-h-10 w-full min-w-0 resize-none border-transparent bg-transparent px-2.5 py-2 text-base leading-6 shadow-none focus-visible:border-transparent focus-visible:ring-0 sm:text-sm"
+            rows={1}
+            value={draft}
+            maxLength={2000}
+            disabled={pending === "apply" || proposal !== null || voice.state !== null}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={submitOnEnter}
+            enterKeyHint="send"
+            placeholder={proposal ? "Review the changes first" : "Ask or request a change"}
+          />
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              disabled={pending !== null || proposal !== null || voice.state !== null}
+              render={
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="text-ink-soft size-11 shrink-0 rounded-xl"
+                  aria-label="Attach a photo"
+                />
+              }
+            >
+              <Paperclip aria-hidden className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" side="top" className="w-auto min-w-48">
+              <DropdownMenuItem onClick={() => setAttachmentKind("client")}>
+                Customer message
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setAttachmentKind("expense")}>
+                Bill or receipt
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setAttachmentKind("services")}>Rate card</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => paymentFiles.current?.click()}>
+                Payment screenshot
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => paymentCamera.current?.click()}>
+                Photo of payment
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button
+            type="button"
+            size="icon"
+            variant={voice.state === "recording" ? "destructive" : "ghost"}
+            className="size-11 shrink-0 rounded-xl"
+            aria-label={voice.state === "recording" ? "Stop recording" : "Record voice question"}
+            disabled={
+              pending !== null ||
+              proposal !== null ||
+              voice.state === "starting" ||
+              voice.state === "transcribing"
+            }
+            onClick={voice.state === "recording" ? voice.stop : () => void voice.start(voiceLanguage)}
+          >
+            {voice.state === "recording" ? (
+              <Square aria-hidden className="size-4" />
+            ) : (
+              <Mic aria-hidden className="size-4" />
+            )}
+          </Button>
+          {pending === "chat" ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="outline"
+              className="ms-auto size-11 shrink-0 rounded-xl"
+              aria-label="Stop answer"
+              onClick={stop}
+            >
+              <Square aria-hidden className="size-4" />
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="icon"
+              className="ms-auto size-11 shrink-0 rounded-xl"
+              aria-label="Send question"
+              disabled={!draft.trim() || pending !== null || proposal !== null || voice.state !== null}
+            >
+              <ArrowUp aria-hidden className="size-4" />
+            </Button>
+          )}
+        </div>
+      </form>
+    </>
+  );
+
+  if (fullPage) {
+    return (
+      <section
+        ref={page}
+        data-slot="assistant-page"
+        className="bg-paper text-ink border-line mx-auto flex h-[var(--assistant-viewport-height,100dvh)] min-h-0 w-full max-w-3xl flex-col overflow-hidden md:border-x"
+      >
+        {content}
+      </section>
+    );
+  }
+
   return (
     <Dialog
       open={open}
@@ -314,6 +1183,17 @@ export function StudioAssistant() {
       }}
       modal={false}
     >
+      <Link
+        href="/assistant"
+        aria-label="Studio assistant"
+        className={buttonVariants({
+          size: "icon",
+          className:
+            "shadow-overlay fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 size-14 rounded-full md:hidden",
+        })}
+      >
+        <MessageCircle aria-hidden className="size-6" />
+      </Link>
       <DialogTrigger
         render={
           <Button
@@ -321,431 +1201,19 @@ export function StudioAssistant() {
             size="icon"
             aria-label="Studio assistant"
             data-slot="assistant-launcher"
-            className="shadow-overlay fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 size-14 rounded-full sm:right-6"
+            className="shadow-overlay fixed right-6 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 hidden size-14 rounded-full md:inline-flex"
           />
         }
       >
         {open ? <Minus aria-hidden className="size-6" /> : <MessageCircle aria-hidden className="size-6" />}
       </DialogTrigger>
-
       <DialogPortal>
         <DialogPrimitive.Popup
           data-slot="assistant-panel"
-          className="border-line bg-paper text-ink shadow-overlay fixed right-4 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.25rem)] z-50 flex h-[min(36rem,calc(100dvh-6rem-env(safe-area-inset-bottom)))] w-[min(27rem,calc(100%-2rem))] origin-bottom flex-col overflow-hidden rounded-2xl border outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-safe:transition-[scale,opacity] motion-safe:duration-150 max-sm:inset-x-2 max-sm:w-auto sm:right-6"
           initialFocus={proposal ? reviewHeading : undefined}
+          className="border-line bg-paper text-ink shadow-overlay fixed right-6 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.25rem)] z-50 hidden h-[min(42rem,calc(100dvh-6rem-env(safe-area-inset-bottom)))] w-[30rem] origin-bottom flex-col overflow-hidden rounded-2xl border outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-safe:transition-[scale,opacity] motion-safe:duration-150 md:flex"
         >
-          <header className="border-line bg-surface shrink-0 border-b pb-3">
-            <div className="bg-oxblood text-paper flex items-center gap-3 px-4 py-2.5">
-              <span className="bg-champagne-subtle text-burgundy grid size-9 shrink-0 place-items-center rounded-full">
-                <Sparkles aria-hidden className="size-4" />
-              </span>
-              <DialogTitle className="text-paper flex-1">Studio assistant</DialogTitle>
-              <DialogClose
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="text-inherit hover:bg-white/15 hover:text-inherit"
-                    aria-label="Minimize chat"
-                  />
-                }
-              >
-                <Minus aria-hidden className="size-5" />
-              </DialogClose>
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-3 px-4">
-              <div className="min-w-0 space-y-1">
-                <label htmlFor={languageId} className="text-ink-soft text-xs font-medium">
-                  Reply in
-                </label>
-                <NativeSelect
-                  id={languageId}
-                  value={language}
-                  disabled={pending !== null || proposal !== null}
-                  onChange={(event) => setLanguage(event.target.value as ResponseLanguage)}
-                  className="bg-paper focus-visible:ring-ring pr-7 pl-2 text-xs focus-visible:ring-2"
-                >
-                  {Object.entries(LANGUAGES).map(([value, name]) => (
-                    <option key={value} value={value}>
-                      {name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </div>
-              <div className="min-w-0 space-y-1">
-                <label htmlFor={voiceLanguageId} className="text-ink-soft text-xs font-medium">
-                  Spoken language
-                </label>
-                <NativeSelect
-                  id={voiceLanguageId}
-                  value={voiceLanguage}
-                  disabled={voice.state !== null}
-                  onChange={(event) => setVoiceLanguage(event.target.value as VoiceLanguage)}
-                  className="bg-paper focus-visible:ring-ring pr-7 pl-2 text-xs focus-visible:ring-2"
-                >
-                  {VOICE_LANGUAGES.map((value) => (
-                    <option value={value} key={value}>
-                      {value === "auto"
-                        ? "Auto-detect"
-                        : value === "hi"
-                          ? "हिन्दी / Hinglish"
-                          : value === "hi-to-en"
-                            ? "Hindi to English"
-                            : LANGUAGES[value]}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </div>
-            </div>
-          </header>
-
-          <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
-            <DialogDescription className="sr-only">
-              Ask about studio bookings, tasks, leads or clients.
-            </DialogDescription>
-            {messages.length === 0 && pending !== "chat" ? (
-              <div className="space-y-4">
-                <div>
-                  <h3 className="text-subsection font-semibold text-balance">How can I help?</h3>
-                  <p className="text-ink-soft mt-1 text-sm">
-                    Tap a question to ask it, or pick a request and finish typing it.
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {SUGGESTIONS.map(({ title, prompt, icon: Icon }) => (
-                    <Button
-                      key={title}
-                      type="button"
-                      variant="outline"
-                      className="border-line h-auto min-h-14 w-full justify-start gap-2 rounded-xl px-2.5 py-2 text-left whitespace-normal"
-                      disabled={Boolean(draft.trim()) || pending !== null || voice.state !== null}
-                      onClick={() => {
-                        if (!prompt.endsWith(" ")) {
-                          void send(prompt);
-                          return;
-                        }
-                        setDraft(prompt);
-                        input.current?.focus();
-                      }}
-                    >
-                      <Icon aria-hidden className="text-burgundy size-4" />
-                      <span>{title}</span>
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            <div role="log" aria-label="Assistant conversation" className="flex flex-col gap-2.5">
-              {messages.map((message, index) => (
-                <div
-                  key={index}
-                  className={cn(
-                    "max-w-[92%] min-w-0 rounded-2xl px-3 py-2 text-sm",
-                    message.from === "you"
-                      ? "bg-oxblood text-paper self-end rounded-br-sm"
-                      : "border-line bg-surface w-fit self-start rounded-bl-sm border",
-                  )}
-                >
-                  <p className="sr-only">{message.from === "you" ? "You" : "Studio assistant"}</p>
-                  {message.from === "assistant" ? (
-                    <>
-                      <AssistantReply text={message.text} />
-                      {message.links?.map(({ url, label }) => {
-                        if (!(
-                          (url.startsWith("/") && !url.startsWith("//")) ||
-                          url.startsWith("https://wa.me/")
-                        ))
-                          return null;
-                        return (
-                          <a
-                            key={url}
-                            href={url}
-                            target={url.startsWith("https:") ? "_blank" : undefined}
-                            rel="noopener noreferrer"
-                            className="text-burgundy mt-2 block font-medium underline"
-                          >
-                            {label}
-                          </a>
-                        );
-                      })}
-                      {message.choices?.map(({ label, proposal: choice }) => (
-                        <Button
-                          key={choice.token}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="mt-2"
-                          disabled={Boolean(pending || proposal || voice.state)}
-                          onClick={() => {
-                            setProposal(choice);
-                            setMessages((current) =>
-                              current.map((entry) => (entry === message ? { ...entry, choices: [] } : entry)),
-                            );
-                          }}
-                        >
-                          {label}
-                        </Button>
-                      ))}
-                      {message.suggestions?.map((suggestion) => (
-                        <Button
-                          key={suggestion}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="me-2 mt-2"
-                          disabled={Boolean(draft.trim() || pending || proposal || voice.state)}
-                          onClick={() => {
-                            setDraft(suggestion);
-                            input.current?.focus();
-                          }}
-                        >
-                          {suggestion}
-                        </Button>
-                      ))}
-                    </>
-                  ) : (
-                    <p dir="auto" className="leading-relaxed wrap-break-word whitespace-pre-wrap">
-                      {message.text}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {proposal ? (
-              <section
-                aria-label="Proposed changes"
-                className="border-line bg-surface mt-4 overflow-hidden rounded-lg border"
-              >
-                <div className="border-line border-b px-4 py-3">
-                  <h3 ref={reviewHeading} tabIndex={-1} className="flex items-center gap-2 font-semibold">
-                    <PencilLine aria-hidden className="text-burgundy size-4" />
-                    Review changes
-                  </h3>
-                  <p className="text-ink-soft mt-1 break-words">{proposal.summary}</p>
-                  <p className="text-ink-muted text-caption mt-1">
-                    Nothing is saved until you press Apply changes.
-                  </p>
-                </div>
-                <dl className="divide-line divide-y">
-                  {proposal.changes.map(({ field, before, after }, index) => (
-                    <div key={index} className="space-y-1.5 px-4 py-3">
-                      <dt className="text-ink font-medium break-words first-letter:uppercase">
-                        {field.replaceAll("_", " ")}
-                      </dt>
-                      <dd className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2">
-                        <span className="text-ink-muted min-w-0 break-words whitespace-pre-wrap">
-                          <span className="mb-1 block text-xs font-semibold">Before</span>
-                          {before || "Empty"}
-                        </span>
-                        <ArrowRight aria-hidden className="text-ink-muted mt-1 size-4" />
-                        <span className="text-ink min-w-0 break-words whitespace-pre-wrap">
-                          <span className="text-burgundy mb-1 block text-xs font-semibold">After</span>
-                          {after || "Empty"}
-                        </span>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-                <div className="border-line flex flex-wrap justify-end gap-2 border-t px-4 py-3">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={pending !== null}
-                    onClick={discard}
-                  >
-                    Discard
-                  </Button>
-                  <Button type="button" size="sm" disabled={pending !== null} onClick={() => void apply()}>
-                    {pending === "apply" ? "Applying…" : "Apply changes"}
-                  </Button>
-                </div>
-              </section>
-            ) : null}
-
-            {pending === "chat" && partial ? (
-              <div
-                aria-busy="true"
-                className="border-line bg-surface mt-2.5 w-fit max-w-[92%] min-w-0 rounded-2xl rounded-bl-sm border px-3 py-2 text-sm"
-              >
-                <p className="sr-only">Studio assistant is writing</p>
-                <AssistantReply text={partial} />
-              </div>
-            ) : pending === "chat" ? (
-              <p
-                role="status"
-                className="border-line bg-surface text-ink-soft mt-3 inline-block rounded-2xl rounded-bl-sm border px-3 py-2 text-sm"
-              >
-                Getting an answer…
-              </p>
-            ) : null}
-            {error ? (
-              <div
-                role="alert"
-                className="border-destructive/40 text-destructive mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3"
-              >
-                <p className="min-w-0 flex-1">{error}</p>
-                {retry ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={pending !== null || voice.state !== null}
-                    onClick={() => void send(retry)}
-                  >
-                    Try again
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-
-          <form onSubmit={ask} className="border-line bg-surface shrink-0 space-y-2 border-t p-3">
-            {!pending && !proposal && !voice.state ? (
-              <>
-                {attachmentKind ? (
-                  <AiFillButton
-                    key={attachmentKind}
-                    kind={attachmentKind}
-                    submitLabel="Extract details"
-                    open
-                    onOpenChange={(open) => !open && setAttachmentKind("")}
-                    onDraft={(extracted) => {
-                      setAttachmentKind("");
-                      applyExtracted(extracted);
-                    }}
-                  />
-                ) : null}
-                {serviceOptions.length > 0 ? (
-                  <div className="max-h-24 overflow-y-auto" aria-label="Extracted services">
-                    {serviceOptions.map((line, index) => (
-                      <Button
-                        key={index}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          const price = line.price_rupees == null ? "" : ` for ₹${line.price_rupees}`;
-                          const unit = line.unit ? ` ${line.unit}` : "";
-                          setDraft((current) =>
-                            [current, `Create a ${line.kind ?? "service"} named ${line.name}${price}${unit}`]
-                              .filter(Boolean)
-                              .join("\n")
-                              .slice(0, 2000),
-                          );
-                          setServiceOptions([]);
-                          input.current?.focus();
-                        }}
-                      >
-                        {line.name}
-                      </Button>
-                    ))}
-                  </div>
-                ) : null}
-              </>
-            ) : null}
-            {voice.state ? (
-              <p role="status" className="text-ink-soft flex min-h-6 items-center gap-2 px-1 text-xs">
-                {voice.state === "recording"
-                  ? "Listening… up to 30 seconds"
-                  : voice.state === "starting"
-                    ? "Waiting for microphone…"
-                    : voiceLanguage === "hi-to-en"
-                      ? "Translating to English…"
-                      : "Transcribing your recording…"}
-                {voice.state === "recording" && <VoiceWaveform stream={voice.stream} />}
-              </p>
-            ) : null}
-            <div className="border-line bg-paper focus-within:border-ring/60 flex items-center gap-1 rounded-2xl border p-1.5">
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  disabled={pending !== null || proposal !== null || voice.state !== null}
-                  render={
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="text-ink-soft size-10 shrink-0 rounded-xl sm:size-11"
-                      aria-label="Attach a photo"
-                    />
-                  }
-                >
-                  <Paperclip aria-hidden className="size-4" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" side="top" className="w-auto min-w-48">
-                  <DropdownMenuItem onClick={() => setAttachmentKind("client")}>
-                    Customer message
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setAttachmentKind("expense")}>
-                    Bill or receipt
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setAttachmentKind("services")}>Rate card</DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <label htmlFor={questionId} className="sr-only">
-                Ask the studio assistant
-              </label>
-              <Textarea
-                ref={input}
-                id={questionId}
-                dir="auto"
-                className="max-h-32 min-h-10 min-w-0 flex-1 resize-none border-transparent bg-transparent px-1 py-2 text-sm leading-6 shadow-none placeholder:truncate focus-visible:border-transparent focus-visible:ring-0 sm:min-h-11 sm:py-2.5"
-                rows={1}
-                value={draft}
-                maxLength={2000}
-                disabled={pending === "apply" || proposal !== null || voice.state !== null}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={submitOnEnter}
-                enterKeyHint="send"
-                placeholder={proposal ? "Review the changes first" : "Ask or request a change"}
-              />
-              <Button
-                type="button"
-                size="icon"
-                variant={voice.state === "recording" ? "destructive" : "ghost"}
-                className="size-10 shrink-0 rounded-xl sm:size-11"
-                aria-label={voice.state === "recording" ? "Stop recording" : "Record voice question"}
-                disabled={
-                  pending !== null ||
-                  proposal !== null ||
-                  voice.state === "starting" ||
-                  voice.state === "transcribing"
-                }
-                onClick={voice.state === "recording" ? voice.stop : () => void voice.start(voiceLanguage)}
-              >
-                {voice.state === "recording" ? (
-                  <Square aria-hidden className="size-4" />
-                ) : (
-                  <Mic aria-hidden className="size-4" />
-                )}
-              </Button>
-              {pending === "chat" ? (
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="outline"
-                  className="size-10 shrink-0 rounded-xl sm:size-11"
-                  aria-label="Stop answer"
-                  onClick={stop}
-                >
-                  <Square aria-hidden className="size-4" />
-                </Button>
-              ) : (
-                <Button
-                  type="submit"
-                  size="icon"
-                  className="size-10 shrink-0 rounded-xl sm:size-11"
-                  aria-label="Send question"
-                  disabled={!draft.trim() || pending !== null || proposal !== null || voice.state !== null}
-                >
-                  <ArrowUp aria-hidden className="size-4" />
-                </Button>
-              )}
-            </div>
-          </form>
+          {content}
         </DialogPrimitive.Popup>
       </DialogPortal>
     </Dialog>

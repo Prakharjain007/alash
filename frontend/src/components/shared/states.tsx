@@ -82,7 +82,7 @@ export function RowsSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div
       // Inside a Panel it drops its own card chrome so cards never nest.
-      className="bg-surface border-line shadow-card divide-line divide-y overflow-hidden rounded-2xl border in-data-[slot=panel]:-mx-1 in-data-[slot=panel]:border-0 in-data-[slot=panel]:bg-transparent in-data-[slot=panel]:shadow-none"
+      className="skeleton-delay bg-surface border-line shadow-card divide-line divide-y overflow-hidden rounded-2xl border in-data-[slot=panel]:-mx-1 in-data-[slot=panel]:border-0 in-data-[slot=panel]:bg-transparent in-data-[slot=panel]:shadow-none"
       aria-busy="true"
       aria-label="Loading"
     >
@@ -103,7 +103,10 @@ export function RowsSkeleton({ rows = 5 }: { rows?: number }) {
 /** Loading figures: the outline of a StatGroup's cards. */
 export function StatsSkeleton({ count = 4 }: { count?: number }) {
   return (
-    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:auto-cols-fr lg:grid-flow-col" aria-hidden>
+    <div
+      className="skeleton-delay grid grid-cols-2 gap-3 sm:gap-4 lg:auto-cols-fr lg:grid-flow-col"
+      aria-hidden
+    >
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="bg-surface border-line shadow-card space-y-4 rounded-2xl border p-4 sm:p-5">
           <div className="flex items-center justify-between">
@@ -121,7 +124,11 @@ export function StatsSkeleton({ count = 4 }: { count?: number }) {
 /** Loading record cards (bookings, clients) in their grid. */
 export function CardsSkeleton({ count = 6 }: { count?: number }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading">
+    <div
+      className="skeleton-delay grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+      aria-busy="true"
+      aria-label="Loading"
+    >
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="bg-surface border-line shadow-card space-y-4 rounded-2xl border p-5">
           <div className="flex items-start justify-between gap-3">
@@ -132,6 +139,34 @@ export function CardsSkeleton({ count = 6 }: { count?: number }) {
           <Skeleton className="h-12 w-full rounded-xl" />
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Loading a record page (a booking): its header card, the date strip, the figures and a list. */
+export function DetailSkeleton() {
+  return (
+    <div className="skeleton-delay space-y-section" aria-busy="true" aria-label="Loading">
+      <div className="bg-surface border-line shadow-card space-y-5 rounded-2xl border p-5 sm:p-6">
+        <Skeleton className="h-3.5 w-24" />
+        <Skeleton className="h-9 w-2/3 max-w-md" />
+        <div className="flex flex-wrap gap-2">
+          {Array.from({ length: 4 }, (_, i) => (
+            <Skeleton key={i} className="h-9 w-28 rounded-lg" />
+          ))}
+        </div>
+        <div className="border-line grid gap-4 border-t pt-5 sm:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="space-y-2">
+              <Skeleton className="h-3 w-16 opacity-70" />
+              <Skeleton className="h-4 w-32" />
+            </div>
+          ))}
+        </div>
+      </div>
+      <Skeleton className="h-20 w-full rounded-xl" />
+      <StatsSkeleton count={4} />
+      <RowsSkeleton rows={3} />
     </div>
   );
 }

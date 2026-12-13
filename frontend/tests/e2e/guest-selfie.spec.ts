@@ -2,15 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
-import {
-  createBooking,
-  gallerySettings,
-  lastMessageTo,
-  openBookingTab,
-  openSettingsGroup,
-  registerOwner,
-  solidPng,
-} from "./helpers";
+import { createBooking, lastMessageTo, openBookingTab, registerOwner, solidPng } from "./helpers";
 
 // Synthetic colour blocks stand in for faces (FACE_PROVIDER=mock): same colour = sure match, near colour = maybe.
 const RED: [number, number, number] = [200, 40, 40];
@@ -23,15 +15,12 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
 }) => {
   await registerOwner(page);
   await createBooking(page, "Kavya Rao");
-  const gallery = page.locator('section[aria-labelledby="gallery"]');
-  const access = gallerySettings(page);
-  await openBookingTab(page, "Access");
-  await openSettingsGroup(page, "Guest selfie search");
-  await access.getByText("Selfie photo search for guests").click();
-  await expect(access.getByText("On for this event.")).toBeVisible();
-  await openSettingsGroup(page, "Downloads");
-  await access.getByText("Guests can download (2048 px)").click();
-  await expect(access.getByRole("switch", { name: "Guests can download (2048 px)" })).toBeChecked();
+  await openBookingTab(page, "Find Me");
+  await page.getByRole("button", { name: "Turn on Find Me" }).click();
+  await expect(page.getByText("Find Me is on").first()).toBeVisible();
+  const settings = page.locator('section[aria-labelledby="find-me-settings-title"]');
+  await settings.getByText("Guests can download (2048 px)").click();
+  await expect(settings.getByRole("switch", { name: "Guests can download (2048 px)" })).toBeChecked();
   await openBookingTab(page, "Photos");
   await page.locator('section[aria-labelledby="photos"] input[id^="files-"]').setInputFiles(
     [RED, NEAR_RED, BLUE].map((rgb, i) => ({
@@ -41,18 +30,17 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
     })),
   );
   await expect(page.getByText("3 of 3 uploaded")).toBeVisible({ timeout: 30_000 });
-  await openBookingTab(page, "Gallery");
+  await openBookingTab(page, "Find Me");
   await expect(page.getByRole("button", { name: "Share the gallery" })).toHaveCount(0);
   await page.getByRole("button", { name: "Set a PIN", exact: true }).click();
+  const access = page.getByRole("dialog", { name: "How clients get in" });
   await access.getByLabel("Set a PIN (6 digits)").fill("864213");
   await access.getByRole("button", { name: "Save PIN" }).click();
   await expect(page.getByText("PIN saved").first()).toBeVisible();
-  await openBookingTab(page, "Gallery");
   await page.getByRole("button", { name: "Share the gallery" }).click();
-  await expect(gallery.getByRole("button", { name: "Stop sharing the gallery" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop sharing the gallery" })).toBeVisible();
 
-  // Open the sharing panel to reach the venue poster.
-  await page.getByText("Share gallery links", { exact: true }).click();
+  // The Find Me link card has the venue poster.
   await expect(page.getByRole("link", { name: "QR poster", exact: true })).toHaveCount(1);
   await page.getByRole("link", { name: "QR poster", exact: true }).click();
   // The poster has other large lines too; the event code is the one that is six digits.
@@ -68,7 +56,7 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await guest.goto("/guest");
   await guest.getByLabel("Event code from the poster").fill(eventCode);
   await guest.getByRole("button", { name: "Continue" }).click();
-  await expect(guest.getByText("Find your photos", { exact: true })).toBeVisible();
+  await expect(guest.getByRole("heading", { name: "Find Me", exact: true })).toBeVisible();
   await expect(guest.getByRole("heading", { name: "Kavya Rao wedding" })).toBeVisible();
 
   // Consent comes first (DPDP), with no sign-in; the button stays off until the box is ticked.
@@ -144,6 +132,6 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await page.goto("/leads");
   const lead = page.getByRole("list", { name: "Leads" }).getByRole("listitem").filter({ hasText: "Ishaan" });
   await expect(lead.getByRole("heading", { name: "Ishaan" })).toBeVisible();
-  await expect(lead.getByRole("definition").filter({ hasText: "Guest selfie page" })).toBeVisible();
+  await expect(lead.getByRole("definition").filter({ hasText: "Find Me page" })).toBeVisible();
   await expect(lead.getByRole("definition").filter({ hasText: "14 Feb 2027" })).toBeVisible();
 });

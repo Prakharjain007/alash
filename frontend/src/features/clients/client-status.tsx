@@ -18,7 +18,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
-import { ApiError, call } from "@/lib/api/errors";
+import { call } from "@/lib/api/errors";
+import { showError } from "@/lib/notify";
 
 const LABEL: Record<
   S["ClientOut"]["status"],
@@ -57,7 +58,7 @@ export function LostAction({ client }: { client: S["ClientOut"] }) {
       toast.success(done);
       setOpen(false);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Couldn't save.");
+      showError(e, "Couldn't save.");
     }
   }
 
