@@ -217,6 +217,9 @@ async def test_family_accepts_a_quotation_online(make_client: ClientFactory) -> 
 
     studio_view = (await owner.get(f"/api/v1/billing/quotations/{quote['id']}")).json()
     assert studio_view["client_accepted_version"] == 1 and studio_view["current_version"] == 2
+    invoice_lines = await owner.get(f"/api/v1/billing/quotations/{quote['id']}/invoice-lines")
+    assert invoice_lines.status_code == 422
+    assert invoice_lines.json()["error"]["code"] == "quotation_not_itemised"
     alerts = (await owner.get("/api/v1/notifications")).json()["items"]
     assert any(a["kind"] == "quotation_accepted" for a in alerts)
     assert (await family.get("/api/v1/share/not-a-real-token/info")).status_code == 404

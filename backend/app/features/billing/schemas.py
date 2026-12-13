@@ -907,6 +907,7 @@ class QuoteInvoiceLines(BaseModel):
 
     tax_mode: TaxMode
     lines: list[LineIn]
+    business_profile_id: uuid.UUID | None = None
 
 
 # --- share links ---------------------------------------------------------------------------

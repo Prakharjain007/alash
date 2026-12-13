@@ -54,7 +54,27 @@ export const inviteTemplates = occasions.flatMap((occasion, category) =>
 
 const text = (max: number) => z.string().max(max);
 const date = z.string().regex(/^(?:\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?)?$/);
-const photoUrl = z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(500)]);
+export const INVITATION_PHOTO_LIMIT = 12;
+const photoRef = /^(gallery|upload):[0-9a-f-]{36}$/;
+const photoUrl = z.union([
+  z.literal(""),
+  z.url({ protocol: /^https$/ }).max(500),
+  z.string().regex(photoRef),
+]);
+
+export function invitationPhotoUrl(value: string, siteId?: string, bookingId?: string | null) {
+  if (photoRef.test(value)) {
+    const ref = encodeURIComponent(value);
+    return siteId
+      ? `/api/v1/invitation-sites/${siteId}/public/photo/${ref}`
+      : `/api/v1/invitation-sites/photo-preview/${ref}${bookingId ? "?booking_id=" + bookingId : ""}`;
+  }
+  try {
+    return new URL(value).protocol === "https:" ? value : "";
+  } catch {
+    return "";
+  }
+}
 export const inviteSchema = z.object({
   template: z
     .number()
@@ -65,11 +85,25 @@ export const inviteSchema = z.object({
   date,
   venue: text(120),
   address: text(180),
+  mapUrl: z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(500)]).optional(),
   note: text(400),
   phone: z.string().regex(/^\+?[0-9 ]{0,19}$/),
+  bookingId: z.uuid().nullable().optional(),
   coverPhoto: photoUrl.default(""),
-  photos: z.array(photoUrl).max(6).default([]),
-  schedule: z.array(z.object({ name: text(60), date, venue: text(120) })).max(8),
+  photos: z.array(photoUrl).max(INVITATION_PHOTO_LIMIT).default([]),
+  schedule: z
+    .array(
+      z.object({
+        name: text(60),
+        date,
+        venue: text(120),
+        mapUrl: z
+          .url({ protocol: /^https$/ })
+          .max(500)
+          .optional(),
+      }),
+    )
+    .max(8),
 });
 export type Invite = z.infer<typeof inviteSchema>;
 export const emptyInvite: Invite = {

@@ -257,7 +257,21 @@ function VideoMaker({ studioId }: { studioId: string }) {
           void renderVideo();
         }}
       >
-        <fieldset disabled={busy}>
+        <nav className={styles.row} aria-label="Video options">
+          <a href="#video-invitation-art" className={styles.link}>
+            Artwork
+          </a>
+          <a href="#video-invitation-content" className={styles.link}>
+            Names and photos
+          </a>
+          <a href="#video-invitation-motion" className={styles.link}>
+            Motion and music
+          </a>
+          <a href="#video-invitation-templates" className={styles.link}>
+            Saved templates
+          </a>
+        </nav>
+        <fieldset disabled={busy} id="video-invitation-art">
           <legend>Artwork</legend>
           <div className={styles.options}>
             {looks.map((look, index) => (
@@ -293,7 +307,7 @@ function VideoMaker({ studioId }: { studioId: string }) {
             text on top.
           </p>
         </fieldset>
-        <fieldset disabled={busy}>
+        <fieldset disabled={busy} id="video-invitation-content">
           <legend>Names, date and photo</legend>
           <label>
             <input
@@ -404,7 +418,7 @@ function VideoMaker({ studioId }: { studioId: string }) {
             </label>
           </div>
         </fieldset>
-        <fieldset disabled={busy}>
+        <fieldset disabled={busy} id="video-invitation-motion">
           <legend>Motion and soundtrack</legend>
           <div className={styles.fields}>
             <label>
@@ -456,57 +470,60 @@ function VideoMaker({ studioId }: { studioId: string }) {
             </p>
           )}
         </fieldset>
-        <label>
-          Template name
-          <input
-            maxLength={80}
-            value={templateName}
-            onChange={(event) => setTemplateName(event.target.value)}
-          />
-        </label>
-        <div className={styles.row}>
-          <button
-            type="button"
-            disabled={busy || !templateName.trim()}
-            onClick={async () => {
-              try {
-                await serverTemplate(templateName.trim(), { design, artwork, music });
-                setStatus("Template saved to your studio.");
-              } catch {
-                setStatus("The template could not be saved to your studio.");
-              }
-            }}
-          >
-            Save reusable template
-          </button>
-          <button
-            type="button"
-            disabled={busy || !templateName.trim()}
-            onClick={async () => {
-              try {
-                const saved =
-                  (await serverTemplate(templateName.trim())) ??
-                  (await savedTemplate(`${studioId}:${templateName.trim()}`));
-                if (!saved) {
-                  setStatus("No template found with this name.");
-                  return;
+        <fieldset id="video-invitation-templates" disabled={busy}>
+          <legend>Saved templates</legend>
+          <label>
+            Template name
+            <input
+              maxLength={80}
+              value={templateName}
+              onChange={(event) => setTemplateName(event.target.value)}
+            />
+          </label>
+          <div className={styles.row}>
+            <button
+              type="button"
+              disabled={busy || !templateName.trim()}
+              onClick={async () => {
+                try {
+                  await serverTemplate(templateName.trim(), { design, artwork, music });
+                  setStatus("Template saved to your studio.");
+                } catch {
+                  setStatus("The template could not be saved to your studio.");
                 }
-                setDesign({ ...start, ...saved.design });
-                setArtwork(saved.artwork);
-                setMusic(saved.music);
-                if (artworkInput.current) artworkInput.current.value = "";
-                if (musicInput.current) musicInput.current.value = "";
-                setStatus("Template loaded.");
-              } catch {
-                setStatus("The saved template could not be opened.");
-              }
-            }}
-          >
-            Load saved template
-          </button>
-        </div>
+              }}
+            >
+              Save reusable template
+            </button>
+            <button
+              type="button"
+              disabled={busy || !templateName.trim()}
+              onClick={async () => {
+                try {
+                  const saved =
+                    (await serverTemplate(templateName.trim())) ??
+                    (await savedTemplate(`${studioId}:${templateName.trim()}`));
+                  if (!saved) {
+                    setStatus("No template found with this name.");
+                    return;
+                  }
+                  setDesign({ ...start, ...saved.design });
+                  setArtwork(saved.artwork);
+                  setMusic(saved.music);
+                  if (artworkInput.current) artworkInput.current.value = "";
+                  if (musicInput.current) musicInput.current.value = "";
+                  setStatus("Template loaded.");
+                } catch {
+                  setStatus("The saved template could not be opened.");
+                }
+              }}
+            >
+              Load saved template
+            </button>
+          </div>
+        </fieldset>
         <button type="submit" className={styles.primary} disabled={busy}>
-          Render MP4
+          Create video (MP4)
         </button>
         <p role="status">{status}</p>
       </form>
@@ -537,7 +554,7 @@ function VideoMaker({ studioId }: { studioId: string }) {
   );
 }
 
-export function InvitationStudio({ studioId }: { studioId?: string }) {
+export function InvitationStudio({ studioId, bookingId }: { studioId?: string; bookingId?: string }) {
   const [mode, setMode] = useState<"website" | "video">("website");
   return (
     <>
@@ -550,7 +567,7 @@ export function InvitationStudio({ studioId }: { studioId?: string }) {
         </button>
       </div>
       <div hidden={mode !== "website"}>
-        <InviteMaker studioId={studioId} />
+        <InviteMaker studioId={studioId} bookingId={bookingId} />
       </div>
       <div hidden={mode !== "video"}>
         {studioId ? (

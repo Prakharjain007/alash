@@ -621,3 +621,21 @@
     height: 100%;
   }
 }
+
+/* Print the quotation sheet without the studio or marketing navigation. */
+@media print {
+  body:has(#quotation-preview)
+    *:not(:has(#quotation-preview)):not(#quotation-preview):not(#quotation-preview *) {
+    display: none !important;
+  }
+  body:has(#quotation-preview) *:has(#quotation-preview) {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    transform: none !important;
+  }
+}

@@ -617,6 +617,10 @@ async def _validate_invoice_refs(
         )
         if quote is None:
             raise UnprocessableError("Quotation not found.", code="invalid_quotation")
+        if quote.client_id != client.id or (quote.order_id is not None and quote.order_id != data.order_id):
+            raise UnprocessableError(
+                "The quotation belongs to a different client or booking.", code="quotation_mismatch"
+            )
     place = data.place_of_supply or profile.state_code or "00"
     return profile, client, place
 

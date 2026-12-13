@@ -290,6 +290,7 @@ function Current({
   const status = quoteStatus(q);
   const latest = q.versions[0];
   const booked = booking.status === "confirmed" || booking.status === "completed";
+  const accepted = q.accepted_version ?? q.client_accepted_version;
   const fail = (fallback: string) => (e: unknown) =>
     toast.error(e instanceof ApiError ? e.message : fallback);
 
@@ -410,12 +411,19 @@ function Current({
                 Make it in the app
               </Button>
             ) : null}
-            {booked ? (
+            {q.invoice_ids[0] ? (
+              <Link
+                href={`/billing/invoices/${q.invoice_ids[0]}`}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                View invoice
+              </Link>
+            ) : booked || accepted ? (
               <Link
                 href={`/billing/invoices/new?client=${booking.client.id}&order=${booking.id}&quotation=${q.id}`}
                 className={buttonVariants({ variant: "outline" })}
               >
-                Create invoice
+                {accepted ? "Create invoice from accepted quote" : "Create invoice"}
               </Link>
             ) : null}
             <RowActions

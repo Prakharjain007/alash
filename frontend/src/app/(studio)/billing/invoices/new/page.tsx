@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
@@ -26,8 +27,20 @@ export default function NewInvoicePage() {
       <PageHeader
         back={{ href: "/billing/invoices", label: "Invoices" }}
         title="New invoice"
-        description="The number is assigned from the letterhead's sequence when you save."
-        actions={<LockBillingButton />}
+        description="Choose who to bill, add what you�re charging for, then preview the invoice before saving."
+        actions={
+          <>
+            <Link
+              href="/settings/billing#invoice-design"
+              target="_blank"
+              rel="noreferrer"
+              className="text-sm font-medium underline underline-offset-4"
+            >
+              Invoice design <span className="sr-only">(opens in a new tab)</span>
+            </Link>
+            <LockBillingButton />
+          </>
+        }
       />
       <Suspense>
         <NewInvoice />

@@ -59,11 +59,13 @@ function ClientDialogBody({
   onOpenChange,
   client,
   onSaved,
+  announceSave = true,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   client?: S["ClientOut"];
   onSaved?: (client: S["ClientOut"]) => void;
+  announceSave?: boolean;
 }) {
   const save = useSaveClient();
   const { gst } = useRegion();
@@ -113,7 +115,7 @@ function ClientDialogBody({
           })),
         },
       });
-      toast.success(client ? "Client updated" : "Client added");
+      if (announceSave) toast.success(client ? "Client updated" : "Client added");
       onSaved?.(saved);
       draft.saved();
       onOpenChange(false);
@@ -335,6 +337,7 @@ export function ClientDialog(props: {
   onOpenChange: (open: boolean) => void;
   client?: S["ClientOut"];
   onSaved?: (client: S["ClientOut"]) => void;
+  announceSave?: boolean;
 }) {
   // The form mounts only while open, so each opening starts from fresh values.
   return (
