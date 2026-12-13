@@ -119,7 +119,7 @@ def upload(cat, token, booking_id, manifest, progress):
                 saved = {}
             else:
                 if upload_plan["completed"]:
-                    cat.put(key, {"done": True})
+                    cat.put(key, {"done": True, "id": saved["id"]})
                     progress(index)
                     continue
         if not saved:
@@ -142,5 +142,5 @@ def upload(cat, token, booking_id, manifest, progress):
                 source.seek((part["part_number"] - 1) * upload_plan["part_size"])
                 _put(part["url"], source.read(upload_plan["part_size"]))
         api(token, f"/photos/{saved['id']}/complete", {"upload_token": saved["token"]})
-        cat.put(key, {"done": True})
+        cat.put(key, {"done": True, "id": saved["id"]})
         progress(index)

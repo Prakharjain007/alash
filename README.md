@@ -52,6 +52,16 @@ Set `ASSISTANT_PROVIDER=ollama` in `backend/.env` and restart the API. Open the 
 
 The API uses `http://127.0.0.1:11434` by default. For a containerized backend, set `OLLAMA_BASE_URL` to an Ollama instance reachable on a private network from the API container. The assistant sends the question and permission-filtered studio records to that instance. `OLLAMA_ASSISTANT_MODEL` can override the installed model tag.
 
+### Studio Assistant help and operations
+
+The assistant searches a snapshot of the studio Help articles and reads studio policy excerpts from the billing terms library under the same access rules. After editing Help, run `node scripts/export-assistant-help.mjs` from `frontend` to refresh the backend snapshot. The command supports `--check` for verification.
+
+Document attachments support PDF with selectable text, DOCX, Markdown and UTF-8 text up to 3 MB. The local parser reads up to eight pages and 12,000 characters. Attachment text stays out of saved chat history.
+
+The booking workflow can assign named crew, add instalments and prepare a quotation draft under one approval. Include the exact client or lead, date, amount and any requested steps.
+
+Use `uv run python scripts/assistant_latency.py API_LOG` from `backend` with API JSON logs to report latency by route. Use `uv run python scripts/assistant_usage.py API_LOG` for token totals by studio and chat. Pass `--rates RATES.json` to estimate USD with a JSON file keyed by `provider/model` and containing `input` and `output` prices per million tokens.
+
 ### Studio Assistant voice input
 
 Run [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases) with the [Whisper large-v3-turbo Q5 model](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-large-v3-turbo-q5_0.bin) to transcribe voice questions locally:

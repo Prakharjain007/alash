@@ -57,15 +57,43 @@ export async function streamChat(
   onDelta: (text: string) => void,
 ): Promise<ChatResponse> {
   const started = performance.now();
-  const body = await call(
-    api.POST("/api/v1/assistant/chat/stream", { body: input, signal, parseAs: "stream" }),
-  );
-  if (!body) throw new ApiError(0, "network_error", CUT_OFF);
-  const reply = await readChatStream(body, onDelta);
+  const requestId = input.request_id ?? globalThis.crypto?.randomUUID?.();
+  let firstTokenMs: number | undefined;
+  let reply: ChatResponse;
+  try {
+    const body = await call(
+      api.POST("/api/v1/assistant/chat/stream", {
+        body: { ...input, request_id: requestId },
+        signal,
+        parseAs: "stream",
+      }),
+    );
+    if (!body) throw new ApiError(0, "network_error", CUT_OFF);
+    reply = await readChatStream(body, (delta) => {
+      if (delta && firstTokenMs === undefined) firstTokenMs = performance.now() - started;
+      onDelta(delta);
+    });
+  } catch (failure) {
+    const networkFailure =
+      !(failure instanceof ApiError) || failure.status === 0 || failure.code === "assistant_reply_saved";
+    if (signal.aborted || !requestId || !networkFailure) throw failure;
+    // Recover the completed answer and any still-pending approval from Postgres.
+    // A reconnect does not submit the question or run a tool a second time.
+    try {
+      reply = await call(
+        api.GET("/api/v1/assistant/replies/{request_id}", {
+          params: { path: { request_id: requestId } },
+          signal,
+        }),
+      );
+    } catch {
+      throw failure;
+    }
+  }
   if (reply.route && !signal.aborted) {
     void api
       .POST("/api/v1/assistant/timing", {
-        body: { route: reply.route, duration_ms: performance.now() - started },
+        body: { route: reply.route, duration_ms: performance.now() - started, first_token_ms: firstTokenMs },
       })
       .catch(() => undefined);
   }

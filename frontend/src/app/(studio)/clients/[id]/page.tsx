@@ -173,6 +173,7 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
     <PageContainer width="detail">
       <PageHeader
         back={{ href: "/clients", label: "Clients" }}
+        assistant={{ area: "client", record: { kind: "client", id } }}
         title={formatDisplayName(c.full_name)}
         description={
           <span className="flex flex-wrap items-center gap-2">

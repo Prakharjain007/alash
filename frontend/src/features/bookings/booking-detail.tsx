@@ -259,6 +259,7 @@ export function BookingDetail({ id }: { id: string }) {
           <PageHeader
             plain
             back={{ href: "/bookings", label: "Bookings" }}
+            assistant={{ area: "booking", record: { kind: "booking", id } }}
             title={formatDisplayName(booking.title)}
             meta={
               <>

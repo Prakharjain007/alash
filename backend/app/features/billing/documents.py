@@ -567,7 +567,7 @@ async def add_quotation_version(
 
 
 async def build_quotation(
-    db: AsyncSession, ctx: StudioContext, data: schemas.QuotationBuildIn
+    db: AsyncSession, ctx: StudioContext, data: schemas.QuotationBuildIn, *, commit: bool = True
 ) -> schemas.QuotationOut:
     """Starts a quotation in the maker from the booking. If the booking already has a quotation
     (made or uploaded), this adds a made-in-app draft as its next version."""
@@ -579,6 +579,8 @@ async def build_quotation(
     if existing is not None and _latest(existing).kind == QuoteKind.BUILT:
         if _latest(existing).sent_at is None:
             return await _quotation_out(db, existing)  # a draft is already open
+        if not commit:
+            raise ConflictError("A sent quotation already exists for this booking.")
         return await revise_quotation(db, ctx, existing.id, schemas.QuotationReviseIn())
     content = await _starting_content(db, ctx, booking)
     if data.copy_from is not None:
@@ -612,7 +614,10 @@ async def build_quotation(
         q.versions.append(version)
         q.updated_at = _now()
         _audit(db, ctx, "quotation.revised", q, source="maker")
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
     return await _quotation_out(db, await _load_quotation(db, ctx, q.id))
 
 

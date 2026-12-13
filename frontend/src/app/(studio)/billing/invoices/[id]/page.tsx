@@ -127,6 +127,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
     <PageContainer width="detail">
       <PageHeader
         back={{ href: "/billing/invoices", label: "Invoices" }}
+        assistant={{ area: "invoice", record: { kind: "invoice", id } }}
         title={inv.number}
         meta={
           <>

@@ -64,6 +64,7 @@ export default function DashboardPage() {
     <PageContainer>
       <PageHeader
         eyebrow={formatLongToday(now)}
+        assistant={{ area: "dashboard" }}
         title="Dashboard"
         description="How the studio is doing: this week's shoots, money to collect and what needs you."
         actions={

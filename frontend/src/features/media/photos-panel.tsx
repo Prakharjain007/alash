@@ -1,6 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { ShotChecklist } from "./shot-checklist";
 import { CloudUpload, FolderOpen, FolderPlus, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -586,6 +587,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
       ) : null}
       <DriveChooser orderId={orderId} folder={currentFolder ?? null} canManage={can("media.manage")} />
       <BookingStorage orderId={orderId} />
+      {can("media.manage") ? <ShotChecklist orderId={orderId} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label="Folders" className="flex flex-wrap gap-1.5">
           {folders.data.map((f) => (

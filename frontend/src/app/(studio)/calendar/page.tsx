@@ -722,6 +722,7 @@ export default function CalendarPage() {
   return (
     <PageContainer className="space-y-4">
       <PageHeader
+        assistant={{ area: "calendar" }}
         title="Calendar"
 
         actions={

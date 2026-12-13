@@ -15,6 +15,7 @@ export default function TasksPage() {
   return (
     <PageContainer>
       <PageHeader
+        assistant={{ area: "tasks" }}
         title="Tasks"
         description="Follow-ups for clients and bookings. Due reminders arrive in the bell."
         actions={can("clients.write") ? <Button onClick={() => setAdding(true)}>Add task</Button> : null}

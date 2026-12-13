@@ -788,7 +788,13 @@ async def update_numbering(
     return await get_numbering(db, ctx)
 
 
-async def create_order(db: AsyncSession, ctx: StudioContext, data: schemas.OrderCreate) -> schemas.OrderOut:
+async def create_order(
+    db: AsyncSession,
+    ctx: StudioContext,
+    data: schemas.OrderCreate,
+    *,
+    commit: bool = True,
+) -> schemas.OrderOut:
     ctx.require(Capability.BOOKINGS_WRITE)
     await _validate_client(db, ctx, data.client_id)
     rates = await _validate_people(
@@ -855,7 +861,10 @@ async def create_order(db: AsyncSession, ctx: StudioContext, data: schemas.Order
         entity_id=order.id,
         data={"functions": len(data.functions), "acknowledged_clashes": len(clashes)},
     )
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
     return await get_order(db, ctx, order.id, clashes)
 
 
