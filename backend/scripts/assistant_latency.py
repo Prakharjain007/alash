@@ -27,7 +27,7 @@ def main() -> None:
             event = record.get("event")
             if event not in ("assistant_browser_timing", "assistant_server_timing"):
                 continue
-            for field in ("duration_ms", "sql_ms", "inference_ms", "queue_ms"):
+            for field in ("duration_ms", "first_token_ms", "sql_ms", "inference_ms", "queue_ms"):
                 value = record.get(field)
                 if isinstance(value, (int, float)) and math.isfinite(value):
                     key = (event, record.get("route", "unknown"), record.get("result", "ok"), field)

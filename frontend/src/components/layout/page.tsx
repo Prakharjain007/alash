@@ -1,8 +1,10 @@
-import { ChevronLeft, type LucideIcon } from "lucide-react";
+import { ChevronLeft, Sparkles, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { TONE_TILE, type Tone } from "@/components/shared/tone";
+import { buttonVariants } from "@/components/ui/button-variants";
+import { assistantEntryHref, type AssistantEntry } from "@/features/assistant/entry";
 import { cn } from "@/lib/utils";
 
 /**
@@ -37,6 +39,7 @@ export function PageHeader({
   meta,
   eyebrow,
   plain = false,
+  assistant,
 }: {
   title: ReactNode;
   description?: ReactNode;
@@ -47,6 +50,7 @@ export function PageHeader({
   eyebrow?: ReactNode;
   /** No accent rule (when the header already sits inside a hero card). */
   plain?: boolean;
+  assistant?: AssistantEntry;
 }) {
   return (
     <header className={cn("relative space-y-3", !plain && "pb-5")}>
@@ -70,7 +74,20 @@ export function PageHeader({
             <div className="text-ink-soft flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">{meta}</div>
           ) : null}
         </div>
-        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+        {actions || assistant ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {assistant && (
+              <Link
+                href={assistantEntryHref(assistant)}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                <Sparkles aria-hidden className="size-4" />
+                Ask Slate
+              </Link>
+            )}
+            {actions}
+          </div>
+        ) : null}
       </div>
       {plain ? null : <span aria-hidden className="rule-accent absolute inset-x-0 bottom-0 h-px" />}
     </header>

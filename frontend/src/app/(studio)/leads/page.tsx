@@ -140,6 +140,7 @@ export default function LeadsPage() {
   return (
     <PageContainer>
       <PageHeader
+        assistant={{ area: "leads" }}
         title="Leads"
         description="People who enquired on your studio page, in a gallery or on the guest page. Turn one into a booking: their date and message carry over, and the quotation opens once you save."
         meta={

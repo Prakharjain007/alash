@@ -25,13 +25,14 @@ import {
 } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { BrandLockup } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { StudioAssistant } from "@/features/assistant/studio-assistant";
+import { assistantEntryForPath, assistantEntryHref } from "@/features/assistant/entry";
 import { useCan, useMe, type Capability } from "@/features/auth/me-context";
 import { useStudio } from "@/features/studio-data";
 import { StudioSwitcher } from "@/features/auth/studio-switcher";
@@ -342,11 +343,37 @@ function SidebarBody({ onNavigate, onSearch }: { onNavigate?: () => void; onSear
 
 export function AppShell({ children }: { children: ReactNode }) {
   const me = useMe();
-  const assistantPage = usePathname() === "/assistant";
+  const pathname = usePathname();
+  const assistantPage = pathname === "/assistant";
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [searching, setSearching] = useState(false);
   const openSearch = useCallback(() => setSearching(true), []);
   useSearchShortcut(openSearch);
+  useEffect(() => {
+    if (!me.active_studio) return;
+    function openAssistant(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.repeat ||
+        event.code !== "KeyA" ||
+        !event.altKey ||
+        !event.shiftKey ||
+        event.ctrlKey ||
+        event.metaKey
+      )
+        return;
+      event.preventDefault();
+      if (assistantPage) {
+        document.querySelector<HTMLTextAreaElement>("[data-assistant-composer]")?.focus();
+      } else {
+        router.push(assistantEntryHref(assistantEntryForPath(pathname)));
+      }
+    }
+    document.addEventListener("keydown", openAssistant);
+    return () => document.removeEventListener("keydown", openAssistant);
+  }, [assistantPage, me.active_studio, pathname, router]);
   return (
     <div className="bg-workspace min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
       <SearchDialog open={searching} onOpenChange={setSearching} />
@@ -414,7 +441,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
         {children}
       </main>
-      {me.active_studio && !assistantPage ? <StudioAssistant key={me.active_studio.id} /> : null}
+      {me.active_studio && !assistantPage ? (
+        <StudioAssistant key={me.active_studio.id} identity={[me.user.id, me.active_studio.id].join("/")} />
+      ) : null}
     </div>
   );
 }

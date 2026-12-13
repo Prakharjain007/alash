@@ -60,6 +60,7 @@ function BillingTabs({ pathname, children }: { pathname: string; children: React
     <PageContainer>
       <div className="space-y-4">
         <PageHeader
+          assistant={{ area: "billing" }}
           title="Billing"
           description={describe(pathname)}
           actions={
