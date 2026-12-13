@@ -97,7 +97,7 @@ export default function BillingOverview() {
                 <p className="text-ink-soft text-sm">No overdue payments.</p>
               ) : (
                 <Panel>
-                  <h3 className="font-semibold">Overdue payments</h3>
+                  <h3 className="text-subsection font-semibold">Overdue payments</h3>
                   <ul className="divide-line divide-y">
                     {overdue.slice(0, 5).map((row) => (
                       <li

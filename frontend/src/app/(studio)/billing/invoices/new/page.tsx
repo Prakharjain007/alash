@@ -28,7 +28,7 @@ export default function NewInvoicePage() {
       <PageHeader
         back={{ href: "/billing/invoices", label: "Invoices" }}
         title="New invoice"
-        description="Choose who to bill, add what you�re charging for, then preview the invoice before saving."
+        description="Choose who to bill, add what you’re charging for, then preview the invoice before saving."
         actions={
           <>
             <Link

@@ -191,7 +191,11 @@ def photo_redirect(key: str) -> RedirectResponse:
     return RedirectResponse(url, headers={"Cache-Control": "private, no-store"})
 
 
-@router.get("/{site_id}/public/photo/{ref}")
+@router.get(
+    "/{site_id}/public/photo/{ref}",
+    # A guest page loads up to 13 photos; this still stops scraping by brute force.
+    dependencies=[Depends(rate_limit.ceiling_by_ip("invitation-photo", limit=600, window_seconds=600))],
+)
 async def public_photo(site_id: uuid.UUID, ref: str, db: DbSession) -> RedirectResponse:
     site = await db.get(InvitationSite, site_id)
     if site is None or ref not in {site.design.get("coverPhoto"), *site.design.get("photos", [])}:
@@ -245,7 +249,10 @@ async def replies(site_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> l
     return [{"name": r.name, "attendance": r.attendance, "party": r.party, "note": r.note} for r in rows]
 
 
-@router.get("/{site_id}/public")
+@router.get(
+    "/{site_id}/public",
+    dependencies=[Depends(rate_limit.ceiling_by_ip("invitation-site", limit=300, window_seconds=600))],
+)
 async def public_site(site_id: uuid.UUID, db: DbSession) -> dict[str, Any]:
     site = await db.get(InvitationSite, site_id)
     if site is None:

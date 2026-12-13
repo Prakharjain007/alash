@@ -82,7 +82,7 @@ export function QuotationList({
           title={queue === "all" ? "No quotations yet" : "No quotations in this queue"}
           body={
             queue === "all"
-              ? "Make or upload a quotation on a booking�s Quotation tab. It shows up here too."
+              ? "Make or upload a quotation on a booking’s Quotation tab. It shows up here too."
               : "Quotations will appear here when their status changes."
           }
         />
@@ -147,7 +147,7 @@ export function QuotationList({
                     ) : can("billing.manage") && readyToInvoice(q) ? (
                       <Link
                         href={`/billing/invoices/new?${new URLSearchParams({ client: q.client_id, quotation: q.id, ...(q.order_id ? { order: q.order_id } : {}) })}`}
-                        className={buttonVariants({ size: "sm" })}
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
                       >
                         Create invoice
                       </Link>

@@ -440,7 +440,11 @@ export function InvoiceForm({
             </AlertDescription>
           </Alert>
         )}
-        {quoteImportPending && <p role="status">Loading quotation prices�</p>}
+        {quoteImportPending && (
+          <p role="status" className="text-ink-soft text-sm">
+            Loading quotation prices…
+          </p>
+        )}
         {quoteImportError && (
           <Alert variant="destructive">
             <AlertDescription>
@@ -621,7 +625,7 @@ export function InvoiceForm({
 
           <FormSection
             title="Line items"
-            description="Add each service or product you�re charging for."
+            description="Add each service or product you’re charging for."
             className="md:grid-cols-1"
           >
             <div className="space-y-3">
@@ -879,7 +883,7 @@ export function InvoiceForm({
             </details>
           </FormSection>
         </FormSections>
-        <FormActions className="bg-surface border-line sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 mt-2 rounded-lg border p-2 shadow-sm sm:static sm:border-0 sm:p-0 sm:shadow-none">
+        <FormActions className="bg-surface border-line shadow-card sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 mt-2 rounded-xl border p-2 sm:static sm:border-0 sm:p-0 sm:shadow-none">
           <span aria-label="Invoice total" className="mr-auto font-semibold tabular-nums">
             {formatPaise(totals.total)}
           </span>
