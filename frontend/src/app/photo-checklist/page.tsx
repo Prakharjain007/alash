@@ -10,16 +10,20 @@ import type { components } from "@/lib/api/schema";
 type Checklist = components["schemas"]["CoupleChecklist"];
 
 export default function PhotoChecklistPage() {
-  // The link carries the token in its #hash, which only the browser can read.
-  const token = useSyncExternalStore(
-    () => () => {},
-    () => window.location.hash.slice(1),
-    () => "",
-  );
   const [data, setData] = useState<Checklist>();
   const [selected, setSelected] = useState<string[]>([]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // The couple's token travels in the link's #hash, so it never reaches server logs.
+  const token = useSyncExternalStore(
+    (changed) => {
+      window.addEventListener("hashchange", changed);
+      return () => window.removeEventListener("hashchange", changed);
+    },
+    () => window.location.hash.slice(1),
+    () => "",
+  );
 
   async function load() {
     setBusy(true);

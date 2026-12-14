@@ -12,6 +12,8 @@ import type { components } from "@/lib/api/schema";
 type Shot = components["schemas"]["ChecklistItem"];
 
 export function ShotChecklist({ orderId }: { orderId: string }) {
+  // Read once per mount: "overdue" doesn't need to tick while the panel is open.
+  const [now] = useState(() => Date.now());
   const params = { path: { order_id: orderId } };
   const queryKey = ["booking-shot-checklist", orderId];
   const list = useQuery({
@@ -21,7 +23,6 @@ export function ShotChecklist({ orderId }: { orderId: string }) {
   });
   const data = list.data;
   const items = data?.items ?? [];
-  const [now] = useState(() => Date.now());
   const [title, setTitle] = useState("");
   const [crew, setCrew] = useState("");
   const [due, setDue] = useState("");
