@@ -924,6 +924,37 @@
         "title": "BillingSettingsIn",
         "type": "object"
       },
+      "BlockSectionIn": {
+        "description": "A section filled from the invitation's own details: the schedule, the venue or a countdown.",
+        "properties": {
+          "id": {
+            "pattern": "^[a-z0-9]{1,12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "schedule",
+              "venue",
+              "countdown"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "BlockSectionIn",
+        "type": "object"
+      },
       "Body_assistant_preview_document": {
         "properties": {
           "file": {
@@ -4522,6 +4553,45 @@
             "maxItems": 8,
             "title": "Schedule",
             "type": "array"
+          },
+          "sections": {
+            "anyOf": [
+              {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "countdown": "#/components/schemas/BlockSectionIn",
+                      "photos": "#/components/schemas/PhotosSectionIn",
+                      "rsvp": "#/components/schemas/RsvpSectionIn",
+                      "schedule": "#/components/schemas/BlockSectionIn",
+                      "text": "#/components/schemas/TextSectionIn",
+                      "venue": "#/components/schemas/BlockSectionIn"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/TextSectionIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PhotosSectionIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BlockSectionIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RsvpSectionIn"
+                    }
+                  ]
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sections"
           },
           "template": {
             "maximum": 109.0,
@@ -15730,6 +15800,51 @@
         "title": "PhotoStatus",
         "type": "string"
       },
+      "PhotosSectionIn": {
+        "properties": {
+          "id": {
+            "pattern": "^[a-z0-9]{1,12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "photos",
+            "title": "Kind",
+            "type": "string"
+          },
+          "layout": {
+            "default": "grid",
+            "enum": [
+              "grid",
+              "stack"
+            ],
+            "title": "Layout",
+            "type": "string"
+          },
+          "photos": {
+            "items": {
+              "maxLength": 500,
+              "pattern": "^(?:https://[^\\s]+|(?:gallery|upload):[0-9a-f-]{36})?$",
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Photos",
+            "type": "array"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "PhotosSectionIn",
+        "type": "object"
+      },
       "PickIn": {
         "properties": {
           "comment": {
@@ -20456,6 +20571,48 @@
         "title": "Role",
         "type": "string"
       },
+      "RsvpSectionIn": {
+        "properties": {
+          "askNote": {
+            "default": true,
+            "title": "Asknote",
+            "type": "boolean"
+          },
+          "askParty": {
+            "default": true,
+            "title": "Askparty",
+            "type": "boolean"
+          },
+          "deadline": {
+            "default": "",
+            "pattern": "^(?:\\d{4}-\\d{2}-\\d{2})?$",
+            "title": "Deadline",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-z0-9]{1,12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "rsvp",
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "RsvpSectionIn",
+        "type": "object"
+      },
       "SearchAnswer": {
         "properties": {
           "answer": {
@@ -23747,6 +23904,38 @@
           "position"
         ],
         "title": "TermsSnippetOut",
+        "type": "object"
+      },
+      "TextSectionIn": {
+        "properties": {
+          "body": {
+            "default": "",
+            "maxLength": 1500,
+            "title": "Body",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-z0-9]{1,12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "text",
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "TextSectionIn",
         "type": "object"
       },
       "Theme": {

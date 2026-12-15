@@ -2,18 +2,19 @@
 
 import asyncio
 import uuid
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi.responses import RedirectResponse
 from PIL import Image
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import ForeignKey, Select, select
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core import rate_limit
-from app.core.errors import NotFoundError, PayloadTooLargeError, UnprocessableError
+from app.core.errors import ConflictError, NotFoundError, PayloadTooLargeError, UnprocessableError
 from app.core.permissions import Capability
 from app.database.base import Base
 from app.features.auth.dependencies import DbSession
@@ -60,6 +61,49 @@ PhotoLink = Annotated[
     str, Field(max_length=500, pattern=r"^(?:https://[^\s]+|(?:gallery|upload):[0-9a-f-]{36})?$")
 ]
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+SECTION_PHOTO_LIMIT = 12
+SITE_PHOTO_LIMIT = 36
+SectionId = Annotated[str, Field(pattern=r"^[a-z0-9]{1,12}$")]
+SectionTitle = Annotated[str, Field(max_length=80)]
+
+
+class TextSectionIn(BaseModel):
+    id: SectionId
+    kind: Literal["text"]
+    title: SectionTitle = ""
+    body: str = Field(default="", max_length=1500)
+
+
+class PhotosSectionIn(BaseModel):
+    id: SectionId
+    kind: Literal["photos"]
+    title: SectionTitle = ""
+    layout: Literal["grid", "stack"] = "grid"
+    photos: list[PhotoLink] = Field(default_factory=list, max_length=SECTION_PHOTO_LIMIT)
+
+
+class BlockSectionIn(BaseModel):
+    """A section filled from the invitation's own details: the schedule, the venue or a countdown."""
+
+    id: SectionId
+    kind: Literal["schedule", "venue", "countdown"]
+    title: SectionTitle = ""
+
+
+class RsvpSectionIn(BaseModel):
+    id: SectionId
+    kind: Literal["rsvp"]
+    title: SectionTitle = ""
+    askParty: bool = True
+    askNote: bool = True
+    deadline: str = Field(default="", pattern=r"^(?:\d{4}-\d{2}-\d{2})?$")
+
+
+SectionIn = Annotated[
+    TextSectionIn | PhotosSectionIn | BlockSectionIn | RsvpSectionIn, Field(discriminator="kind")
+]
+SINGLE_KINDS = ("schedule", "venue", "countdown", "rsvp")
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
 class DesignIn(BaseModel):
@@ -75,10 +119,51 @@ class DesignIn(BaseModel):
     coverPhoto: PhotoLink = ""
     photos: list[PhotoLink] = Field(default_factory=list, max_length=12)
     schedule: list[InvitationScheduleItemIn] = Field(max_length=8)
+    # Absent on invitations published before sections: those keep their fixed layout and RSVP.
+    sections: list[SectionIn] | None = Field(default=None, max_length=12)
+
+    @model_validator(mode="after")
+    def check_sections(self) -> DesignIn:
+        sections = self.sections or []
+        kinds: list[str] = [section.kind for section in sections]
+        if any(kinds.count(kind) > 1 for kind in SINGLE_KINDS):
+            raise ValueError("The schedule, venue, countdown and RSVP form can each appear once.")
+        if len({section.id for section in sections}) != len(sections):
+            raise ValueError("Every section needs its own id.")
+        if len(photo_refs(self.model_dump(mode="json"))) > SITE_PHOTO_LIMIT:
+            raise ValueError(f"An invitation can show up to {SITE_PHOTO_LIMIT} photos.")
+        return self
 
 
 class SiteIn(BaseModel):
     design: DesignIn
+
+
+def photo_refs(design: dict[str, Any]) -> set[str]:
+    """Every photo the invitation shows: the cover, legacy photos and each photo section's."""
+    refs = {design.get("coverPhoto") or "", *design.get("photos", [])}
+    for section in design.get("sections") or []:
+        if section.get("kind") == "photos":
+            refs.update(section.get("photos", []))
+    refs.discard("")
+    return refs
+
+
+def rsvp_section(design: dict[str, Any]) -> dict[str, Any] | None:
+    """The RSVP settings; invitations from before sections always took replies."""
+    sections = design.get("sections")
+    if sections is None:
+        return {"kind": "rsvp"}
+    return next((s for s in sections if s.get("kind") == "rsvp"), None)
+
+
+def replies_closed(rsvp: dict[str, Any], now: datetime | None = None) -> bool:
+    deadline = rsvp.get("deadline")
+    if not deadline:
+        return False
+    # Replies stay open to the end of the reply-by day in India.
+    end = datetime.combine(date.fromisoformat(deadline) + timedelta(days=1), time(), IST)
+    return (now or datetime.now(UTC)) >= end
 
 
 class ReplyIn(BaseModel):
@@ -127,7 +212,7 @@ async def photo_key(db: DbSession, studio_id: uuid.UUID, booking_id: uuid.UUID |
 async def validate_design(db: DbSession, studio_id: uuid.UUID, design: DesignIn) -> None:
     if design.bookingId:
         await booking_owned(db, studio_id, design.bookingId)
-    for ref in {design.coverPhoto, *design.photos}:
+    for ref in photo_refs(design.model_dump(mode="json")):
         if ref.startswith(("gallery:", "upload:")):
             await photo_key(db, studio_id, design.bookingId, ref)
 
@@ -198,7 +283,7 @@ def photo_redirect(key: str) -> RedirectResponse:
 )
 async def public_photo(site_id: uuid.UUID, ref: str, db: DbSession) -> RedirectResponse:
     site = await db.get(InvitationSite, site_id)
-    if site is None or ref not in {site.design.get("coverPhoto"), *site.design.get("photos", [])}:
+    if site is None or ref not in photo_refs(site.design):
         raise NotFoundError("Invitation photo not found.")
     booking = site.design.get("bookingId")
     return photo_redirect(await photo_key(db, site.studio_id, uuid.UUID(booking) if booking else None, ref))
@@ -267,8 +352,14 @@ async def public_site(site_id: uuid.UUID, db: DbSession) -> dict[str, Any]:
     ],
 )
 async def submit_reply(site_id: uuid.UUID, body: ReplyIn, db: DbSession) -> dict[str, Any]:
-    if await db.get(InvitationSite, site_id) is None:
+    site = await db.get(InvitationSite, site_id)
+    if site is None:
         raise NotFoundError()
+    rsvp = rsvp_section(site.design)
+    if rsvp is None:
+        raise NotFoundError("This invitation doesn't take replies.")
+    if replies_closed(rsvp):
+        raise ConflictError("Replies for this invitation have closed.", code="rsvp_closed")
     values = body.model_dump(exclude={"guest_id"})
     if body.attendance == "Can't come":
         values["party"] = 0
