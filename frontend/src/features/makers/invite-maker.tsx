@@ -1,21 +1,20 @@
 "use client";
 
-import Image from "next/image";
+import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
   Check,
   ExternalLink,
   Eye,
-  ImagePlus,
+  Maximize2,
   PencilLine,
-  Plus,
   RefreshCw,
   Send,
   Sparkles,
-  Trash2,
 } from "lucide-react";
 import { useEffect, useId, useState, type CSSProperties } from "react";
+import { z } from "zod";
 
 import { CopyButton } from "@/components/shared/copy-button";
 import { Field } from "@/components/shared/form-layout";
@@ -24,32 +23,31 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { ErrorState, RowsSkeleton } from "@/components/shared/states";
+import { useBooking } from "@/features/studio-data";
 import { cn } from "@/lib/utils";
 
 import {
+  INVITATION_PHOTO_LIMIT,
   emptyInvite,
   indiaTime,
-  inviteDate,
   inviteSchema,
   inviteTemplates,
+  isPhotoValue,
   occasions,
   readInvite,
   sampleWedding,
   signatures,
+  withSections,
   type Invite,
 } from "./invite-data";
+import { EventDate, PageBuilder, PhotoPicker, ScheduleEditor, invitationApi } from "./invite-sections";
+import { InvitationWebsite } from "./invite-site";
 import { SignatureThumb, WeddingWebsite } from "./invite-website";
 import styles from "./makers.module.css";
-
-function isPhotoLink(value: string) {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
-}
 
 function palette(template: (typeof inviteTemplates)[number]) {
   return {
@@ -59,260 +57,34 @@ function palette(template: (typeof inviteTemplates)[number]) {
   } as CSSProperties;
 }
 
-async function invitationApi(path: string, method = "GET", body?: object) {
-  const token = document.cookie
-    .split("; ")
-    .find((cookie) => cookie.startsWith("csrf_token="))
-    ?.slice(11);
-  const response = await fetch("/api/v1/invitation-sites" + path, {
-    method,
-    cache: "no-store",
-    headers: {
-      ...(body && { "Content-Type": "application/json" }),
-      ...(token && { "X-CSRF-Token": decodeURIComponent(token) }),
-    },
-    body: body && JSON.stringify(body),
-  });
-  if (!response.ok) throw new Error("The invitation request failed.");
-  return response.json();
-}
-
-/** Shows a design as guests see it: a signature website, or an invitation card. */
-export function Invitation(props: { data: Invite; sample?: boolean; siteId?: string }) {
-  const design = inviteTemplates[props.data.template]?.signature;
-  return design ? <WeddingWebsite design={design} {...props} /> : <CardInvitation {...props} />;
-}
-
-function CardInvitation({
-  data,
-  sample = false,
-  siteId,
-}: {
-  data: Invite;
-  sample?: boolean;
-  siteId?: string;
-}) {
-  const [replyStatus, setReplyStatus] = useState("");
-  const [replyPending, setReplyPending] = useState(false);
-  const [opened, setOpened] = useState(false);
-  const [now, setNow] = useState(0);
-  const [reply, setReply] = useState("Coming");
-  const template = inviteTemplates[data.template];
-  const date = indiaTime(data.date);
-  const phone = data.phone.replace(/\D/g, "");
-  const location = [data.venue, data.address].filter(Boolean).join(", ");
-
-  useEffect(() => {
-    if (!opened) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [opened]);
-
-  const remaining = now && date ? Math.max(0, Math.floor((date.getTime() - now) / 1000)) : 0;
-  const days = Math.floor(remaining / 86400);
-  const hours = Math.floor(remaining / 3600) % 24;
-  const minutes = Math.floor(remaining / 60) % 60;
-  const seconds = remaining % 60;
-
-  return (
-    <article className={styles.invitation} data-opening={template.opening} style={palette(template)}>
-      {!opened ? (
-        <button
-          className={styles.cover}
-          type="button"
-          onClick={() => {
-            setNow(Date.now());
-            setOpened(true);
-          }}
-        >
-          <span>{template.occasion}</span>
-          <strong>{data.names || "Your celebration"}</strong>
-          <span>Open invitation</span>
-        </button>
-      ) : (
-        <div className={styles.inviteBody}>
-          <header>
-            <p>{template.occasion}</p>
-            <h2>{data.names || "Your celebration"}</h2>
-            <p>{inviteDate(data.date)}</p>
-          </header>
-          {isPhotoLink(data.coverPhoto) && (
-            <Image
-              className={styles.invitePhoto}
-              src={data.coverPhoto}
-              alt="Invitation cover photo"
-              unoptimized
-              width={720}
-              height={480}
-            />
-          )}
-          {data.note && <p className={styles.terms}>{data.note}</p>}
-          {remaining > 0 && (
-            <div className={styles.countdown} aria-label="Countdown">
-              {[
-                [days, "Days"],
-                [hours, "Hours"],
-                [minutes, "Minutes"],
-                [seconds, "Seconds"],
-              ].map(([value, label]) => (
-                <span key={label}>
-                  <strong>{String(value).padStart(2, "0")}</strong>
-                  {label}
-                </span>
-              ))}
-            </div>
-          )}
-          {data.schedule.some((event) => event.name) && (
-            <section>
-              <h3>Schedule</h3>
-              <ol>
-                {data.schedule
-                  .filter((event) => event.name)
-                  .map((event, index) => (
-                    <li key={index}>
-                      <strong>{event.name}</strong>
-                      <p>{[inviteDate(event.date), event.venue].filter(Boolean).join(" · ")}</p>
-                    </li>
-                  ))}
-              </ol>
-            </section>
-          )}
-          {data.photos.some(isPhotoLink) && (
-            <section>
-              <h3>Photos</h3>
-              <div className={styles.invitePhotos}>
-                {data.photos.filter(isPhotoLink).map((photo, index) => (
-                  <Image
-                    key={index}
-                    className={styles.invitePhoto}
-                    src={photo}
-                    alt={`Celebration photo ${index + 1}`}
-                    unoptimized
-                    width={400}
-                    height={300}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-          {location && (
-            <section>
-              <h3>Venue</h3>
-              <p>{location}</p>
-              <a
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open in Maps
-              </a>
-            </section>
-          )}
-          {date && (
-            <a
-              href={`https://calendar.google.com/calendar/render?${new URLSearchParams({
-                action: "TEMPLATE",
-                text: data.names || template.occasion,
-                location,
-                dates: [date, new Date(date.getTime() + 3600000)]
-                  .map((value) => value.toISOString().replace(/[-:]/g, "").replace(".000", ""))
-                  .join("/"),
-              })}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Add an hour to Google Calendar
-            </a>
-          )}
-          {(phone || sample || siteId) && (
-            <section>
-              <h3>RSVP</h3>
-              <form
-                className={styles.rsvp}
-                onSubmit={async (event) => {
-                  event.preventDefault();
-                  if (sample) return;
-                  const fields = new FormData(event.currentTarget);
-                  if (siteId) {
-                    setReplyPending(true);
-                    setReplyStatus("");
-                    try {
-                      const key = "slate-invitation-guest:" + siteId;
-                      const guestId = localStorage.getItem(key) || crypto.randomUUID();
-                      localStorage.setItem(key, guestId);
-                      await invitationApi("/" + siteId + "/public/reply", "POST", {
-                        guest_id: guestId,
-                        name: String(fields.get("name")).trim(),
-                        attendance: reply,
-                        party: reply === "Can't come" ? 0 : Number(fields.get("party")),
-                        note: String(fields.get("note") ?? ""),
-                      });
-                      setReplyStatus("Your reply is saved.");
-                    } catch {
-                      setReplyStatus("Your reply could not be saved. Please try again.");
-                    } finally {
-                      setReplyPending(false);
-                    }
-                    return;
-                  }
-                  const message = `RSVP for ${data.names}: ${fields.get("name")} — ${reply}${reply !== "Can't come" ? ` (${fields.get("party")} guests)` : ""}\n${fields.get("note")}`;
-                  window.open(
-                    `https://wa.me/${phone}?text=${encodeURIComponent(message)}`,
-                    "_blank",
-                    "noopener,noreferrer",
-                  );
-                }}
-              >
-                <label>
-                  Your name
-                  <input name="name" required maxLength={80} />
-                </label>
-                <label>
-                  Response
-                  <select value={reply} onChange={(event) => setReply(event.target.value)}>
-                    <option>Coming</option>
-                    <option>Maybe</option>
-                    <option>Can&apos;t come</option>
-                  </select>
-                </label>
-                {reply !== "Can't come" && (
-                  <label>
-                    Party size
-                    <input name="party" type="number" min={1} max={25} defaultValue={1} required />
-                  </label>
-                )}
-                <label>
-                  Note
-                  <textarea name="note" maxLength={200} />
-                </label>
-                <button type="submit" disabled={sample || replyPending}>
-                  {siteId ? "Send RSVP" : "Send RSVP on WhatsApp"}
-                </button>
-                {replyStatus && <p role="status">{replyStatus}</p>}
-              </form>
-            </section>
-          )}
-          <button type="button" onClick={() => setOpened(false)}>
-            Close invitation
-          </button>
-        </div>
-      )}
-    </article>
-  );
-}
-
 const draftKey = "slate-website-invitation-draft-v1";
 const draftSchema = inviteSchema.extend({
   phone: inviteSchema.shape.names,
-  coverPhoto: inviteSchema.shape.note,
-  photos: inviteSchema.shape.note.array().max(6),
+  coverPhoto: z.string().max(500),
+  photos: z.array(z.string().max(500)).max(12),
+  mapUrl: z.string().max(500).optional(),
 });
-const steps = ["Design", "Details", "Couple", "Schedule", "Photos", "Share"] as const;
-const schedulePresets = ["Haldi", "Mehendi", "Sangeet", "Muhurtham", "Reception"];
-const openingLabels = ["Rise into view", "Zoom in", "Fold open", "Slide in", "Reveal"];
+/** A draft can hold a half-typed photo link; drop those so the rest of the draft still restores. */
+function readDraft(raw: string) {
+  const value = JSON.parse(raw);
+  for (const section of Array.isArray(value?.sections) ? value.sections : []) {
+    if (section?.kind === "photos" && Array.isArray(section.photos))
+      section.photos = section.photos.filter(
+        (photo: unknown) => typeof photo === "string" && isPhotoValue(photo),
+      );
+  }
+  const parsed = draftSchema.safeParse(value);
+  return parsed.success ? { design: withSections(parsed.data), siteId: String(value.siteId ?? "") } : null;
+}
+/** Invitation cards are built from sections; the signature wedding websites have a fixed layout. */
+const cardSteps = ["Design", "Details", "Page", "Share"] as const;
+const websiteSteps = ["Design", "Details", "Couple", "Schedule", "Photos", "Share"] as const;
+type Kind = "websites" | "cards";
+const kindOf = (invite: Invite): Kind => (inviteTemplates[invite.template]?.signature ? "websites" : "cards");
 function signatureHero(key: string) {
   return signatures.find((design) => design.key === key)?.hero ?? "";
 }
+const openingLabels = ["Rise into view", "Zoom in", "Fold open", "Slide in", "Reveal"];
 
 type Site = { id: string; design: Invite };
 type Reply = {
@@ -331,37 +103,103 @@ const NOTICE_TONE = {
   success: "border-success/25 bg-success-subtle text-success",
 } as const;
 
-export function InviteMaker({ studioId }: { studioId?: string }) {
+export function InviteMaker({ studioId, bookingId }: { studioId?: string; bookingId?: string }) {
+  return studioId && bookingId ? (
+    <BookingInviteMaker key={bookingId} studioId={studioId} bookingId={bookingId} />
+  ) : (
+    <InviteEditor studioId={studioId} initial={emptyInvite} />
+  );
+}
+
+/** Starts an invitation from a booking: names, the main ceremony and every function, with map links. */
+function BookingInviteMaker({ bookingId, studioId }: { bookingId: string; studioId: string }) {
+  const booking = useBooking(bookingId);
+  if (booking.isPending) return <RowsSkeleton rows={4} />;
+  if (booking.error || !booking.data) {
+    return <ErrorState error={booking.error} onRetry={() => void booking.refetch()} />;
+  }
+  const order = booking.data;
+  const functions = [...order.functions].sort(
+    (a, b) =>
+      (a.event_date ?? "9999").localeCompare(b.event_date ?? "9999") ||
+      (a.start_time ?? "99:99").localeCompare(b.start_time ?? "99:99"),
+  );
+  const when = (event: (typeof functions)[number]) =>
+    event.event_date ? event.event_date + (event.start_time ? "T" + event.start_time.slice(0, 5) : "") : "";
+  const https = (url?: string | null) => (url?.startsWith("https://") ? url.slice(0, 500) : undefined);
+  const dated = functions.filter((event) => event.event_date && !event.date_tentative);
+  const ceremony = dated.find((event) => /wedding|muhurtham|ceremony|phera/i.test(event.name)) ?? dated[0];
+  const initial: Invite = {
+    ...emptyInvite,
+    bookingId,
+    names: ([order.bride_name, order.groom_name].filter(Boolean).join(" & ") || order.title).slice(0, 100),
+    venue: ceremony?.venue?.slice(0, 120) ?? "",
+    mapUrl: https(ceremony?.map_url),
+    date: ceremony ? when(ceremony) : "",
+    schedule: functions.slice(0, 8).map((event) => ({
+      name: event.name.slice(0, 60),
+      date: event.date_tentative ? "" : when(event),
+      venue: event.venue?.slice(0, 120) ?? "",
+      address: "",
+      dress: "",
+      mapUrl: https(event.map_url),
+    })),
+  };
+  return (
+    <div className="space-y-4">
+      <div className="border-line bg-hero shadow-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-4">
+        <div className="min-w-0">
+          <p className="text-ink text-sm font-semibold">Started from {order.title}</p>
+          <p className="text-ink-soft text-sm">
+            Names, dates, venues and map links come from the booking. Review them, then pick photos from its
+            gallery.
+            {functions.length > 8 ? " Only the first eight functions were copied." : ""}
+          </p>
+        </div>
+        <Link href={`/bookings/${bookingId}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+          <ArrowLeft aria-hidden />
+          Back to booking
+        </Link>
+      </div>
+      <InviteEditor studioId={studioId} initial={initial} />
+    </div>
+  );
+}
+
+function InviteEditor({ studioId, initial }: { studioId?: string; initial: Invite }) {
   const uid = useId();
-  const storageKey = draftKey + (studioId ? ":" + studioId : "");
+  const storageKey =
+    draftKey + (studioId ? ":" + studioId : "") + (initial.bookingId ? ":" + initial.bookingId : "");
   const [siteId, setSiteId] = useState("");
   const [sites, setSites] = useState<Site[]>([]);
   const [replies, setReplies] = useState<Reply[] | null>(null);
   const [loadingReplies, setLoadingReplies] = useState(false);
   const [publishing, setPublishing] = useState<"idle" | "pending" | "success">("idle");
-  const [data, setData] = useState(emptyInvite);
+  const [data, setData] = useState<Invite>(() => withSections(initial));
+  const [fullPreview, setFullPreview] = useState(false);
   const [step, setStep] = useState(0);
   const [restored, setRestored] = useState(false);
   const [occasion, setOccasion] = useState("Wedding");
   const [tone, setTone] = useState("All");
-  const [kind, setKind] = useState<"websites" | "cards">("websites");
+  const [kind, setKind] = useState<Kind>(() => kindOf(initial));
   const [share, setShare] = useState("");
   const [notice, setNotice] = useState<Notice>(null);
   // Phones and tablets show one pane at a time; desktop shows both side by side.
   const [pane, setPane] = useState<"edit" | "preview">("edit");
+  const signature = inviteTemplates[data.template]?.signature;
+  const steps: readonly string[] = signature ? websiteSteps : cardSteps;
 
   useEffect(() => {
     function restoreDraft() {
       try {
         const raw = localStorage.getItem(storageKey);
-        if (!raw) return;
-        const saved = draftSchema.safeParse(JSON.parse(raw));
-        if (!saved.success) return;
-        setData(saved.data);
-        setOccasion(inviteTemplates[saved.data.template].occasion);
-        setKind(inviteTemplates[saved.data.template].signature ? "websites" : "cards");
+        const saved = raw ? readDraft(raw) : null;
+        if (!saved) return;
+        setData(saved.design);
+        setOccasion(inviteTemplates[saved.design.template].occasion);
+        setKind(kindOf(saved.design));
         setRestored(true);
-        if (typeof saved.data.names === "string") setSiteId(JSON.parse(raw).siteId ?? "");
+        setSiteId(saved.siteId);
       } catch {
         // An unavailable browser store still allows editing and sharing.
       }
@@ -374,13 +212,19 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
     let active = true;
     invitationApi("")
       .then((result) => {
-        if (active) setSites(result);
+        // A booking shows only its own invitations; the plain maker shows the ones not tied to a booking.
+        if (active)
+          setSites(
+            (result as Site[]).filter(
+              (site) => (site.design.bookingId ?? null) === (initial.bookingId ?? null),
+            ),
+          );
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [studioId]);
+  }, [studioId, initial.bookingId]);
 
   function save(next: Invite, id = siteId) {
     try {
@@ -396,41 +240,39 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
     setNotice(null);
     setPublishing("idle");
   }
-  function addFunction(name: string) {
-    if (data.schedule.length >= 8) return;
-    update({
-      ...data,
-      schedule: [...data.schedule, { name, date: "", venue: "", address: "", dress: "" }],
-    });
-  }
   function goTo(index: number) {
     setStep(index);
     setNotice(null);
   }
 
   async function publish() {
-    const parsed = inviteSchema.safeParse(data);
-    if (
-      !parsed.success &&
-      parsed.error.issues.some((issue) => issue.path[0] === "coverPhoto" || issue.path[0] === "photos")
-    ) {
-      setStep(steps.indexOf("Photos"));
-      setNotice({ tone: "danger", text: "Every photo needs a direct link that starts with https://." });
-      return;
-    }
-    if (
-      !parsed.success ||
-      !data.names.trim() ||
-      !indiaTime(data.date) ||
-      (data.phone && !/^\+?[1-9]\d{7,14}$/.test(data.phone.replaceAll(" ", "")))
-    ) {
-      setStep(1);
-      setNotice({
-        tone: "danger",
-        text: "Add the names or event title and the date. For RSVP, the WhatsApp number needs its country code, like +91 98765 43210.",
-      });
-      return;
-    }
+    // A wedding website has no sections; sending them would let an RSVP-less card setting close its replies.
+    const parsed = inviteSchema.safeParse(signature ? { ...data, sections: undefined } : data);
+    const issues = parsed.success ? [] : parsed.error.issues;
+    const fail = (index: number, text: string) => {
+      setStep(index);
+      setNotice({ tone: "danger", text });
+    };
+    if (issues.some((issue) => issue.path[0] === "coverPhoto"))
+      return fail(1, "The cover needs a direct image link that starts with https://.");
+    if (issues.some((issue) => issue.path[0] === "mapUrl"))
+      return fail(1, "Map links must start with https://. Fix the link or leave it empty.");
+    if (issues.some((issue) => issue.path[0] === "sections" || issue.path[0] === "schedule"))
+      return fail(
+        Math.max(steps.indexOf("Page" as never), steps.indexOf("Schedule" as never)),
+        "Check the page: photo links and map links must start with https://, and headings stay under 80 characters.",
+      );
+    const phoneOk = /^\+?[1-9]\d{7,14}$/.test(data.phone.replaceAll(" ", ""));
+    if (!parsed.success || !data.names.trim() || !indiaTime(data.date) || (data.phone && !phoneOk))
+      return fail(
+        1,
+        "Add the names or event title and the date. A WhatsApp number needs its country code, like +91 98765 43210.",
+      );
+    if (!studioId && !data.phone && data.sections?.some((section) => section.kind === "rsvp"))
+      return fail(
+        1,
+        "The RSVP form sends replies to your WhatsApp. Add your number, or remove the RSVP section from the page.",
+      );
     const url = new URL("/celebration", window.location.origin);
     if (studioId) {
       setPublishing("pending");
@@ -467,7 +309,6 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
   }
 
   const current = steps[step];
-  const signature = inviteTemplates[data.template].signature;
   const shown = inviteTemplates.filter((template) =>
     kind === "websites"
       ? template.signature
@@ -539,15 +380,15 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                     value={siteId}
                     onChange={(event) => {
                       const selected = sites.find((site) => site.id === event.target.value);
-                      const design = selected?.design ?? emptyInvite;
+                      const design = selected?.design ?? initial;
                       setSiteId(selected?.id ?? "");
                       setReplies(null);
                       setNotice(null);
                       setShare("");
                       setPublishing("idle");
-                      setData(design);
+                      setData(withSections(design));
                       setOccasion(selected ? inviteTemplates[design.template].occasion : "Wedding");
-                      setKind(inviteTemplates[design.template].signature || !selected ? "websites" : "cards");
+                      setKind(kindOf(design));
                       save(design, selected?.id ?? "");
                     }}
                   >
@@ -579,7 +420,8 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                     Details: "Invitation details",
                     Couple: "Bride, groom and story",
                     Schedule: "Schedule",
-                    Photos: "Invitation photos",
+                    Photos: "Photos",
+                    Page: "Build the page",
                     Share: "Publish and share",
                   }[current]
                 }
@@ -593,7 +435,7 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                     <NativeSelect
                       id={`${uid}-kind`}
                       value={kind}
-                      onChange={(event) => setKind(event.target.value as "websites" | "cards")}
+                      onChange={(event) => setKind(event.target.value as Kind)}
                     >
                       <option value="websites">Wedding websites</option>
                       <option value="cards">Invitation cards</option>
@@ -630,7 +472,7 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                 <p className="text-ink-muted text-sm">
                   {kind === "websites"
                     ? "Full one-page wedding websites with the couple, your story, every function, directions and RSVP."
-                    : `${shown.length} ${shown.length === 1 ? "design" : "designs"}.`}{" "}
+                    : `${shown.length} ${shown.length === 1 ? "design" : "designs"}, each built from sections you arrange.`}{" "}
                   Your choice shows in the preview.
                 </p>
                 {kind === "websites" && !data.names.trim() ? (
@@ -642,9 +484,11 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                       update({
                         ...sampleWedding,
                         template: signature ? data.template : sampleWedding.template,
+                        bookingId: data.bookingId,
                         phone: data.phone,
                         coverPhoto: data.coverPhoto,
                         photos: data.photos,
+                        sections: data.sections,
                       })
                     }
                   >
@@ -660,7 +504,10 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                         <button
                           type="button"
                           aria-pressed={picked}
-                          onClick={() => update({ ...data, template: template.id })}
+                          onClick={() => {
+                            const next = { ...data, template: template.id };
+                            update(template.signature ? next : withSections(next));
+                          }}
                           className={cn(
                             "group/design bg-surface focus-visible:ring-ring/50 relative flex w-full min-w-0 flex-col overflow-hidden rounded-xl border text-left transition-[border-color,box-shadow] outline-none focus-visible:ring-3",
                             picked
@@ -727,18 +574,19 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                       onChange={(event) => update({ ...data, names: event.target.value })}
                     />
                   </Field>
-                  <Field label="Date and time (India)" htmlFor={`${uid}-date`} required>
-                    <Input
-                      id={`${uid}-date`}
-                      type="datetime-local"
-                      value={data.date}
-                      onChange={(event) => update({ ...data, date: event.target.value })}
-                    />
-                  </Field>
+                  <EventDate
+                    id={`${uid}-date`}
+                    value={data.date}
+                    onChange={(date) => update({ ...data, date })}
+                  />
                   <Field
-                    label="RSVP WhatsApp number"
+                    label="WhatsApp number"
                     htmlFor={`${uid}-phone`}
-                    hint="With country code, like +91 98765 43210. Leave empty for no RSVP."
+                    hint={
+                      studioId
+                        ? "Optional. Guests can message the family from the invitation. With country code, like +91 98765 43210."
+                        : "Replies from the RSVP form arrive here. With country code, like +91 98765 43210."
+                    }
                   >
                     <Input
                       id={`${uid}-phone`}
@@ -764,16 +612,32 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                       onChange={(event) => update({ ...data, address: event.target.value })}
                     />
                   </Field>
+                  <Field
+                    label="Map link"
+                    htmlFor={`${uid}-map`}
+                    hint="Optional. Without it, guests get a Maps search for the venue."
+                    className="sm:col-span-2"
+                  >
+                    <Input
+                      id={`${uid}-map`}
+                      type="url"
+                      maxLength={500}
+                      value={data.mapUrl ?? ""}
+                      onChange={(event) => update({ ...data, mapUrl: event.target.value || undefined })}
+                    />
+                  </Field>
                 </div>
-                <Field label="Message to guests" htmlFor={`${uid}-note`} hint={`${data.note.length}/400`}>
-                  <Textarea
-                    id={`${uid}-note`}
-                    maxLength={400}
-                    rows={4}
-                    value={data.note}
-                    onChange={(event) => update({ ...data, note: event.target.value })}
-                  />
-                </Field>
+                {signature ? (
+                  <Field label="Message to guests" htmlFor={`${uid}-note`} hint={`${data.note.length}/400`}>
+                    <Textarea
+                      id={`${uid}-note`}
+                      maxLength={400}
+                      rows={3}
+                      value={data.note}
+                      onChange={(event) => update({ ...data, note: event.target.value })}
+                    />
+                  </Field>
+                ) : null}
                 {signature ? (
                   <>
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -841,7 +705,36 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                     </Field>
                   </>
                 ) : null}
+                <section aria-labelledby={`${uid}-cover`} className="border-line space-y-3 border-t pt-4">
+                  <div>
+                    <h3 id={`${uid}-cover`} className="text-subsection font-semibold">
+                      Cover photo
+                    </h3>
+                    <p className="text-ink-soft text-sm">
+                      Fills the first screen behind the names. Optional: without one, the design&apos;s
+                      colours show.
+                    </p>
+                  </div>
+                  <PhotoPicker
+                    uid={`${uid}-cover`}
+                    value={data.coverPhoto ? [data.coverPhoto] : []}
+                    onChange={(next) => update({ ...data, coverPhoto: next[0] ?? "" })}
+                    limit={1}
+                    bookingId={data.bookingId}
+                    studio={Boolean(studioId)}
+                  />
+                </section>
               </div>
+            ) : null}
+
+            {current === "Page" ? (
+              <PageBuilder
+                uid={uid}
+                data={data}
+                update={update}
+                studio={Boolean(studioId)}
+                onEditDetails={() => goTo(1)}
+              />
             ) : null}
 
             {current === "Couple" ? (
@@ -918,148 +811,22 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
             ) : null}
 
             {current === "Schedule" ? (
-              <div className="space-y-4">
-                {inviteTemplates[data.template].occasion === "Wedding" ? (
-                  <div className="space-y-2">
-                    <p className="text-ink-soft text-sm">Add a function in one tap:</p>
-                    <div className="flex flex-wrap gap-2" aria-label="Wedding schedule presets" role="group">
-                      {schedulePresets.map((name) => (
-                        <Button
-                          key={name}
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={data.schedule.length >= 8}
-                          onClick={() => addFunction(name)}
-                        >
-                          <Plus aria-hidden />
-                          {name}
-                        </Button>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-                {data.schedule.length === 0 ? (
-                  <p className="border-line text-ink-muted rounded-xl border border-dashed px-4 py-6 text-center text-sm">
-                    No functions yet. Guests see the schedule in the order you add it.
-                  </p>
-                ) : (
-                  <ol className="space-y-3">
-                    {data.schedule.map((event, index) => (
-                      <li key={index} className="border-line bg-paper rounded-xl border p-4">
-                        <div className="mb-3 flex items-center justify-between gap-2">
-                          <p className="text-ink text-sm font-semibold">
-                            {event.name.trim() || `Function ${index + 1}`}
-                          </p>
-                          <Button
-                            type="button"
-                            size="icon-sm"
-                            variant="ghost"
-                            aria-label={`Remove function ${index + 1}`}
-                            onClick={() =>
-                              update({
-                                ...data,
-                                schedule: data.schedule.filter((_, position) => position !== index),
-                              })
-                            }
-                          >
-                            <Trash2 aria-hidden />
-                          </Button>
-                        </div>
-                        <div className="grid gap-4 sm:grid-cols-2">
-                          {(
-                            [
-                              ["name", "Function", "text", 60],
-                              ["date", "Date and time (India)", "datetime-local", undefined],
-                              ["venue", "Venue", "text", 120],
-                              ["address", "Venue address", "text", 180],
-                              ["dress", "Dress code or colours", "text", 80],
-                            ] as const
-                          ).map(([key, label, type, limit]) => (
-                            <Field key={key} label={label} htmlFor={`${uid}-f${index}-${key}`}>
-                              <Input
-                                id={`${uid}-f${index}-${key}`}
-                                type={type}
-                                value={event[key]}
-                                maxLength={limit}
-                                onChange={(change) =>
-                                  update({
-                                    ...data,
-                                    schedule: data.schedule.map((item, position) =>
-                                      position === index ? { ...item, [key]: change.target.value } : item,
-                                    ),
-                                  })
-                                }
-                              />
-                            </Field>
-                          ))}
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={data.schedule.length >= 8}
-                  onClick={() => addFunction("")}
-                >
-                  <Plus aria-hidden />
-                  Add function
-                </Button>
-              </div>
+              <ScheduleEditor panel={`${uid}-schedule`} page={data} update={update} extended />
             ) : null}
 
             {current === "Photos" ? (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <p className="text-ink-soft text-sm">
-                  Add a cover and up to six photos as direct image links that start with https://.
+                  Shown in the gallery and beside your story. The cover is set in Details.
                 </p>
-                <Field label="Cover photo link" htmlFor={`${uid}-cover`}>
-                  <Input
-                    id={`${uid}-cover`}
-                    type="url"
-                    maxLength={500}
-                    value={data.coverPhoto}
-                    onChange={(event) => update({ ...data, coverPhoto: event.target.value })}
-                  />
-                </Field>
-                {data.photos.map((photo, index) => (
-                  <div key={index} className="flex items-end gap-2">
-                    <Field label={`Photo ${index + 1} link`} htmlFor={`${uid}-p${index}`} className="flex-1">
-                      <Input
-                        id={`${uid}-p${index}`}
-                        type="url"
-                        maxLength={500}
-                        value={photo}
-                        onChange={(event) =>
-                          update({
-                            ...data,
-                            photos: data.photos.map((url, i) => (i === index ? event.target.value : url)),
-                          })
-                        }
-                      />
-                    </Field>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Remove photo ${index + 1}`}
-                      onClick={() => update({ ...data, photos: data.photos.filter((_, i) => i !== index) })}
-                    >
-                      <Trash2 aria-hidden />
-                    </Button>
-                  </div>
-                ))}
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={data.photos.length >= 6}
-                  onClick={() => update({ ...data, photos: [...data.photos, ""] })}
-                >
-                  <ImagePlus aria-hidden />
-                  Add photo
-                </Button>
+                <PhotoPicker
+                  uid={`${uid}-photos`}
+                  value={data.photos}
+                  onChange={(photos) => update({ ...data, photos })}
+                  limit={INVITATION_PHOTO_LIMIT}
+                  bookingId={data.bookingId}
+                  studio={Boolean(studioId)}
+                />
               </div>
             ) : null}
 
@@ -1206,17 +973,57 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
           aria-label="Invitation preview"
           className={cn("min-w-0 space-y-2 lg:sticky lg:top-6", pane !== "preview" && "max-lg:hidden")}
         >
-          <p className="text-ink-muted flex items-center gap-1.5 text-xs font-medium">
-            <Eye className="text-peacock size-3.5" aria-hidden />
-            Live preview, as guests see it
-          </p>
-          {signature ? (
-            <div className="border-line shadow-card max-h-[calc(100svh-7rem)] overflow-y-auto rounded-2xl border">
-              <Invitation data={data} sample />
-            </div>
-          ) : (
-            <Invitation key={data.template} data={data} sample />
-          )}
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-ink-muted flex items-center gap-1.5 text-xs font-medium">
+              <Eye className="text-peacock size-3.5" aria-hidden />
+              Live preview on a phone
+            </p>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setFullPreview(true)}>
+              <Maximize2 aria-hidden />
+              Full screen
+            </Button>
+          </div>
+          {/* Scrolls like the guest's phone screen; the cover fills one frame. */}
+          <div
+            tabIndex={0}
+            aria-label="Invitation preview, scrollable"
+            className="border-line shadow-card focus-visible:ring-burgundy h-[min(72svh,46rem)] overflow-y-auto overscroll-contain rounded-2xl border outline-none focus-visible:ring-2"
+          >
+            {signature ? (
+              <WeddingWebsite data={data} design={signature} sample />
+            ) : (
+              <InvitationWebsite
+                key={data.template}
+                data={data}
+                sample
+                replyTo={studioId ? "site" : "whatsapp"}
+                screen="min(72svh, 46rem)"
+              />
+            )}
+          </div>
+          <Dialog open={fullPreview} onOpenChange={setFullPreview}>
+            <DialogContent className="grid h-[90svh] w-[min(72rem,calc(100%-2rem))] max-w-none grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-none">
+              {/* A light bar keeps the close button visible over dark designs. */}
+              <div className="border-line bg-surface border-b py-2 pr-12 pl-4">
+                <DialogTitle>Full-screen preview</DialogTitle>
+                <DialogDescription className="text-caption">
+                  As guests see it on a computer. Forms send nothing here.
+                </DialogDescription>
+              </div>
+              <div className="h-full overflow-y-auto overscroll-contain">
+                {signature ? (
+                  <WeddingWebsite data={data} design={signature} sample />
+                ) : (
+                  <InvitationWebsite
+                    data={data}
+                    sample
+                    replyTo={studioId ? "site" : "whatsapp"}
+                    screen="90svh"
+                  />
+                )}
+              </div>
+            </DialogContent>
+          </Dialog>
         </aside>
       </div>
     </div>
@@ -1251,21 +1058,21 @@ export function SharedInvitation() {
       window.removeEventListener("hashchange", read);
     };
   }, []);
-  if (data && inviteTemplates[data.template]?.signature) {
-    return (
-      <main>
-        <Invitation data={data} siteId={siteId} />
-      </main>
-    );
-  }
   return (
-    <main className={styles.guest}>
+    <main>
       {data === undefined ? (
-        <p>Opening invitation…</p>
+        <p className={styles.guestState}>Opening invitation…</p>
+      ) : data && inviteTemplates[data.template]?.signature ? (
+        <WeddingWebsite data={data} design={inviteTemplates[data.template].signature!} siteId={siteId} />
       ) : data ? (
-        <Invitation key={JSON.stringify(data)} data={data} siteId={siteId} />
+        <InvitationWebsite
+          key={JSON.stringify(data)}
+          data={data}
+          siteId={siteId}
+          replyTo={siteId ? "site" : "whatsapp"}
+        />
       ) : (
-        <h1>This invitation link is incomplete or invalid.</h1>
+        <h1 className={styles.guestState}>This invitation link is incomplete or invalid.</h1>
       )}
     </main>
   );

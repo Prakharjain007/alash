@@ -20,6 +20,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { useCan } from "@/features/auth/me-context";
+import { ClientDialog } from "@/features/clients/client-dialog";
 import { useBooking, useBookings, useClients, type S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
@@ -43,9 +45,9 @@ import { InvoicePreviewSheet } from "./invoice-preview";
 const RATES = [0, 5, 12, 18, 28] as const;
 const PHOTOGRAPHY_SAC = "998386"; // photography and videography services
 /** Line item columns on wide screens: description, SAC, qty, price, GST rate, remove. */
-const LINE_GRID = "sm:grid-cols-[minmax(0,1fr)_5.5rem_4.5rem_7.5rem_5.5rem_4.5rem]";
+const LINE_GRID = "xl:grid-cols-[minmax(0,1fr)_5.5rem_4.5rem_7.5rem_5.5rem_4.5rem]";
 /** Outside India (US pilot): no SAC code column, and the tax rate is typed in. */
-const LINE_GRID_PLAIN = "sm:grid-cols-[minmax(0,1fr)_4.5rem_7.5rem_5.5rem_4.5rem]";
+const LINE_GRID_PLAIN = "xl:grid-cols-[minmax(0,1fr)_4.5rem_7.5rem_5.5rem_4.5rem]";
 
 const schema = z
   .object({
@@ -122,6 +124,9 @@ export function InvoiceForm({
 }) {
   const { symbol, gst } = useRegion();
   const router = useRouter();
+  const can = useCan();
+  const [clientDialog, setClientDialog] = useState(false);
+  const [recentClient, setRecentClient] = useState<S["ClientOut"]>();
   const refresh = useRefreshBilling();
   const profiles = useProfiles();
   // India: SAC 998386 and 18% GST to start. US pilot: no SAC, and the letterhead's usual tax rate.
@@ -130,6 +135,11 @@ export function InvoiceForm({
   const usualRate = () => (gst ? 18 : (defaultProfile?.default_gst_rate ?? 0));
   const states = useStates();
   const clients = useClients("", 0, 100);
+  const clientOptions = clients.data?.items ?? [];
+  const options =
+    recentClient && !clientOptions.some((client) => client.id === recentClient.id)
+      ? [...clientOptions, recentClient]
+      : clientOptions;
   const [error, setError] = useState<string | null>(null);
   const form = useForm<Input, unknown, Output>({
     resolver: zodResolver(schema),
@@ -209,7 +219,11 @@ export function InvoiceForm({
   // From a quotation ("Create invoice" on the booking's Quotation tab): bill what was quoted.
   const quotation = useQuotation(creating ? defaults?.quotationId : undefined);
   // A quotation made in the app brings its items (the agreed version's, discount spread over them).
-  const itemised = Boolean(quotation.data?.versions.some((v) => v.kind === "built"));
+  const accepted = quotation.data?.accepted_version ?? quotation.data?.client_accepted_version;
+  const agreed = quotation.data?.versions.find((version) => version.version === accepted);
+  const itemised = agreed
+    ? agreed.kind === "built"
+    : Boolean(quotation.data?.versions.some((v) => v.kind === "built"));
   const quoteLines = useQuoteInvoiceLines(defaults?.quotationId, creating && itemised);
   const quoteFilled = useRef(false);
   useEffect(() => {
@@ -217,9 +231,9 @@ export function InvoiceForm({
     const current = form.getValues("lines");
     if (current.length !== 1 || current[0].description || current[0].price) return;
     if (itemised) {
-      if (!quoteLines.data) return; // wait for the items
+      if (!quoteLines.data || profiles.isPending) return; // wait for both the items and their letterhead
       quoteFilled.current = true;
-      const letterhead = quotation.data.content?.business_profile_id;
+      const letterhead = quoteLines.data.business_profile_id;
       if (letterhead && profiles.data?.some((p) => p.id === letterhead))
         form.setValue("business_profile_id", letterhead);
       form.setValue("tax_mode", quoteLines.data.tax_mode);
@@ -235,16 +249,20 @@ export function InvoiceForm({
       );
       return;
     }
-    const amount = quotation.data.amount_paise ?? booking.data?.total_amount_paise ?? null;
-    if (quotation.data.amount_paise === null && !booking.data && values.order_id) return; // wait for the booking
+    const currentAccepted = agreed?.version === quotation.data.current_version;
+    const amount = agreed
+      ? (agreed.total_paise ?? (currentAccepted ? quotation.data.amount_paise : null))
+      : (quotation.data.amount_paise ?? booking.data?.total_amount_paise ?? null);
+    if (!agreed && quotation.data.amount_paise === null && !booking.data && values.order_id) return;
     quoteFilled.current = true;
+    if (agreed) form.setValue("tax_mode", "none");
     form.setValue("lines", [
       {
         description: quotation.data.title,
         sac_code: sac,
         quantity: 1,
         price: amount ? paiseToRupeesInput(amount) : "",
-        gst_rate: usualRate(),
+        gst_rate: agreed ? 0 : usualRate(),
       },
     ]);
   });
@@ -377,20 +395,73 @@ export function InvoiceForm({
       gst_rate: (values.tax_mode === "none" ? 0 : Number(l.gst_rate) || 0) as S["LineIn"]["gst_rate"],
     })),
   };
-  const previewPaused = !values.client_id
-    ? "Choose a client to see the invoice."
-    : !values.issue_date
-      ? "Pick the invoice date to see the invoice."
-      : needsLetterheadState
-        ? "Save your studio's state on the letterhead to see the invoice with GST."
-        : (values.lines ?? []).some((l) => rupeesToPaise(String(l.price ?? "")) === null)
-          ? "Enter a price on every item to see the invoice."
-          : null;
+  const quoteImportError = Boolean(
+    defaults?.quotationId && (quotation.isError || (itemised && quoteLines.isError)),
+  );
+  const quoteImportPending = Boolean(
+    defaults?.quotationId &&
+    creating &&
+    (quotation.isPending || (itemised && (quoteLines.isPending || profiles.isPending))),
+  );
+  const previewPaused =
+    quoteImportPending || quoteImportError
+      ? "Load the quotation before previewing the invoice."
+      : !values.client_id
+        ? "Choose a client to see the invoice."
+        : !values.issue_date
+          ? "Pick the invoice date to see the invoice."
+          : needsLetterheadState
+            ? "Save your studio's state on the letterhead to see the invoice with GST."
+            : (values.lines ?? []).some((l) => rupeesToPaise(String(l.price ?? "")) === null)
+              ? "Enter a price on every item to see the invoice."
+              : null;
   const previewProps = { body: previewBody, invoiceId: invoice?.id, paused: previewPaused };
 
   return (
     <>
+      <ClientDialog
+        open={clientDialog}
+        onOpenChange={setClientDialog}
+        announceSave={false}
+        onSaved={(client) => {
+          setRecentClient(client);
+          form.setValue("client_id", client.id, { shouldValidate: true });
+          form.setValue("order_id", "");
+          form.setValue("apply_payment_ids", []);
+        }}
+      />
       <form onSubmit={onSubmit} noValidate className="space-y-6">
+        {agreed && (
+          <Alert>
+            <AlertDescription>
+              Using accepted quotation version {agreed.version}.
+              {agreed.kind !== "built" &&
+                " Review the amount and tax against the uploaded quotation before saving."}
+            </AlertDescription>
+          </Alert>
+        )}
+        {quoteImportPending && (
+          <p role="status" className="text-ink-soft text-sm">
+            Loading quotation prices…
+          </p>
+        )}
+        {quoteImportError && (
+          <Alert variant="destructive">
+            <AlertDescription>
+              The quotation could not be loaded.{" "}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  if (quotation.isError) void quotation.refetch();
+                  else void quoteLines.refetch();
+                }}
+              >
+                Retry quotation
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
         {error ? (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
@@ -400,14 +471,38 @@ export function InvoiceForm({
           <FormSection title="Client and dates" description="Who the invoice is for and when it is due.">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Bill to" required htmlFor="inv-client" error={errors.client_id?.message}>
-                <NativeSelect id="inv-client" {...form.register("client_id")}>
-                  <option value="">Choose a client</option>
-                  {(clients.data?.items ?? []).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.full_name}
-                    </option>
-                  ))}
-                </NativeSelect>
+                <Controller
+                  name="client_id"
+                  control={form.control}
+                  render={({ field }) => (
+                    <NativeSelect
+                      id="inv-client"
+                      {...field}
+                      onChange={(event) => {
+                        field.onChange(event.target.value);
+                        form.setValue("order_id", "");
+                        form.setValue("apply_payment_ids", []);
+                      }}
+                    >
+                      <option value="">Choose a client</option>
+                      {options.map((client) => (
+                        <option key={client.id} value={client.id}>
+                          {client.full_name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  )}
+                />
+                {recentClient && recentClient.id === values.client_id && (
+                  <p role="status" className="text-ink-soft text-sm">
+                    {recentClient.full_name} added and selected.
+                  </p>
+                )}
+                {creating && can("clients.write") && (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setClientDialog(true)}>
+                    <Plus aria-hidden /> Add a client
+                  </Button>
+                )}
               </Field>
               <Field label="Booking (optional)" htmlFor="inv-order">
                 <NativeSelect id="inv-order" {...form.register("order_id")}>
@@ -530,13 +625,14 @@ export function InvoiceForm({
 
           <FormSection
             title="Line items"
-            description="What you are billing for. Totals update as you type; Enter moves to the next item."
+            description="Add each service or product you’re charging for."
+            className="md:grid-cols-1"
           >
             <div className="space-y-3">
               <div
                 aria-hidden
                 className={cn(
-                  "text-ink-soft hidden gap-2 text-sm font-medium sm:grid",
+                  "text-ink-soft hidden gap-2 text-sm font-medium xl:grid",
                   gst ? LINE_GRID : LINE_GRID_PLAIN,
                 )}
               >
@@ -547,18 +643,18 @@ export function InvoiceForm({
                 <span>{gst ? "GST rate" : "Tax %"}</span>
                 <span />
               </div>
-              <ul className="divide-line divide-y sm:space-y-2 sm:divide-y-0">
+              <ul className="divide-line divide-y xl:space-y-2 xl:divide-y-0">
                 {lines.fields.map((field, i) => (
                   <li
                     key={field.id}
                     onKeyDown={(e) => nextLine(e, i)}
                     className={cn(
-                      "grid grid-cols-2 items-start gap-2 py-3 first:pt-0 sm:py-0",
+                      "grid grid-cols-2 items-start gap-2 py-3 first:pt-0 xl:py-0",
                       gst ? LINE_GRID : LINE_GRID_PLAIN,
                     )}
                   >
-                    <div className="col-span-2 space-y-1.5 sm:col-span-1 sm:space-y-0">
-                      <Label htmlFor={`line-${i}-desc`} className="sm:sr-only">
+                    <div className="col-span-2 space-y-1.5 xl:col-span-1 xl:space-y-0">
+                      <Label htmlFor={`line-${i}-desc`} className="xl:sr-only">
                         Description
                       </Label>
                       <Input
@@ -576,8 +672,8 @@ export function InvoiceForm({
                       ) : null}
                     </div>
                     {gst ? (
-                      <div className="space-y-1.5 sm:space-y-0">
-                        <Label htmlFor={`line-${i}-sac`} className="sm:sr-only">
+                      <div className="space-y-1.5 xl:space-y-0">
+                        <Label htmlFor={`line-${i}-sac`} className="xl:sr-only">
                           SAC
                         </Label>
                         <Input
@@ -588,8 +684,8 @@ export function InvoiceForm({
                         <FieldError message={errors.lines?.[i]?.sac_code?.message} />
                       </div>
                     ) : null}
-                    <div className="space-y-1.5 sm:space-y-0">
-                      <Label htmlFor={`line-${i}-qty`} className="sm:sr-only">
+                    <div className="space-y-1.5 xl:space-y-0">
+                      <Label htmlFor={`line-${i}-qty`} className="xl:sr-only">
                         Qty
                       </Label>
                       <Input
@@ -601,8 +697,8 @@ export function InvoiceForm({
                       />
                       <FieldError message={errors.lines?.[i]?.quantity?.message} />
                     </div>
-                    <div className="space-y-1.5 sm:space-y-0">
-                      <Label htmlFor={`line-${i}-price`} className="sm:sr-only">
+                    <div className="space-y-1.5 xl:space-y-0">
+                      <Label htmlFor={`line-${i}-price`} className="xl:sr-only">
                         Price ({symbol})
                       </Label>
                       <Input
@@ -613,8 +709,8 @@ export function InvoiceForm({
                       />
                       <FieldError message={errors.lines?.[i]?.price?.message} />
                     </div>
-                    <div className="space-y-1.5 sm:space-y-0">
-                      <Label htmlFor={`line-${i}-gst`} className="sm:sr-only">
+                    <div className="space-y-1.5 xl:space-y-0">
+                      <Label htmlFor={`line-${i}-gst`} className="xl:sr-only">
                         {gst ? "GST rate" : "Tax %"}
                       </Label>
                       {gst ? (
@@ -644,7 +740,7 @@ export function InvoiceForm({
                       )}
                       <FieldError message={errors.lines?.[i]?.gst_rate?.message} />
                     </div>
-                    <div className="flex items-center self-end sm:h-10 sm:self-start">
+                    <div className="flex items-center self-end xl:h-10 xl:self-start">
                       <RowActions
                         label={`More actions for item ${i + 1}`}
                         actions={[
@@ -682,17 +778,18 @@ export function InvoiceForm({
             <dl className="bg-surface-sunken ml-auto grid max-w-xs grid-cols-[1fr_auto] gap-x-8 gap-y-1 rounded-lg p-4 text-sm">
               <dt className="text-ink-soft">Taxable value</dt>
               <dd className="text-right tabular-nums">{formatPaise(totals.taxable)}</dd>
-              {totals.igst || !gst ? (
-                <>
-                  <dt className="text-ink-soft">{gst ? "IGST" : "Tax"}</dt>
-                  <dd className="text-right tabular-nums">{formatPaise(totals.igst)}</dd>
-                </>
-              ) : (
-                <>
-                  <dt className="text-ink-soft">CGST + SGST</dt>
-                  <dd className="text-right tabular-nums">{formatPaise(totals.tax)}</dd>
-                </>
-              )}
+              {values.tax_mode !== "none" &&
+                (totals.igst || !gst ? (
+                  <>
+                    <dt className="text-ink-soft">{gst ? "IGST" : "Tax"}</dt>
+                    <dd className="text-right tabular-nums">{formatPaise(totals.igst)}</dd>
+                  </>
+                ) : (
+                  <>
+                    <dt className="text-ink-soft">CGST + SGST</dt>
+                    <dd className="text-right tabular-nums">{formatPaise(totals.tax)}</dd>
+                  </>
+                ))}
               <dt className="text-ink border-line mt-1 self-end border-t pt-2 font-semibold">Total</dt>
               <dd className="text-ink font-display border-line mt-1 border-t pt-1 text-right text-xl font-semibold tabular-nums">
                 {formatPaise(totals.total)}
@@ -704,6 +801,7 @@ export function InvoiceForm({
             <FormSection
               title="Payments already received"
               description="Advances and part payments not yet on an invoice. Ticked ones count towards this invoice."
+              className={received.data && eligible.length === 0 ? "hidden sm:grid" : undefined}
             >
               {received.isPending ? <p className="text-ink-soft text-sm">Checking payments…</p> : null}
               {received.data && eligible.length === 0 ? (
@@ -774,21 +872,34 @@ export function InvoiceForm({
             </FormSection>
           ) : null}
 
-          <FormSection title="Notes" description="Terms, bank details or a thank-you line.">
-            <Field label="Notes printed on the invoice" htmlFor="inv-notes" error={errors.notes?.message}>
-              <Textarea id="inv-notes" rows={3} {...form.register("notes")} />
-            </Field>
+          <FormSection title="Notes">
+            <details open={values.notes || errors.notes ? true : undefined} className="space-y-3">
+              <summary className="cursor-pointer text-sm font-medium">
+                Add payment instructions or a message
+              </summary>
+              <Field label="Notes printed on the invoice" htmlFor="inv-notes" error={errors.notes?.message}>
+                <Textarea id="inv-notes" rows={3} {...form.register("notes")} />
+              </Field>
+            </details>
           </FormSection>
         </FormSections>
-        <FormActions className="mt-2">
+        <FormActions className="bg-surface border-line shadow-card sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 mt-2 rounded-xl border p-2 sm:static sm:border-0 sm:p-0 sm:shadow-none">
+          <span aria-label="Invoice total" className="mr-auto font-semibold tabular-nums">
+            {formatPaise(totals.total)}
+          </span>
           <InvoicePreviewSheet {...previewProps} />
-          <Button type="button" variant="outline" onClick={() => router.back()}>
+          <Button
+            type="button"
+            variant="outline"
+            className="hidden sm:inline-flex"
+            onClick={() => router.back()}
+          >
             Cancel
           </Button>
           <Button
             type="submit"
             state={form.formState.isSubmitting ? "pending" : "idle"}
-            disabled={form.formState.isSubmitting}
+            disabled={form.formState.isSubmitting || quoteImportPending || quoteImportError}
           >
             {form.formState.isSubmitting ? "Saving…" : invoice ? "Save revision" : "Create invoice"}
           </Button>

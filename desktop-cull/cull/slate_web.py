@@ -322,11 +322,12 @@ def upload(cat, token, booking_id, manifest, progress):
                     raise
                 saved = {}  # Slate no longer has that upload (over a week old): start it afresh
             else:
-                saved = {"done": True}
+                saved = {"done": True, "id": saved["id"]}
         if not saved.get("done"):
             # Nothing started yet, or an R2 upload from an older Slate Cull: start it on Drive.
             started = _start(cat, token, booking_id, folders, key, item, path)
             if started is not None:
                 _deliver(cat, token, key, path, *started)
-        cat.put(key, {"done": True})
+                saved = started[0]
+        cat.put(key, {"done": True, "id": saved["id"]} if saved.get("id") else {"done": True})
         progress(index)

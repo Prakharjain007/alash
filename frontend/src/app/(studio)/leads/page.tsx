@@ -38,7 +38,9 @@ function Funnel() {
     <Panel flush>
       <div className="border-line border-b px-5 py-4">
         <h2 className="text-subsection text-ink font-sans font-semibold">Where enquiries come from</h2>
-        <p className="text-ink-soft text-caption">Your studio page, last 90 days, by the link people used</p>
+        <p className="text-ink-soft text-caption">
+          Your studio website, last 90 days, by the link people used
+        </p>
       </div>
       <Table>
         <TableHeader>
@@ -140,8 +142,9 @@ export default function LeadsPage() {
   return (
     <PageContainer>
       <PageHeader
+        assistant={{ area: "leads" }}
         title="Leads"
-        description="People who enquired on your studio page, in a gallery or on the guest page. Turn one into a booking: their date and message carry over, and the quotation opens once you save."
+        description="People who enquired on your studio website, in a gallery or on the Spotlight page. Turn one into a booking: their date and message carry over, and the quotation opens once you save."
         meta={
           leads.data ? (
             <>
@@ -179,7 +182,7 @@ export default function LeadsPage() {
           tone="info"
           icon={Inbox}
           title="No leads yet"
-          body="Share your studio page, or wait for the Enquire button in galleries and guest pages. New enquiries also show in the bell."
+          body="Share your studio website, or wait for the Enquire button in galleries and on Spotlight pages. New enquiries also show in the bell."
         />
       ) : null}
       {all.length ? (

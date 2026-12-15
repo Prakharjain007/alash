@@ -28,6 +28,7 @@ import {
 import type { S } from "@/features/studio-data";
 import { showError } from "@/lib/notify";
 import { formatPaise } from "@/lib/format";
+import { TimePicker } from "@/components/shared/time-picker";
 
 type Photo = { key: string; caption: string; url: string };
 type Review = { name: string; event: string; text: string; rating: string };
@@ -129,7 +130,7 @@ function Editor({ page, readOnly }: { page: S["StudioPageOut"]; readOnly: boolea
           })),
       });
       setD(draftFrom(saved));
-      toast.success(saved.published ? "Studio page saved and live" : "Studio page saved");
+      toast.success(saved.published ? "Studio website saved and live" : "Studio website saved");
     } catch (e) {
       showError(e, "Couldn't save the page.");
     }
@@ -228,7 +229,7 @@ function Editor({ page, readOnly }: { page: S["StudioPageOut"]; readOnly: boolea
       >
         {priced.length === 0 ? (
           <p className="text-ink-soft text-sm">
-            Your price list is empty. Add services in Settings, Price list, then choose them here.
+            Your price list is empty. Add services in Settings, Services and rates, then choose them here.
           </p>
         ) : (
           <ul className="space-y-2">
@@ -322,21 +323,19 @@ function Editor({ page, readOnly }: { page: S["StudioPageOut"]; readOnly: boolea
                   />
                 </Field>
                 <Field label="From" htmlFor={`slot-start-${s.id}`}>
-                  <Input
+                  <TimePicker
                     id={`slot-start-${s.id}`}
-                    type="time"
                     value={s.start}
                     disabled={readOnly}
-                    onChange={(e) => upd({ start: e.target.value })}
+                    onChange={(v) => upd({ start: v })}
                   />
                 </Field>
                 <Field label="To" htmlFor={`slot-end-${s.id}`}>
-                  <Input
+                  <TimePicker
                     id={`slot-end-${s.id}`}
-                    type="time"
                     value={s.end}
                     disabled={readOnly}
-                    onChange={(e) => upd({ end: e.target.value })}
+                    onChange={(v) => upd({ end: v })}
                   />
                 </Field>
                 <Field label="Bookings" htmlFor={`slot-cap-${s.id}`}>
@@ -671,8 +670,8 @@ export default function StudioPageSettings() {
   return (
     <div className="space-y-section">
       <PageHeader
-        title="Studio page"
-        description="A one-page site with your work, services, reviews and an enquiry form. Enquiries land in Leads."
+        title="Studio website"
+        description="Your public one-page site: your work, services, reviews and an enquiry form. Share its link on Instagram or WhatsApp; enquiries land in Leads. Your name and logo come from Studio details."
       />
       {page.isPending ? <RowsSkeleton /> : null}
       {page.isError ? <ErrorState error={page.error} onRetry={() => page.refetch()} /> : null}

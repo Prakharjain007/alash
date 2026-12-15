@@ -94,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Storage uploads stream to disk; guest selfies are size-checked in the endpoint.
         exempt_prefixes=("/api/v1/storage/local/", "/api/v1/guest/"),
         path_limits={
+            "/api/v1/invitation-sites/photo-upload": 9 * 1024 * 1024,
             "/api/v1/invitation-video/template": 48 * 1024 * 1024,
             "/api/v1/invitation-video/render": 44 * 1024 * 1024,
         },

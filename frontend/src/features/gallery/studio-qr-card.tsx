@@ -33,11 +33,11 @@ export function StudioQrCard() {
       <div className="space-y-4">
         <p className="text-ink-soft text-sm">
           One code for every wedding. Guests scan it, type the couple&apos;s name to find their event, and
-          find their photos with Find Me. Right now{" "}
+          find their photos with Spotlight. Right now{" "}
           <span className="text-ink font-medium">
             {listed} {listed === 1 ? "event is" : "events are"}
           </span>{" "}
-          listed. Add an event from its booking: Find Me tab, Find Me settings, &ldquo;List on your studio
+          listed. Add an event from its booking: Spotlight tab, Spotlight settings, &ldquo;List on your studio
           QR&rdquo;.
         </p>
         <p className="text-ink bg-surface-sunken rounded-lg px-3 py-2 text-sm break-all">{url}</p>

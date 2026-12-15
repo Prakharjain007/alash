@@ -18,7 +18,14 @@ import {
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { websiteFonts } from "./invite-fonts";
-import { indiaTime, inviteDate, signatures, type Invite, type SignatureKey } from "./invite-data";
+import {
+  indiaTime,
+  invitationPhotoUrl,
+  inviteDate,
+  signatures,
+  type Invite,
+  type SignatureKey,
+} from "./invite-data";
 import styles from "./invite-website.module.css";
 
 type HeroKind = "photo" | "type" | "split" | "arch" | "cutout" | "parallax";
@@ -107,14 +114,6 @@ const EVENT_ICONS: [RegExp, LucideIcon][] = [
 ];
 function eventIcon(name: string) {
   return EVENT_ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? Sparkles;
-}
-
-function isPhotoLink(value: string) {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 /** First names for the monogram and poster title: from the couple fields, else from "A & B". */
@@ -332,7 +331,7 @@ function Monogram({ data }: { data: Invite }) {
 function Hero({ data, design }: { data: Invite; design: SignatureKey }) {
   const { hero, eyebrow } = DESIGNS[design];
   const [a, b] = firstNames(data);
-  const photo = isPhotoLink(data.coverPhoto) ? data.coverPhoto : "";
+  const photo = data.coverPhoto;
   const title = data.names.trim() || "Your celebration";
   const when = inviteDate(data.date);
   const where = data.venue || data.address;
@@ -529,7 +528,7 @@ function Story({ data, design }: { data: Invite; design: SignatureKey }) {
     .split(/\n\s*\n/)
     .map((part) => part.trim())
     .filter(Boolean);
-  const photos = data.photos.filter(isPhotoLink);
+  const photos = data.photos;
   if (design === "cinema") {
     return (
       <div className={styles.chapters}>
@@ -724,7 +723,7 @@ function Rsvp({
 /* ---------- The website ---------- */
 
 export function WeddingWebsite({
-  data,
+  data: raw,
   design,
   sample = false,
   siteId,
@@ -735,9 +734,15 @@ export function WeddingWebsite({
   siteId?: string;
 }) {
   const uid = useId().replace(/:/g, "");
+  // Links, gallery photos and uploads all become addresses the browser can load; others drop out.
+  const data: Invite = {
+    ...raw,
+    coverPhoto: invitationPhotoUrl(raw.coverPhoto, siteId, raw.bookingId),
+    photos: raw.photos.map((photo) => invitationPhotoUrl(photo, siteId, raw.bookingId)).filter(Boolean),
+  };
   const config = DESIGNS[design];
   const [a, b] = firstNames(data);
-  const photos = data.photos.filter(isPhotoLink);
+  const photos = data.photos;
   const storyParts = data.story.split(/\n\s*\n/).filter((part) => part.trim()).length;
   const hasCouple = [data.bride, data.groom].some((p) => p.name || p.parents || p.intro);
   const hasProgram = data.schedule.some((event) => event.name.trim());

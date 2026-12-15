@@ -25,7 +25,10 @@ export function Stepper({
   className?: string;
 }) {
   return (
-    <nav aria-label={label} className={cn("border-line bg-surface shadow-card rounded-2xl border px-3 py-4 sm:px-5", className)}>
+    <nav
+      aria-label={label}
+      className={cn("border-line bg-surface shadow-card rounded-2xl border px-3 py-4 sm:px-5", className)}
+    >
       <ol className="flex items-start">
         {steps.map((name, index) => {
           const done = index < current;
@@ -57,9 +60,12 @@ export function Stepper({
                   aria-hidden
                   className={cn(
                     "flex size-8 items-center justify-center rounded-full border-2 text-sm font-semibold tabular-nums transition-[background-color,border-color,color,box-shadow] duration-200 sm:size-9",
-                    active && "bg-primary text-primary-foreground shadow-cta ring-rani/20 border-transparent ring-4",
+                    active &&
+                      "bg-primary text-primary-foreground shadow-cta ring-rani/20 border-transparent ring-4",
                     done && "bg-rani-subtle border-rani text-rani-deep group-hover/step:bg-surface",
-                    !active && !done && "border-line-strong bg-surface text-ink-muted group-hover/step:border-burgundy/60",
+                    !active &&
+                      !done &&
+                      "border-line-strong bg-surface text-ink-muted group-hover/step:border-burgundy/60",
                   )}
                 >
                   {done ? <Check className="size-4" strokeWidth={3} /> : index + 1}

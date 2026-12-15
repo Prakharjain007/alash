@@ -13,7 +13,7 @@ export default function SettingsPlanLoading() {
     <LoadingBody>
       <HeaderSkeleton
         title="Plan and AI credits"
-        description="Your plan sets how many galleries you can run and how long they stay live. AI credits turn on Find Me for one event each."
+        description="Your plan sets how many galleries you can run and how long they stay live. AI credits turn on Spotlight for one event each."
       />
       <StatsSkeleton count={3} />
       <PanelSectionSkeleton fields={2} />

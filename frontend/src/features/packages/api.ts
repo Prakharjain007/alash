@@ -39,7 +39,7 @@ export function useRemovePackage() {
 
 export const serviceKeys = { all: ["services"] as const };
 
-/** The studio's price list (Settings, Price list): services, deliverables and add-ons with cost and price. */
+/** The studio's price list (Settings, Services and rates): services, deliverables and add-ons with cost and price. */
 export function useServices(enabled = true) {
   return useQuery({
     queryKey: serviceKeys.all,

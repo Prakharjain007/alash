@@ -60,6 +60,55 @@ def _token(share: dict[str, Any]) -> str:
     return str(share["url"].rsplit("/", 1)[1])
 
 
+async def test_invoice_uses_family_accepted_price_after_a_newer_revision(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    settings = await owner.put("/api/v1/billing/settings", json={"auto_invoice_on_booking": False})
+    assert settings.status_code == 200
+    booking = await _booking(owner)
+    quote = await _ready_quote(
+        owner,
+        booking["id"],
+        package_price_paise=2_000_000,
+        discount_paise=0,
+        discount_mode="amount",
+        tax_mode="none",
+        gst_rate=0,
+        add_ons=[],
+    )
+    quote_url = f"/api/v1/billing/quotations/{quote['id']}"
+    first_share = await _share(owner, quote["id"])
+    guest = await make_client()
+    accepted = await guest.post(f"/api/v1/share/{_token(first_share)}/accept", json={"name": "Priya"})
+    assert accepted.status_code == 200, accepted.text
+
+    revised = await owner.post(quote_url + "/revise", json={"note": "Alternative package"})
+    assert revised.status_code == 200, revised.text
+    alternative = {**revised.json()["content"], "package_price_paise": 3_000_000}
+    saved = await owner.put(quote_url + "/draft", json={"content": alternative})
+    assert saved.status_code == 200, saved.text
+    await _share(owner, quote["id"])
+    lines = (await owner.get(quote_url + "/invoice-lines")).json()
+    assert lines["lines"][0]["unit_price_paise"] == 2_000_000
+
+    confirmed = await owner.post(f"/api/v1/bookings/{booking['id']}/confirm", json={})
+    assert confirmed.status_code == 200, confirmed.text
+    agreed = (await owner.get(quote_url)).json()
+    assert agreed["accepted_version"] == 1
+    invoice = await owner.post(
+        "/api/v1/billing/invoices",
+        json={
+            "client_id": booking["client"]["id"],
+            "order_id": booking["id"],
+            "quotation_id": quote["id"],
+            "issue_date": "2026-12-13",
+            "tax_mode": lines["tax_mode"],
+            "lines": lines["lines"],
+        },
+    )
+    assert invoice.status_code == 201, invoice.text
+    assert invoice.json()["total_paise"] == 2_000_000
+
+
 async def test_total_only_default_follows_pdf_message_and_invoice_lines(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
     settings = (await owner.get("/api/v1/billing/settings")).json()

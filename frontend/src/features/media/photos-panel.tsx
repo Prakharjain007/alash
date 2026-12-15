@@ -1,6 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { ShotChecklist } from "./shot-checklist";
 import { CloudUpload, FolderOpen, FolderPlus, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -9,7 +10,6 @@ import { toast } from "sonner";
 import { Panel } from "@/components/layout/page";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
-import { CopyButton, CopyMorphIcon, useCopy } from "@/components/shared/copy-button";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/features/auth/me-context";
 import type { S } from "@/features/studio-data";
@@ -488,27 +488,12 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
   const drive = useDriveStatus();
   const [active, setActive] = useState<string | null>(null);
   const [newFolder, setNewFolder] = useState("");
-  const [cullBusy, setCullBusy] = useState(false);
   const [visibilityBusy, setVisibilityBusy] = useState(false);
-  const cullCopy = useCopy();
   const space = useDriveSpace(active ?? folders.data?.[0]?.id ?? null, drive.data?.connected ?? false);
   if (folders.isPending) return <RowsSkeleton rows={2} />;
   if (folders.isError) return <ErrorState error={folders.error} onRetry={() => folders.refetch()} />;
   const current = active ?? folders.data[0]?.id ?? null;
   const currentFolder = folders.data.find((f) => f.id === current);
-
-  async function copyCullCode() {
-    setCullBusy(true);
-    try {
-      const connection = await call(api.POST("/api/v1/cull/connection"));
-      if (await cullCopy.copy(connection.token))
-        toast.success("Connection code copied. Paste it in Slate Cull.");
-    } catch (e) {
-      showError(e, "Couldn’t copy the Slate Cull connection code.");
-    } finally {
-      setCullBusy(false);
-    }
-  }
 
   async function changeVisibility() {
     if (!currentFolder) return;
@@ -553,24 +538,6 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
 
   return (
     <div className="space-y-4">
-      {can("media.manage") && (
-        <div className="flex flex-wrap items-center gap-2">
-          {can("bookings.read_all") ? (
-            <Button variant="outline" size="sm" disabled={cullBusy} onClick={copyCullCode}>
-              <CopyMorphIcon copied={cullCopy.copied} />
-              Copy Slate Cull connection code
-            </Button>
-          ) : null}
-          <CopyButton
-            variant="outline"
-            size="sm"
-            text={() => new URL(`/bookings/${orderId}?tab=photos`, window.location.origin).href}
-            toastMessage="Booking Photos link copied for Slate Cull."
-          >
-            Copy booking link for Slate Cull
-          </CopyButton>
-        </div>
-      )}
       {drive.data && !drive.data.connected ? (
         <div
           role="status"
@@ -586,6 +553,7 @@ export function PhotosPanel({ orderId }: { orderId: string }) {
       ) : null}
       <DriveChooser orderId={orderId} folder={currentFolder ?? null} canManage={can("media.manage")} />
       <BookingStorage orderId={orderId} />
+      {can("media.manage") ? <ShotChecklist orderId={orderId} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label="Folders" className="flex flex-wrap gap-1.5">
           {folders.data.map((f) => (

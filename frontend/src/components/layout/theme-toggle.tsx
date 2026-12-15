@@ -12,7 +12,17 @@ const noop = () => () => {};
  * Light / dark switch for the whole app. The choice is kept in localStorage by next-themes and
  * applied (as .dark on <html>) before the page paints, so every page, signed in or public, follows it.
  */
-export function ThemeToggle({ className, iconOnly = false }: { className?: string; iconOnly?: boolean }) {
+export function ThemeToggle({
+  className,
+  iconOnly = false,
+  compact = false,
+}: {
+  className?: string;
+  /** A round icon button (marketing header). */
+  iconOnly?: boolean;
+  /** The collapsed sidebar rail: the sidebar row without its label. */
+  compact?: boolean;
+}) {
   const { resolvedTheme, setTheme } = useTheme();
   // The theme is only known in the browser: render the light label on the server, then the real one.
   const mounted = useSyncExternalStore(
@@ -26,12 +36,13 @@ export function ThemeToggle({ className, iconOnly = false }: { className?: strin
     <button
       type="button"
       onClick={() => setTheme(dark ? "light" : "dark")}
-      aria-label={iconOnly ? label : undefined}
-      title={iconOnly ? label : undefined}
+      aria-label={iconOnly || compact ? label : undefined}
+      title={iconOnly || compact ? label : undefined}
       className={cn(
         iconOnly
           ? "grid size-11 shrink-0 place-items-center rounded-full transition-colors"
           : "text-paper/80 hover:text-paper flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm hover:bg-white/8 md:min-h-9",
+        compact && "justify-center px-0",
         className,
       )}
     >
@@ -50,7 +61,7 @@ export function ThemeToggle({ className, iconOnly = false }: { className?: strin
           aria-hidden
         />
       )}
-      {iconOnly ? null : label}
+      {iconOnly || compact ? null : label}
     </button>
   );
 }

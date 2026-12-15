@@ -21,8 +21,8 @@ export type LeadStatus = S["LeadUpdate"]["status"];
 export const SOURCE: Record<string, string> = {
   gallery: "Gallery",
   portfolio: "Portfolio page",
-  guest: "Find Me page",
-  profile: "Studio page",
+  guest: "Spotlight page",
+  profile: "Studio website",
 };
 
 /** "closed" is shown to the studio as Lost: the enquiry didn't turn into work. */
@@ -353,7 +353,7 @@ export function StudioPageLink() {
   return (
     <Link href="/settings/page" className={cn(buttonVariants({ variant: "outline" }), "gap-1.5")}>
       <Globe aria-hidden />
-      Studio page and links
+      Studio website and links
     </Link>
   );
 }

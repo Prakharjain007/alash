@@ -26,6 +26,7 @@ import { api } from "@/lib/api/client";
 import { call } from "@/lib/api/errors";
 import { showError } from "@/lib/notify";
 import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise, toIsoDate } from "@/lib/format";
+import { DatePicker } from "@/components/shared/date-picker";
 
 import {
   CATEGORY_LABELS,
@@ -138,15 +139,14 @@ function OverheadDialog({
             />
           </Field>
           <Field label="From" required htmlFor="oh-starts">
-            <Input id="oh-starts" type="date" value={starts} onChange={(e) => setStarts(e.target.value)} />
+            <DatePicker id="oh-starts" value={starts} onChange={setStarts} />
           </Field>
           <Field label="Until" htmlFor="oh-ends" hint="Leave empty if it carries on">
-            <Input
+            <DatePicker
               id="oh-ends"
-              type="date"
               value={ends}
-              min={starts}
-              onChange={(e) => setEnds(e.target.value)}
+              fromDate={starts ? new Date(`${starts}T00:00`) : undefined}
+              onChange={setEnds}
             />
           </Field>
         </div>

@@ -191,7 +191,7 @@ async def prune_removed_copies() -> int:
 async def prune_unpicked_copies(now: datetime | None = None) -> int:
     """Family-only galleries drop the 2048 px copies of photos nobody picked (cost).
 
-    Only when no one else views the gallery: it is face-only (PIN viewers see nothing) and Find Me
+    Only when no one else views the gallery: it is face-only (PIN viewers see nothing) and Spotlight
     is off. Starts `gallery_trim_after_days` after the couple submits, so a quick reopen loses
     nothing. Kept: thumbnails, every Selected or Important photo (any selector), the cover.
     Originals stay in Drive. Share links have their own photos and are never touched here."""

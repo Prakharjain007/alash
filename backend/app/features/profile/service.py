@@ -428,7 +428,7 @@ async def _published(db: AsyncSession, slug: str) -> tuple[StudioProfile, Studio
     ).first()
     if found is None or found[1].suspended_at is not None:
         await rate_limit.count_miss("profile")
-        raise NotFoundError("This studio page isn't available.", code="profile_not_found")
+        raise NotFoundError("This studio website isn't available.", code="profile_not_found")
     return found[0], found[1]
 
 

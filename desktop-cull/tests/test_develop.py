@@ -169,10 +169,9 @@ def test_gallery_export_and_booking_link_use_the_current_event(tmp_path, monkeyp
     server.state.cat = catalog
     client = TestClient(server.app, headers={"X-Cull-Token": server.TOKEN})
     booking = "61ef7679-5fe6-4a81-a36a-fc09a563ec64"
-    path = f"https://app.studioslate.in/bookings/{booking}"
-    assert client.put("/api/booking-link", json={"url": f"https://unrelated.test/bookings/{booking}"}).status_code == 422
-    assert client.put("/api/booking-link", json={"url": path + "?tab=gallery#ignored"}).json() == {"url": path + "?tab=photos"}
-    assert client.get("/api/summary").json()["booking_link"] == path + "?tab=photos"
+    path = f"https://app.studioslate.in/bookings/{booking}?tab=selection"
+    catalog.put("booking_link", path)
+    assert client.get("/api/summary").json()["booking_link"] == path
     result = client.post("/api/export", json={"files": "gallery", "sidecars": True}).json()
     assert result["photos"] == 2 and not result["failed"]
     assert {row["name"]: row["photos"] for row in result["function_folders"]} == {"Baraat": 1, "Haldi": 1}
@@ -267,7 +266,7 @@ def test_desktop_delivery_resumes_and_does_not_reupload(tmp_path, monkeypatch):
     assert calls.count("/folders/folder/drive-uploads") == 1
     assert calls.count("/photos/photo/restart") == 1 and calls.count("/photos/photo/complete") == 1
     assert [url[-2:] for url, _ in drive] == ["s1", "s1", "s2"] and copies == [b"RIFF", b"RIFF"]
-    assert booking in client.get("/api/summary").json()["booking_link"]
+    assert client.get("/api/summary").json()["booking_link"].endswith(f"/bookings/{booking}?tab=selection")
 
     def album_api(token, path, body=None):
         assert path == f"/bookings/{booking}/album"
@@ -277,7 +276,7 @@ def test_desktop_delivery_resumes_and_does_not_reupload(tmp_path, monkeypatch):
         ]}
 
     monkeypatch.setattr(server.slate_web, "api", album_api)
-    album = client.post("/api/slate/album", json={"booking_id": booking, "layout": "pair"})
+    album = client.post("/api/slate/album", json={"booking_id": booking})
     assert album.status_code == 200, album.text
     result = album.json()
     assert result["matched"] == 1 and result["missing"] == ["unmatched.jpg"]
@@ -285,7 +284,5 @@ def test_desktop_delivery_resumes_and_does_not_reupload(tmp_path, monkeypatch):
 
     root = Path(result["folder"])
     assert (root / "Originals" / "0001-portrait.jpg").read_bytes() == jpg.read_bytes()
-    with Image.open(root / "Pages" / "0001.jpg") as page:
-        assert page.size == (3600, 2400) and page.info["dpi"] == (300, 300)
-    assert (root / "Album proof.pdf").read_bytes().startswith(b"%PDF-")
+    assert not (root / "Pages").exists() and not (root / "Album proof.pdf").exists()
     assert len(discover(tmp_path)) == 1

@@ -17,7 +17,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError, ConflictError, NotFoundError, UnprocessableError
 from app.core.permissions import Capability
 from app.core.region import format_money
-from app.features.assistant import guardrails, lifecycle, runtime
+from app.features.assistant import guardrails, knowledge, lifecycle, runtime
 from app.features.assistant.context import build_context
 from app.features.assistant.models import AssistantExchange
 from app.features.assistant.provider import (
@@ -34,6 +34,7 @@ from app.features.assistant.schemas import (
     ApplyInput,
     AssignCrew,
     BlockDate,
+    BookingCrewRevision,
     Change,
     ChatInput,
     ChatLink,
@@ -97,10 +98,18 @@ def creation_name(create: Creation) -> str:
     return create.kind
 
 
+def booking_billing(create: NewBooking) -> bool:
+    return bool(create.payment_plan or create.prepare_quotation)
+
+
 def require_creation_access(create: Creation, ctx: StudioContext) -> None:
     if isinstance(create, NewBooking):
         ctx.require(Capability.BOOKINGS_WRITE)
         ctx.require(Capability.CLIENTS_READ)
+        if create.crew_names or create.crew_revisions:
+            ctx.require(Capability.CREW_READ)
+        if booking_billing(create):
+            ctx.require(Capability.BILLING_MANAGE)
     elif isinstance(create, (RecordPayment, RecordExpense, ShareByWhatsApp, AddPaymentPlan)):
         ctx.require(Capability.BILLING_MANAGE)
     elif isinstance(create, InviteMember):
@@ -486,7 +495,12 @@ async def deterministic_reply(body: ChatInput, ctx: StudioContext, db: AsyncSess
 
 
 async def recent_turns(
-    db: AsyncSession, ctx: StudioContext, *, limit: int = HISTORY_TURNS, offset: int = 0
+    db: AsyncSession,
+    ctx: StudioContext,
+    *,
+    limit: int = HISTORY_TURNS,
+    offset: int = 0,
+    thread_id: uuid.UUID | None = None,
 ) -> list[tuple[str, str]]:
     """This member's latest exchanges in this studio, oldest first (`offset` skips the newest).
 
@@ -495,7 +509,7 @@ async def recent_turns(
     """
     rows = await db.execute(
         select(AssistantExchange.question, AssistantExchange.answer)
-        .where(*lifecycle.scope(ctx))
+        .where(*lifecycle.scope(ctx, thread_id))
         .order_by(AssistantExchange.id.desc())
         .offset(offset)
         .limit(limit)
@@ -511,12 +525,22 @@ def remember(db: AsyncSession, ctx: StudioContext, body: ChatInput, result: Chat
     if not message or not result._keep_in_history or guardrails.refusal(message, body.language):
         return False
     row = AssistantExchange(
+        id=uuid.uuid7(),
         membership_id=ctx.membership.id,
         access_updated_at=ctx.membership.updated_at,
+        thread_id=body.thread_id,
+        request_id=body.request_id,
         question=lifecycle.redact(body.message),
         answer=lifecycle.redact(result.answer),
+        links=[
+            {"label": lifecycle.redact(link.label), "url": link.url}
+            for link in result.links
+            if re.fullmatch(r"/(?!/)[A-Za-z0-9/_#?=&.%-]*", link.url)
+        ][:12],
+        route=result.route,
     )
     db.add(row)
+    result.exchange_id = row.id
     lifecycle.remember_actions(db, row, result)
     return True
 
@@ -716,11 +740,27 @@ async def chat(
     settings = get_settings()
     backend = settings.assistant_backend
     await rate_limit.hit(f"assistant:user:{ctx.user.id}", limit=15, window_seconds=60)
+    if body.thread_id is not None:
+        await lifecycle.require_thread(db, ctx, body.thread_id)
     message = body.message.strip()
     if refused := guardrails.refusal(message, body.language):
         return ChatResponse(answer=refused)
+    if body.document is not None:
+        return knowledge.document_answer(message, body.document)
+    if body.record is not None:
+        from app.features.assistant.records import answer_record
+
+        return await answer_record(body, ctx, db, session)
     if (reply := await direct_read(body, ctx, db, session)) is not None:
         return reply
+    from app.features.assistant.insights import answer_insight
+
+    if (insight := await answer_insight(db, ctx, session, message)) is not None:
+        return insight
+    if (policy_reply := await knowledge.studio_policy_answer(db, ctx, session, message)) is not None:
+        return policy_reply
+    if (help_reply := knowledge.handbook_answer(message)) is not None:
+        return help_reply
     english = body.language in ("auto", "en")
     allow_edit = ctx.can(Capability.CLIENTS_READ) and ctx.can(Capability.CLIENTS_WRITE)
     context: dict[str, list[dict[str, str]]] = {}
@@ -802,7 +842,7 @@ async def chat(
         if backend == "ollama":
             if analysis_question(message):
                 return await grounded_reply(body, ctx, db, session)
-            history = await recent_turns(db, ctx, limit=2)
+            history = await recent_turns(db, ctx, limit=2, thread_id=body.thread_id)
             prior = [question for question, _ in history]
             context = await build_context(db, ctx, f"{message} {prior[-1]}" if prior else message)
             today = clients.studio_today(ctx)
@@ -829,10 +869,18 @@ async def chat(
                 return ChatResponse(answer=UNSUPPORTED_REPLY.get(language, UNSUPPORTED_REPLY["en"]))
             draft = Draft(answer="Review the proposed change.", edit=intent.edit, create=intent.create)
         else:
-            history = await recent_turns(db, ctx)
+            history = await recent_turns(db, ctx, thread_id=body.thread_id)
             # The last few turns go word for word; older ones only as a short summary.
             earlier = (
-                earlier_summary(await recent_turns(db, ctx, limit=EARLIER_TURNS, offset=HISTORY_TURNS))
+                earlier_summary(
+                    await recent_turns(
+                        db,
+                        ctx,
+                        limit=EARLIER_TURNS,
+                        offset=HISTORY_TURNS,
+                        thread_id=body.thread_id,
+                    )
+                )
                 if len(history) == HISTORY_TURNS
                 else None
             )
@@ -877,6 +925,66 @@ async def chat(
                 change.after = format_money(int(change.after), ctx.studio.country)
         answer = "I drafted a change for review."
         if isinstance(create, NewBooking):
+            if create.prepare_quotation and not re.search(r"\bquot(?:e|ation)s?\b|कोटेशन", message, re.I):
+                return ChatResponse(answer="Please specify whether you want a quotation draft.")
+            if create.payment_plan and not re.search(
+                r"\b(?:payment (?:plan|schedule)|install?ments?|instalments?)\b|किस्त|भुगतान योजना",
+                message,
+                re.I,
+            ):
+                return ChatResponse(
+                    answer="Please confirm the instalments and their amounts in your request."
+                )
+            if booking_billing(create):
+                await billing.ensure_unlocked(db, ctx, session)
+            # Bind exactly named active crew to the signed review. Ignore model-supplied revisions.
+            revisions = []
+            for name in dict.fromkeys(create.crew_names):
+                if not re.search(r"(?<!\w)" + re.escape(name.casefold()) + r"(?!\w)", message.casefold()):
+                    return ChatResponse(answer="Please spell out each crew member's full name.")
+                crew = list(
+                    await db.scalars(
+                        select(CrewMember)
+                        .where(
+                            CrewMember.studio_id == ctx.studio_id,
+                            func.lower(CrewMember.name) == name.lower(),
+                            CrewMember.is_active.is_(True),
+                        )
+                        .limit(2)
+                    )
+                )
+                if len(crew) != 1:
+                    return ChatResponse(
+                        answer="A crew name is missing or ambiguous. Use the exact name in Crew."
+                    )
+                revisions.append(BookingCrewRevision(id=crew[0].id, updated_at=crew[0].updated_at))
+            create = create.model_copy(update={"crew_revisions": revisions})
+            changes = [
+                change
+                for change in changes
+                if change.field
+                not in (
+                    "crew_names",
+                    "crew_revisions",
+                    "payment_plan",
+                    "prepare_quotation",
+                )
+            ]
+            if revisions:
+                changes.append(Change(field="crew", before=None, after=", ".join(create.crew_names)))
+            for item in create.payment_plan:
+                changes.append(
+                    Change(
+                        field=item.label,
+                        before=None,
+                        after=(
+                            f"{format_money(item.amount_paise, ctx.studio.country)}"
+                            f" · {item.due_on or 'No due date'}"
+                        ),
+                    )
+                )
+            if create.prepare_quotation:
+                changes.append(Change(field="quotation", before=None, after="Prepare a draft for review"))
             scope = "leads" if create.lead_id else "clients"
             target = next(
                 (
@@ -999,20 +1107,20 @@ async def chat(
             summary = f"Record {kind}"
         elif isinstance(create, ShareByWhatsApp):
             await billing.ensure_unlocked(db, ctx, session)
-            table: type[Invoice] | type[Quotation] = Invoice if create.document == "invoice" else Quotation
-            found = (
+            share_model = Invoice if create.document == "invoice" else Quotation
+            share_target = (
                 await db.execute(
-                    select(table.id, table.updated_at, Client.updated_at)
-                    .join(Client, Client.id == table.client_id)
+                    select(share_model.id, share_model.updated_at, Client.updated_at)
+                    .join(Client, Client.id == share_model.client_id)
                     .where(
-                        table.studio_id == ctx.studio_id,
-                        func.lower(table.number) == create.number.lower(),
+                        share_model.studio_id == ctx.studio_id,
+                        func.lower(share_model.number) == create.number.lower(),
                     )
                 )
             ).one_or_none()
-            if found is None:
+            if share_target is None:
                 return ChatResponse(answer="I couldn't find that document. Check its exact number.")
-            target_id, updated_at, recipient_updated_at = found
+            target_id, updated_at, recipient_updated_at = share_target
             create = create.model_copy(
                 update={
                     "target_id": target_id,
@@ -1139,7 +1247,9 @@ async def apply(body: ApplyInput, ctx: StudioContext, db: AsyncSession, session:
         except ValidationError:
             raise NotFoundError("This proposal is invalid or has expired.") from None
         require_creation_access(creation, ctx)
-        if isinstance(creation, (RecordPayment, RecordExpense, ShareByWhatsApp, AddPaymentPlan)):
+        if isinstance(creation, (RecordPayment, RecordExpense, ShareByWhatsApp, AddPaymentPlan)) or (
+            isinstance(creation, NewBooking) and booking_billing(creation)
+        ):
             await billing.ensure_unlocked(db, ctx, session)
     action_id = None
     if payload.get("tracked"):
@@ -1246,6 +1356,22 @@ async def _apply(payload: dict[str, Any], ctx: StudioContext, db: AsyncSession) 
                 client_id = lead.client_id
                 lead.status = "converted"
             assert client_id is not None
+            crew_ids = []
+            for crew_revision in sorted(create.crew_revisions, key=lambda entry: entry.id):
+                crew = await db.scalar(
+                    select(CrewMember)
+                    .where(
+                        CrewMember.id == crew_revision.id,
+                        CrewMember.studio_id == ctx.studio_id,
+                        CrewMember.is_active.is_(True),
+                    )
+                    .with_for_update()
+                )
+                if crew is None or crew.updated_at != crew_revision.updated_at:
+                    raise ConflictError(
+                        "Crew changed since review. Ask for a fresh proposal.", code="assistant_stale"
+                    )
+                crew_ids.append(crew.id)
             booking = await bookings.create_order(
                 db,
                 ctx,
@@ -1255,14 +1381,41 @@ async def _apply(payload: dict[str, Any], ctx: StudioContext, db: AsyncSession) 
                     total_amount_paise=create.total_amount_paise,
                     functions=[
                         booking_schemas.FunctionIn(
-                            name=create.function_name or "Event", event_date=create.event_date
+                            name=create.function_name or "Event",
+                            event_date=create.event_date,
+                            crew_ids=crew_ids,
                         )
                     ],
                 ),
+                commit=not booking_billing(create),
             )
+            completed = ["Booking created."]
+            links = [ChatLink(label="Open booking", url=f"/bookings/{booking.id}")]
+            if crew_ids:
+                completed.append("Crew assigned.")
+            if create.payment_plan:
+                await plan.save_plan(
+                    db,
+                    ctx,
+                    booking.id,
+                    billing_schemas.PaymentPlanIn(items=create.payment_plan),
+                    commit=False,
+                )
+                completed.append("Payment plan saved.")
+            if create.prepare_quotation:
+                await documents.build_quotation(
+                    db,
+                    ctx,
+                    billing_schemas.QuotationBuildIn(order_id=booking.id),
+                    commit=False,
+                )
+                links.append(ChatLink(label="Review quotation draft", url="/billing/quotations"))
+                completed.append("Quotation draft prepared.")
+            if booking_billing(create):
+                await db.commit()
             return ChatResponse(
-                answer="The booking was created.",
-                links=[ChatLink(label="Open booking", url=f"/bookings/{booking.id}")],
+                answer=" ".join(completed) if len(completed) > 1 else "The booking was created.",
+                links=links,
             )
         elif isinstance(create, AddPaymentPlan):
             order = await db.scalar(
@@ -1369,9 +1522,8 @@ async def _apply(payload: dict[str, Any], ctx: StudioContext, db: AsyncSession) 
                         .with_for_update(of=(document, Client))
                     )
                 ).one_or_none()
-                if revision is None or tuple(revision) != (
-                    create.expected_updated_at,
-                    create.recipient_updated_at,
+                if revision is None or (
+                    revision[0] != create.expected_updated_at or revision[1] != create.recipient_updated_at
                 ):
                     raise ConflictError(
                         "The document or recipient changed. Ask for a new draft.", code="assistant_stale"

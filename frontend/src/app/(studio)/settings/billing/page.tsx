@@ -300,7 +300,7 @@ export default function BillingSettingsPage() {
   return (
     <>
       <PageHeader
-        title="Billing and invoices"
+        title="Quotes and invoices"
         description="Letterheads for quotations, invoices and receipts, your terms library, and the passcode that guards billing pages."
       />
       <BillingGate inline>

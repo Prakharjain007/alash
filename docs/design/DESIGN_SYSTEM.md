@@ -154,7 +154,7 @@ Every working view surfaces its next logical step (book → shoot → upload →
 says what that is, a `NextStep` card (hero wash, tone tile, rani edge, one sentence, one primary button)
 sits between the context header and the figures, and the header's other buttons step down to outline. The
 booking page derives it from the booking (overdue money, missing details, deliver photos, next function);
-the booking's Album selection and Find Me tabs put their next step as the one primary button in their
+the booking's Album selection and Spotlight tabs put their next step as the one primary button in their
 status card. One primary button per view still holds.
 
 ## Loading and empty
@@ -171,8 +171,8 @@ appear, on the hero wash.
 ## Shell
 
 Oxblood sidebar (15rem, `bg-sidebar`: brand gradient with a rani glow at the top and a gold glow at the
-foot) with the studio name in Cormorant, user and role beneath, grouped navigation (Weddings · People ·
-Money, group labels in `champagne-light`), Settings and Sign out pinned at the bottom. Active item = a
+foot; collapses to a 4.5rem icon rail from its foot) led by the Studio Slate lockup over a gold hairline, then the studio name in Cormorant, user and role beneath, grouped navigation (Weddings · People ·
+Money, group labels in `champagne-light`), Settings, theme, Sign out and Collapse pinned at the bottom; the top (lockup, studio, switcher, Search) is pinned too and only the menu scrolls. A sidebar click shows the route skeleton at once. Active item = a
 white-to-clear fill, a 1px light ring, a gold icon and a 4px gold marker; hover turns the icon gold. On
 desktop, a Search button (Ctrl K / ⌘K) under the studio switcher opens the search dialog. Workspace =
 `bg-workspace`. Notices (verify email, uploads, letterhead) stack above the page with a 24px gap. Every page

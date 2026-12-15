@@ -32,7 +32,7 @@ export const FEATURES: FeatureLink[] = [
   {
     slug: "face-search",
     href: "/features/face-search",
-    name: "Find Me: AI face search",
+    name: "Spotlight: AI face search",
     line: "Guests take a selfie and get every photo they appear in. The selfie is deleted right after.",
     icon: ScanFace,
   },
@@ -63,6 +63,7 @@ export const NAV = [
   { href: "/features", label: "Features" },
   { href: "/for-studios", label: "For studios" },
   { href: "/for-guests", label: "For guests" },
+  { href: "/tools", label: "Tools" },
   { href: "/why-studio-slate", label: "Why Studio Slate" },
   { href: "/pricing", label: "Pricing" },
   { href: "/faq", label: "FAQ" },

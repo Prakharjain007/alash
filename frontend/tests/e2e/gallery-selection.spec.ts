@@ -19,6 +19,12 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
     buffer: solidPng(64, 48, rgb),
   }));
   await openBookingTab(page, "Photos");
+  await page.locator('section[aria-labelledby="photos"] input[id^="files-"]').setInputFiles(files);
+  await expect(page.getByText("3 of 3 uploaded")).toBeVisible({ timeout: 30_000 });
+
+  // Album selection: the status card asks for a PIN first (it takes you to the field), then shares.
+  await openBookingTab(page, "Album selection");
+  // Slate Cull connects from the Album selection tab, where its culled photos arrive.
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByRole("button", { name: "Copy Slate Cull connection code" }).click();
   await expect(page.getByText("Connection code copied. Paste it in Slate Cull.")).toBeVisible();
@@ -30,15 +36,6 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
   expect((await cullBookings.json()).items).toEqual([
     expect.objectContaining({ client_name: "Meera Joshi" }),
   ]);
-  await page.getByRole("button", { name: "Copy booking link for Slate Cull" }).click();
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(new URL(`${bookingUrl}?tab=photos`, page.url()).href);
-  await page.locator('section[aria-labelledby="photos"] input[id^="files-"]').setInputFiles(files);
-  await expect(page.getByText("3 of 3 uploaded")).toBeVisible({ timeout: 30_000 });
-
-  // Album selection: the status card asks for a PIN first (it takes you to the field), then shares.
-  await openBookingTab(page, "Album selection");
   await page.getByRole("button", { name: "Set a PIN", exact: true }).click();
   const settings = page.locator('section[aria-labelledby="selection-settings-title"]');
   await expect(settings.getByLabel("Set a PIN (6 digits)")).toBeFocused();

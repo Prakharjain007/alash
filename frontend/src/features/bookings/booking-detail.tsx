@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { FilmStrip } from "@/components/film-strip";
+import Link from "next/link";
 import { PageContainer, PageHeader, Panel, Section } from "@/components/layout/page";
 import styles from "@/features/bookings/booking-surface.module.css";
 import { SubNav, type SubNavItem } from "@/components/layout/sub-nav";
@@ -21,7 +22,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useCan } from "@/features/auth/me-context";
 import { BookingMoney } from "@/features/billing/booking-money";
 import { BookingQuotation } from "@/features/billing/booking-quotation";
@@ -183,7 +184,7 @@ export function BookingDetail({ id }: { id: string }) {
       show: hasMoney && can("finance.read"),
     },
   ].filter((t) => t.show);
-  // Older links: Gallery (and its Selection and Access steps) is now Album selection; Insights is Find Me.
+  // Older links: Gallery (and its Selection and Access steps) is now Album selection; Insights is Spotlight.
   const asked = params.get("tab");
   const OLD: Record<string, Tab> = { gallery: "selection", access: "selection", insights: "find-me" };
   const requested = (asked && OLD[asked]) ?? asked;
@@ -259,6 +260,7 @@ export function BookingDetail({ id }: { id: string }) {
           <PageHeader
             plain
             back={{ href: "/bookings", label: "Bookings" }}
+            assistant={{ area: "booking", record: { kind: "booking", id } }}
             title={formatDisplayName(booking.title)}
             meta={
               <>
@@ -280,6 +282,15 @@ export function BookingDetail({ id }: { id: string }) {
                   <Button variant="outline" onClick={() => setEditing("details")}>
                     <Pencil className="size-4" aria-hidden /> Edit booking
                   </Button>
+                  {can("studio.manage") &&
+                    (booking.status === "confirmed" || booking.status === "completed") && (
+                      <Link
+                        href={`/invitations?booking=${booking.id}`}
+                        className={buttonVariants({ variant: "outline" })}
+                      >
+                        Create invitation
+                      </Link>
+                    )}
                   {booking.status === "quoted" ? (
                     <>
                       <Button variant="outline" onClick={() => setConfirm({ kind: "decline" })}>
@@ -346,7 +357,7 @@ export function BookingDetail({ id }: { id: string }) {
 
       {hasMoney ? <PaymentSummary booking={booking} onMoneyTab={tab === "money"} /> : null}
 
-      {/* The section tabs sit right above the content they switch. Album selection and Find Me are
+      {/* The section tabs sit right above the content they switch. Album selection and Spotlight are
           separate flows with their own links and settings (2026-12-13). */}
       <SubNav
         prominent

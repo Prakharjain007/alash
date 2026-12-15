@@ -163,7 +163,7 @@ class Settings(BaseSettings):
     face_sure_quantile: float = 99.9
     face_sure_margin: float = 0.0
     face_maybe_quantile: float = 99.5
-    # Family-only galleries (face-only, no Find Me): days after the couple submits before the 2048 px
+    # Family-only galleries (face-only, no Spotlight): days after the couple submits before the 2048 px
     # copies of photos nobody picked are deleted (thumbnails stay; originals stay in Drive)
     gallery_trim_after_days: int = Field(default=14, ge=0)
     # Couple downloads of originals straight from the studio's Drive (never through our servers):

@@ -36,7 +36,7 @@ export default function GalleryDefaultsPage() {
   return (
     <>
       <PageHeader
-        title="Gallery defaults"
+        title="New gallery setup"
         description="Every new gallery starts with these. Galleries you already have keep their own settings; change those on the booking."
       />
       {q.isPending ? (

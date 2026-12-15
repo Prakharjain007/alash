@@ -41,7 +41,7 @@ export default function AvailabilitySettingsPage() {
     <>
       <PageHeader
         back={{ href: "/settings", label: "Settings" }}
-        title="Availability"
+        title="Booking capacity"
         description="Tell the booking calendar how much work you take. Full and closed days show when you pick a date, and only warn: you can still book them."
       />
       {settings.isPending ? <RowsSkeleton rows={3} /> : null}

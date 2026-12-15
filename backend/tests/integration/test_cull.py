@@ -1,5 +1,6 @@
 import hashlib
 from urllib.parse import parse_qs, urlparse
+from uuid import uuid4
 
 from tests.conftest import ClientFactory
 from tests.fake_google import google
@@ -93,6 +94,8 @@ async def test_desktop_booking_upload_and_guest_visibility(make_client: ClientFa
     assert original.data == data and google().files[original.parents[0]].name == "Slate Cull · Haldi"
     again = (await desktop.post(uploads, json=payload)).json()
     assert again["tickets"] == [] and again["already_there"] == ["portrait.jpg"]
+    delivery = f"{base}/bookings/{order}/delivery-status"
+    assert (await desktop.post(delivery, json={"ids": [photo_id]})).json()[0]["status"] == "hidden"
 
     guest = await make_client()
     guest_path = f"/api/v1/guest/{gallery['guest_code']}"
@@ -116,7 +119,26 @@ async def test_desktop_booking_upload_and_guest_visibility(make_client: ClientFa
     ).status_code == 204
     assert (await couple.get(f"{gallery_path}/folders/{folder}/photos")).status_code == 404
     visibility = f"/api/v1/media/folders/{folder}"
-    assert (await owner.patch(visibility, json={"hidden": False})).status_code == 204
+    handoff = f"{base}/studio/{order}/handoff"
+    state = (await owner.get(handoff)).json()
+    assert (state["waiting"], state["processing"], state["added"]) == (1, 0, 0)
+    assert state["folders"][0] | {"id": None} == {
+        "id": None,
+        "name": "Haldi",
+        "hidden": True,
+        "photos": 1,
+        "ready": 1,
+        "processing": 0,
+        "failed": 0,
+    }
+    assert (await desktop.get(handoff)).status_code == 401
+    assert (await other.get(f"{base}/studio/{order}/handoff")).status_code == 404
+    assert (await other.post(f"{base}/studio/{order}/handoff/publish")).status_code == 404
+    published = (await owner.post(f"{handoff}/publish")).json()
+    assert (published["waiting"], published["added"]) == (0, 1)
+    assert not published["folders"][0]["hidden"]
+    assert (await owner.post(f"{handoff}/publish")).json() == published
+    assert (await desktop.post(delivery, json={"ids": [photo_id]})).json()[0]["status"] == "published"
     assert await found() == 1
     assert (await guest.get(f"{guest_path}/photos")).json()["yours"][0]["id"] == photo_id
     page = (await couple.get(f"{gallery_path}/folders/{folder}/photos")).json()
@@ -175,3 +197,35 @@ async def test_booking_storage_hand_entered_and_reported_by_cull(make_client: Cl
     other = await owner_with_studio(make_client, email="storage-other@example.com")
     assert (await other.get(url)).status_code == 404
     assert (await other.patch(url, json={"disk": "Mine"})).status_code == 404
+
+
+async def test_couple_shot_checklist_confirms_without_exposing_studio_fields(
+    make_client: ClientFactory,
+) -> None:
+    owner = await owner_with_studio(make_client)
+    order = (
+        await owner.post("/api/v1/bookings", json=booking_payload(await create_client_record(owner)))
+    ).json()["id"]
+    shot = str(uuid4())
+    route = f"/api/v1/cull/studio/{order}/checklist"
+    item = {"id": shot, "title": "Jaimala lift", "function": "jaimala", "crew": "Studio operator"}
+    initial = await owner.post(route, json={"revision": 0, "items": [item]})
+    assert initial.status_code == 200, initial.text
+    assert (await owner.post(route, json={"revision": 0, "items": [item]})).status_code == 409
+    issued = await owner.post(route + "-link")
+    assert issued.status_code == 200, issued.text
+    token = issued.json()["token"]
+    couple = await make_client()
+    public = "/api/v1/cull/client-checklist"
+    read = await couple.post(public, json={"token": token})
+    assert read.headers["cache-control"] == "no-store"
+    assert read.json()["items"] == [
+        {"id": shot, "title": "Jaimala lift", "function": "jaimala", "confirmed": False}
+    ]
+    approved = await couple.post(
+        public, json={"token": token, "revision": read.json()["revision"], "confirmed": [shot]}
+    )
+    assert approved.status_code == 200, approved.text
+    assert (await owner.get(route)).json()["items"][0]["confirmed_by_couple"]
+    assert (await owner.post(route + "-link")).status_code == 200
+    assert (await couple.post(public, json={"token": token})).status_code == 401

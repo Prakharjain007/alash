@@ -13,6 +13,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useInvoices, useSummary, useTrends } from "@/features/billing/api";
 import { useBillingRange } from "@/features/billing/date-range";
 import { PaymentStateBadge, TABLE_FIGURE } from "@/features/billing/parts";
+import { DueThisWeek } from "@/features/reports/due-this-week";
+import { RemindLink, useReceivables } from "@/features/reports/finance-reports";
+import { receivableHref } from "@/features/reports/receivables";
+import { useCan } from "@/features/auth/me-context";
 import { formatDate, formatPaise } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +27,9 @@ const MoneyByMonthChart = dynamic(
 
 export default function BillingOverview() {
   const range = useBillingRange();
+  const manage = useCan()("billing.manage");
+  const receivables = useReceivables(manage);
+  const overdue = (receivables.data?.rows ?? []).filter((payment) => payment.days_overdue > 0);
   const summary = useSummary(range.start, range.end);
   const trends = useTrends(12);
   const recent = useInvoices({ offset: 0, start: range.start, end: range.end });
@@ -64,6 +71,57 @@ export default function BillingOverview() {
           <Skeleton className="h-[5.25rem] w-full rounded-lg" />
         ) : null}
       </Section>
+
+      {manage && (
+        <Section
+          tone="gold"
+          title="Collections"
+          description="Current balances and upcoming payments across bookings."
+          actions={
+            <Link
+              href="/billing/reports?tab=receivables"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              All receivables
+            </Link>
+          }
+        >
+          <div className="space-y-4">
+            <DueThisWeek enabled={manage} />
+            {receivables.isPending ? <RowsSkeleton rows={2} /> : null}
+            {receivables.isError ? (
+              <ErrorState error={receivables.error} onRetry={() => receivables.refetch()} />
+            ) : null}
+            {receivables.data &&
+              (overdue.length === 0 ? (
+                <p className="text-ink-soft text-sm">No overdue payments.</p>
+              ) : (
+                <Panel>
+                  <h3 className="text-subsection font-semibold">Overdue payments</h3>
+                  <ul className="divide-line divide-y">
+                    {overdue.slice(0, 5).map((row) => (
+                      <li
+                        key={row.order_id ?? row.invoice_id}
+                        className="flex flex-wrap items-center gap-3 py-2"
+                      >
+                        <Link
+                          href={receivableHref(row)}
+                          className="text-ink min-w-0 flex-1 text-sm font-medium hover:underline"
+                        >
+                          {row.title}
+                        </Link>
+                        <span className="text-danger text-sm tabular-nums">
+                          {formatPaise(row.total_paise - row.not_due_paise)} overdue
+                        </span>
+                        <RemindLink compact owed={{ ...row, balance: row.total_paise - row.not_due_paise }} />
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              ))}
+          </div>
+        </Section>
+      )}
 
       <Section
         look="ruled"

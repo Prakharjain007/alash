@@ -219,8 +219,8 @@ export default function StudioSettingsPage() {
   return (
     <>
       <PageHeader
-        title="Studio profile"
-        description="Your studio's name, logo and contact details. Clients see them on galleries, quotes and invoices."
+        title="Studio details"
+        description="Your studio's name, logo, contacts and region, filled in once. They appear on your quotes, invoices, galleries, studio website and Spotlight pages."
       />
 
       <Section icon={Image} id="logo" title="Logo" description="Saved as soon as it uploads.">
@@ -344,7 +344,7 @@ export default function StudioSettingsPage() {
                 </span>
                 <span className="text-ink-soft block text-sm">
                   {whatsapp.trim()
-                    ? "When someone taps Enquire on a gallery or guest page, you get their name, number and message on WhatsApp. They also stay in Leads."
+                    ? "When someone taps Enquire on a gallery or Spotlight page, you get their name, number and message on WhatsApp. They also stay in Leads."
                     : "Add the WhatsApp number above to get enquiries there. Until then they arrive in Leads and the bell only."}
                 </span>
               </span>

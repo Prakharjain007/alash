@@ -161,7 +161,7 @@ function Designer({ data, onDone }: { data: S["WatermarkOut"]; onDone: () => voi
               <p className="text-warning text-caption">
                 No logo yet; photos show your studio name until you{" "}
                 <Link href="/settings/studio" className="underline underline-offset-2">
-                  upload one in Studio profile
+                  upload one in Studio details
                 </Link>
                 . A PNG with a clear background looks best.
               </p>

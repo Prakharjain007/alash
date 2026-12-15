@@ -19,7 +19,7 @@ export const STAGES: Stage[] = [
     today:
       "The enquiry sits in a chat. Dates, budget and the family's number get lost under forwarded videos.",
     withSlate:
-      "Enquiries from your gallery, guest page and portfolio land as leads. One tap turns a lead into a booking marked Query.",
+      "Enquiries from your gallery, Spotlight page and portfolio land as leads. One tap turns a lead into a booking marked Query.",
   },
   {
     stage: "Quotation",
@@ -142,7 +142,7 @@ export const GROUPS: Group[] = [
     title: "Guests",
     rows: [
       {
-        feature: "Find Me: a guest selfie finds their photos, searched within one event",
+        feature: "Spotlight: a guest selfie finds their photos, searched within one event",
         cells: ["yes", ["partial", "Often a paid add-on"], "no", "no"],
       },
       { feature: "Liveness check before matching", cells: ["yes", ["partial", "Rarely"], "no", "no"] },

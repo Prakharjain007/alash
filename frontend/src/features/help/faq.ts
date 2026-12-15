@@ -122,12 +122,12 @@ export const FAQ: FaqGroup[] = [
   },
   {
     topic: "guest_ai",
-    title: "Find Me (guest face search)",
+    title: "Spotlight (guest face search)",
     icon: ScanFace,
     items: [
       {
         q: "How do guests find their photos?",
-        a: "Share the event's Find Me link or QR. A guest agrees to the consent screen, takes a selfie, and sees the photos they appear in. The selfie is deleted right after matching.",
+        a: "Share the event's Spotlight link or QR. A guest agrees to the consent screen, takes a selfie, and sees the photos they appear in. The selfie is deleted right after matching.",
       },
       {
         q: "How long is guests' face data kept?",
@@ -202,7 +202,7 @@ export const TOPIC_LABELS: Record<HelpTopic, string> = {
   billing: "Billing and payments",
   photos: "Photos and Google Drive",
   selection: "Album selection",
-  guest_ai: "Find Me",
+  guest_ai: "Spotlight",
   shares: "Shares",
   invitations: "Invitations",
   team: "Team, crew and roles",

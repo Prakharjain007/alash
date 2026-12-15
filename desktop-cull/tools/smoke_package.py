@@ -126,9 +126,6 @@ def exercise(root, server, token, event, source, digest):
     update = api("/api/updates")
     assert not update["enabled"] or update["current"]
     assert hashlib.sha256(source.read_bytes()).digest() == digest
-    booking = "https://app.studioslate.in/bookings/61ef7679-5fe6-4a81-a36a-fc09a563ec64"
-    assert api("/api/booking-link", {"url": booking}, method="PUT")["url"] == booking + "?tab=photos"
-    assert api("/api/summary")["booking_link"] == booking + "?tab=photos"
     gallery = api("/api/export", {"files": "gallery", "sidecars": True})
     assert gallery["photos"] == 1 and not gallery["failed"], gallery
     folders = gallery["function_folders"]
@@ -141,4 +138,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     verify(parser.parse_args().executable)
-    print("Packaged Cull passed analysis, review, backup, JPEG/TIFF/WebP/PNG export, and booking handoff checks.")
+    print("Packaged Cull passed analysis, review, backup, JPEG/TIFF/WebP/PNG export, and gallery JPEG checks.")

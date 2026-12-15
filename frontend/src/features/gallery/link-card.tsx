@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * A link the studio sends to someone, as a card: who it is for, the link itself, what goes with it
  * (PIN, event code), and its actions. Copy is the card's one gold action; WhatsApp and the rest
  * follow as outline or ghost buttons. A thin tone rule on top says which flow it belongs to:
- * rani for album selection, peacock for Find Me, gold for viewing.
+ * rani for album selection, peacock for Spotlight, gold for viewing.
  */
 export function LinkCard({
   tone,

@@ -92,8 +92,8 @@ export default function PlanPage() {
   return (
     <>
       <PageHeader
-        title="Plan and AI credits"
-        description="Your plan sets how many galleries you can run and how long they stay live. AI credits turn on Find Me for one event each."
+        title="Plan and Spotlight credits"
+        description="Your plan sets how many galleries you can run and how long they stay live. AI credits turn on Spotlight for one event each."
       />
 
       <section aria-labelledby="current">
@@ -116,7 +116,7 @@ export default function PlanPage() {
             value={`${s.active_events}${limit ? ` / ${limit}` : ""}`}
             hint={limit ? "Published galleries that haven't expired" : "No limit on this plan"}
           />
-          <Stat label="AI credits" value={s.ai_credits} hint="One credit turns on Find Me for one event" />
+          <Stat label="AI credits" value={s.ai_credits} hint="One credit turns on Spotlight for one event" />
         </StatGroup>
       </section>
 
@@ -188,7 +188,7 @@ export default function PlanPage() {
         icon={Sparkles}
         id="packs"
         title="AI event packs"
-        description="Each event in a pack turns on Find Me for one wedding."
+        description="Each event in a pack turns on Spotlight for one wedding."
       >
         {s.packs.length === 0 ? (
           <EmptyState
