@@ -12,6 +12,23 @@ This file checks those choices against the positioning in `marketing.md` and doe
 - *Audience:* small and solo studios whose owners like looking professional to families.
 - *Why the panel's buyers bought:* "makes us look far more professional", "look a lot bigger than it is", and the end of WhatsApp selection chaos.
 
+## Run 3 (13 Dec 2026): naming the plans and add-ons
+
+The name, look and tagline are unchanged. Run 3 adds a price ladder (`pricing.md`), so the brand needs words for it:
+
+- **Plan names: Free, Solo, Studio, Pro.** These are plain words for the size of the studio, never jewellery or
+  metal tiers (Gold, Platinum), which sound like upsells. "Studio" is the recommended plan, and its name matches
+  the brand.
+- **The guest face search is "Find Me" everywhere** (on the pricing page, in packs and in the app). Packs are "Find Me
+  10" and "Find Me 30", never "AI credits".
+- **Footer on the Free and Solo plans:** "Made with Studio Slate". It is small, oxblood on ivory, and links to the
+  sign-up page. It never covers a photo and never appears on a family's Drive folder.
+- **The founding offer's name:** "First Wedding Free". No "Diwali sale" or "limited time" language.
+- **Pricing page voice:** calm and specific. Write "₹7,999 a year + GST, for the whole studio", not "Only ₹22 a
+  day!!". Show the price, the limits and what extra Find Me costs on one screen. No "was" prices and no countdowns.
+- **Reliability is part of the promise** ("Season-safe", `infra.md`). Say it only once Stage B is live, and
+  show a public status page instead of claiming "99.9%".
+
 ## The name
 
 **Keep Studio Slate.**

@@ -1,14 +1,14 @@
-"""Forwarding originals to the studio's Google Drive (background jobs).
+"""The studio's Google Drives: choosing one, folders, quota, reading originals back, Picker imports.
 
-Folder layout: <root "Studio Photos"> / <booking title> / <folder name>. The staging copy in
-R2 is deleted only after Drive confirms the upload AND face detection has read the original.
+Folder layout: <root "Studio Photos"> / <booking title> / <folder name>. Originals are sent straight
+to Drive by the browser or Slate Cull (`uploads.py`, ADR 0018); nothing is staged in R2.
 """
 
 import uuid
 from datetime import UTC, datetime
 
 import structlog
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import crypto
@@ -26,10 +26,9 @@ from app.features.media.models import (
     Photo,
     PhotoStatus,
 )
-from app.features.notifications.service import alert_once, notify, send
+from app.features.notifications.service import notify, send
 from app.features.studios.models import Studio
 from app.integrations import google_drive
-from app.integrations.storage import get_storage
 from app.jobs.queue import enqueue
 
 log = structlog.get_logger(__name__)
@@ -87,8 +86,8 @@ async def _drive_revoked(db: AsyncSession, conn: DriveConnection, studio_id: uui
         studio.id,
         "drive_error",
         f"Reconnect Google Drive {conn.google_email or ''}".replace("  ", " ").strip(),
-        f"Studio Slate can no longer save originals to {account} because access was removed. New "
-        "originals are kept safely and saved as soon as you reconnect.",
+        f"Studio Slate can no longer save originals to {account} because access was removed. Uploads "
+        "use your other connected Drive, if any, until you reconnect it.",
         link="/settings/drive",
     )
     owner_email = await db.scalar(select(User.email).where(User.id == studio.created_by))
@@ -101,69 +100,6 @@ async def _drive_revoked(db: AsyncSession, conn: DriveConnection, studio_id: uui
             studio_id=studio.id,
             subject="Reconnect your Google Drive",
         )
-
-
-async def _drive_full(
-    db: AsyncSession, conn: DriveConnection, photo: Photo, order: Order, folder: Folder
-) -> uuid.UUID | None:
-    """Drive said "storage full". Moves the rest of the booking to the next Drive with room when the
-    studio allows it (and says so), else alerts the studio once. Returns the new Drive's id, if any."""
-    newly_full = conn.full_since is None
-    conn.full_since = conn.full_since or _now()
-    photo.drive_status = DriveSync.WAITING
-    studio = await db.get_one(Studio, photo.studio_id)
-    nxt = await next_with_room(db, studio.id, conn.id) if studio.drive_spillover else None
-    link = f"/bookings/{order.id}?tab=photos"
-    if nxt is not None:
-        # Remember it where the full Drive was chosen, so later uploads go straight to the new one.
-        if folder.drive_connection_id == conn.id:
-            folder.drive_connection_id = nxt.id
-        elif order.drive_connection_id in (None, conn.id):
-            order.drive_connection_id = nxt.id
-        else:
-            folder.drive_connection_id = nxt.id
-        notify(
-            db,
-            studio.id,
-            "drive_switched",
-            f"{order.title} continues on {nxt.google_email or 'your other Drive'}",
-            f"{conn.google_email or 'A Google Drive'} is full, so new originals for this booking now go to "
-            f"{nxt.google_email or 'your other Drive'}. Gallery, Spotlight and selection are not affected.",
-            link=link,
-        )
-        log.info("drive_spillover", from_conn=str(conn.id), to_conn=str(nxt.id), order_id=str(order.id))
-        return nxt.id
-    if newly_full:
-        waiting = await db.scalar(
-            select(func.count())
-            .select_from(Photo)
-            .where(Photo.studio_id == studio.id, Photo.drive_status == DriveSync.WAITING)
-        )
-        notify(
-            db,
-            studio.id,
-            "drive_full",
-            f"Google Drive {conn.google_email or ''} is full".replace("  ", " "),
-            "New originals are kept safely and saved to Drive as soon as there is room. Free up space, buy "
-            "more Google storage, or connect another Google account.",
-            link="/settings/drive",
-        )
-        owner_email = await db.scalar(select(User.email).where(User.id == studio.created_by))
-        if owner_email:
-            await send(
-                "email",
-                owner_email,
-                "drive_full",
-                [
-                    studio.name,
-                    conn.google_email or "",
-                    str(int(waiting or 0) + 1),
-                    f"{get_settings().frontend_url.rstrip('/')}/settings/drive",
-                ],
-                studio_id=studio.id,
-                subject="Your Google Drive is full",
-            )
-    return None
 
 
 def _token(conn: DriveConnection) -> str | None:
@@ -217,6 +153,18 @@ async def connection_by_id(
         return None
     token = _token(conn)
     return (conn, token) if token else None
+
+
+async def drive_for(
+    db: AsyncSession, studio_id: uuid.UUID, connection_id: uuid.UUID | None
+) -> tuple[DriveConnection, str] | None:
+    """The Google account holding a file: its own connection, else the studio's default."""
+    found = await connection_by_id(db, connection_id)
+    if found is not None:
+        return found
+    conn = await default_connection(db, studio_id)
+    token = _token(conn) if conn else None
+    return (conn, token) if conn and token else None
 
 
 async def ensure_folder(
@@ -311,121 +259,6 @@ async def ensure_share_folder(
     return parent
 
 
-async def maybe_cleanup_staging(db: AsyncSession, photo: Photo) -> None:
-    if photo.staging_key and photo.drive_status == DriveSync.DONE and photo.faces_status != "pending":
-        await get_storage().delete(photo.staging_key)
-        photo.staging_key = None
-
-
-async def forward_to_drive(photo_id: str) -> None:
-    async with session_factory()() as db:
-        photo = await db.scalar(select(Photo).where(Photo.id == uuid.UUID(photo_id)).with_for_update())
-        if photo is None or photo.drive_status == DriveSync.DONE or not photo.staging_key:
-            return
-        if photo.status != PhotoStatus.READY or photo.order_id is None:  # share photos stay local
-            return
-        order = await db.get_one(Order, photo.order_id)
-        folder = await db.get_one(Folder, photo.folder_id)
-        found = await resolve_connection(db, photo.studio_id, order, folder)
-        if found is None:
-            photo.drive_status = DriveSync.NOT_CONNECTED
-            await db.commit()
-            return
-        settings = get_settings()
-        if not (settings.google_client_id and settings.google_client_secret):
-            # The app has no Google client yet: keep the original staged and try again later.
-            photo.drive_status = DriveSync.WAITING
-            await db.commit()
-            return
-        conn, token = found
-        photo.drive_attempts += 1
-        try:
-            async with google_drive.DriveClient(settings, token) as client:
-                parent = await ensure_folder(db, client, conn, order, folder)
-                data = await get_storage().get(photo.staging_key)
-                photo.drive_file_id = await client.upload(
-                    name=photo.original_filename,
-                    parent=parent,
-                    content_type=photo.content_type,
-                    data=data,
-                )
-        except google_drive.DriveAuthError:
-            newly_broken = conn.status != DriveStatus.ERROR
-            conn.status, conn.last_error = (
-                DriveStatus.ERROR,
-                "Google Drive access was revoked. Reconnect Drive.",
-            )
-            # Move on to the studio's next usable Drive; with none, keep it staged until a reconnect.
-            fallback = await next_with_room(db, photo.studio_id, conn.id)
-            photo.drive_status = DriveSync.WAITING if fallback else DriveSync.NOT_CONNECTED
-            if newly_broken:
-                await _drive_revoked(db, conn, photo.studio_id)
-            await db.commit()
-            if fallback is not None:
-                await requeue_order(order.id)
-            return
-        except google_drive.DriveStorageFullError:
-            moved_to = await _drive_full(db, conn, photo, order, folder)
-            await db.commit()
-            if moved_to is not None:
-                await requeue_order(order.id)
-            return
-        except google_drive.DriveQuotaError as exc:
-            # The daily 750 GB limit or a rate limit: not "full". Retried by the periodic requeue.
-            photo.drive_status = DriveSync.WAITING
-            log.info("drive_quota_wait", photo_id=photo_id, reason=str(exc))
-            await alert_once(
-                db,
-                photo.studio_id,
-                "drive_paused",
-                f"Saving to Google Drive {conn.google_email or ''} is paused".replace("  ", " "),
-                "Google limits how much can be uploaded to one Drive each day. New originals are kept "
-                "safely and saving resumes on its own, usually within a day. Gallery, Spotlight and "
-                "selection are not affected.",
-                link="/settings/drive",
-            )
-            await db.commit()
-            return
-        except google_drive.DriveTransientError:
-            photo.drive_status = DriveSync.WAITING if photo.drive_attempts < 10 else DriveSync.FAILED
-            if photo.drive_status == DriveSync.FAILED:
-                await alert_once(
-                    db,
-                    photo.studio_id,
-                    "drive_failed",
-                    f"Some originals for {order.title} couldn't be saved to Google Drive",
-                    "Google Drive kept refusing these photos after 10 tries. They are kept safely in "
-                    "Studio Slate. Open the booking's photos to retry them.",
-                    link=f"/bookings/{order.id}?tab=photos",
-                )
-            await db.commit()
-            raise  # let the worker retry with backoff
-        photo.drive_status = DriveSync.DONE
-        photo.drive_connection_id = conn.id
-        conn.full_since = None  # it took a file, so it has room again
-        if conn.quota_used is not None:
-            conn.quota_used += photo.size_bytes or 0
-        await maybe_cleanup_staging(db, photo)
-        await db.commit()
-
-
-async def requeue_order(order_id: uuid.UUID) -> int:
-    """Retries a booking's waiting originals now (after it moved to another Drive)."""
-    async with session_factory()() as db:
-        ids = list(
-            await db.scalars(
-                select(Photo.id).where(
-                    Photo.order_id == order_id,
-                    Photo.drive_status == DriveSync.WAITING,
-                    Photo.status == PhotoStatus.READY,
-                )
-            )
-        )
-    for pid in ids:
-        await enqueue("media.forward_to_drive", lock=f"drive:{pid}", photo_id=str(pid))
-    return len(ids)
-
-
 async def recheck_full(studio_id: uuid.UUID | None = None) -> None:
     """Asks Google whether full Drives have room again (the studio may have freed space)."""
     settings = get_settings()
@@ -453,29 +286,8 @@ async def recheck_full(studio_id: uuid.UUID | None = None) -> None:
         await db.commit()
 
 
-async def requeue_waiting(studio_id: uuid.UUID | None = None) -> int:
-    await recheck_full(studio_id)
-    async with session_factory()() as db:
-        active = (
-            select(DriveConnection.id)
-            .where(DriveConnection.studio_id == Photo.studio_id, DriveConnection.status == DriveStatus.ACTIVE)
-            .exists()
-        )
-        query = select(Photo.id).where(
-            Photo.drive_status.in_([DriveSync.WAITING, DriveSync.NOT_CONNECTED]),
-            Photo.status == PhotoStatus.READY,
-            active,
-        )
-        if studio_id:
-            query = query.where(Photo.studio_id == studio_id)
-        ids = list(await db.scalars(query.limit(2000)))
-    for pid in ids:
-        await enqueue("media.forward_to_drive", lock=f"drive:{pid}", photo_id=str(pid))
-    return len(ids)
-
-
 async def download_original(db: AsyncSession, photo: Photo) -> bytes | None:
-    """The full-resolution original from the studio's Drive (face AI needs it once staging is gone)."""
+    """The full-resolution original from the studio's Drive (web copies and face AI are made from it)."""
     if not photo.drive_file_id:
         return None
     found = await connection_by_id(db, photo.drive_connection_id)
@@ -494,7 +306,7 @@ async def download_original(db: AsyncSession, photo: Photo) -> bytes | None:
 
 
 async def import_from_drive(studio_id: str, folder_id: str, drive_file_id: str, user_id: str) -> None:
-    """Copies a Drive file (picked by the user) into staging and processes it as an uploaded photo."""
+    """Adds a Drive file (picked by the user) to the folder; it stays in Drive and is processed from there."""
     from app.features.media.service import IMAGE_TYPES, RAW_EXTENSIONS
 
     async with session_factory()() as db:
@@ -517,14 +329,14 @@ async def import_from_drive(studio_id: str, folder_id: str, drive_file_id: str, 
             ext = name[name.rfind(".") :].lower() if "." in name else ""
             if mime not in IMAGE_TYPES and ext not in RAW_EXTENSIONS:
                 return
-            data = await client.download(drive_file_id)
+            size = int(str(meta.get("size") or 0))
         photo = Photo(
             studio_id=folder.studio_id,
             order_id=folder.order_id,
             folder_id=folder.id,
             original_filename=name[:255],
             content_type=mime or "application/octet-stream",
-            size_bytes=len(data),
+            size_bytes=size,
             is_raw=ext in RAW_EXTENSIONS,
             status=PhotoStatus.PROCESSING,
             drive_file_id=drive_file_id,
@@ -534,9 +346,6 @@ async def import_from_drive(studio_id: str, folder_id: str, drive_file_id: str, 
             created_at=datetime.now(UTC),
         )
         db.add(photo)
-        await db.flush()
-        photo.staging_key = f"studios/{folder.studio_id}/staging/{photo.id.hex}"
-        await get_storage().put(photo.staging_key, data, photo.content_type)
         await db.commit()
         pid = str(photo.id)
     await enqueue("media.process_photo", lock=f"process:{pid}", photo_id=pid)

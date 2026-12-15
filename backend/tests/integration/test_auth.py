@@ -11,6 +11,9 @@ from app.features.auth.models import AuthSession
 from tests.conftest import Api, ClientFactory
 from tests.helpers import PASSWORD, last_message, otp_from, register, token_from
 
+# Google's HTTP is mocked here with respx (or scoped by hand), not by the autouse fake.
+OWN_GOOGLE_MOCK = True
+
 
 async def test_sign_up_sends_a_link_that_signs_in(client: Api) -> None:
     sent = await client.post(

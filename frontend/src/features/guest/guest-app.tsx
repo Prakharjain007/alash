@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Camera,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -869,9 +870,14 @@ function PhotoGrid({
   children,
   wide = false,
   layout = "square",
+  selected,
+  onToggle,
 }: {
   photos: Photo[];
   onOpen: (index: number) => void;
+  /** Select mode: a tap ticks the photo instead of opening it. */
+  selected?: Set<string>;
+  onToggle?: (id: string) => void;
   children?: (p: Photo) => React.ReactNode;
   /** Two columns on phones, for tiles that carry their own buttons. */
   wide?: boolean;
@@ -902,14 +908,19 @@ function PhotoGrid({
             <button
               type="button"
               className={cn(
-                "block w-full overflow-hidden rounded-[var(--g-photo-radius)] bg-[var(--g-tint)]",
+                "relative block w-full overflow-hidden rounded-[var(--g-photo-radius)] bg-[var(--g-tint)]",
                 shape === "square" && "aspect-square",
                 shape === "editorial" &&
                   (featured ? "aspect-[3/2] sm:aspect-auto sm:h-full" : "aspect-[4/5]"),
               )}
               style={shape === "masonry" ? { aspectRatio: ratio(p) } : undefined}
-              onClick={() => onOpen(i)}
-              aria-label={`Open photo ${i + 1} of ${photos.length}`}
+              onClick={() => (selected && onToggle ? onToggle(p.id) : onOpen(i))}
+              aria-pressed={selected ? selected.has(p.id) : undefined}
+              aria-label={
+                selected
+                  ? `Select photo ${i + 1} of ${photos.length}`
+                  : `Open photo ${i + 1} of ${photos.length}`
+              }
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- signed thumbnail */}
               <img
@@ -917,8 +928,16 @@ function PhotoGrid({
                 src={(featured ? p.screen_url : null) ?? p.thumb_url ?? ""}
                 alt=""
                 loading={i < 6 ? "eager" : "lazy"}
-                className="size-full object-cover"
+                className={cn("size-full object-cover", selected?.has(p.id) && "opacity-80")}
               />
+              {selected?.has(p.id) ? (
+                <span className="pointer-events-none absolute inset-0 rounded-[var(--g-photo-radius)] ring-4 ring-[var(--g-accent)] ring-inset">
+                  <CheckCircle2
+                    className="absolute top-1.5 right-1.5 size-6 rounded-full bg-[var(--g-accent)] text-[var(--g-on-accent)]"
+                    aria-hidden
+                  />
+                </span>
+              ) : null}
             </button>
             {children?.(p)}
           </li>
@@ -1091,6 +1110,8 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
   const [forgetting, setForgetting] = useState(false);
   const [searching, setSearching] = useState(false);
   const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
+  /** Photos ticked in select mode (null when not selecting). */
+  const [picked, setPicked] = useState<Set<string> | null>(null);
   /** What the guest wanted when we asked them to sign in; it runs once they have. */
   const [pending, setPending] = useState<"whatsapp" | "save" | null>(null);
   const prompt = useInstagramPrompt(event.instagram_url);
@@ -1159,16 +1180,29 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
   const maybe = photos.data?.maybe ?? [];
   const downloadable = yours.flatMap((p) => (p.download_url ? [p.download_url] : []));
 
-  async function downloadAll() {
+  const pickedUrls = yours.flatMap((p) => (picked?.has(p.id) && p.download_url ? [p.download_url] : []));
+
+  function toggle(id: string) {
+    setPicked((before) => {
+      const next = new Set(before);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  /** Saves the photos as ZIPs built on the phone from the cached copies (no server work). */
+  async function save(urls: string[]) {
     if (!event.signed_in) {
       setPending("save");
       return;
     }
-    setSaving({ done: 0, total: downloadable.length });
+    setSaving({ done: 0, total: urls.length });
     try {
-      await saveAll(downloadable, event.title, (done, total) => setSaving({ done, total }));
+      await saveAll(urls, event.title, (done, total) => setSaving({ done, total }));
+      setPicked(null);
       toast.success(
-        downloadable.length > PART_SIZE
+        urls.length > PART_SIZE
           ? "Saved. Your photos are in a few ZIP files in your downloads."
           : "Saved. Your photos are in a ZIP file in your downloads.",
       );
@@ -1228,19 +1262,67 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
               Your photos <span className="text-[var(--g-soft)] tabular-nums">{yours.length}</span>
             </h2>
             {downloadable.length > 1 ? (
-              <Button variant="outline" className={TAP} disabled={saving !== null} onClick={downloadAll}>
-                <Download className="size-4" aria-hidden />
-                {saving ? `Saving ${saving.done} of ${saving.total}` : "Download all"}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {picked ? (
+                  <>
+                    <Button
+                      className={TAP}
+                      disabled={saving !== null || !pickedUrls.length}
+                      onClick={() => save(pickedUrls)}
+                    >
+                      <Download className="size-4" aria-hidden />
+                      {saving
+                        ? `Saving ${saving.done} of ${saving.total}`
+                        : `Download selected (${pickedUrls.length})`}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      className={TAP}
+                      disabled={saving !== null}
+                      onClick={() => setPicked(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      variant="outline"
+                      className={TAP}
+                      disabled={saving !== null}
+                      onClick={() => setPicked(new Set())}
+                    >
+                      <CheckCircle2 className="size-4" aria-hidden />
+                      Select
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className={TAP}
+                      disabled={saving !== null}
+                      onClick={() => save(downloadable)}
+                    >
+                      <Download className="size-4" aria-hidden />
+                      {saving ? `Saving ${saving.done} of ${saving.total}` : "Download all"}
+                    </Button>
+                  </>
+                )}
+              </div>
             ) : null}
           </div>
           <p className="sr-only" aria-live="polite">
             {saving ? `Saving photo ${saving.done} of ${saving.total}` : ""}
           </p>
+          {picked ? (
+            <p className="text-sm text-[var(--g-soft)]">
+              Tap the photos you want, then download them in one go.
+            </p>
+          ) : null}
           <PhotoGrid
             photos={yours}
             layout={event.look?.grid}
             onOpen={(index) => setOpen({ list: "yours", index })}
+            selected={picked ?? undefined}
+            onToggle={toggle}
           />
           <div className={cn(CARD, "flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between")}>
             <p className="text-sm text-[var(--g-soft)]">
@@ -1352,7 +1434,7 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {pending === "whatsapp" ? "Where should we send your photos?" : "Sign in to save them all"}
+              {pending === "whatsapp" ? "Where should we send your photos?" : "Sign in to save your photos"}
             </DialogTitle>
             <DialogDescription>
               One quick step. Your photos stay found; nothing to search again.
@@ -1365,7 +1447,9 @@ function Results({ code, event, onRetake }: { code: string; event: Event; onReta
               const next = pending;
               setPending(null);
               toast.success(
-                next === "whatsapp" ? "Signed in. Tap Send to my WhatsApp." : "Signed in. Tap Download all.",
+                next === "whatsapp"
+                  ? "Signed in. Tap Send to my WhatsApp."
+                  : "Signed in. Tap download again.",
               );
             }}
           />

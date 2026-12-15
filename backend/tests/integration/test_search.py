@@ -153,6 +153,30 @@ async def test_ai_search_finance_checks_live_billing_lock(make_client):
     assert res.json()["sources"] == []
 
 
+async def test_ai_search_lists_who_still_owes(make_client):
+    owner = await owner_with_studio(make_client)
+    made = await _studio_with_records(owner, with_gallery=False)
+    other = await owner_with_studio(make_client, email="dues-other@example.com")
+    await _studio_with_records(other, with_gallery=False)  # another studio's debtor never shows
+    paid = await owner.post(
+        "/api/v1/billing/payments",
+        json={
+            "invoice_id": made["invoice"]["id"],
+            "amount_paise": 500000,
+            "method": "cash",
+            "paid_on": "2026-11-12",
+        },
+    )
+    assert paid.status_code == 201, paid.text
+
+    res = await owner.post("/api/v1/search/answer", json={"message": "Who still owes us money?"})
+
+    assert res.status_code == 200, res.text
+    answer = res.json()["answer"]
+    assert "1 client owes" in answer and "Priya Sharma" in answer and "6,800.00" in answer
+    assert res.json()["sources"][0]["href"] == f"/clients/{made['client_id']}"
+
+
 async def test_pgvector_retrieval_scopes_and_invalidates_embeddings(make_client, monkeypatch):
     import pytest
     from pydantic import AnyHttpUrl

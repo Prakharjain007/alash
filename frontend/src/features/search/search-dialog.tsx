@@ -18,7 +18,9 @@ import {
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { TONE_TILE } from "@/components/shared/tone";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { AssistantReply } from "@/features/assistant/assistant-reply";
 import { useCan, useMe } from "@/features/auth/me-context";
 import type { S } from "@/features/studio-data";
@@ -159,8 +161,22 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
       }}
     >
       <DialogContent className="top-[12vh] translate-y-0 gap-0 p-0 sm:max-w-xl">
-        <DialogTitle className="px-4 pt-4 pr-14 pb-3 text-base">Search your studio</DialogTitle>
-        <div className="border-input focus-within:border-burgundy focus-within:ring-burgundy mx-4 flex min-w-0 items-center gap-2 rounded-lg border px-3 focus-within:ring-2">
+        <header className="bg-hero relative flex items-center gap-3 rounded-t-lg px-4 pt-4 pr-14 pb-4">
+          <span
+            className={cn(TONE_TILE.brand, "grid size-10 shrink-0 place-items-center rounded-xl")}
+            aria-hidden
+          >
+            <Sparkles className="size-5" />
+          </span>
+          <div className="min-w-0">
+            <DialogTitle>Search your studio</DialogTitle>
+            <DialogDescription className="text-ink-soft text-caption">
+              Find a booking, client or page, or ask Slate about your studio.
+            </DialogDescription>
+          </div>
+          <span className="rule-accent absolute inset-x-4 bottom-0 h-px" aria-hidden />
+        </header>
+        <div className="border-input focus-within:border-burgundy focus-within:ring-burgundy mx-4 mt-4 flex min-w-0 items-center gap-2 rounded-lg border py-1 pr-1 pl-3 focus-within:ring-2">
           <Search className="text-ink-muted size-4 shrink-0" aria-hidden />
           <input
             autoFocus
@@ -172,7 +188,7 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
             aria-activedescendant={flat[active] ? `search-hit-${active}` : undefined}
             placeholder="Find a page or record, or ask a question"
             maxLength={500}
-            className="text-ink placeholder:text-ink-muted h-11 w-full min-w-0 bg-transparent text-base outline-none md:text-sm"
+            className="text-ink placeholder:text-ink-muted h-10 w-full min-w-0 bg-transparent text-base outline-none md:text-sm"
             value={text}
             onChange={(e) => {
               answer.reset();
@@ -181,6 +197,21 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
             }}
             onKeyDown={onKey}
           />
+          {asksQuestion && question ? (
+            <Button
+              type="button"
+              size="sm"
+              className="shrink-0"
+              aria-label="Ask Slate"
+              tooltip={false}
+              state={showingAnswer && answer.isPending ? "pending" : "idle"}
+              disabled={showingAnswer && answer.isPending}
+              onClick={() => answer.mutate(question)}
+            >
+              <Sparkles aria-hidden />
+              Ask
+            </Button>
+          ) : null}
         </div>
         <div
           ref={listRef}
@@ -218,14 +249,12 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                   ) : null}
                 </>
               ) : null}
-              {!showingAnswer || answer.isError ? (
-                <button
-                  type="button"
-                  className="text-burgundy font-semibold underline"
-                  onClick={() => answer.mutate(question)}
-                >
-                  Ask Slate
-                </button>
+              {!showingAnswer ? (
+                <p className="text-ink-muted">
+                  Press <kbd className="text-ink font-semibold">Enter</kbd> or{" "}
+                  <span className="font-semibold">Ask</span> and Slate answers from your studio&rsquo;s
+                  records.
+                </p>
               ) : null}
             </div>
           ) : question.length > 100 ? (

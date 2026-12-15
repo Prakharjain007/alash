@@ -66,7 +66,11 @@ function Drive() {
       ) : null}
       {params.get("error") ? (
         <Alert variant="destructive" className="px-4 py-3">
-          <AlertDescription>Google Drive wasn&apos;t connected. Try again and allow access.</AlertDescription>
+          <AlertDescription>
+            {params.get("error") === "scope"
+              ? "Google Drive wasn't connected because the Drive box was left unticked on Google's screen. Connect again and tick it."
+              : "Google Drive wasn't connected. Try again and allow access."}
+          </AlertDescription>
         </Alert>
       ) : null}
 

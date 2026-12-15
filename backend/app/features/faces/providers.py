@@ -3,10 +3,12 @@
 - `onnx`: production. **FaceFinder**, the detector chosen in the face benchmark
   (face-benchmark/src/pipeline.py), then quality gate, alignment and faceprints:
     1. YuNet (MIT) full pass on a copy whose long side is `face_work_side` (2048) -> normal and big faces
-    2. tiles of 960 px (160 px overlap) on the ORIGINAL at native resolution (24 MP wedding photos), or
-       upscaled 2x for small images; tiles only add faces that are small (< 64 px) at work size,
-       so back-row faces keep all their pixels
-    3. both passes repeated on the mirrored photo
+    2. full pass repeated on the mirrored photo
+    3. group shots only (`face_tile_mode` "adaptive": passes 1-2 found >= 6 faces or any face < 64 px
+       at work size): tiles of 960 px (160 px overlap) on the ORIGINAL at native resolution (24 MP
+       wedding photos), or upscaled 2x for small images; tiles only add faces that are small
+       (< 64 px) at work size, so back-row faces keep all their pixels. Tiles are not mirrored
+       unless `face_mirror_tiles`. Tiles were ~90% of the compute when every photo was tiled.
     4. weighted box fusion: overlapping boxes and landmarks are averaged by score, best score kept
     5. landmark sanity check, 5-point alignment to 112x112 (ArcFace template)
     6. quality gate: faces under `face_match_px` (24 px), blurry or low quality are stored but can only
@@ -147,6 +149,41 @@ class _Cfg:
     match_px: int
     min_blur: float
     min_quality: float
+    tile_mode: str = "adaptive"  # adaptive | always | never
+    group_faces: int = 6
+    trigger_score: float = 0.5
+    mirror_tiles: bool = False
+
+
+def wants_tiles(full_rows: np.ndarray, factor: float, cfg: _Cfg) -> bool:
+    """Decides from the full passes (in original pixels) whether the costly tile pass can add faces.
+
+    Tiles only ever add faces smaller than `cfg.small` at work size, so they are worth running on
+    group shots (many faces) or when the full pass already sees a small face (back rows, wide stage
+    shots). Portraits, couple shots, decor and details skip them.
+    """
+    if cfg.tile_mode == "always":
+        return True
+    if cfg.tile_mode == "never":
+        return False
+    candidates = full_rows[full_rows[:, 14] >= cfg.trigger_score]
+    if len(candidates) == 0:
+        return False
+    candidates = fuse_boxes(candidates, cfg.fuse_iou)
+    if len(candidates) >= cfg.group_faces:
+        return True
+    return bool((np.minimum(candidates[:, 2], candidates[:, 3]) * factor < cfg.small).any())
+
+
+def unmirror(rows: np.ndarray, width: int) -> np.ndarray:
+    """Maps detections on a horizontally mirrored image back to the original image."""
+    rows = rows.copy()
+    if len(rows):
+        rows[:, 0] = width - rows[:, 0] - rows[:, 2]
+        lm = rows[:, 4:14].reshape(-1, 5, 2)
+        lm[..., 0] = width - lm[..., 0]
+        rows[:, 4:14] = lm[:, MIRROR_ORDER].reshape(-1, 10)
+    return rows
 
 
 class OnnxFaceEngine:
@@ -192,10 +229,13 @@ class OnnxFaceEngine:
         rows[:, :14] /= scale
         return rows
 
-    def _passes(self, img: np.ndarray, *, tiled: bool = True) -> np.ndarray:
-        """Full pass on the work copy + small-face tiles, in original pixels."""
+    def _work_factor(self, img: np.ndarray) -> float:
+        return float(min(1.0, self.cfg.work_side / max(img.shape[:2])))
+
+    def _full_pass(self, img: np.ndarray) -> np.ndarray:
+        """One pass on the work copy (long side `work_side`), in original pixels."""
         cv2 = self._cv2
-        factor = min(1.0, self.cfg.work_side / max(img.shape[:2]))
+        factor = self._work_factor(img)
         work = (
             img
             if factor == 1.0
@@ -203,23 +243,24 @@ class OnnxFaceEngine:
         )
         full = self._run(work).copy()
         full[:, :14] /= factor
-        if not tiled:
-            return full
+        return full
+
+    def _small_tiles(self, img: np.ndarray) -> np.ndarray:
+        """Native-resolution tiles; keeps only faces small at work size (the full pass has the rest)."""
+        factor = self._work_factor(img)
         tiles = self._tiles(img, float(np.clip(2 * factor, 1.0, 2.0)))
-        tiles = tiles[np.minimum(tiles[:, 2], tiles[:, 3]) * factor < self.cfg.small]
-        return np.concatenate([full, tiles])
+        return np.asarray(tiles[np.minimum(tiles[:, 2], tiles[:, 3]) * factor < self.cfg.small])
 
     def detect(self, img: np.ndarray, *, tiled: bool = True) -> np.ndarray:
-        parts = [self._passes(img, tiled=tiled)]
-        if self.cfg.mirror:
-            width = img.shape[1]
-            mirrored = self._passes(np.ascontiguousarray(img[:, ::-1]), tiled=tiled).copy()
-            if len(mirrored):
-                mirrored[:, 0] = width - mirrored[:, 0] - mirrored[:, 2]
-                lm = mirrored[:, 4:14].reshape(-1, 5, 2)
-                lm[..., 0] = width - lm[..., 0]
-                mirrored[:, 4:14] = lm[:, MIRROR_ORDER].reshape(-1, 10)
-            parts.append(mirrored)
+        width = img.shape[1]
+        parts = [self._full_pass(img)]
+        flipped = np.ascontiguousarray(img[:, ::-1]) if self.cfg.mirror else None
+        if flipped is not None:
+            parts.append(unmirror(self._full_pass(flipped), width))
+        if tiled and wants_tiles(np.concatenate(parts), self._work_factor(img), self.cfg):
+            parts.append(self._small_tiles(img))
+            if flipped is not None and self.cfg.mirror_tiles:
+                parts.append(unmirror(self._small_tiles(flipped), width))
         rows = np.concatenate(parts)
         fused = fuse_boxes(rows[rows[:, 14] >= 0.3], self.cfg.fuse_iou)
         if len(fused) == 0:
@@ -359,6 +400,10 @@ def get_engine() -> FaceEngine:
             match_px=settings.face_match_px,
             min_blur=settings.face_min_blur,
             min_quality=settings.face_min_quality,
+            tile_mode=settings.face_tile_mode,
+            group_faces=settings.face_tile_group_faces,
+            trigger_score=settings.face_tile_trigger_score,
+            mirror_tiles=settings.face_mirror_tiles,
         )
         return OnnxFaceEngine(
             settings.face_detector_model, settings.face_embedder_model, settings.face_model_version, cfg

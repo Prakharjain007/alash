@@ -45,6 +45,8 @@ class InvitationReply(Base):
     attendance: Mapped[str]
     party: Mapped[int]
     note: Mapped[str]
+    events: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    dietary: Mapped[str] = mapped_column(default="")
 
 
 MapLink = Annotated[str, Field(max_length=500, pattern=r"^(?:https://[^\s]+)?$")]
@@ -54,7 +56,20 @@ class InvitationScheduleItemIn(BaseModel):
     name: str = Field(max_length=60)
     date: str = Field(max_length=16)
     venue: str = Field(max_length=120)
+    address: str = Field(default="", max_length=180)
+    dress: str = Field(default="", max_length=80)
     mapUrl: MapLink | None = None
+
+
+class SitePersonIn(BaseModel):
+    name: str = Field(default="", max_length=60)
+    parents: str = Field(default="", max_length=140)
+    intro: str = Field(default="", max_length=240)
+
+
+class ContactIn(BaseModel):
+    name: str = Field(max_length=60)
+    phone: str = Field(max_length=20, pattern=r"^\+?[0-9 ]{0,19}$")
 
 
 PhotoLink = Annotated[
@@ -107,7 +122,8 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 
 class DesignIn(BaseModel):
-    template: int = Field(ge=0, le=109)
+    # 0-109 are the card designs; 110-119 are the full-website signature designs.
+    template: int = Field(ge=0, le=119)
     names: str = Field(min_length=1, max_length=100, pattern=r"\S")
     date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$")
     venue: str = Field(max_length=120)
@@ -119,6 +135,13 @@ class DesignIn(BaseModel):
     coverPhoto: PhotoLink = ""
     photos: list[PhotoLink] = Field(default_factory=list, max_length=12)
     schedule: list[InvitationScheduleItemIn] = Field(max_length=8)
+    bride: SitePersonIn = Field(default_factory=SitePersonIn)
+    groom: SitePersonIn = Field(default_factory=SitePersonIn)
+    story: str = Field(default="", max_length=1500)
+    travel: str = Field(default="", max_length=800)
+    family: str = Field(default="", max_length=140)
+    hashtag: str = Field(default="", max_length=40)
+    contacts: list[ContactIn] = Field(default_factory=list, max_length=2)
     # Absent on invitations published before sections: those keep their fixed layout and RSVP.
     sections: list[SectionIn] | None = Field(default=None, max_length=12)
 
@@ -172,6 +195,8 @@ class ReplyIn(BaseModel):
     attendance: Literal["Coming", "Maybe", "Can't come"]
     party: int = Field(ge=0, le=25)
     note: str = Field(max_length=200)
+    events: list[Annotated[str, Field(max_length=60)]] = Field(default_factory=list, max_length=8)
+    dietary: Literal["", "Vegetarian", "Jain", "Vegan", "Non-vegetarian"] = ""
 
 
 async def booking_owned(db: DbSession, studio_id: uuid.UUID, booking_id: uuid.UUID) -> None:
@@ -331,7 +356,17 @@ async def update(site_id: uuid.UUID, body: SiteIn, studio: CurrentStudio, db: Db
 async def replies(site_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> list[dict[str, Any]]:
     await owned_site(site_id, studio, db)
     rows = await db.scalars(select(InvitationReply).where(InvitationReply.site_id == site_id))
-    return [{"name": r.name, "attendance": r.attendance, "party": r.party, "note": r.note} for r in rows]
+    return [
+        {
+            "name": r.name,
+            "attendance": r.attendance,
+            "party": r.party,
+            "note": r.note,
+            "events": r.events,
+            "dietary": r.dietary,
+        }
+        for r in rows
+    ]
 
 
 @router.get(
@@ -363,6 +398,7 @@ async def submit_reply(site_id: uuid.UUID, body: ReplyIn, db: DbSession) -> dict
     values = body.model_dump(exclude={"guest_id"})
     if body.attendance == "Can't come":
         values["party"] = 0
+        values["events"] = []
     statement = insert(InvitationReply).values(site_id=site_id, guest_id=body.guest_id, **values)
     await db.execute(statement.on_conflict_do_update(index_elements=["site_id", "guest_id"], set_=values))
     await db.commit()

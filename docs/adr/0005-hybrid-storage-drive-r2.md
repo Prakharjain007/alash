@@ -1,6 +1,6 @@
 # ADR 0005 — Hybrid storage: originals in the studio's Google Drive, web copies in R2
 
-**Status:** Accepted (2026-11-09)
+**Status:** Accepted (2026-11-09). Upload path superseded by ADR 0018 (2026-12-15): booking originals go straight from the browser to Drive.
 
 ## Context
 One wedding is 50–300 GB of JPEG + RAW. Hosting originals ourselves would dominate cost, and AWS egress (about ₹9/GB) makes moving bytes through AWS expensive.

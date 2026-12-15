@@ -79,7 +79,9 @@
   --text-display: 2.75rem;
   --text-display--line-height: 3rem;
   --text-display--letter-spacing: -0.01em;
-  --text-figure: 2.5rem; /* stat card numbers */
+  /* Stat card numbers: sized by the card's own width (it is an inline-size container), so a
+     crore-sized amount (₹25,30,71,210) stays on one line in a quarter-width card; 18px to 40px. */
+  --text-figure: clamp(1.125rem, 16cqi, 2.5rem);
   --text-figure--line-height: 1;
   --text-title: 2.125rem;
   --text-title--line-height: 2.5rem;
@@ -106,6 +108,8 @@
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-cormorant), "Iowan Old Style", Georgia, serif;
   --font-heading: var(--font-display);
+  /* Stat card figures (2026-12-15): elegant like the titles, but with full-height lining numerals. */
+  --font-figure: var(--font-playfair), "Iowan Old Style", Georgia, serif;
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -310,7 +314,7 @@ html.dark [data-marketing] {
   --marketing-accent-image: none;
 }
 /* Skeleton sweep: a faint glint, not a white band, on dark surfaces. */
-html.dark .shimmer {
+html.dark .skeleton-sweep {
   background-image: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.06) 45%, transparent 70%);
 }
 
@@ -395,17 +399,19 @@ html.dark .shimmer {
   }
 }
 
-/* Skeletons: a slow light sweep over parchment instead of a pulse; still under reduced motion. */
-@utility shimmer {
+/* Skeletons: a slow light sweep over parchment instead of a pulse; still under reduced motion.
+   Named skeleton-sweep, not shimmer: shadcn's tailwind.css ships a text-shimmer `shimmer` utility that
+   merged into ours and clipped the sweep to (absent) text, so every skeleton bar was invisible. */
+@utility skeleton-sweep {
   background-color: var(--c-surface-sunken);
   background-image: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.75) 45%, transparent 70%);
   background-size: 220% 100%;
   background-repeat: no-repeat;
   @media (prefers-reduced-motion: no-preference) {
-    animation: shimmer 1.4s linear infinite;
+    animation: skeleton-sweep 1.4s linear infinite;
   }
 }
-@keyframes shimmer {
+@keyframes skeleton-sweep {
   from {
     background-position: 120% 0;
   }

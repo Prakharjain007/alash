@@ -8,7 +8,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.permissions import Capability
 from app.features.auth.dependencies import CurrentSession, DbSession
-from app.features.media import schemas, service
+from app.features.media import schemas, service, uploads
 from app.features.studios.dependencies import CurrentStudio
 
 router = APIRouter(prefix="/media", tags=["media"])
@@ -57,8 +57,9 @@ async def drive_callback(
         return RedirectResponse(f"{frontend}/settings/drive?error=denied", status_code=302)
     try:
         await service.drive_callback(db, code, state, ctx.user.id)
-    except AppError:
-        return RedirectResponse(f"{frontend}/settings/drive?error=failed", status_code=302)
+    except AppError as exc:
+        reason = "scope" if exc.code == "drive_scope" else "failed"
+        return RedirectResponse(f"{frontend}/settings/drive?error={reason}", status_code=302)
     return RedirectResponse(f"{frontend}/settings/drive?connected=1", status_code=302)
 
 
@@ -157,11 +158,12 @@ async def list_photos(
     return await service.list_photos(db, studio, folder_id, limit, offset)
 
 
-@router.post("/folders/{folder_id}/uploads", response_model=schemas.UploadBatchOut)
+@router.post("/folders/{folder_id}/uploads", response_model=schemas.DriveUploadBatchOut)
 async def start_uploads(
     folder_id: uuid.UUID, body: schemas.UploadBatchIn, studio: CurrentStudio, db: DbSession
-) -> schemas.UploadBatchOut:
-    return await service.start_uploads(db, studio, folder_id, body)
+) -> schemas.DriveUploadBatchOut:
+    """Opens a Google Drive upload session per file, on the first of the studio's Drives with room."""
+    return await uploads.start_uploads(db, studio, folder_id, body)
 
 
 @router.post("/folders/{folder_id}/drive-import", response_model=schemas.DriveImportOut)
@@ -171,29 +173,28 @@ async def drive_import(
     return await service.import_from_drive(db, studio, folder_id, body)
 
 
-@router.post("/photos/{photo_id}/resume", response_model=schemas.ResumeOut)
-async def resume_upload(
-    photo_id: uuid.UUID, body: schemas.ResumeIn, studio: CurrentStudio, db: DbSession
-) -> schemas.ResumeOut:
-    """Which parts of an upload storage already has, plus fresh signed URLs for the rest."""
-    return await service.resume_upload(db, studio, photo_id, body)
+@router.post("/photos/{photo_id}/restart", response_model=schemas.DriveUploadTicket)
+async def restart_upload(
+    photo_id: uuid.UUID, body: schemas.RestartUploadIn, studio: CurrentStudio, db: DbSession
+) -> schemas.DriveUploadTicket:
+    """A fresh Drive session for a file Google stopped taking (on the next Drive when it was full)."""
+    return await uploads.restart_upload(db, studio, photo_id, body)
 
 
 @router.post("/photos/{photo_id}/abort", status_code=status.HTTP_204_NO_CONTENT)
-async def abort_upload(
-    photo_id: uuid.UUID, body: schemas.ResumeIn, studio: CurrentStudio, db: DbSession
-) -> Response:
-    """Discards an unfinished upload (its uploaded parts too). A finished photo is left alone."""
-    await service.abort_upload(db, studio, photo_id, body)
+async def abort_upload(photo_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> Response:
+    """Discards an unfinished upload. A finished photo is left alone."""
+    await uploads.abort_upload(db, studio, photo_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/photos/{photo_id}/complete", response_model=schemas.PhotoOut)
 async def complete_upload(
-    photo_id: uuid.UUID, body: schemas.ResumeIn, studio: CurrentStudio, db: DbSession
+    photo_id: uuid.UUID, body: schemas.DriveUploadDone, studio: CurrentStudio, db: DbSession
 ) -> schemas.PhotoOut:
-    """Joins the uploaded parts and starts processing. Repeating it is harmless."""
-    return await service.complete_upload(db, studio, photo_id, body)
+    """Checks with Google that the original arrived whole, then starts processing. Repeating it is
+    harmless."""
+    return await uploads.complete_upload(db, studio, photo_id, body)
 
 
 @router.delete("/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)

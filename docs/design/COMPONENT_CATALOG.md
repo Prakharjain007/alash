@@ -73,10 +73,11 @@ component only when two or more features need it, and list it here.
 | `AlertDialog` | Confirm destructive or irreversible actions; name the thing being changed |
 | `DropdownMenu` | Menus; `shadow-overlay` |
 | `EmptyState`, `ErrorState`, `RowsSkeleton`, `StatsSkeleton`, `CardsSkeleton`, `FieldError` (`states.tsx`) | Every list/section has loading, empty and error states. Skeletons take the shape of the content (rows with avatar and two lines, stat cards, record cards) and shimmer. Empty states sit on the hero wash and say what to do next; `icon` + `tone` add a tone tile, `compact` for inside a section |
+| Page skeletons (`shared/page-skeletons.tsx`) | For route `loading.tsx` files: `LoadingPage`/`LoadingBody` (frame + status), `HeaderSkeleton` (real title, bar actions), `TabsSkeleton` (`line`, `pill`, `prominent`), `ToolbarSkeleton`, `ChipsSkeleton`, `StripStatsSkeleton`, `SectionHeadingSkeleton` (`band`), `TableSkeleton`, `RecordCardsSkeleton`, `ListCardsSkeleton`, `FormSkeleton`, `PanelSectionSkeleton`, `LinkGroupsSkeleton`, `CardSkeleton`, `SplitSkeleton`, `CalendarSkeleton`, `BookingSkeleton` (also the booking page's in-page `DetailSkeleton`). Compose a new page's loading state from these |
 | `NextStep` (`shared/next-step.tsx`) | `icon, tone, title, body?, action?, label?`: The page's next logical step: hero wash, rani edge, tone tile, one sentence, one primary button (the header's buttons step down to outline). `BookingNextStep` (`features/bookings/detail/booking-next-step.tsx`) derives it for a booking |
 | `ProgressMeter` (`shared/progress-meter.tsx`) | `value, label, tone?, onDark?`: A labelled progressbar (rani gradient by default); always beside the figure in words |
 | `Tone`, `TONE_TILE`, `TONE_BAR` (`shared/tone.ts`) | Topic colours for tiles and bars: `brand \| gold \| peacock \| info \| success \| warning \| danger` |
-| Utilities (`globals.css`) | `bg-hero` (context cards, empty states), `bg-workspace`, `bg-sidebar`, `rule-accent`, `hover-lift` (clickable cards), `shimmer`, `glow-rani` (featured stat only) |
+| Utilities (`globals.css`) | `bg-hero` (context cards, empty states), `bg-workspace`, `bg-sidebar`, `rule-accent`, `hover-lift` (clickable cards), `skeleton-sweep` (skeleton bars; never `shimmer`, which is shadcn's text shimmer), `glow-rani` (featured stat only) |
 | Toasts (`sonner`) | Confirm a completed action in the same words as its button ("Payment recorded") |
 
 ## Buttons

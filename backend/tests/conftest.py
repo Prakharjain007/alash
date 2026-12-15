@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 
 TEST_DATABASE_URL = os.environ.get(
@@ -81,7 +81,23 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _fake_google(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Every test talks to the in-memory Google (uploads now go straight to Drive), except modules
+    that set OWN_GOOGLE_MOCK because they mock Google's HTTP with respx themselves."""
+    from tests import fake_google
+
+    if getattr(request.module, "OWN_GOOGLE_MOCK", False):
+        yield
+        return
+    with fake_google.google().active():
+        yield
+
+
+@pytest.fixture(autouse=True)
 async def _clean_database() -> AsyncIterator[None]:
+    from tests import fake_google
+
+    fake_google.reset()  # each test gets an empty in-memory Google
     yield
     async with get_engine().begin() as conn:
         tables = (

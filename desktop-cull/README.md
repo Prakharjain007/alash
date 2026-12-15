@@ -150,8 +150,10 @@ The header shows where the event stands: **Import → Cull → Send to album sel
 To send, open **Export & send**. In Slate web, open the booking’s **Album selection** tab and copy
 the Slate Cull connection code; paste it in Slate Cull, pick the booking and click
 **Send N picks to album selection**. Slate groups the JPEGs by recognised function (unclassified
-frames go to **Other photos**) and uploads them into private folders. If the connection drops,
-**Resume sending** continues from saved progress. Back in the booking’s **Album selection** tab,
+frames go to **Other photos**) and uploads them into private folders, straight to the studio's
+Google Drive (16 MB chunks, checked by size and MD5); Slate keeps only the small gallery copies, so
+the studio needs a connected Drive. If the connection drops, **Resume sending** continues from saved
+progress: Slate Cull asks Google how much arrived and sends only the rest. Back in the booking’s **Album selection** tab,
 **Add to album selection** shows the culled photos to the couple once processing is done; then send
 the selection link from the same tab. After the couple submits, **Copy the couple’s picks** copies
 the matched RAW and JPEG originals into `Album picks` and reports missing ones. Keep them for final

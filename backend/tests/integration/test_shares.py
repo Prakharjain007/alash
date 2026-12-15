@@ -22,11 +22,13 @@ from app.database.session import session_factory
 from app.features.media.models import DriveConnection, Photo
 from app.features.shares.models import Share
 from app.features.shares.service import expire_shares
-from app.integrations.storage import get_storage
 from tests.conftest import Api, ClientFactory
 from tests.helpers import add_member, booking_payload, create_client_record, owner_with_studio
 from tests.integration.test_media import jpeg
 from tests.integration.test_selection_export import FakeDrive
+
+# Google's HTTP is mocked here with respx (or scoped by hand), not by the autouse fake.
+OWN_GOOGLE_MOCK = True
 
 
 class ShareDrive(FakeDrive):
@@ -174,16 +176,9 @@ async def test_originals_go_to_drive_and_web_copies_to_the_link(
     assert drive.path(drive.folder("Sangeet picks")).endswith("Shares/Sangeet picks")
     async with session_factory()() as db:
         row = await db.get_one(Photo, photo["id"])
-        assert (row.order_id, row.drive_status, row.faces_status, row.staging_key) == (
-            None,
-            "done",
-            "off",
-            None,
-        )
+        assert (row.order_id, row.drive_status, row.faces_status) == (None, "done", "off")
         assert row.drive_file_id == "drvfile0000" and row.width == 2048
         assert row.thumb_key and f"/web/s{share['id'].replace('-', '')}/" in row.thumb_key
-        # Nothing but the two web copies is in our storage.
-        assert await get_storage().delete_prefix(f"studios/{row.studio_id}/staging/") == 0
 
     detail = (await owner.get(f"/api/v1/shares/{share['id']}")).json()
     assert (detail["photo_count"], detail["ready_count"]) == (1, 1) and detail["cover_url"]

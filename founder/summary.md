@@ -1,41 +1,48 @@
-# Summary (second run, 29 Nov 2026)
+# Summary (third run, 13 Dec 2026)
 
-**Verdict: Not yet.** Only 2 of 20 simulated buyers bought (10%), and the bar is 25%. The money checks pass, but only just at the founding price.
+**Verdict: Not yet.** The money checks now pass easily, but only 2 of 20 simulated buyers bought (10%), and the
+bar is 25%. Run 3 fixed the cost and the price. What is still missing is proof from real studios.
 
-**Is it feasible?**
-- **The product: yes.** It's built and tested, and it already does four things no competitor shows.
-- **The business: not yet proven.**
-  - The board voted 3 "fund if", with the average down from 5.3 to 4.3. Camtom sells nearly the same bundle at ₹3,499.
-  - Habit (10 of 18) is what stops buyers, not price (3).
-  - Better offers stopped moving the panel. Only real weddings and peers vouching will.
+**What it is:** a web app that runs an Indian wedding studio from quotation to album picks in the studio's own
+Google Drive, with guest face search ("Find Me") that needs no app. It's for small and solo studios (15–60 weddings a year).
 
-**The three numbers** (founding price ₹6,999 a year, from `cfo.md`):
-- **Contribution:** ₹177 a studio-month (30%), and an 18% margin at 50 studios.
-- **Break-even:** 21 paying studios. At ₹9,999 list it's 9 studios, with a 43% margin.
-- **Year 1:** ₹1,581 operating profit. The ₹55,500 startup spend isn't earned back in year 1, and the founder takes no salary in this model.
+**The three numbers** (Studio plan ₹7,999 a year, lean costs, from `cfo.md`):
+- **Contribution:** ₹509 a studio-month (76%), up from ₹177 in run 2, after the infra fixes in `infra.md`.
+- **Break-even:** 19 paying studios. With full costs (₹7,000 hosting, ₹10,000 marketing), 38.
+- **Year 1:** +₹94,508 operating profit and the ₹55,500 startup spend earned back in month 11. With full costs,
+  −₹19,492. Cash needed before it pays for itself: ₹76,594 lean, ₹1,32,192 at full cost.
 
-**What has to change** (`product-roadmap.md`):
-1. **Fix the silent failures before any beta.**
-   - Reminders count as sent when WhatsApp is off (verified in the code).
-   - Drive pauses aren't shown to the studio.
-   - Row locks are held during uploads.
-2. **Make the first wedding smooth:**
-   - hide Tasks, Enquiries and Expenses;
-   - a 15-minute first quotation;
-   - no-sign-in guest search (approved, not built);
-   - progress in reminders.
-3. **Measure the cost per wedding.** Face AI plus WhatsApp needs to be about ₹100 a face-search wedding (now an estimated ₹175) to give the ₹300-a-month contribution the board asks for.
-4. **Pricing:** never go below ₹6,999 without usage caps. A capped Solo plan at ₹3,999 is the answer to price-first buyers.
+**What run 3 decided:**
+- **Infra (`infra.md`):** stay on Oracle and Cloudflare, not AWS, for now (this needs an owner OK and a new ADR). Make face
+  detection about 10× cheaper, add a standby server and monitoring for the season. Cost per wedding falls from
+  ₹60–175 to ₹25–60.
+- **Pricing (`pricing.md`):**
+  - Free;
+  - Solo ₹2,999 (below Camtom);
+  - **Studio ₹7,999** (recommended);
+  - Pro ₹24,999.
+  - Find Me add-on: ₹149 an event, or packs of 10 for ₹999 and 30 for ₹2,499.
+  - A 30-day trial on Studio, which then drops to Free and never locks out.
+- **Offer (`offer.md`):** "First Wedding Free" for 100 founding studios until 31 March 2027:
+  - a 2-year price lock;
+  - free setup;
+  - 10 Find Me events;
+  - a selection guarantee.
+  - Contribution after the offer is still ₹393 a month.
+- **Marketing (`marketing.md`):** photographer WhatsApp groups, founder Reels, outreach to 150 studios in one city,
+  and the "Made with Studio Slate" footer. The budget is ₹5,000 a month; launch is 1 March 2027.
 
-**Where the board and the panel agree:** proof on real weddings, and trust (face-scan legality, "nobody in my groups uses it"), decide this.
+**Where the board and the panel agree:** proof on real weddings, and trust in peers, decide this; habit (10 of 18
+passes) blocks buyers more than price.
 
-**Where they disagree:** whether ₹9,999 can hold. The Offers lens says maybe, if the guest experience is visibly better. The Monopoly lens says no, without proof.
-
-**The biggest risk:** looking like Camtom at twice the price, and a hand-off failing in front of a family.
+**The biggest risk:** the free and cheap plans fill up with studios that never pay, and a wedding-day failure in
+front of a family. Answers: tight Free limits, the 60-day Free → paid number in `marketing.md`, and Stage B infra
+before the season.
 
 **This week:**
-- Fix the reminder bug and Drive alerts (roadmap items 1–2).
-- Commit the GST register.
-- Choose the business entity with a CA.
+- Ship the face-detection cost fix and the monitoring (`infra.md`, fixes 1–4).
+- Put the plan limits into `/admin`.
+- Get 3 studios to run one real wedding each on the beta.
 
-*The panel is simulated buyers, and the numbers are projections. Not financial, legal or tax advice.*
+*The panel is simulated buyers, and the numbers are projections. Not financial, legal or tax advice; an
+accountant should check the structure and GST before money moves.*

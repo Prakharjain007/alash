@@ -11,11 +11,11 @@ import time
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import structlog
-from sqlalchemy import Select, delete, func, select
+from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -74,9 +74,43 @@ async def analyze_off_loop(data: bytes) -> list[DetectedFace] | None:
 # --- detection (background job) -------------------------------------------------------------
 
 
+# How long a face scan waits for an unreachable Drive before it uses the 2048 px copy instead.
+DRIVE_WAIT = timedelta(days=7)
+
+
+def _may_wait_for_drive(photo: Photo) -> bool:
+    return photo.created_at is None or datetime.now(UTC) - photo.created_at < DRIVE_WAIT
+
+
+async def _drive_wait_alert(db: AsyncSession, photo: Photo) -> None:
+    from app.features.notifications.service import alert_once
+
+    await alert_once(
+        db,
+        photo.studio_id,
+        "faces_waiting",
+        "Face search is waiting for Google Drive",
+        "Some photos' originals couldn't be read from Google Drive, so their faces aren't searchable yet. "
+        "Check Drive in Settings; we try again every hour.",
+        link="/settings/drive",
+    )
+
+
+async def retry_waiting_faces(limit: int = 500) -> int:
+    """Hourly: face scans that were waiting for Drive go back on the queue."""
+    async with session_factory()() as db:
+        ids = list(await db.scalars(select(Photo.id).where(Photo.faces_status == "waiting").limit(limit)))
+        if ids:
+            await db.execute(update(Photo).where(Photo.id.in_(ids)).values(faces_status="pending"))
+            await db.commit()
+    for pid in ids:
+        await enqueue("faces.detect_photo", lock=f"faces:{pid}", photo_id=str(pid))
+    return len(ids)
+
+
 async def detect_photo(photo_id: str) -> None:
     """Reads the ORIGINAL (small back-row faces are lost in web copies), stores faceprints."""
-    from app.features.media.drive import download_original, maybe_cleanup_staging
+    from app.features.media.drive import download_original
 
     engine = get_engine()
     storage = get_storage()
@@ -87,15 +121,18 @@ async def detect_photo(photo_id: str) -> None:
             "skipped",
         ):  # "off" is re-run when AI turns on
             return
-        # Full-resolution original: staging first, then the studio's Drive. At 2048 px a back-row face
-        # is ~12 px (missed); on the 24 MP original it is ~35 px, which FaceFinder's native tiles find.
-        image = (
-            await asyncio.to_thread(decode, await storage.get(photo.staging_key))
-            if photo.staging_key
-            else None
-        )
-        if image is None and (data := await download_original(db, photo)) is not None:
+        # Full-resolution original from the studio's Drive. At 2048 px a back-row face is ~12 px
+        # (missed); on the 24 MP original it is ~35 px, which FaceFinder's native tiles find.
+        image = None
+        if (data := await download_original(db, photo)) is not None:
             image = await asyncio.to_thread(decode, data)
+        if image is None and photo.drive_file_id and _may_wait_for_drive(photo):
+            # Drive is down or its login broke: wait for it (maintenance retries) rather than
+            # settle for the 2048 px copy and miss the back rows for good.
+            photo.faces_status = "waiting"
+            await _drive_wait_alert(db, photo)
+            await db.commit()
+            return
         if image is None and photo.display_key:
             log.warning("faces_on_display_copy", photo_id=photo_id)  # last resort: back rows may be missed
             image = await asyncio.to_thread(decode, await storage.get(photo.display_key))
@@ -122,7 +159,6 @@ async def detect_photo(photo_id: str) -> None:
                 )
             )
         photo.faces_status = "done"
-        await maybe_cleanup_staging(db, photo)
         await db.commit()
     _INDEX.pop(str(photo.order_id), None)
 

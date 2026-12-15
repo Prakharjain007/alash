@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 
 import { SlateGlyph } from "@/components/layout/brand";
+import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { CTA, FEATURES, NAV } from "@/features/marketing/site";
 import { PRODUCT_NAME } from "@/lib/brand";
@@ -99,6 +100,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex items-center gap-1.5">
+          <ThemeToggle iconOnly className="text-fg-soft hover:text-fg hover:bg-fg/10" />
           <Link
             href={CTA.signIn.href}
             className={cn(linkBase, "text-fg-soft hover:text-fg hidden sm:inline-flex")}

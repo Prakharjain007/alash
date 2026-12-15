@@ -137,7 +137,7 @@ function NotificationPanel({ wide = false, onDone }: { wide?: boolean; onDone: (
                     aria-hidden
                     className={cn(
                       "mt-1.5 size-2 shrink-0 rounded-full",
-                      n.read ? "bg-transparent" : "bg-champagne",
+                      n.read ? "bg-transparent" : n.priority === "high" ? "bg-rani" : "bg-champagne",
                     )}
                   />
                   <span className="min-w-0 flex-1">
@@ -145,6 +145,11 @@ function NotificationPanel({ wide = false, onDone }: { wide?: boolean; onDone: (
                       {n.read ? null : <span className="sr-only">Unread: </span>}
                       {n.title}
                     </span>
+                    {n.priority === "high" ? (
+                      <span className="text-rani-deep text-caption mt-0.5 block font-semibold">
+                        Needs attention
+                      </span>
+                    ) : null}
                     {n.body ? <span className="text-ink-soft mt-0.5 block text-sm">{n.body}</span> : null}
                     <span className="text-ink-muted text-caption mt-1 block">
                       {formatDateTime(n.created_at)}

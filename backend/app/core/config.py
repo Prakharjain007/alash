@@ -140,7 +140,13 @@ class Settings(BaseSettings):
     face_tile: int = 960
     face_tile_overlap: int = 160
     face_tile_small_px: int = 64  # tiles only add faces smaller than this at work size
-    face_mirror: bool = True
+    # Tiles are ~90% of detection compute. "adaptive" tiles only group shots: the full pass finds
+    # >= face_tile_group_faces faces, or any face smaller than face_tile_small_px at work size.
+    face_tile_mode: Literal["adaptive", "always", "never"] = "adaptive"
+    face_tile_group_faces: int = 6
+    face_tile_trigger_score: float = 0.5  # full-pass candidates this confident count for the trigger
+    face_mirror: bool = True  # mirrored full pass (cheap, kept)
+    face_mirror_tiles: bool = False  # mirrored tiles double the tile cost for ~1% recall
     face_fuse_iou: float = 0.45
     face_det_score: float = 0.6  # YuNet makes junk boxes on decor below ~0.5 at full resolution
     # Quality gate: faces failing it are kept but can only appear under "Maybe you"
@@ -157,6 +163,18 @@ class Settings(BaseSettings):
     face_sure_quantile: float = 99.9
     face_sure_margin: float = 0.0
     face_maybe_quantile: float = 99.5
+    # Family-only galleries (face-only, no Spotlight): days after the couple submits before the 2048 px
+    # copies of photos nobody picked are deleted (thumbnails stay; originals stay in Drive)
+    gallery_trim_after_days: int = Field(default=14, ge=0)
+    # Couple downloads of originals straight from the studio's Drive (never through our servers):
+    # copies of picks or favourites are binned after drive_copy_days; at most drive_copy_sets_per_day
+    # new copy sets per selector a day, each at most drive_copy_max_photos photos
+    drive_copy_days: int = Field(default=7, ge=1)
+    drive_copy_sets_per_day: int = Field(default=4, ge=1)
+    drive_copy_max_photos: int = Field(default=1500, ge=1)
+    # The export's Selected copies (duplicates of picked originals) go to the Drive bin this many
+    # days after the last export, with reminders 7 days and 1 day before
+    selected_copies_keep_days: int = Field(default=30, ge=2)
 
     # Payments (ADR 0011) and the platform's own GST details for subscription invoices
     razorpay_key_id: str | None = None
@@ -179,8 +197,6 @@ class Settings(BaseSettings):
 
     # Media
     upload_max_bytes: int = 200 * 1024 * 1024  # per original file (RAW files can be large)
-    # Photos upload in parts of this size (S3 minimum 5 MiB), so a dropped connection loses one part
-    upload_part_bytes: int = 8 * 1024 * 1024
     # How long an unfinished upload can be resumed (after a reload, shutdown or lost connection)
     upload_resume_seconds: int = 7 * 24 * 3600
 

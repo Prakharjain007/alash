@@ -113,7 +113,6 @@ class Photo(UUIDPrimaryKey, Timestamps, Base):
     is_raw: Mapped[bool] = mapped_column(default=False)
     status: Mapped[PhotoStatus] = mapped_column(String(12), default=PhotoStatus.UPLOADING)
     error: Mapped[str | None] = mapped_column(String(300))
-    staging_key: Mapped[str | None] = mapped_column(String(300))
     thumb_key: Mapped[str | None] = mapped_column(String(300))
     display_key: Mapped[str | None] = mapped_column(String(300))
     width: Mapped[int | None] = mapped_column(Integer)

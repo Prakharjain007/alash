@@ -470,23 +470,18 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
   }
 
   async function download(photo: S["PublicPhoto"], size: DownloadSize) {
-    if (size === "original") {
-      // API file response (not a page): a plain link click starts the download.
-      const link = document.createElement("a");
-      link.href = `/api/v1/g/${code}/photos/${photo.id}/download?size=original`;
-      link.click();
-    } else {
-      try {
-        const r = (await call(
-          api.GET("/api/v1/g/{code}/photos/{photo_id}/download", {
-            params: { path: { code, photo_id: photo.id }, query: { size } },
-          }),
-        )) as { url?: string };
-        if (r?.url) window.location.assign(r.url);
-      } catch (e) {
-        showError(e, "Couldn't download.");
-        return;
-      }
+    // Every size comes back as a short-lived link; originals open straight from the studio's
+    // Google Drive, so the full-size file never passes through our servers.
+    try {
+      const r = await call(
+        api.GET("/api/v1/g/{code}/photos/{photo_id}/download", {
+          params: { path: { code, photo_id: photo.id }, query: { size } },
+        }),
+      );
+      if (r.url) window.location.assign(r.url);
+    } catch (e) {
+      showError(e, "Couldn't download.");
+      return;
     }
     prompt();
   }
@@ -716,6 +711,13 @@ function GalleryView({ meta, code }: { meta: S["PublicGallery"]; code: string })
             ) : null}
             {meta.can_download && folder ? (
               <ZipDownload code={code} folderId={folder} onStart={prompt} />
+            ) : null}
+            {meta.can_download && selector ? (
+              <DownloadMenu
+                code={code}
+                originals={meta.download_sizes.includes("original")}
+                onStart={prompt}
+              />
             ) : null}
             {selector && (people.data ?? []).length ? (
               <div
@@ -1047,6 +1049,51 @@ export function GalleryApp({ code }: { code: string }) {
 /** The gallery. View-only visitors may also see the studio's optional "Follow us" card in it. */
 function OpenGallery({ meta, code }: { meta: S["PublicGallery"]; code: string }) {
   return <GalleryView meta={meta} code={code} />;
+}
+
+const DownloadDialog = dynamic(() => import("./download-dialog").then((m) => m.DownloadDialog), {
+  ssr: false,
+});
+const preloadDownload = () => void import("./download-dialog");
+
+/** "Download…": the whole wedding, album picks or favourites, as web ZIPs or Drive originals. */
+function DownloadMenu({
+  code,
+  originals,
+  onStart,
+}: {
+  code: string;
+  originals: boolean;
+  onStart: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [wanted, setWanted] = useState(false); // mounted from the first open, so closing animates
+  return (
+    <>
+      <button
+        type="button"
+        onPointerEnter={preloadDownload}
+        onFocus={preloadDownload}
+        onClick={() => {
+          setWanted(true);
+          setOpen(true);
+        }}
+        className="inline-flex h-11 items-center gap-2 rounded-lg border border-current/20 px-4 hover:bg-current/5"
+      >
+        <Download className="size-4" aria-hidden />
+        Download…
+      </button>
+      {wanted ? (
+        <DownloadDialog
+          code={code}
+          originals={originals}
+          open={open}
+          onOpenChange={setOpen}
+          onStart={onStart}
+        />
+      ) : null}
+    </>
+  );
 }
 
 const ZIP_POLL_MS = 2500;

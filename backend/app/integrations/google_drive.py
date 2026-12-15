@@ -18,7 +18,8 @@ from app.core.errors import ServiceUnavailableError, UnauthorizedError
 
 log = structlog.get_logger(__name__)
 
-SCOPES = "openid email https://www.googleapis.com/auth/drive.file"
+DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+SCOPES = f"openid email {DRIVE_FILE_SCOPE}"
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 - URL, not a secret
 API = "https://www.googleapis.com/drive/v3"
 UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
@@ -41,8 +42,19 @@ class DriveTransientError(Exception):
     """Network or 5xx error; retry with backoff."""
 
 
+class DriveNotFoundError(DriveTransientError):
+    """The file or folder isn't there (or the app can't see it)."""
+
+
 # Every error a Drive call can raise, for callers that only want to skip a failed check.
 ANY_ERROR = (DriveAuthError, DriveQuotaError, DriveTransientError)
+
+# Tests plug an in-memory Google in here (tests/fake_google.py); always None in the app.
+TEST_TRANSPORT: httpx.AsyncBaseTransport | None = None
+
+# What `uploaded_meta` reads back to check a file the browser sent: where it is, its size and MD5,
+# and the photo's own size and capture time (Google reads them from the file).
+UPLOADED_FIELDS = "id,name,mimeType,size,parents,trashed,md5Checksum,imageMediaMetadata(width,height,time)"
 
 
 def redirect_uri(settings: Settings) -> str:
@@ -87,6 +99,11 @@ async def exchange_code(settings: Settings, code: str) -> Grant:
             "Google Drive didn't grant access. Try connecting again.", code="drive_denied"
         )
     body = response.json()
+    # Google lets people untick the Drive box on its consent screen; such a grant can't upload anything.
+    if DRIVE_FILE_SCOPE not in str(body.get("scope", "")).split():
+        raise UnauthorizedError(
+            "Google Drive access wasn't ticked. Connect again and tick the Drive box.", code="drive_scope"
+        )
     email = None
     if body.get("id_token"):
         import base64
@@ -101,7 +118,7 @@ class DriveClient:
         self._settings = settings
         self._refresh_token = refresh_token
         self._access_token: str | None = None
-        self._http = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0))
+        self._http = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0), transport=TEST_TRANSPORT)
 
     async def __aenter__(self) -> DriveClient:
         return self
@@ -140,6 +157,8 @@ class DriveClient:
             reason = response.json()["error"]["errors"][0]["reason"]
         if response.status_code == 401:
             raise DriveAuthError("unauthorized")
+        if response.status_code == 403 and reason in ("insufficientPermissions", "authError"):
+            raise DriveAuthError(reason)  # the login no longer carries Drive access
         if (
             response.status_code in (403, 429)
             and reason
@@ -157,6 +176,8 @@ class DriveClient:
             raise DriveQuotaError(reason or "rate limited")
         if response.status_code >= 500:
             raise DriveTransientError(f"drive {response.status_code}")
+        if response.status_code == 404:
+            raise DriveNotFoundError(reason or "notFound")
         raise DriveTransientError(f"drive {response.status_code} {reason}")
 
     async def _request(
@@ -240,6 +261,17 @@ class DriveClient:
         )
         data: dict[str, object] = response.json()
         return data
+
+    async def uploaded_meta(self, file_id: str) -> dict[str, Any]:
+        """A just-uploaded file's details, to check it (see UPLOADED_FIELDS)."""
+        response = await self._request("GET", f"{API}/files/{file_id}", params={"fields": UPLOADED_FIELDS})
+        data: dict[str, Any] = response.json()
+        return data
+
+    async def delete(self, file_id: str) -> None:
+        """Deletes a file the app created, skipping the bin (a damaged upload nobody should restore)."""
+        with contextlib.suppress(DriveNotFoundError):
+            await self._request("DELETE", f"{API}/files/{file_id}")
 
     async def share_by_link(self, file_id: str) -> None:
         """Lets anyone with the link download a file the app created (`download_link`). The share

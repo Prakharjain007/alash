@@ -460,18 +460,22 @@ function SectionEditor({
   }
 }
 
-function ScheduleEditor({
+/** The functions list; wedding websites also ask for each venue's address and a dress code. */
+export function ScheduleEditor({
   panel,
   page,
   update,
+  extended = false,
 }: {
   panel: string;
   page: Invite;
   update: (next: Invite) => void;
+  extended?: boolean;
 }) {
   const full = page.schedule.length >= 8;
   const addFunction = (name: string) =>
-    !full && update({ ...page, schedule: [...page.schedule, { name, date: "", venue: "" }] });
+    !full &&
+    update({ ...page, schedule: [...page.schedule, { name, date: "", venue: "", address: "", dress: "" }] });
   const setFunction = (index: number, change: Partial<Invite["schedule"][number]>) =>
     update({
       ...page,
@@ -528,6 +532,12 @@ function ScheduleEditor({
                   [
                     ["name", "Function", 60],
                     ["venue", "Venue", 120],
+                    ...(extended
+                      ? ([
+                          ["address", "Venue address", 180],
+                          ["dress", "Dress code or colours", 80],
+                        ] as const)
+                      : []),
                   ] as const
                 ).map(([key, label, limit]) => (
                   <Field key={key} label={label} htmlFor={`${panel}-f${index}-${key}`}>

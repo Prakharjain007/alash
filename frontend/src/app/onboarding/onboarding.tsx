@@ -55,6 +55,7 @@ const nameSchema = z.object({
 
 export function Onboarding({ me }: { me: Me }) {
   const router = useRouter();
+  const qc = useQueryClient();
   const [step, setStep] = useState(me.active_studio ? 1 : 0);
   const [error, setError] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
@@ -77,17 +78,36 @@ export function Onboarding({ me }: { me: Me }) {
   }, [form]);
   const [createdCountry, setCreatedCountry] = useState<Country | null>(null);
 
+  // Once the studio exists, stepping back to its name edits it rather than making a second one.
+  const hasStudio = Boolean(me.active_studio) || createdCountry !== null;
   const createStudio = form.handleSubmit(async ({ name, country }) => {
     setError(null);
     try {
-      await call(api.POST("/api/v1/studios", { body: { name, country } }));
+      if (hasStudio) {
+        const studio = await call(api.PATCH("/api/v1/studios/current", { body: { name, country } }));
+        qc.setQueryData(keys.studio, studio);
+      } else {
+        await call(api.POST("/api/v1/studios", { body: { name, country } }));
+      }
       setCreatedCountry(country);
       setStep(1);
       router.refresh();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Couldn't create the studio.");
+      setError(
+        e instanceof ApiError
+          ? e.message
+          : hasStudio
+            ? "Couldn't save the studio."
+            : "Couldn't create the studio.",
+      );
     }
   });
+
+  function backToName(studio: S["StudioOut"]) {
+    setError(null);
+    form.reset({ name: studio.name, country: studio.country });
+    setStep(0);
+  }
 
   async function finish() {
     setFinishing(true);
@@ -162,13 +182,13 @@ export function Onboarding({ me }: { me: Me }) {
                     state={form.formState.isSubmitting ? "pending" : "idle"}
                     disabled={form.formState.isSubmitting}
                   >
-                    {form.formState.isSubmitting ? "Creating…" : "Continue"}
+                    {form.formState.isSubmitting ? (hasStudio ? "Saving…" : "Creating…") : "Continue"}
                   </Button>
                 </StepActions>
               </form>
             ) : null}
 
-            {step === 1 ? <LogoStep onNext={() => setStep(2)} /> : null}
+            {step === 1 ? <LogoStep onBack={backToName} onNext={() => setStep(2)} /> : null}
 
             {step === 2 ? <SocialStep onBack={() => setStep(1)} onNext={() => setStep(3)} /> : null}
 
@@ -296,7 +316,7 @@ function StepActions({ onBack, children }: { onBack?: () => void; children: Reac
   );
 }
 
-function LogoStep({ onNext }: { onNext: () => void }) {
+function LogoStep({ onBack, onNext }: { onBack: (studio: S["StudioOut"]) => void; onNext: () => void }) {
   const qc = useQueryClient();
   const studio = useStudio();
   if (studio.isError) return <ErrorState error={studio.error} onRetry={() => studio.refetch()} />;
@@ -309,7 +329,7 @@ function LogoStep({ onNext }: { onNext: () => void }) {
         body="It appears on your galleries and documents. You can change it later."
       />
       <LogoUpload studio={studio.data} onUploaded={(s) => qc.setQueryData(keys.studio, s)} />
-      <StepActions>
+      <StepActions onBack={() => onBack(studio.data)}>
         <Button size="lg" variant={studio.data.logo_url ? "default" : "outline"} onClick={onNext}>
           {studio.data.logo_url ? "Continue" : "Skip for now"}
         </Button>

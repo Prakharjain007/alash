@@ -1,10 +1,12 @@
+import hashlib
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 from tests.conftest import ClientFactory
+from tests.fake_google import google
 from tests.helpers import booking_payload, create_client_record, owner_with_studio
 from tests.integration.test_faces import RED, quad
-from tests.integration.test_media import put_parts
+from tests.integration.test_media import connect_drive
 
 
 async def test_desktop_booking_upload_and_guest_visibility(make_client: ClientFactory) -> None:
@@ -46,17 +48,52 @@ async def test_desktop_booking_upload_and_guest_visibility(make_client: ClientFa
     assert private["hidden"] and private["name"] == "Slate Cull · Haldi"
     data = quad(RED)
     payload = {"files": [{"filename": "portrait.jpg", "content_type": "image/jpeg", "size_bytes": len(data)}]}
-    assert (await desktop.post(f"{base}/folders/{public['id']}/uploads", json=payload)).status_code == 409
-    response = await desktop.post(f"{base}/folders/{folder}/uploads", json=payload)
+    # Releases before Drive uploads are told to update; nothing is staged in R2 any more.
+    retired = await desktop.post(f"{base}/folders/{folder}/uploads", json=payload)
+    assert (retired.status_code, retired.json()["error"]["code"]) == (409, "cull_update_required")
+    assert (await desktop.post(f"{base}/folders/{folder}/drive-uploads", json=payload)).status_code == 409
+    await connect_drive(owner)
+    uploads = f"{base}/folders/{folder}/drive-uploads"
+    assert (
+        await desktop.post(f"{base}/folders/{public['id']}/drive-uploads", json=payload)
+    ).status_code == 409
+    response = await desktop.post(uploads, json=payload)
     assert response.status_code == 200, response.text
     ticket = response.json()["tickets"][0]
     photo_id = ticket["photo_id"]
-    upload = {"upload_token": ticket["upload_token"]}
-    await put_parts(desktop, data, ticket["part_size"], ticket["parts"])
-    assert (await desktop.post(f"{base}/photos/{photo_id}/resume", json=upload)).json()["parts"] == []
-    complete = await desktop.post(f"{base}/photos/{photo_id}/complete", json=upload)
+    assert ticket["chunk_size"] == 16 * 1024 * 1024 and ticket["drive_upload_url"]
+    # Google stops taking the file (its session ended): a fresh session, then the whole file.
+    restarted = await desktop.post(f"{base}/photos/{photo_id}/restart", json={"reason": "gone"})
+    assert restarted.status_code == 200, restarted.text
+    url = restarted.json()["drive_upload_url"]
+    assert url != ticket["drive_upload_url"]
+    # A dropped connection after the first half: Google says how much arrived; Slate Cull sends the rest.
+    half = len(data) // 2
+    assert google().put(url, data, end=half).status_code == 308
+    asked = google().status(url, len(data))
+    assert asked.status_code == 308 and asked.headers["Range"] == f"bytes=0-{half - 1}"
+    sent = google().put(url, data, start=half)
+    assert sent.status_code == 200
+    file_id = sent.json()["id"]
+    md5 = hashlib.md5(data).hexdigest()  # noqa: S324 - what Drive reports
+    wrong = await desktop.post(
+        f"{base}/photos/{photo_id}/complete", json={"drive_file_id": file_id, "md5": "0" * 32}
+    )
+    assert (wrong.status_code, wrong.json()["error"]["code"]) == (422, "upload_corrupt")
+    assert google().originals() == []  # the damaged copy is deleted
+    url = (await desktop.post(f"{base}/photos/{photo_id}/restart", json={"reason": "corrupt"})).json()[
+        "drive_upload_url"
+    ]
+    file_id = google().send(url, data)
+    done = {"drive_file_id": file_id, "md5": md5}
+    complete = await desktop.post(f"{base}/photos/{photo_id}/complete", json=done)
     assert complete.status_code == 200, complete.text
     assert complete.json()["status"] == "ready"
+    assert (await desktop.post(f"{base}/photos/{photo_id}/complete", json=done)).status_code == 200
+    [original] = google().originals()
+    assert original.data == data and google().files[original.parents[0]].name == "Slate Cull · Haldi"
+    again = (await desktop.post(uploads, json=payload)).json()
+    assert again["tickets"] == [] and again["already_there"] == ["portrait.jpg"]
     delivery = f"{base}/bookings/{order}/delivery-status"
     assert (await desktop.post(delivery, json={"ids": [photo_id]})).json()[0]["status"] == "hidden"
 

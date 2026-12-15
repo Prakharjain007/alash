@@ -298,6 +298,8 @@ export function AlbumSelectionTab({ orderId, clientPhone, secondPhone }: Props) 
           orderId={orderId}
           picks={picks}
           driveUrls={g.drive_export_urls}
+          deleteOn={g.drive_export_delete_on}
+          sizeGb={g.drive_export_gb}
           canExport={can("media.manage")}
         />
         <Downloads orderId={orderId} />

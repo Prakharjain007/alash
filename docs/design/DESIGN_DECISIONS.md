@@ -2,6 +2,17 @@
 
 Newest first. Add an entry whenever a token, component or pattern changes, with the reason.
 
+## 2026-12-15 — Page-shaped loading skeletons (owner request)
+- **Decision (owner):** one generic loading screen for every page felt generic. Each signed-in route now
+  has its own `loading.tsx` in the shape of its page (header with its real title, figures, tabs, table,
+  cards, forms, calendar grid, booking hero), built from new shared blocks in `shared/page-skeletons.tsx`.
+  The booking page's in-page `DetailSkeleton` uses the same `BookingSkeleton`, so route and in-page
+  loading agree. No new colours, radii or shadows: card chrome, `surface-sunken` bars, the sweep.
+- **Fix, utility renamed `shimmer` → `skeleton-sweep`:** shadcn 4's `tailwind.css` (imported in
+  `globals.css`) defines its own `shimmer` utility, a text shimmer with `background-clip: text` and a
+  transparent text fill. Tailwind merged it into ours, so every skeleton bar rendered invisible and
+  loading screens showed only empty cards. Our sweep now has its own name.
+
 ## 2026-12-08 — Vibrant colour, depth and next steps (owner request)
 - **Decision (owner):** the app felt flat and quiet. The owner asked for vibrant colour and depth, bold
   high-contrast names, dates, statuses and amounts, an unmistakable next action on each page, expressive
@@ -689,6 +700,30 @@ strip above the tabs.
   opening it.
 - **Sharing stays one switch** (one gallery behind both flows); both status cards say that sharing turns
   on every link of the booking.
+
+## 2026-12-15: Ten signature wedding-website invitations (owner request)
+
+- **Websites, not cards.** The invitation maker now offers "Wedding websites" next to the 110 cards: ten
+  full one-page designs (Royal Rajput, Quiet Minimal, Watercolour Garden, Editorial Magazine, Temple Silk,
+  Art Deco Bombay, Goa Beach, Mughal Miniature, Retro Bollywood, Cinematic Story) with hero, countdown,
+  couple, story, program cards with dress code and directions, travel, RSVP by event and diet, and a
+  family footer. Template ids 110-119; one renderer (`invite-website.tsx`) with per-design CSS.
+- **Their own palettes and faces.** Like gallery themes, each design's colours and fonts are the content.
+  They live only in `invite-website.module.css` and `invite-fonts.ts` (`preload: false`, so guests load
+  only the faces their design uses), never in app UI, which stays on Studio Slate tokens.
+- **No photo is ever invented.** Photo-led designs show a monogram on the design's own fill until the
+  studio adds a cover link; three designs are illustrated or pattern-led and need no photo at all.
+- **No music toggle**: there is no audio field yet, and a control that does nothing is not shipped.
+
+## 2026-12-15: Stat figures in Playfair Display, sized to the card (owner request)
+
+- **Why a third face.** The owner asked for a more elegant figure. Cormorant's old-style, thin numerals
+  were dropped on 2026-12-13 because they read badly; Playfair Display is a high-contrast serif in the
+  same editorial family but with full-height lining numerals, so amounts stay legible at a glance.
+  Only `Stat` cards use it (`--font-figure`); tables, rows and sentences keep Inter.
+- **No more broken amounts.** A fixed 40px figure wrapped ₹2,53,07,121 mid-number in a quarter-width
+  card. The card is now an inline-size container and `--text-figure` is
+  `clamp(1.125rem, 16cqi, 2.5rem)` with `whitespace-nowrap`: figures shrink with the card instead.
 
 ## 2026-12-15: Find Me is renamed Spotlight (owner request)
 

@@ -1,4 +1,4 @@
-"""Photo folders, uploads (signed direct-to-storage), photo lists and the Drive connection.
+"""Photo folders, photo lists and the Drive connection (uploads themselves are in `uploads.py`).
 
 Owners and managers manage every booking's photos (MEDIA_MANAGE). Photographers and editors
 can upload to, and view, bookings they're assigned to (MEDIA_UPLOAD).
@@ -6,9 +6,7 @@ can upload to, and view, bookings they're assigned to (MEDIA_UPLOAD).
 
 import re
 import uuid
-from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
 import structlog
@@ -21,7 +19,6 @@ from app.core.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
-    ServiceUnavailableError,
     UnprocessableError,
 )
 from app.core.permissions import Capability
@@ -39,7 +36,7 @@ from app.features.media.models import (
 )
 from app.features.studios.dependencies import StudioContext
 from app.integrations import google_drive
-from app.integrations.storage import MultipartUploadGone, UploadedPart, get_storage, sniff_image
+from app.integrations.storage import get_storage
 from app.jobs.queue import enqueue
 
 log = structlog.get_logger(__name__)
@@ -277,131 +274,6 @@ def _classify(file: schemas.FileIn) -> tuple[bool, str] | str:
     return f"{file.filename}: only JPEG, PNG, WebP and camera RAW files can be uploaded"
 
 
-async def start_uploads(
-    db: AsyncSession, ctx: StudioContext, folder_id: uuid.UUID, data: schemas.UploadBatchIn
-) -> schemas.UploadBatchOut:
-    folder = await _folder(db, ctx, folder_id, write=True)
-    if folder.share_id is not None:
-        # A share's originals go straight from the browser to Drive (shares.service.start_uploads).
-        raise ConflictError("Add photos to a share from its own page.", code="share_folder")
-    from app.features.subscriptions.service import require_active
-
-    await require_active(db, ctx.studio)
-    settings = get_settings()
-    storage = get_storage()
-    position = int(
-        await db.scalar(
-            select(func.coalesce(func.max(Photo.position), -1) + 1).where(Photo.folder_id == folder.id)
-        )
-        or 0
-    )
-    tickets: list[schemas.UploadTicket] = []
-    rejected: list[str] = []
-    for file in data.files:
-        kind = _classify(file)
-        if isinstance(kind, str):
-            rejected.append(kind)
-            continue
-        if file.size_bytes > settings.upload_max_bytes:
-            rejected.append(f"{file.filename}: larger than {settings.upload_max_bytes // (1024 * 1024)} MB")
-            continue
-        is_raw, content_type = kind
-        photo = Photo(
-            studio_id=ctx.studio_id,
-            order_id=folder.order_id,
-            share_id=folder.share_id,
-            folder_id=folder.id,
-            original_filename=_SAFE_NAME.sub("_", file.filename)[:255],
-            content_type=content_type,
-            size_bytes=file.size_bytes,
-            is_raw=is_raw,
-            status=PhotoStatus.UPLOADING,
-            position=position,
-            uploaded_by=ctx.user.id,
-        )
-        position += 1
-        db.add(photo)
-        await db.flush()
-        photo.staging_key = f"studios/{ctx.studio_id}/staging/{photo.id.hex}"
-        with _storage_errors():
-            upload_id = await storage.create_multipart(photo.staging_key, content_type)
-        plan = _UploadPlan(photo.id, upload_id, settings.upload_part_bytes, file.size_bytes)
-        tickets.append(
-            schemas.UploadTicket(
-                photo_id=photo.id,
-                filename=file.filename,
-                upload_token=plan.token(),
-                part_size=plan.part_size,
-                part_count=plan.part_count,
-                parts=plan.urls(photo.staging_key, range(1, plan.part_count + 1)),
-            )
-        )
-    await db.commit()
-    return schemas.UploadBatchOut(tickets=tickets, rejected=rejected)
-
-
-# --- resumable (multipart) uploads ---------------------------------------------------------------
-
-
-@contextmanager
-def _storage_errors() -> Iterator[None]:
-    """Storage hiccups answer 503 `storage_unavailable` (the browser retries), never a bare 500."""
-    from botocore.exceptions import BotoCoreError, ClientError
-
-    try:
-        yield
-    except (BotoCoreError, ClientError, OSError) as exc:
-        log.warning("storage_error", error=type(exc).__name__)
-        raise ServiceUnavailableError(
-            "Photo storage didn't answer. The upload will try again.", code="storage_unavailable"
-        ) from exc
-
-
-@dataclass(frozen=True)
-class _UploadPlan:
-    """What the signed upload token carries: which multipart upload belongs to which photo."""
-
-    photo_id: uuid.UUID
-    upload_id: str
-    part_size: int
-    size_bytes: int
-
-    @property
-    def part_count(self) -> int:
-        return max(1, -(-self.size_bytes // self.part_size))
-
-    def token(self) -> str:
-        settings = get_settings()
-        payload = {"p": str(self.photo_id), "u": self.upload_id, "ps": self.part_size, "s": self.size_bytes}
-        return security.sign_payload(
-            settings.secret_key.get_secret_value(), payload, settings.upload_resume_seconds
-        )
-
-    @classmethod
-    def from_token(cls, token: str, photo: Photo) -> _UploadPlan:
-        payload = security.verify_signed_payload(get_settings().secret_key.get_secret_value(), token)
-        if payload is None or payload.get("p") != str(photo.id) or payload.get("s") != photo.size_bytes:
-            raise ConflictError("This upload can't be resumed. Start it again.", code="upload_expired")
-        return cls(photo.id, str(payload["u"]), int(payload["ps"]), photo.size_bytes)
-
-    def part_bytes(self, number: int) -> int:
-        return min(self.part_size, self.size_bytes - (number - 1) * self.part_size)
-
-    def urls(self, key: str, numbers: Iterable[int]) -> list[schemas.PartUrl]:
-        storage = get_storage()
-        return [
-            schemas.PartUrl(
-                part_number=n, url=storage.presign_part(key, self.upload_id, n, self.part_bytes(n))
-            )
-            for n in numbers
-        ]
-
-    def whole(self, parts: list[UploadedPart]) -> bool:
-        """Every part is there at its expected size."""
-        sizes = {p.number: p.size for p in parts}
-        return all(sizes.get(n) == self.part_bytes(n) for n in range(1, self.part_count + 1))
-
-
 async def _uploading_photo(db: AsyncSession, ctx: StudioContext, photo_id: uuid.UUID, *, lock: bool) -> Photo:
     query = select(Photo).where(Photo.id == photo_id, Photo.studio_id == ctx.studio_id)
     photo = await db.scalar(query.with_for_update() if lock else query)
@@ -416,106 +288,6 @@ async def _uploading_photo(db: AsyncSession, ctx: StudioContext, photo_id: uuid.
         assert photo.order_id is not None
         await order_for_media(db, ctx, photo.order_id, write=False)
     return photo
-
-
-async def resume_upload(
-    db: AsyncSession, ctx: StudioContext, photo_id: uuid.UUID, data: schemas.ResumeIn
-) -> schemas.ResumeOut:
-    """Parts storage already holds, and fresh signed URLs for the rest (after a reload, a lost
-    connection or expired URLs). Safe to call any number of times."""
-    photo = await _uploading_photo(db, ctx, photo_id, lock=False)
-    plan = _UploadPlan.from_token(data.upload_token, photo)
-    if photo.status != PhotoStatus.UPLOADING:
-        all_parts = list(range(1, plan.part_count + 1))
-        return schemas.ResumeOut(
-            photo_id=photo.id,
-            completed=True,
-            part_size=plan.part_size,
-            part_count=plan.part_count,
-            done_parts=all_parts,
-            parts=[],
-        )
-    assert photo.staging_key
-    storage = get_storage()
-    try:
-        with _storage_errors():
-            parts = await storage.list_parts(photo.staging_key, plan.upload_id)
-    except MultipartUploadGone:
-        with _storage_errors():
-            joined = await storage.head(photo.staging_key)
-        if joined is None:  # aborted or expired: the browser starts this file again
-            raise ConflictError("This upload has ended. Start it again.", code="upload_expired") from None
-        parts = [UploadedPart(n, plan.part_bytes(n), "") for n in range(1, plan.part_count + 1)]
-    done = sorted(p.number for p in parts if p.size == plan.part_bytes(p.number))
-    missing = [n for n in range(1, plan.part_count + 1) if n not in done]
-    return schemas.ResumeOut(
-        photo_id=photo.id,
-        completed=False,
-        part_size=plan.part_size,
-        part_count=plan.part_count,
-        done_parts=done,
-        parts=plan.urls(photo.staging_key, missing),
-    )
-
-
-async def abort_upload(
-    db: AsyncSession, ctx: StudioContext, photo_id: uuid.UUID, data: schemas.ResumeIn
-) -> None:
-    """The studio discards an unfinished upload: its parts and hidden photo row go. A photo that
-    already finished is never touched here (deleting photos is MEDIA_MANAGE's job)."""
-    photo = await _uploading_photo(db, ctx, photo_id, lock=True)
-    if photo.status != PhotoStatus.UPLOADING:
-        return
-    plan = _UploadPlan.from_token(data.upload_token, photo)
-    assert photo.staging_key
-    with _storage_errors():
-        await get_storage().abort_multipart(photo.staging_key, plan.upload_id)
-        await get_storage().delete(photo.staging_key)
-    await db.delete(photo)
-    await db.commit()
-
-
-async def complete_upload(
-    db: AsyncSession, ctx: StudioContext, photo_id: uuid.UUID, data: schemas.ResumeIn
-) -> schemas.PhotoOut:
-    """Joins the parts, verifies the file is whole and what it claims, then starts processing.
-    Idempotent: a repeated call (a retry after a lost answer) returns the photo as it is."""
-    photo = await _uploading_photo(db, ctx, photo_id, lock=True)  # parallel retries queue here
-    if photo.status != PhotoStatus.UPLOADING:
-        return photo_out(photo)
-    plan = _UploadPlan.from_token(data.upload_token, photo)
-    storage = get_storage()
-    assert photo.staging_key
-    try:
-        with _storage_errors():
-            parts = await storage.list_parts(photo.staging_key, plan.upload_id)
-        if not plan.whole(parts):
-            missing = [n for n in range(1, plan.part_count + 1) if n not in {p.number for p in parts}]
-            raise UnprocessableError(
-                "Some of the file hasn't arrived yet.", code="upload_incomplete", details={"missing": missing}
-            )
-        with _storage_errors():
-            await storage.complete_multipart(
-                photo.staging_key, plan.upload_id, sorted(parts, key=lambda p: p.number)
-            )
-    except MultipartUploadGone:
-        pass  # already joined by an earlier call, or gone: head() below decides
-    with _storage_errors():
-        info = await storage.head(photo.staging_key)
-    if info is None:
-        raise ConflictError("This upload has ended. Start it again.", code="upload_expired")
-    if info.size != photo.size_bytes or (
-        not photo.is_raw and sniff_image(await storage.read_prefix(photo.staging_key, 16)) is None
-    ):
-        await storage.delete(photo.staging_key)
-        await db.delete(photo)
-        await db.commit()
-        raise UnprocessableError("That file isn't a valid image.", code="invalid_image")
-    photo.status = PhotoStatus.PROCESSING
-    await db.commit()
-    await enqueue("media.process_photo", lock=f"process:{photo.id}", photo_id=str(photo.id))
-    await db.refresh(photo)
-    return photo_out(photo)
 
 
 def photo_out(p: Photo) -> schemas.PhotoOut:
@@ -592,7 +364,7 @@ async def delete_photo(db: AsyncSession, ctx: StudioContext, photo_id: uuid.UUID
     if photo is None:
         raise NotFoundError("Photo not found.")
     storage = get_storage()
-    for key in (photo.staging_key, photo.thumb_key, photo.display_key):
+    for key in (photo.thumb_key, photo.display_key):
         if key:
             await storage.delete(key)
     await db.delete(photo)
@@ -635,6 +407,14 @@ async def _refresh_stale_quotas(db: AsyncSession, accounts: Iterable[DriveConnec
         try:
             async with google_drive.DriveClient(settings, token) as client:
                 await drive.refresh_quota(conn, client)
+            changed = True
+        except google_drive.DriveAuthError:
+            # Revoked, expired or missing Drive access: show it as broken instead of "Connected".
+            conn.status, conn.last_error = (
+                DriveStatus.ERROR,
+                "Google Drive access was revoked. Reconnect Drive.",
+            )
+            await drive._drive_revoked(db, conn, conn.studio_id)
             changed = True
         except google_drive.ANY_ERROR:
             continue
@@ -806,9 +586,6 @@ async def drive_callback(db: AsyncSession, code: str, state: str, user_id: uuid.
     conn.connected_by = user_id
     audit.record(db, "drive.connected", actor_user_id=user_id, studio_id=studio_id)
     await db.commit()
-    from app.features.media.drive import requeue_waiting
-
-    await requeue_waiting(studio_id)
     return studio_id
 
 
@@ -910,7 +687,7 @@ async def set_order_drive(
 async def import_from_drive(
     db: AsyncSession, ctx: StudioContext, folder_id: uuid.UUID, data: schemas.DriveImportIn
 ) -> schemas.DriveImportOut:
-    """Queues files the user picked in Google Picker; they're copied into staging and processed."""
+    """Queues files the user picked in Google Picker; they stay in Drive and are processed from there."""
     folder = await _folder(db, ctx, folder_id, write=True)
     active = await db.scalar(
         select(DriveConnection.id).where(

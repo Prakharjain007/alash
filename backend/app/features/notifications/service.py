@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import structlog
 from pydantic import BaseModel
@@ -181,7 +182,24 @@ KIND_CAPABILITY: dict[str, Capability] = {
     "drive_failed": Capability.MEDIA_MANAGE,
     "reminders_off": Capability.MEDIA_MANAGE,
     "family_review": Capability.STUDIO_MANAGE,
+    "selected_cleanup": Capability.MEDIA_MANAGE,
+    "drive_links_shared": Capability.MEDIA_MANAGE,
+    "drive_copy_limit": Capability.MEDIA_MANAGE,
 }
+
+# Alerts the studio must act on (Google Drive storage, limits and shared links): shown first and
+# as a banner above the page until read.
+HIGH_PRIORITY = frozenset(
+    {
+        "export_done",
+        "selected_cleanup",
+        "drive_links_shared",
+        "drive_copy_limit",
+        "drive_full",
+        "drive_failed",
+        "drive_error",
+    }
+)
 
 
 def _visible(ctx: StudioContext) -> ColumnElement[bool]:
@@ -201,6 +219,7 @@ class NotificationOut(BaseModel):
     link: str | None
     read: bool
     created_at: datetime
+    priority: Literal["high", "normal"] = "normal"
 
 
 class NotificationsOut(BaseModel):
@@ -226,6 +245,7 @@ async def list_for_studio(db: AsyncSession, ctx: StudioContext) -> Notifications
                 link=n.link,
                 read=n.read_at is not None,
                 created_at=n.created_at,
+                priority="high" if n.kind in HIGH_PRIORITY else "normal",
             )
             for n in rows
         ],

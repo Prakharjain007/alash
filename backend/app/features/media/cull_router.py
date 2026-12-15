@@ -19,7 +19,7 @@ from app.features.bookings import service as bookings
 from app.features.bookings import storage
 from app.features.bookings.models import Order
 from app.features.gallery.models import Gallery, Mark, Pick, Selector
-from app.features.media import cull_handoff, schemas, service
+from app.features.media import cull_handoff, schemas, service, uploads
 from app.features.media.models import Folder, Photo, PhotoStatus
 from app.features.studios.dependencies import CurrentStudio, StudioContext, studio_context
 
@@ -389,13 +389,18 @@ async def report_storage(
     return await storage.set_storage(db, studio, order_id, body, source="cull")
 
 
-@router.post("/folders/{folder_id}/uploads")
-async def start(
-    folder_id: uuid.UUID,
-    body: schemas.UploadBatchIn,
-    studio: CullStudio,
-    db: DbSession,
-) -> schemas.UploadBatchOut:
+_UPDATE = "Update Slate Cull to upload: photos now go straight to the studio's Google Drive."
+
+
+@router.post("/folders/{folder_id}/uploads", include_in_schema=False)
+@router.post("/photos/{photo_id}/resume", include_in_schema=False)
+async def retired_upload_route() -> None:
+    """The R2-staging upload of Slate Cull releases before Drive uploads (ADR 0018). Their users see
+    this message and update; no original is staged in R2 any more."""
+    raise ConflictError(_UPDATE, code="cull_update_required")
+
+
+async def require_private_folder(db: DbSession, studio: CullStudio, folder_id: uuid.UUID) -> None:
     folder = await db.scalar(
         select(Folder).where(Folder.id == folder_id, Folder.studio_id == studio.studio_id).with_for_update()
     )
@@ -403,7 +408,19 @@ async def start(
         raise NotFoundError("Folder not found.")
     if not folder.hidden:
         raise ConflictError("This folder is already shared. Start the upload again to use a private folder.")
-    return await service.start_uploads(db, studio, folder_id, body)
+
+
+@router.post("/folders/{folder_id}/drive-uploads")
+async def start(
+    folder_id: uuid.UUID,
+    body: schemas.UploadBatchIn,
+    studio: CullStudio,
+    db: DbSession,
+) -> schemas.DriveUploadBatchOut:
+    """A Google Drive resumable session per file, the same as the browser gets (ADR 0018): Slate Cull
+    sends the bytes straight to the studio's Drive in `chunk_size` chunks, then calls complete."""
+    await require_private_folder(db, studio, folder_id)
+    return await uploads.start_uploads(db, studio, folder_id, body)
 
 
 async def require_private_photo(db: DbSession, studio: CullStudio, photo_id: uuid.UUID) -> None:
@@ -419,23 +436,25 @@ async def require_private_photo(db: DbSession, studio: CullStudio, photo_id: uui
         raise ConflictError("Hide this folder in Slate web before resuming its uploads.")
 
 
-@router.post("/photos/{photo_id}/resume")
-async def resume(
+@router.post("/photos/{photo_id}/restart")
+async def restart(
     photo_id: uuid.UUID,
-    body: schemas.ResumeIn,
+    body: schemas.RestartUploadIn,
     studio: CullStudio,
     db: DbSession,
-) -> schemas.ResumeOut:
+) -> schemas.DriveUploadTicket:
+    """A fresh Drive session when Google stopped taking the file (full, daily limit, gone, damaged)."""
     await require_private_photo(db, studio, photo_id)
-    return await service.resume_upload(db, studio, photo_id, body)
+    return await uploads.restart_upload(db, studio, photo_id, body)
 
 
 @router.post("/photos/{photo_id}/complete")
 async def complete(
     photo_id: uuid.UUID,
-    body: schemas.ResumeIn,
+    body: schemas.DriveUploadDone,
     studio: CullStudio,
     db: DbSession,
 ) -> schemas.PhotoOut:
+    """Checks with Google that the original arrived whole (size, MD5), then starts processing."""
     await require_private_photo(db, studio, photo_id)
-    return await service.complete_upload(db, studio, photo_id, body)
+    return await uploads.complete_upload(db, studio, photo_id, body)

@@ -1,72 +1,108 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { UploadHttpError, withRetry } from "@/features/media/retry";
-import { UploadManager, type Resume, type Ticket, type UploadDeps } from "@/features/media/uploads/manager";
+import { DriveHttpError, type DriveReply } from "@/features/media/uploads/drive-upload";
+import { Md5 } from "@/features/media/uploads/md5";
+import {
+  ALREADY_THERE,
+  UploadManager,
+  type Completion,
+  type RestartReason,
+  type Ticket,
+  type UploadDeps,
+} from "@/features/media/uploads/manager";
 import { MemoryPersistence, type SavedUpload } from "@/features/media/uploads/persist";
 import { withoutSource } from "@/features/media/uploads/sources";
 import { ApiError } from "@/lib/api/errors";
 
-const PART = 4;
+const CHUNK = 4;
 const OWNER = "user-1:studio-1";
 const photo = (name: string, size = 14, lastModified = 1_700_000_000_000) =>
   new File([new Uint8Array(size).fill(7)], name, { type: "image/jpeg", lastModified });
 
-/** A fake API + storage: tracks which parts it holds, like R2's ListParts. */
+/**
+ * A fake API + Google Drive: each upload has a session that keeps the bytes it was sent and
+ * answers like Google (Range of what it has, the file id when the last byte arrives).
+ */
 function fakeServer() {
-  const uploads = new Map<string, { count: number; parts: Set<number>; completed: boolean }>();
+  type Session = { photoId: string; drive: string; size: number; received: number; fileId?: string };
+  const sessions = new Map<string, Session>();
+  const photos = new Map<string, { name: string; size: number; completed?: Completion; session: string }>();
   let next = 0;
-  const urls = (photoId: string, numbers: number[]) =>
-    numbers.map((n) => ({ part_number: n, url: `put:${photoId}:${n}` }));
-  const calls = { tickets: 0, puts: [] as string[], completes: 0, resumes: 0, aborts: [] as string[] };
-  const deps = {
-    async ticket(_folder: string, file: { size: number }): Promise<Ticket> {
+  let drives = ["d1", "d2"];
+  const calls = {
+    tickets: 0,
+    chunks: [] as string[], // "session:start"
+    asks: 0,
+    completes: [] as Completion[],
+    restarts: [] as RestartReason[],
+    aborts: [] as string[],
+    copies: 0,
+  };
+  const open = (photoId: string, size: number): Ticket => {
+    const url = `s${++next}`;
+    sessions.set(url, { photoId, drive: drives[0]!, size, received: 0 });
+    photos.get(photoId)!.session = url;
+    return {
+      photo_id: photoId,
+      drive_upload_url: url,
+      chunk_size: CHUNK,
+      thumb: { url: `thumb:${photoId}` },
+      display: { url: `display:${photoId}` },
+    };
+  };
+  const deps: Omit<UploadDeps, "persistence" | "retry"> = {
+    async ticket(_folder, file) {
       calls.tickets++;
-      const id = `p${++next}`;
-      const count = Math.ceil(file.size / PART);
-      uploads.set(id, { count, parts: new Set(), completed: false });
-      return {
-        photo_id: id,
-        upload_token: `t-${id}`,
-        part_size: PART,
-        part_count: count,
-        parts: urls(
-          id,
-          [...Array(count).keys()].map((i) => i + 1),
-        ),
-      };
+      for (const p of photos.values())
+        if (p.completed && p.name === file.name && p.size === file.size) return ALREADY_THERE;
+      const id = `p${photos.size + 1}`;
+      photos.set(id, { name: file.name, size: file.size, session: "" });
+      return open(id, file.size);
     },
-    async resume(photoId: string): Promise<Resume> {
-      calls.resumes++;
-      const u = uploads.get(photoId)!;
-      const done = [...u.parts].sort();
-      const missing = [...Array(u.count).keys()].map((i) => i + 1).filter((n) => !u.parts.has(n));
-      return {
-        completed: u.completed,
-        part_size: PART,
-        part_count: u.count,
-        done_parts: done,
-        parts: urls(photoId, missing),
-      };
+    async restart(photoId, reason) {
+      calls.restarts.push(reason);
+      if (reason === "full") drives = drives.slice(1);
+      return open(photoId, photos.get(photoId)!.size);
     },
-    async complete(photoId: string) {
-      calls.completes++;
-      const u = uploads.get(photoId)!;
-      if (u.parts.size !== u.count) throw new ApiError(422, "upload_incomplete", "missing parts");
-      u.completed = true;
+    async complete(photoId, done) {
+      const p = photos.get(photoId)!;
+      const session = sessions.get(p.session)!;
+      if (done.drive_file_id !== session.fileId)
+        throw new ApiError(422, "upload_incomplete", "not this file");
+      calls.completes.push(done);
+      p.completed = done;
     },
-    async abort(photoId: string) {
+    async abort(photoId) {
       calls.aborts.push(photoId);
-      uploads.delete(photoId);
+      photos.delete(photoId);
     },
-    async putPart(url: string, body: Blob, onProgress: (n: number) => void) {
-      const [, id, n] = url.split(":");
-      calls.puts.push(`${id}:${n}`);
-      onProgress(body.size);
-      uploads.get(id)!.parts.add(Number(n));
+    async sendChunk(url, file, start, chunk, onProgress): Promise<DriveReply> {
+      const s = sessions.get(url);
+      if (!s) throw new DriveHttpError(404, "notFound");
+      calls.chunks.push(`${url}:${start}`);
+      if (start !== s.received) throw new DriveHttpError(400, "badRange");
+      const end = Math.min(file.size, start + chunk);
+      onProgress(end - start);
+      s.received = end;
+      if (end < s.size) return { done: false, received: end };
+      s.fileId = `file-${url}`;
+      return { done: true, fileId: s.fileId };
     },
+    async askDrive(url) {
+      calls.asks++;
+      const s = sessions.get(url);
+      if (!s) throw new DriveHttpError(404, "notFound");
+      return s.fileId ? { done: true, fileId: s.fileId } : { done: false, received: s.received };
+    },
+    makeCopies: async () => ({ thumb: new Blob(["t"]), display: new Blob(["d"]), width: 3000, height: 2000 }),
+    async putCopy() {
+      calls.copies++;
+    },
+    md5: async () => "0".repeat(32),
     probe: async () => true,
   };
-  return { uploads, calls, deps };
+  return { sessions, photos, calls, deps, drive: () => drives[0] };
 }
 
 function manager(
@@ -92,66 +128,155 @@ async function until(check: () => boolean, ms = 2000) {
   }
 }
 
-describe("upload queue", () => {
-  it("uploads every part, then completes once", async () => {
+const saved = (over: Partial<SavedUpload>): SavedUpload => ({
+  id: "u1",
+  owner: OWNER,
+  folderId: "folder-1",
+  orderId: "order-1",
+  name: "X.jpg",
+  size: 14,
+  lastModified: 1_700_000_000_000,
+  type: "image/jpeg",
+  finished: false,
+  source: null,
+  updatedAt: Date.now(),
+  ...over,
+});
+
+describe("upload queue (straight to Drive)", () => {
+  it("sends the file in chunks, makes the web copies and completes once", async () => {
     const server = fakeServer();
     const { uploads } = manager(server.deps);
     await uploads.start(OWNER);
     uploads.add("folder-1", "order-1", withoutSource([photo("A.jpg")]));
     await until(() => uploads.getSnapshot()[0]?.state === "done");
-    expect([...server.calls.puts].sort()).toEqual(["p1:1", "p1:2", "p1:3", "p1:4"]);
-    expect(server.calls.completes).toBe(1);
+    expect(server.calls.chunks).toEqual(["s1:0", "s1:4", "s1:8", "s1:12"]);
+    expect(server.calls.copies).toBe(2);
+    expect(server.calls.completes).toEqual([
+      { drive_file_id: "file-s1", md5: "0".repeat(32), width: 3000, height: 2000, has_copies: true },
+    ]);
   });
 
-  it("after a reload, resumes from the last finished part, never from the start", async () => {
+  it("without web copies, the server is told to make them", async () => {
+    const server = fakeServer();
+    const { uploads } = manager({ ...server.deps, makeCopies: async () => null });
+    await uploads.start(OWNER);
+    uploads.add("folder-1", "order-1", withoutSource([photo("A2.jpg")]));
+    await until(() => uploads.getSnapshot()[0]?.state === "done");
+    expect(server.calls.completes[0]).toMatchObject({ has_copies: false, width: null });
+  });
+
+  it("after a reload, asks Google where it stopped and sends only the rest", async () => {
     const server = fakeServer();
     const persistence = new MemoryPersistence();
     const file = photo("B.jpg", 14);
-    // the page closed after parts 1 and 2 reached storage
-    const ticket = await server.deps.ticket("folder-1", file);
-    server.uploads.get(ticket.photo_id)!.parts = new Set([1, 2]);
-    const saved: SavedUpload = {
-      id: "u1",
-      owner: OWNER,
-      folderId: "folder-1",
-      orderId: "order-1",
-      name: file.name,
-      size: file.size,
-      lastModified: file.lastModified,
-      type: file.type,
-      photoId: ticket.photo_id,
-      token: ticket.upload_token,
-      partSize: PART,
-      partCount: 4,
-      doneParts: [1, 2],
-      finished: false,
-      source: null,
-      updatedAt: Date.now(),
-    };
-    await persistence.put(saved);
+    // the page closed after 8 bytes reached Google (the saved count lags behind at 4)
+    const ticket = (await server.deps.ticket("folder-1", file)) as Ticket;
+    server.sessions.get(ticket.drive_upload_url)!.received = 8;
+    await persistence.put(
+      saved({
+        name: file.name,
+        photoId: ticket.photo_id,
+        sessionUrl: ticket.drive_upload_url,
+        chunkSize: CHUNK,
+        sent: 4,
+        md5: "",
+        copiesDone: true,
+        width: 10,
+        height: 20,
+      }),
+    );
 
     const { uploads } = manager(server.deps, persistence);
     await uploads.start(OWNER);
-    expect(uploads.getSnapshot()).toMatchObject([{ state: "needs_file", loaded: 8 }]);
+    expect(uploads.getSnapshot()).toMatchObject([{ state: "needs_file", loaded: 4 }]);
     expect(uploads.supply(withoutSource([photo("other.jpg"), file]))).toBe(1); // matched by fingerprint
     await until(() => uploads.getSnapshot()[0]?.state === "done");
-    expect(server.calls.puts).toEqual(expect.arrayContaining(["p1:3", "p1:4"]));
-    expect(server.calls.puts).toHaveLength(2); // parts 1 and 2 were never sent again
+    expect(server.calls.asks).toBe(1);
+    expect(server.calls.chunks).toEqual(["s1:8", "s1:12"]); // the first 8 bytes never went again
     expect(server.calls.tickets).toBe(1); // the same upload, not a new one
+    expect(server.calls.completes[0]).toMatchObject({ md5: null, width: 10, has_copies: true });
     expect((await persistence.all(OWNER))[0].finished).toBe(true);
   });
 
-  it("skips files already uploaded to the folder when they're picked again", async () => {
+  it("a dropped chunk is picked up from what Google actually has", async () => {
+    const server = fakeServer();
+    let broken = false;
+    const { uploads } = manager({
+      ...server.deps,
+      async sendChunk(url, file, start, chunk, onProgress) {
+        if (start === 4 && !broken) {
+          broken = true;
+          server.sessions.get(url)!.received = 6; // half the chunk arrived before the line dropped
+          throw new DriveHttpError(0, "");
+        }
+        return server.deps.sendChunk(url, file, start, chunk, onProgress);
+      },
+    });
+    await uploads.start(OWNER);
+    uploads.add("folder-1", "order-1", withoutSource([photo("C.jpg")]));
+    await until(() => uploads.getSnapshot()[0]?.state === "done");
+    expect(server.calls.chunks).toEqual(["s1:0", "s1:6", "s1:10"]);
+  });
+
+  it("a Drive that fills up mid-file moves the file to the next Drive", async () => {
+    const server = fakeServer();
+    let full = true;
+    const { uploads } = manager({
+      ...server.deps,
+      async sendChunk(url, file, start, chunk, onProgress) {
+        if (start === 8 && full) {
+          full = false;
+          throw new DriveHttpError(403, "storageQuotaExceeded");
+        }
+        return server.deps.sendChunk(url, file, start, chunk, onProgress);
+      },
+    });
+    await uploads.start(OWNER);
+    uploads.add("folder-1", "order-1", withoutSource([photo("D.jpg")]));
+    await until(() => uploads.getSnapshot()[0]?.state === "done");
+    expect(server.calls.restarts).toEqual(["full"]);
+    expect(server.drive()).toBe("d2");
+    expect(server.calls.completes[0]?.drive_file_id).toBe("file-s2");
+  });
+
+  it("an expired session or a damaged file is sent again from the start", async () => {
+    const server = fakeServer();
+    let damaged = true;
+    const { uploads } = manager({
+      ...server.deps,
+      async complete(photoId, done) {
+        if (damaged) {
+          damaged = false;
+          throw new ApiError(422, "upload_corrupt", "checksum");
+        }
+        return server.deps.complete(photoId, done);
+      },
+    });
+    await uploads.start(OWNER);
+    uploads.add("folder-1", "order-1", withoutSource([photo("E.jpg")]));
+    await until(() => uploads.getSnapshot()[0]?.state === "done");
+    expect(server.calls.restarts).toEqual(["corrupt"]);
+    expect(server.calls.chunks.filter((c) => c.startsWith("s2:"))).toHaveLength(4);
+  });
+
+  it("skips files already in the folder", async () => {
     const server = fakeServer();
     const { uploads } = manager(server.deps);
     await uploads.start(OWNER);
-    const file = photo("C.jpg");
-    uploads.add("folder-1", "order-1", withoutSource([file]));
+    uploads.add("folder-1", "order-1", withoutSource([photo("F.jpg")]));
     await until(() => uploads.getSnapshot()[0]?.state === "done");
-    const again = uploads.add("folder-1", "order-1", withoutSource([photo("C.jpg"), photo("D.jpg")]));
+    const again = uploads.add("folder-1", "order-1", withoutSource([photo("F.jpg"), photo("G.jpg")]));
     expect(again).toEqual({ queued: 1, alreadyDone: 1 });
     await until(() => uploads.getSnapshot().every((u) => u.state === "done"));
-    expect(server.calls.tickets).toBe(2);
+
+    // another browser (no local history): the server says it's already there, nothing is sent
+    const other = manager(server.deps).uploads;
+    await other.start(OWNER);
+    const before = server.calls.chunks.length;
+    other.add("folder-1", "order-1", withoutSource([photo("F.jpg")]));
+    await until(() => other.getSnapshot()[0]?.state === "done");
+    expect(server.calls.chunks.length).toBe(before);
   });
 
   it("waits out a lost connection without using up retries", async () => {
@@ -161,63 +286,35 @@ describe("upload queue", () => {
     const { uploads } = manager({
       ...server.deps,
       probe: async () => online,
-      async putPart(url, body, onProgress) {
+      async sendChunk(url, file, start, chunk, onProgress) {
         if (!online) {
           drops++;
-          throw new UploadHttpError(0);
+          throw new DriveHttpError(0, "");
         }
-        return server.deps.putPart(url, body, onProgress);
+        return server.deps.sendChunk(url, file, start, chunk, onProgress);
       },
     });
     await uploads.start(OWNER);
-    uploads.add("folder-1", "order-1", withoutSource([photo("E.jpg")]));
+    uploads.add("folder-1", "order-1", withoutSource([photo("H.jpg")]));
     await until(() => uploads.getSnapshot()[0]?.state === "offline");
     expect(uploads.isOnline).toBe(false);
     online = true; // the probe sees the network back and the queue carries on
     await until(() => uploads.getSnapshot()[0]?.state === "done");
     expect(drops).toBeGreaterThan(0);
-    expect(server.calls.completes).toBe(1);
-  });
-
-  it("refreshes signed URLs that expired during a long pause", async () => {
-    const server = fakeServer();
-    const expired = new Set<string>();
-    const { uploads } = manager({
-      ...server.deps,
-      async putPart(url, body, onProgress) {
-        if (url.endsWith(":3") && !expired.has(url)) {
-          expired.add(url);
-          throw new UploadHttpError(403);
-        }
-        return server.deps.putPart(url, body, onProgress);
-      },
-    });
-    await uploads.start(OWNER);
-    uploads.add("folder-1", "order-1", withoutSource([photo("F.jpg")]));
-    await until(() => uploads.getSnapshot()[0]?.state === "done");
-    expect(server.calls.resumes).toBeGreaterThan(0);
+    expect(server.calls.completes).toHaveLength(1);
   });
 
   it("discard forgets waiting uploads and aborts them on the server", async () => {
     const server = fakeServer();
     const persistence = new MemoryPersistence();
-    const ticket = await server.deps.ticket("folder-1", { size: 14 });
-    await persistence.put({
-      id: "u2",
-      owner: OWNER,
-      folderId: "folder-1",
-      orderId: "order-1",
-      name: "G.jpg",
+    const ticket = (await server.deps.ticket("folder-1", {
+      name: "I.jpg",
       size: 14,
-      lastModified: 1,
       type: "image/jpeg",
-      photoId: ticket.photo_id,
-      token: ticket.upload_token,
-      doneParts: [1],
-      finished: false,
-      source: null,
-      updatedAt: Date.now(),
-    });
+    })) as Ticket;
+    await persistence.put(
+      saved({ id: "u2", name: "I.jpg", photoId: ticket.photo_id, sessionUrl: "s1", sent: 4 }),
+    );
     const { uploads } = manager(server.deps, persistence);
     await uploads.start(OWNER);
     await uploads.forgetWaiting();
@@ -228,23 +325,28 @@ describe("upload queue", () => {
 
   it("never shows one account's unfinished uploads to another", async () => {
     const persistence = new MemoryPersistence();
-    await persistence.put({
-      id: "u3",
-      owner: "someone-else:studio-9",
-      folderId: "f",
-      orderId: "o",
-      name: "H.jpg",
-      size: 1,
-      lastModified: 1,
-      type: "image/jpeg",
-      doneParts: [],
-      finished: false,
-      source: null,
-      updatedAt: Date.now(),
-    });
+    await persistence.put(saved({ id: "u3", owner: "someone-else:studio-9" }));
     const { uploads } = manager(fakeServer().deps, persistence);
     await uploads.start(OWNER);
     expect(uploads.getSnapshot()).toEqual([]);
+  });
+});
+
+describe("md5", () => {
+  const hex = (text: string, step = 1000) => {
+    const bytes = new TextEncoder().encode(text);
+    const h = new Md5();
+    for (let i = 0; i < bytes.length; i += step) h.update(bytes.subarray(i, i + step));
+    return h.hex();
+  };
+  it("matches the RFC 1321 vectors, however the input is sliced", () => {
+    expect(hex("")).toBe("d41d8cd98f00b204e9800998ecf8427e");
+    expect(hex("abc")).toBe("900150983cd24fb0d6963f7d28e17f72");
+    expect(hex("message digest", 3)).toBe("f96b697d7cb7938d525a2f31aaf161d0");
+    const long = "1234567890".repeat(8);
+    expect(hex(long)).toBe("57edf4a22be3c955ac49da2e2107b67a");
+    expect(hex(long, 7)).toBe("57edf4a22be3c955ac49da2e2107b67a");
+    expect(hex("a".repeat(1_000_000), 65_537)).toBe("7707d6ae4e027c70eea2a935c2296f21");
   });
 });
 

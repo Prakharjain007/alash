@@ -19,6 +19,9 @@ from tests.conftest import ClientFactory
 from tests.helpers import owner_with_studio
 from tests.integration.test_gallery import _gallery_with_photos
 
+# Google's HTTP is mocked here with respx (or scoped by hand), not by the autouse fake.
+OWN_GOOGLE_MOCK = True
+
 
 class FakeDrive:
     """Records folders, copies, uploads and binned files."""

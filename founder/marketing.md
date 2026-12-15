@@ -1,143 +1,141 @@
-# Marketing: Studio Slate
+# Marketing: Studio Slate, run 3 (13 Dec 2026)
 
-Sources: panel (10 simulated buyers, thin), `competitors.md`, `offer.md`, `pricing.md` and `cfo.md`. All amounts are in ₹.
+Sources: `panel/results.md` (20 simulated buyers), `competitors.md`, `offer.md`, `pricing.md`, `cfo.md`,
+`infra.md`. All amounts in ₹ before GST. Run 2's plan is in `history/run-2026-11-29/marketing.md`.
 
-**Proposed launch day (L): Monday 1 March 2027.** It's the end of peak season, when studios plan their switch for the off-season. The founding offer closes 31 March 2027, so that is L+30. `/founder-launch` confirms the date after the beta.
+**What changed in run 3:** there is now a Free plan and a Solo plan below Camtom, so the job is no longer "convince
+someone to pay ₹7k". It is two jobs: **get studios onto Free or a trial at almost no cost**, then **turn one real
+wedding into a paid plan**. Ad money goes to the second job only, once it is working.
+
+**Launch day (L): Monday 1 March 2027**, the end of peak season, when studios plan their off-season switch. The
+founding offer closes 31 March 2027 (L+30). Free sign-ups open earlier, in January, for studios that want to try
+it on a late-season wedding.
 
 ## Who first
 
-The panel's highest buy rates (thin):
-- **early adopters**, 2/2;
-- **solo and two-person studios**, 1/2;
-- **small studios of 3–6 people**, 1/5.
+Panel buy rates are thin (2–3 buyers), so treat this as a starting guess:
+- **early adopters**, 2 of 2 bought;
+- **solo, two-person and small studios**, 12% each, who buy for "selection chaos" and "looking professional"
+  (P003, P009);
+- established studios, 0 of 4: blocked by timing and habit, not price. They come later, through Pro with setup
+  done for them, after peers vouch.
 
-Established studios bought 0/3. Their blocker was timing and habit, not price, so they come later, through the Pro plan with migration done for them.
-
-**First audience:** small and solo studios with an owner who likes looking professional to families, who shoot 15–60 multi-function weddings a year and are tired of WhatsApp photo-number selection.
+**First audience:** small and solo studios (15–60 weddings a year) whose owner wants to look professional to
+families and is tired of WhatsApp photo-number selection. Habit was the top pass reason (10 of 18), so **peers**
+are the channel and **a free real wedding** is the message.
 
 ## Positioning
 
-**Option A (recommended).** For small wedding studios who say "families picking photo numbers on WhatsApp is chaos every season", Studio Slate is the studio app that takes a wedding from the accepted quotation to the family's picks sorted in your own Google Drive, unlike gallery apps that only deliver photos and make your guests install, follow or pay.
-- *Evidence:* both buyers named selection chaos and looking professional (P003, P009).
-- It uses the gap in `competitors.md`: guest complaints about forced selfies, installs and follows.
-- It's also the board's "one hero path".
+**A (recommended).** For small wedding studios who say "families picking photo numbers on WhatsApp is chaos
+every season", Studio Slate is the studio app that takes a wedding from the accepted quotation to the family's
+picks sorted in your own Google Drive, free to start, unlike gallery apps that make your guests install, follow
+or pay.
+- *Evidence:* both run-2 buyers named selection chaos and looking professional (P003, P009); the competitor
+  review gap (forced apps, follows, payments, ~55 reviews).
 
-**Option B.** For studios already paying for a gallery tool, Studio Slate is the whole studio (bookings, quotes, GST, selection) for about the price of a gallery plus a billing app.
-- *Weakness:* it invites the "Camtom is ₹3,499" comparison head-on (P007, P002).
+**B.** For studios paying Wedza or Camtom piece by piece, Studio Slate is the whole studio (bookings, GST, album
+selection, guest face search) in one plan, with face search priced up front.
+- *Weakness:* it invites a price comparison head-on. Use it only in the comparison carousel (hook 8).
 
-**Option C.** For studios whose families complain about links and apps, Studio Slate is the wedding album app your clients won't complain about.
-- *Evidence:* the competitors' top complaint themes.
-- *Weakness:* it sells the guest side, while the payer is the studio owner.
+**C.** For studios whose families complain about links and apps, Studio Slate is the album app your clients
+won't complain about.
+- *Weakness:* sells the guest side; the payer is the owner. Use as proof, not as the headline.
 
-Use A. Use C's line as supporting proof, not as the headline.
+Use A.
 
-## Channels
+## Channels (pick three)
 
 | Channel | Why it fits | Cost | Worked if |
 |---|---|---|---|
-| **1. Photographer WhatsApp groups and associations** (city photo clubs, regional wedding-photographer groups) | Habits: "you are in two or three photographer WhatsApp groups where people share tools". 15% of buyers only buy what peers use. | ₹0 plus founder time | ≥ 20 trial sign-ups from 10 groups in 2 weeks |
-| **2. Instagram Reels from the founder's account**: 30-second screen recordings of a real flow (quotation accepted, a family picking on a phone, picks landing in Drive) | Studios live on Instagram; it shows the product rather than claiming it | ₹0 organic; ₹15,000 boost | ≥ 2% of viewers visit the profile link; ≥ 10 trials per ₹5,000 boosted |
-| **3. Direct outreach** to 100 studios on Instagram and WhatsApp (named list in one city cluster, e.g. one tier-2 city plus its metro) | The board's beachhead condition; a personal offer of done-for-you setup | ₹0 plus time | ≥ 15% reply, ≥ 5% start a trial |
+| **1. Photographer WhatsApp groups and city associations** | Studios share tools there; habit and "nobody I know uses it" are the top blocks | ₹0 + founder time | ≥ 30 Free or trial sign-ups from 10 groups in 2 weeks |
+| **2. Founder's Instagram Reels**: 20–30 s screen recordings of a real flow on demo data | Studios live on Instagram; showing beats claiming | ₹0 organic; small boosts | ≥ 2% profile-link clicks; ≥ 10 sign-ups per ₹1,000 boosted |
+| **3. Direct outreach to 150 studios in one city cluster** (one tier-2 city + its metro), each offered done-for-you setup | Personal offer beats ads at this size; builds the first local peer group | ₹0 + time | ≥ 15% reply, ≥ 5% start a trial |
+| **Built-in loop: "Made with Studio Slate" on Free and Solo galleries and quotes** | Every family and guest of a Free studio sees it; other studios shoot the same weddings | ₹0 | Track sign-ups from the footer link |
+| **Referral from studio #10**: both studios get 10 Find Me events (cost about ₹350 each) | Turns early users into the peer proof the panel asked for | about ₹700 a referral | ≥ 1 referral per 5 paying studios |
 
-**What we're not doing:**
-- **Google Ads:** studios don't search for "studio software", and cost per click would eat the ₹1,000 limit.
-- **Paid influencers:** no proof yet, and they'd have to be disclosed.
-- **Wedding expos:** expensive, and they happen in season.
-- **Marketplaces like WedMeGood:** they target couples, not studios.
+**Not doing:**
+- **Google Ads:** studios don't search for "studio software"; clicks would eat the whole budget.
+- **Paid influencers:** no proof yet; must be disclosed; costs more than a studio is worth in year 1.
+- **Wedding expos:** expensive and held in season.
+- **Couple marketplaces (WedMeGood etc.):** they reach couples, not studios.
 
 ## The most we can pay to win a studio
 
-- **At the founding price:**
-  - Contribution is ₹177 a month × 12 = ₹2,124 in the first year (`cfo.md`).
-  - Minus about ₹830 expected guarantee cost (`offer.md`), that leaves ≈ **₹1,290**.
-  - Each studio buys one plan (the panel averaged 1.0 purchases in the first month).
-  - **Cap paid spend at ₹1,000 per founding studio.**
-- **At list price:** ₹427 × 12 = ₹5,124 a year, so up to about ₹3,000 once renewals are proven.
+- **Studio plan:** contribution after the founding offer is about ₹4,720 in year 1 (`offer.md`). Each studio buys
+  one plan (panel average 1.0 purchase). Keep half as margin → **cap ₹2,000 paid spend per Studio-plan studio.**
+- **Solo plan:** ₹204 a month × 12 = ₹2,448 in year 1, about ₹1,500 after the founding bonus → **cap ₹700.**
+- **Free sign-up:** worth only its chance of paying. At 15% Free → paid and a Solo/Studio mix, a Free sign-up is
+  worth about ₹300 → **cap ₹150 per sign-up**, which is why paid ads target trials, not Free.
+- Add-on buys (Find Me packs at ₹999–2,499) raise these once real usage data exists.
 
-## Budget for the 30 days: ₹20,000 (the CFO's launch-ads line)
+## Budget: ₹5,000 a month (lean, `numbers.json`); ₹10,000 in the full-cost case
 
-| Item | ₹ |
-|---|---:|
-| Instagram Reel boosts (3 best Reels, from L-3) | 15,000 |
-| Demo content: a willing family and studio's consent, or staged demo data, never real guest photos without consent | 3,000 |
-| Group admin or association sponsorship, if a group allows posts only that way (disclosed) | 2,000 |
+| Item | Launch month ₹ | Why |
+|---|---:|---|
+| Boost the 2–3 best Reels (from L-3, Instagram, photographers in the city cluster) | 3,000 | Only Reels already working organically |
+| Demo content: staged demo data, or a real family and studio with written consent (never guest photos without consent) | 1,000 | The Reels need a real-looking flow |
+| Association or group sponsorship, if a group allows posts only that way (disclosed) | 1,000 | Access to channel 1 |
+
+Year 1 on the lean case is ₹60,000 of marketing. Spend more only when the weekly numbers below say a channel works.
 
 ## Ten hooks
 
-1. **Video:** "Your family just sent 'photo 214, 389, 1042' on WhatsApp. Again." *(Buyer reason: selection chaos)*
-2. **Ad headline:** "The album picks land in your Google Drive, sorted. Your designer starts the same day." *(P003 reason)*
-3. **Video:** "Don't switch mid-season. Start on your next booking." *(Timing, P006)*
-4. **Group post:** "We'll set up your packages and next 10 bookings for you, free. Send the sheet." *(Habit and switching effort, P002/P008)*
-5. **Ad headline:** "Try it on one real wedding. If the family can't finish selection, your first year is refunded." *(Will it work on a wedding day)*
-6. **Video:** "Quotation sent at 9pm, accepted by the family at 9:20. No PDF on WhatsApp." *(Looking professional, P009)*
-7. **Ad headline:** "Your guests find their photos without installing an app or following anyone." *(Competitor complaints #1 and #3)*
-8. **Carousel:** "Camtom, PixaConnect or Studio Slate: what each one does for a 5-function wedding."
-   - *Answers:* the Camtom price objection, P007.
-   - Facts only, linked, checked on the day, no attacks.
-9. **Group post:** "Paid in two halves, for the whole studio, team included." *(Seasonal cash, P005)*
-10. **Video:** "Your CA wants the GST register? One button, every quarter." *(The CA objection)*
+1. **Reel opening line:** "Your family just sent 'photo 214, 389, 1042' on WhatsApp. Again." *(Buyer reason: selection chaos)*
+2. **Ad headline:** "The album picks land in your Google Drive, sorted. Your designer starts the same day." *(P003)*
+3. **Reel:** "Don't switch mid-season. Start free on your next booking." *(Timing, P006, P018)*
+4. **Group post:** "We'll set up your packages and next 10 bookings for you. Send the sheet." *(Switching effort, P002/P008)*
+5. **Ad headline:** "Run one real wedding free for 30 days. After that, keep the Free plan. Nothing is locked." *(Free tools, P005/P007; Wedza's free plan)*
+6. **Reel:** "Quotation sent at 9 pm. Accepted by the family at 9:20. No PDF on WhatsApp." *(Looking professional, P009)*
+7. **Ad headline:** "Guests find their photos without installing an app, following anyone or paying." *(Competitor complaints #1, #3)*
+8. **Carousel:** "Camtom, Wedza or Studio Slate: what a 40-wedding studio pays for bookings, GST, selection and face search."
+   Facts only, linked, checked on the day; Solo ₹2,999 is shown honestly as the plan cheaper than Camtom. *(P007)*
+9. **Group post:** "Pay in two halves. Solo from ₹2,999 a year, for the studio, not per person." *(Seasonal cash, P005)*
+10. **Reel:** "Your CA wants the GST register? One button, every quarter." *(The CA objection, P001)*
 
-All demo footage uses staged demo data. Panel quotes are never shown as customer quotes. Claims stay to what is built and tested.
+All demo footage uses staged demo data. Panel quotes are research and never appear as customer quotes. Claims stay
+to what is built and tested; "season-safe" is said only once `infra.md` Stage B is live.
 
-## The 30-day calendar
+## 30-day calendar (L-14 to L+16)
 
-| Date | Day | Channel | What goes out |
-|---|---|---|---|
-| 15 Feb | L-14 | Direct | Build the list of 100 studios in the beachhead cities; ask 3 beta studios for permission to describe their results |
-| 16 Feb | L-13 | Instagram | First Reel: hook 1 (the WhatsApp photo-number chaos) |
-| 17 Feb | L-12 | Groups | Intro post in 3 groups: who you are and what you're building; ask "how do your families pick the album?" (research, no selling) |
-| 18 Feb | L-11 | Instagram | Behind the scenes: why originals stay in the studio's own Drive |
-| 19 Feb | L-10 | Direct | First 25 DMs: personal note plus the done-for-you setup offer for the founding batch |
-| 20 Feb | L-9 | Instagram | Reel: hook 6 (quotation accepted in 20 minutes) |
-| 22 Feb | L-7 | Groups | Post the beta numbers (days to finish selection, time saved), only if the beta produced them |
-| 23 Feb | L-6 | Direct | DMs 26–50 |
-| 24 Feb | L-5 | Instagram | Reel: hook 2 (picks land sorted in Drive) |
-| 25 Feb | L-4 | Groups | Q&A thread: "Ask me anything about guest face search and DPDP consent" |
-| 26 Feb | L-3 | Instagram | Start boosting the best 2 Reels (₹5,000) |
-| 27 Feb | L-2 | Direct | DMs 51–75 |
-| 28 Feb | L-1 | All | "Founding places open tomorrow: 50 studios, until 31 March" |
-| **1 Mar** | **L** | All | Launch post: the full founding offer (₹6,999, setup done for you, first-wedding guarantee, closes 31 March). Pin it in groups that allow it |
-| 2 Mar | L+1 | Instagram | Reel: hook 5 (the guarantee) |
-| 3 Mar | L+2 | Direct | DMs 76–100 |
-| 4 Mar | L+3 | Groups | Hook 4 (send your sheet, we set it up) |
-| 5 Mar | L+4 | Instagram | Carousel: hook 8 (comparison, facts linked) |
-| 6 Mar | L+5 | Direct | Follow up with everyone who replied but didn't start |
-| 8 Mar | L+7 | All | Week 1 numbers to the team; change the weakest channel |
-| 9 Mar | L+8 | Instagram | Reel: hook 3 (start on your next booking) |
-| 10 Mar | L+9 | Groups | Hook 9 (two halves) |
-| 11 Mar | L+10 | Instagram | Behind the scenes: a setup done for a founding studio (with permission) |
-| 12 Mar | L+11 | Instagram | Reel: hook 7 (no app for guests); boost (₹5,000) |
-| 13 Mar | L+12 | Direct | A second wave of 50 studios in the next city |
-| 15 Mar | L+14 | All | Honest count: "N of 50 founding places taken" (the real number) |
-| 16 Mar | L+15 | Instagram | Reel: hook 10 (CA export) |
-| 17 Mar | L+16 | Groups | Ask founding studios whether they'd share a line, and post it **only** if they say yes and it's their own words |
-| 17–31 Mar | | All | Remind about the 31 March close once a week. No fake countdown |
+| Date | Channel | What goes out |
+|---|---|---|
+| Mon 15 Feb (L-14) | Outreach | Build the 150-studio list for one city cluster (Instagram handles, group members) |
+| Tue 16 Feb | Instagram | Reel: hook 1 (selection chaos) |
+| Wed 17 Feb | Groups | Intro post in 3 groups: who the founder is, what was built, "looking for 10 studios to try one real wedding free" |
+| Thu 18 Feb | Instagram | Reel: hook 6 (quotation accepted at 9:20) |
+| Fri 19 Feb | Outreach | First 25 personal messages offering setup (hook 4) |
+| Sat 20 Feb | Instagram | Behind the scenes: how the family picks on a phone (demo data) |
+| Mon 22 Feb (L-7) | Groups | Post in 4 more groups: hook 3 |
+| Tue 23 Feb | Instagram | Reel: hook 2 (picks land in Drive) |
+| Wed 24 Feb | Outreach | Next 25 messages; follow up the first 25 |
+| Thu 25 Feb | Instagram | Carousel: hook 8 (comparison, facts checked that day) |
+| Fri 26 Feb (L-3) | Instagram | Boost the best Reel so far (₹1,000) |
+| Sat 27 Feb | Groups | Post: hook 7 (guest promise) with the one-page DPDP note for families |
+| **Mon 1 Mar (L)** | All | **Launch:** plans and founding offer live (100 places, ends 31 March). Reel: hook 5. Group posts in all 10 groups. |
+| Tue 2 Mar | Outreach | Next 50 messages: founding offer + setup |
+| Wed 3 Mar | Instagram | Reel: hook 10 (GST register) |
+| Thu 4 Mar | Groups | Reply thread: answer every question in the groups personally |
+| Fri 5 Mar (L+4) | Instagram | Boost the second-best Reel (₹1,000) |
+| Sat 6 Mar | Instagram | Behind the scenes: setting up a studio's packages from its sheet (with consent) |
+| Mon 8 Mar (L+7) | All | Week 1 numbers review (below); cut what isn't working |
+| Tue 9 Mar | Groups | Hook 9 (two halves, Solo price) |
+| Wed 10 Mar | Instagram | Reel: hook 3 again, new footage |
+| Thu 11 Mar | Outreach | Last 50 messages; follow ups |
+| Fri 12 Mar | Instagram | Founder story: why Drive originals and no guest app |
+| Mon 15 Mar (L+14) | All | Week 2 review. Real count of founding places left, posted only if true |
+| Tue 16 Mar (L+15) | Instagram | Boost the best launch Reel (₹1,000); a first studio's story only with its written OK |
+| Wed 17 Mar (L+16) | Groups | "Two weeks left for the founding offer" (true: it ends 31 March) |
 
-**When there's nothing new to say:**
-- the making-of (how a feature was built for a studio's request);
-- a 5-function wedding set up in 3 minutes, on demo data;
-- "what families asked us this week";
-- DPDP and privacy explainers.
+**When there is nothing new:** behind the scenes of a setup, a 20-second "how to" on one feature, the founder
+answering a group question on camera, a family's selection finishing (consented or demo).
 
-## Three numbers to watch every week
+## Three numbers to watch weekly
 
-| Number | Change something if |
-|---|---|
-| Trials started a week | < 10 in week 1 |
-| Trial → paid (or deposit) | < 20% after the first wedding |
-| Paid spend per paying studio | > ₹1,000 |
+| Number | Target | Change something if |
+|---|---|---|
+| Free + trial sign-ups a week | ≥ 15 | Below 8 for 2 weeks: change the hook and the groups |
+| Trials that finish one wedding's selection | ≥ 50% | Below 30%: it's onboarding, not marketing; the founder does more setups |
+| Trial or Free → paid within 60 days | ≥ 15% | Below 8%: re-test Solo ₹2,999 vs ₹3,499 and the trial's Find Me allowance |
 
-## Second run (29 Nov 2026)
-
-**The one-sentence promise** (board condition):
-> *"The wedding app your families and guests never complain about: the family picks the album on their phones, guests find their photos without an app, and everything lands sorted in your Drive."*
-
-Put it on the pitch, the homepage hero and the onboarding screen.
-
-**Changes:**
-- **Lead with the guest and family experience.** The four things no competitor shows (GST register, WhatsApp selection reminders, multi-selector merge, consent screen) go second.
-- **Market event insights** (views, downloads, most-loved photos). Four competitors sell gallery analytics, and we already have it.
-- **Name a beachhead** before the pre-sale. The Monopoly lens asks for a studio count. *Founder decision:* one city cluster where you know photographers, for example a tier-2 city plus its metro, with an estimated number of studios.
-- **Hooks to add:**
-  - "Who is responsible for guests' face data? You, and here's the page that proves you handled it." (trust: P011, P014, P016)
-  - "Your crew gets every function's call sheet on WhatsApp, with no login." (P015's flip)
+*Simulated buyers and estimated costs. Not legal advice: check ad and guarantee wording against Indian
+consumer-protection rules before the launch.*
