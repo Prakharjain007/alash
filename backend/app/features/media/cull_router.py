@@ -19,7 +19,7 @@ from app.features.bookings import service as bookings
 from app.features.bookings import storage
 from app.features.bookings.models import Order
 from app.features.gallery.models import Gallery, Mark, Pick, Selector
-from app.features.media import schemas, service
+from app.features.media import cull_handoff, schemas, service
 from app.features.media.models import Folder, Photo, PhotoStatus
 from app.features.studios.dependencies import CurrentStudio, StudioContext, studio_context
 
@@ -50,7 +50,7 @@ async def connect(ctx: CurrentSession, studio: CurrentStudio, response: Response
 async def cull_studio(request: Request, db: DbSession) -> StudioContext:
     header = request.headers.get("authorization", "")
     if not header.startswith("Bearer ") or len(header) > 2048:
-        raise UnauthorizedError("Connect Slate Cull from your booking's Photos tab.")
+        raise UnauthorizedError("Connect Slate Cull from your booking's Album selection tab.")
     payload = security.verify_signed_payload(grant_key(), header[7:])
     if payload is None:
         raise UnauthorizedError("Your Slate Cull connection expired. Copy a new connection code.")
@@ -205,6 +205,22 @@ async def issue_checklist_link(order_id: uuid.UUID, studio: CurrentStudio, db: D
     )
 
 
+@router.get("/studio/{order_id}/handoff")
+async def studio_handoff(
+    order_id: uuid.UUID, studio: CurrentStudio, db: DbSession
+) -> cull_handoff.CullHandoff:
+    """Culled photos Slate Cull sent to this booking, and whether they are in album selection yet."""
+    return await cull_handoff.handoff(db, studio, order_id)
+
+
+@router.post("/studio/{order_id}/handoff/publish")
+async def publish_handoff(
+    order_id: uuid.UUID, studio: CurrentStudio, db: DbSession
+) -> cull_handoff.CullHandoff:
+    """Adds the finished Slate Cull folders to the booking's album selection."""
+    return await cull_handoff.publish(db, studio, order_id)
+
+
 class CoupleChecklistRequest(BaseModel):
     token: str = Field(max_length=2048)
     revision: int | None = Field(default=None, ge=0)
@@ -352,7 +368,7 @@ async def private_folder(
 ) -> CullFolderOut:
     order = await service.order_for_media(db, studio, order_id, write=True)
     await db.execute(select(Order.id).where(Order.id == order.id).with_for_update())
-    name = ("Slate Cull · " + body.name)[:120].rstrip()
+    name = cull_handoff.cull_folder_name(body.name)
     existing = await db.scalar(
         select(Folder.id)
         .where(Folder.order_id == order.id, Folder.hidden.is_(True), Folder.name == name)

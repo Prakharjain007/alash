@@ -82,7 +82,25 @@ async def test_desktop_booking_upload_and_guest_visibility(make_client: ClientFa
     ).status_code == 204
     assert (await couple.get(f"{gallery_path}/folders/{folder}/photos")).status_code == 404
     visibility = f"/api/v1/media/folders/{folder}"
-    assert (await owner.patch(visibility, json={"hidden": False})).status_code == 204
+    handoff = f"{base}/studio/{order}/handoff"
+    state = (await owner.get(handoff)).json()
+    assert (state["waiting"], state["processing"], state["added"]) == (1, 0, 0)
+    assert state["folders"][0] | {"id": None} == {
+        "id": None,
+        "name": "Haldi",
+        "hidden": True,
+        "photos": 1,
+        "ready": 1,
+        "processing": 0,
+        "failed": 0,
+    }
+    assert (await desktop.get(handoff)).status_code == 401
+    assert (await other.get(f"{base}/studio/{order}/handoff")).status_code == 404
+    assert (await other.post(f"{base}/studio/{order}/handoff/publish")).status_code == 404
+    published = (await owner.post(f"{handoff}/publish")).json()
+    assert (published["waiting"], published["added"]) == (0, 1)
+    assert not published["folders"][0]["hidden"]
+    assert (await owner.post(f"{handoff}/publish")).json() == published
     assert (await desktop.post(delivery, json={"ids": [photo_id]})).json()[0]["status"] == "published"
     assert await found() == 1
     assert (await guest.get(f"{guest_path}/photos")).json()["yours"][0]["id"] == photo_id

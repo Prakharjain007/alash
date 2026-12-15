@@ -8,7 +8,6 @@ import { Panel } from "@/components/layout/page";
 import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { CopyButton } from "@/components/shared/copy-button";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { call } from "@/lib/api/errors";
@@ -177,32 +176,6 @@ export function MergedPicks({
         </div>
         {canExport && pickedNames.length > 0 && <OriginalMatcher names={pickedNames} />}
         <div className="flex flex-wrap gap-2">
-          {canExport && c.selected + c.important > 0 ? (
-            <CopyButton
-              variant="outline"
-              text={() => pickedNames.join("\n")}
-              toastMessage={`Copied filenames for ${pickedNames.length} photos`}
-            >
-              Copy picked filenames
-            </CopyButton>
-          ) : null}
-          {pickedNames.length > 0 ? (
-            <Button
-              variant="outline"
-              onClick={() => {
-                const url = URL.createObjectURL(
-                  new Blob([JSON.stringify(pickedNames)], { type: "application/json" }),
-                );
-                const link = document.createElement("a");
-                link.href = url;
-                link.download = "studio-slate-album-picks.json";
-                link.click();
-                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-              }}
-            >
-              Download picks for Slate Cull
-            </Button>
-          ) : null}
           {driveUrls.map((url, i) => (
             <a
               key={url}
