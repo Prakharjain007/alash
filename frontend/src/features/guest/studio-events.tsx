@@ -53,7 +53,7 @@ export function StudioEvents({ code }: { code: string }) {
               ) : null}
               <div>
                 <p className="text-ink-soft text-sm">{page.data.studio_name}</p>
-                <h1 className="text-title font-semibold">Find Me</h1>
+                <h1 className="text-title font-semibold">Spotlight</h1>
               </div>
             </header>
             <div className="space-y-1.5">

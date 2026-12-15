@@ -173,7 +173,7 @@ export default function PriceListPage() {
   return (
     <>
       <PageHeader
-        title="Price list"
+        title="Services and rates"
         description="What each service, deliverable and add-on costs you and what you usually charge. The quotation maker shows your margin from it, and suggests these names."
         actions={
           manage ? (

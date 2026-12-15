@@ -184,7 +184,7 @@ export function BookingDetail({ id }: { id: string }) {
       show: hasMoney && can("finance.read"),
     },
   ].filter((t) => t.show);
-  // Older links: Gallery (and its Selection and Access steps) is now Album selection; Insights is Find Me.
+  // Older links: Gallery (and its Selection and Access steps) is now Album selection; Insights is Spotlight.
   const asked = params.get("tab");
   const OLD: Record<string, Tab> = { gallery: "selection", access: "selection", insights: "find-me" };
   const requested = (asked && OLD[asked]) ?? asked;
@@ -357,7 +357,7 @@ export function BookingDetail({ id }: { id: string }) {
 
       {hasMoney ? <PaymentSummary booking={booking} onMoneyTab={tab === "money"} /> : null}
 
-      {/* The section tabs sit right above the content they switch. Album selection and Find Me are
+      {/* The section tabs sit right above the content they switch. Album selection and Spotlight are
           separate flows with their own links and settings (2026-12-13). */}
       <SubNav
         prominent

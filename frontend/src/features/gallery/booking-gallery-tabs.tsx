@@ -137,7 +137,7 @@ function StatusCard({
         <p className="text-ink-muted text-caption">
           {g.published
             ? `Sharing turns on every link of this booking. They work until ${formatDate(g.expires_at)}.`
-            : "Sharing turns on every link of this booking: album selection, Find Me and viewing."}
+            : "Sharing turns on every link of this booking: album selection, Spotlight and viewing."}
         </p>
       </div>
       <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
@@ -154,7 +154,7 @@ function StatusCard({
 
 /**
  * "Set a PIN" as the next step. On Album selection the PIN field is already on the page, so the
- * button takes you to it; on Find Me it opens the access setting in a small dialog.
+ * button takes you to it; on Spotlight it opens the access setting in a small dialog.
  */
 function SetPinButton({ g, orderId, inline }: { g: S["GalleryOut"]; orderId: string; inline: boolean }) {
   const [open, setOpen] = useState(false);
@@ -559,14 +559,14 @@ function Selectors({
 }
 
 /* ------------------------------------------------------------------------------------------------ */
-/* Find Me                                                                                          */
+/* Spotlight                                                                                          */
 /* ------------------------------------------------------------------------------------------------ */
 
 /**
- * The booking's Find Me tab: guests take a selfie and see the photos they appear in, and family
+ * The booking's Spotlight tab: guests take a selfie and see the photos they appear in, and family
  * and friends can view the gallery.
- * 1. Status: whether Find Me is on, its numbers, and the one next step (turn on, PIN, share)
- * 2. Links: the Find Me link (event code, QR poster) and the view-only gallery link
+ * 1. Status: whether Spotlight is on, its numbers, and the one next step (turn on, PIN, share)
+ * 2. Links: the Spotlight link (event code, QR poster) and the view-only gallery link
  * 3. How it's going: usage and the people found
  * 4. Settings: who sees what and guest downloads up front; studio QR, guest form, protection folded
  */

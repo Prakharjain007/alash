@@ -194,7 +194,7 @@ export function Section({
             <div
               className={cn(
                 "flex flex-wrap items-center gap-2",
-                band && "bg-surface shadow-card rounded-xl p-1",
+                band && "bg-surface text-ink shadow-card rounded-xl p-1",
               )}
             >
               {actions}

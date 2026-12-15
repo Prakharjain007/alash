@@ -29,7 +29,7 @@ export type ShareKind = "selection" | "view" | "guests";
 const TITLE: Record<ShareKind, string> = {
   selection: "Share the selection link",
   view: "Share the view-only link",
-  guests: "Share the Find Me link",
+  guests: "Share the Spotlight link",
 };
 
 const B = ({ children }: { children: ReactNode }) => (

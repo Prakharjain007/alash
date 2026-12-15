@@ -10,6 +10,7 @@ import { ErrorState, RowsSkeleton } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCan } from "@/features/auth/me-context";
 import { useStudio, type S } from "@/features/studio-data";
 import { WhiteLabelSetting } from "@/features/studio/white-label";
@@ -45,7 +46,8 @@ import { GuestPreview } from "./preview";
 type Options = S["GuestBrandOptions"];
 
 /** The preview takes a column, so sections stack their title above the fields until the page is wide. */
-const STACK = "md:grid-cols-1 md:gap-5 2xl:grid-cols-[13rem_minmax(0,1fr)] 2xl:gap-8";
+// Title above the controls at every width: beside the phone preview there is no room for a title column.
+const STACK = "md:grid-cols-1 md:gap-5";
 
 /**
  * The guest page look: a template, then any part of it (words, cover and logo, colours, fonts,
@@ -95,9 +97,9 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
   async function submit() {
     try {
       await save.mutateAsync({ look, cover_key: keys.cover, logo_key: keys.logo });
-      toast.success(orderId ? "Saved this event's guest page" : "Saved your guest page");
+      toast.success(orderId ? "Saved this event's Spotlight page" : "Saved your Spotlight page");
     } catch (e) {
-      showError(e, "Couldn't save the guest page.");
+      showError(e, "Couldn't save the Spotlight page.");
     }
   }
 
@@ -140,12 +142,15 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
               title="Template"
               description="A starting point. Change any part of it below."
             >
-              <div role="radiogroup" aria-label="Template" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div
+                role="radiogroup"
+                aria-label="Template"
+                className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3"
+              >
                 {options.templates.map((t) => {
                   const on = look.template === t.id;
-                  return (
+                  const card = (
                     <button
-                      key={t.id}
                       type="button"
                       role="radio"
                       aria-checked={on}
@@ -159,14 +164,19 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
                       )}
                     >
                       <TemplateSwatch template={t} />
-                      <span className="text-ink mt-2 flex items-center gap-1 px-1 text-sm font-medium">
+                      <span className="text-ink mt-2 flex items-center gap-1 px-1 pb-1 text-sm leading-snug font-medium">
                         {on ? <Check className="text-burgundy size-3.5" aria-hidden /> : null}
                         {t.name}
                       </span>
-                      <span className="text-ink-muted text-caption line-clamp-2 block px-1 pb-1">
-                        {t.description}
-                      </span>
+                      {/* read aloud with the name; shown to sighted users in the tooltip */}
+                      <span className="sr-only">. {t.description}</span>
                     </button>
+                  );
+                  return (
+                    <Tooltip key={t.id}>
+                      <TooltipTrigger render={card} />
+                      <TooltipContent className="max-w-60">{t.description}</TooltipContent>
+                    </Tooltip>
                   );
                 })}
               </div>
@@ -261,7 +271,7 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
                 kind="logo"
                 label="Logo"
                 url={urls.logo}
-                hint="Without one, the studio logo from Studio profile is used."
+                hint="Without one, the logo from Studio details is used."
                 onPicked={(key, url) => {
                   setKeys((k) => ({ ...k, logo: key }));
                   setUrls((u) => ({ ...u, logo: url }));
@@ -410,10 +420,10 @@ function Editor({ orderId, brand, options }: { orderId?: string; brand: BrandOut
             {!orderId ? <Branding brand={brand} /> : null}
           </FormSections>
           {!readOnly ? (
-            <FormActions className="sticky bottom-0 z-10 mt-4 py-3">
+            <FormActions className="border-line-strong bg-surface shadow-card sticky bottom-2 z-10 mt-4 rounded-xl border py-3 pr-16 pl-4 sm:px-5">
               {dirty ? <span className="text-ink-muted mr-auto text-sm">Unsaved changes</span> : null}
               <Button type="submit" state={save.status} disabled={save.isPending || !dirty}>
-                {save.isPending ? "Saving…" : "Save guest page"}
+                {save.isPending ? "Saving…" : "Save Spotlight page"}
               </Button>
             </FormActions>
           ) : null}
@@ -760,10 +770,10 @@ function EventScope({ orderId, saved, dirty }: { orderId: string; saved: boolean
     <div className="border-line bg-surface shadow-card flex flex-col gap-3 rounded-2xl border p-5 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-ink-soft text-sm">
         {saved
-          ? "This event has its own guest page look."
+          ? "This event has its own Spotlight page look."
           : dirty
             ? "Saving gives this event its own look. Other events keep the studio's."
-            : "This event uses your studio's guest page look. Change anything to give it its own."}
+            : "This event uses your studio's Spotlight page look. Change anything to give it its own."}
       </p>
       {saved ? (
         <Button

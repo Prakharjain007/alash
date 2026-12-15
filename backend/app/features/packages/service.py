@@ -113,7 +113,7 @@ STARTER_PACKAGES: list[dict[str, object]] = [
             {"count": 1, "name": "Traditional videographer"},
         ],
         "deliverables": [
-            {"count": 1, "name": "Online gallery with Find Me for guests"},
+            {"count": 1, "name": "Online gallery with Spotlight for guests"},
             {"count": 1, "name": "Edited photos (all functions)"},
             {"count": 1, "name": "Highlight film"},
             {"count": 1, "name": "Printed album (40 sheets)"},
@@ -125,7 +125,7 @@ STARTER_PACKAGES: list[dict[str, object]] = [
         "description": "Example package. Edit what's included and set your price.",
         "services": [{"count": 1, "name": "Candid photographer"}],
         "deliverables": [
-            {"count": 1, "name": "Online gallery with Find Me for guests"},
+            {"count": 1, "name": "Online gallery with Spotlight for guests"},
             {"count": 1, "name": "Edited photos (all functions)"},
         ],
     },

@@ -152,7 +152,7 @@ export function NoRoomDialog({
             Connect another Google account
           </Link>
           <p className="text-ink-muted text-caption">
-            Uploading anyway is safe: the gallery and Find Me work straight away, and originals are saved to
+            Uploading anyway is safe: the gallery and Spotlight work straight away, and originals are saved to
             Drive {space.spillover ? "on your next Drive with room, or " : ""}once there is space.
           </p>
         </div>

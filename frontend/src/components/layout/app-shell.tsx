@@ -12,22 +12,33 @@ import {
   LayoutDashboard,
   ListChecks,
   Mail,
-  LoaderCircle,
   PackageCheck,
   Send,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Settings,
   ShieldCheck,
   Sun,
   Users,
 } from "lucide-react";
-import Link, { useLinkStatus } from "next/link";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 
-import { BrandLockup } from "@/components/layout/brand";
+import { BrandLockup, SlateGlyph } from "@/components/layout/brand";
+import { RouteSkeleton } from "@/components/layout/route-skeleton";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -171,25 +182,71 @@ const GROUPS: NavGroup[] = [
   },
 ];
 
-function NavigationPending() {
-  const { pending } = useLinkStatus();
-  return pending ? (
-    <LoaderCircle aria-hidden className="ml-auto size-4 shrink-0 motion-safe:animate-spin" />
-  ) : null;
+/**
+ * Sidebar navigation moves at once: the clicked item turns active and the page area shows a skeleton
+ * until the new page arrives, instead of the old page waiting behind a spinner.
+ */
+const InstantNav = createContext<{ path: string; go: (href: string) => void }>({
+  path: "",
+  go: () => {},
+});
+
+/** True inside the desktop sidebar while it is collapsed to an icon rail. */
+const Compact = createContext(false);
+
+const COLLAPSE_KEY = "slate.sidebar.collapsed";
+const collapseListeners = new Set<() => void>();
+function subscribeCollapse(listener: () => void) {
+  collapseListeners.add(listener);
+  return () => collapseListeners.delete(listener);
+}
+/** The collapsed rail is a per-browser choice, kept in localStorage; the server always renders it open. */
+function useSidebarCollapsed(): [boolean, () => void] {
+  const collapsed = useSyncExternalStore(
+    subscribeCollapse,
+    () => localStorage.getItem(COLLAPSE_KEY) === "1",
+    () => false,
+  );
+  const toggle = useCallback(() => {
+    localStorage.setItem(COLLAPSE_KEY, collapsed ? "0" : "1");
+    collapseListeners.forEach((l) => l());
+  }, [collapsed]);
+  return [collapsed, toggle];
+}
+
+/** In the collapsed rail every icon says what it is in a tooltip. */
+function RailTip({ label, children }: { label: ReactNode; children: React.ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent side="right" sideOffset={14} className="max-w-60">
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function plainClick(event: MouseEvent) {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
 function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
-  const pathname = usePathname();
+  const { path: pathname, go } = useContext(InstantNav);
+  const compact = useContext(Compact);
   const base = item.match ?? item.href;
   const active = pathname === base || pathname.startsWith(`${base}/`);
   const Icon = item.icon;
   const link = (
     <Link
       href={item.href}
-      onClick={onNavigate}
+      onClick={(event) => {
+        if (plainClick(event)) go(item.href);
+        onNavigate?.();
+      }}
       aria-current={active ? "page" : undefined}
       className={cn(
         "group/nav text-paper/80 hover:text-paper relative flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors duration-150 hover:bg-white/8 md:min-h-9",
+        compact && "justify-center px-0",
         active &&
           "text-paper before:bg-champagne bg-linear-to-r from-white/18 to-white/6 font-semibold ring-1 ring-white/10 ring-inset before:absolute before:inset-y-2 before:-left-3 before:w-1 before:rounded-r",
       )}
@@ -201,10 +258,10 @@ function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void 
         )}
         aria-hidden
       />
-      {item.label}
-      <NavigationPending />
+      <span className={cn(compact && "sr-only")}>{item.label}</span>
     </Link>
   );
+  if (compact) return <RailTip label={item.label}>{link}</RailTip>;
   if (!item.hint) return link;
   return (
     <Tooltip>
@@ -219,6 +276,7 @@ function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const can = useCan();
   const me = useMe();
+  const compact = useContext(Compact);
   const solo = useStudio().data?.solo_mode ?? false;
   const groups = GROUPS.map((g) => ({
     ...g,
@@ -228,7 +286,11 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
     <nav aria-label="Main" className="space-y-4">
       {groups.map((group) => (
         <div key={group.label}>
-          <p className="text-champagne-light px-3 pb-1 text-xs font-semibold">{group.label}</p>
+          {compact ? (
+            <p className="sr-only">{group.label}</p>
+          ) : (
+            <p className="text-champagne-light px-3 pb-1 text-xs font-semibold">{group.label}</p>
+          )}
           <div className="flex flex-col gap-0.5">
             {group.items.map((item) => (
               <NavLink key={item.href} item={item} onNavigate={onNavigate} />
@@ -246,8 +308,18 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-function SidebarBody({ onNavigate, onSearch }: { onNavigate?: () => void; onSearch?: () => void }) {
+function SidebarBody({
+  onNavigate,
+  onSearch,
+  collapse,
+}: {
+  onNavigate?: () => void;
+  onSearch?: () => void;
+  /** Desktop only: the rail state and its toggle. */
+  collapse?: { collapsed: boolean; toggle: () => void };
+}) {
   const me = useMe();
+  const compact = collapse?.collapsed ?? false;
   const router = useRouter();
   const [leaving, setLeaving] = useState(false);
 
@@ -273,71 +345,155 @@ function SidebarBody({ onNavigate, onSearch }: { onNavigate?: () => void; onSear
   };
 
   return (
-    // Header and navigation scroll; Settings, Sign out and the Slate lockup stay pinned at the foot.
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="scroll-on-dark flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pt-4 pb-3">
-        <div className={cn("flex items-start justify-between gap-2 pl-1", onNavigate && "pr-12")}>
-          <Link
-            href="/dashboard"
-            onClick={onNavigate}
-            aria-label={`${me.active_studio?.name ?? "Studio"} dashboard`}
-            className="group -m-1 flex min-w-0 flex-1 items-start gap-2 rounded-lg p-1 hover:bg-white/6"
-          >
-            <StudioMark name={me.active_studio?.name ?? ""} />
-            <span className="min-w-0 flex-1">
-              {/* Long names wrap to two lines; the tooltip shows the whole name. */}
-              <span
-                title={me.active_studio?.name}
-                className="text-paper font-display line-clamp-2 block text-xl leading-6 font-semibold break-words group-hover:underline group-hover:underline-offset-4"
+    // The top (Studio Slate, studio, switcher, Search) and the foot (Help, Settings, Sign out) stay put;
+    // only the menu between them scrolls.
+    <Compact.Provider value={compact}>
+      <div className="flex h-full min-h-0 flex-col">
+        {compact ? (
+          <div className="flex shrink-0 flex-col items-center gap-3 px-2 pt-4 pb-3">
+            <RailTip label="Studio Slate">
+              <Link
+                href="/dashboard"
+                aria-label="Studio Slate dashboard"
+                className="text-champagne rounded-lg p-1 hover:bg-white/8"
               >
-                {me.active_studio?.name}
-              </span>
-              <span
-                title={me.user.full_name ?? me.user.email ?? me.user.phone ?? undefined}
-                className="text-paper/70 mt-1 block truncate text-xs"
+                <SlateGlyph className="size-7" />
+              </Link>
+            </RailTip>
+            <RailTip label={me.active_studio?.name ?? "Studio"}>
+              <Link
+                href="/dashboard"
+                aria-label={`${me.active_studio?.name ?? "Studio"} dashboard`}
+                className="rounded-lg p-1 hover:bg-white/8"
               >
-                {me.user.full_name ?? me.user.email ?? me.user.phone}
-              </span>
-              <span className="text-champagne-light block text-xs capitalize">{me.active_studio?.role}</span>
-            </span>
-          </Link>
-          {onNavigate ? null : (
-            <NotificationBell className="text-paper hover:text-paper -mt-1 hover:bg-white/10" />
-          )}
+                <StudioMark name={me.active_studio?.name ?? ""} />
+              </Link>
+            </RailTip>
+            <NotificationBell className="text-paper hover:text-paper hover:bg-white/10" />
+            {onSearch ? (
+              <RailTip label="Search (Ctrl K)">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={onSearch}
+                  aria-label="Search"
+                  aria-keyshortcuts="Control+K Meta+K"
+                  className="text-paper hover:text-paper border border-white/20 bg-white/8 hover:bg-white/15"
+                >
+                  <Search aria-hidden />
+                </Button>
+              </RailTip>
+            ) : null}
+          </div>
+        ) : (
+          <div className="flex shrink-0 flex-col gap-4 px-3 pt-4 pb-3">
+            <BrandLockup
+              onDark
+              href="/dashboard"
+              className={cn("border-champagne/30 -mx-3 border-b px-4 pb-3", onNavigate && "pr-14")}
+            />
+            <div className={cn("flex items-start justify-between gap-2 pl-1", onNavigate && "pr-12")}>
+              <Link
+                href="/dashboard"
+                onClick={onNavigate}
+                aria-label={`${me.active_studio?.name ?? "Studio"} dashboard`}
+                className="group -m-1 flex min-w-0 flex-1 items-start gap-2 rounded-lg p-1 hover:bg-white/6"
+              >
+                <StudioMark name={me.active_studio?.name ?? ""} />
+                <span className="min-w-0 flex-1">
+                  {/* Long names wrap to two lines; the tooltip shows the whole name. */}
+                  <span
+                    title={me.active_studio?.name}
+                    className="text-paper font-display line-clamp-2 block text-xl leading-6 font-semibold break-words group-hover:underline group-hover:underline-offset-4"
+                  >
+                    {me.active_studio?.name}
+                  </span>
+                  <span
+                    title={me.user.full_name ?? me.user.email ?? me.user.phone ?? undefined}
+                    className="text-paper/70 mt-1 block truncate text-xs"
+                  >
+                    {me.user.full_name ?? me.user.email ?? me.user.phone}
+                  </span>
+                  <span className="text-champagne-light block text-xs capitalize">
+                    {me.active_studio?.role}
+                  </span>
+                </span>
+              </Link>
+              {onNavigate ? null : (
+                <NotificationBell className="text-paper hover:text-paper -mt-1 hover:bg-white/10" />
+              )}
+            </div>
+            <StudioSwitcher />
+            {onSearch ? (
+              <Button
+                variant="ghost"
+                onClick={onSearch}
+                aria-keyshortcuts="Control+K Meta+K"
+                className="text-paper hover:text-paper justify-start border border-white/20 bg-white/8 px-3 hover:bg-white/15"
+              >
+                <Search aria-hidden />
+                Search
+                <kbd aria-hidden className="text-paper/75 ml-auto font-sans text-xs">
+                  Ctrl K
+                </kbd>
+              </Button>
+            ) : null}
+          </div>
+        )}
+        <div className={cn("scroll-on-dark min-h-0 flex-1 overflow-y-auto pb-3", compact ? "px-2" : "px-3")}>
+          <NavLinks onNavigate={onNavigate} />
         </div>
-        <StudioSwitcher />
-        {onSearch ? (
-          <Button
-            variant="ghost"
-            onClick={onSearch}
-            aria-keyshortcuts="Control+K Meta+K"
-            className="text-paper hover:text-paper justify-start border border-white/20 bg-white/8 px-3 hover:bg-white/15"
-          >
-            <Search aria-hidden />
-            Search
-            <kbd aria-hidden className="text-paper/75 ml-auto font-sans text-xs">
-              Ctrl K
-            </kbd>
-          </Button>
-        ) : null}
-        <NavLinks onNavigate={onNavigate} />
-      </div>
-      <div className="flex shrink-0 flex-col gap-0.5 border-t border-white/10 px-3 pt-3 pb-4">
-        <NavLink item={help} onNavigate={onNavigate} />
-        <NavLink item={settings} onNavigate={onNavigate} />
-        <ThemeToggle />
-        <button
-          type="button"
-          onClick={signOut}
-          disabled={leaving}
-          className="text-paper/80 hover:text-paper flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm hover:bg-white/8 md:min-h-9"
+        <div
+          className={cn(
+            "flex shrink-0 flex-col gap-0.5 border-t border-white/10 pt-3 pb-4",
+            compact ? "px-2" : "px-3",
+          )}
         >
-          <LogOut className="size-4" aria-hidden />
-          {leaving ? "Signing out…" : "Sign out"}
-        </button>
-        <BrandLockup onDark size="sm" className="mt-3 px-3 opacity-80" />
+          <NavLink item={help} onNavigate={onNavigate} />
+          <NavLink item={settings} onNavigate={onNavigate} />
+          <ThemeToggle compact={compact} />
+          {(() => {
+            const out = (
+              <button
+                type="button"
+                onClick={signOut}
+                disabled={leaving}
+                aria-label={compact ? "Sign out" : undefined}
+                className={cn(
+                  "text-paper/80 hover:text-paper flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm hover:bg-white/8 md:min-h-9",
+                  compact && "justify-center px-0",
+                )}
+              >
+                <LogOut className="size-4" aria-hidden />
+                {compact ? null : leaving ? "Signing out…" : "Sign out"}
+              </button>
+            );
+            return compact ? <RailTip label="Sign out">{out}</RailTip> : out;
+          })()}
+          {collapse ? (
+            <RailTip label={compact ? "Expand the sidebar" : "Collapse the sidebar"}>
+              <button
+                type="button"
+                onClick={collapse.toggle}
+                aria-label={compact ? "Expand the sidebar" : "Collapse the sidebar"}
+                aria-expanded={!compact}
+                className={cn(
+                  "text-paper/80 hover:text-paper flex min-h-9 w-full items-center gap-3 rounded-lg px-3 text-sm hover:bg-white/8",
+                  compact && "justify-center px-0",
+                )}
+              >
+                {compact ? (
+                  <PanelLeftOpen className="size-4" aria-hidden />
+                ) : (
+                  <PanelLeftClose className="size-4" aria-hidden />
+                )}
+                {compact ? null : "Collapse"}
+              </button>
+            </RailTip>
+          ) : null}
+        </div>
       </div>
-    </div>
+    </Compact.Provider>
   );
 }
 
@@ -348,6 +504,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [collapsed, toggleCollapsed] = useSidebarCollapsed();
+  // Where a sidebar click is heading; cleared as soon as the URL changes (React's "adjust state on
+  // prop change" pattern, so no effect and no flash of the old page).
+  const [heading, setHeading] = useState<string | null>(null);
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (seenPath !== pathname) {
+    setSeenPath(pathname);
+    setHeading(null);
+  }
+  const go = useCallback((href: string) => setHeading(href === pathname ? null : href), [pathname]);
   const openSearch = useCallback(() => setSearching(true), []);
   useSearchShortcut(openSearch);
   useEffect(() => {
@@ -375,75 +541,82 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("keydown", openAssistant);
   }, [assistantPage, me.active_studio, pathname, router]);
   return (
-    <div className="bg-workspace min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
-      <SearchDialog open={searching} onOpenChange={setSearching} />
-      <aside className="bg-sidebar sticky top-0 hidden h-dvh md:block">
-        <SidebarBody onSearch={openSearch} />
-      </aside>
-      {!assistantPage && (
-        <div
-          data-dark-nav
-          className="bg-sidebar shadow-raised sticky top-0 z-30 flex items-center justify-between gap-3 px-4 py-2 md:hidden"
-        >
-          <BrandLockup onDark size="sm" href="/dashboard" />
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="text-paper hover:text-paper hover:bg-white/10"
-              aria-label="Search"
-              aria-keyshortcuts="Control+K Meta+K"
-              onClick={openSearch}
-            >
-              <Search aria-hidden />
-            </Button>
-            <NotificationBell className="text-paper hover:text-paper hover:bg-white/10" />
-            <Sheet open={open} onOpenChange={setOpen}>
-              <SheetTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="text-paper hover:bg-white/10"
-                    aria-label="Open menu"
-                  />
-                }
-              >
-                <Menu className="size-5" />
-              </SheetTrigger>
-              <SheetContent
-                data-dark-nav
-                side="left"
-                className="bg-sidebar text-paper w-72 max-w-[85vw] border-none p-0"
-              >
-                <SheetTitle className="sr-only">Menu</SheetTitle>
-                <SidebarBody onNavigate={() => setOpen(false)} />
-              </SheetContent>
-            </Sheet>
-          </div>
-        </div>
-      )}
-      <main
-        id="main"
-        tabIndex={-1}
-        className={
-          assistantPage
-            ? "w-full min-w-0"
-            : "max-w-page mx-auto w-full min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-8"
-        }
+    <InstantNav.Provider value={{ path: heading ?? pathname, go }}>
+      <div
+        className={cn(
+          "bg-workspace min-h-dvh md:grid",
+          collapsed ? "md:grid-cols-[4.5rem_1fr]" : "md:grid-cols-[15rem_1fr]",
+        )}
       >
-        {/* Notices sit above the page with a gap; the wrapper vanishes when none is showing. */}
+        <SearchDialog open={searching} onOpenChange={setSearching} />
+        <aside className="bg-sidebar sticky top-0 hidden h-dvh md:block">
+          <SidebarBody onSearch={openSearch} collapse={{ collapsed, toggle: toggleCollapsed }} />
+        </aside>
         {!assistantPage && (
-          <div className="mb-6 space-y-3 empty:hidden">
-            <VerifyEmailBanner />
-            <UploadsBanner />
+          <div
+            data-dark-nav
+            className="bg-sidebar shadow-raised sticky top-0 z-30 flex items-center justify-between gap-3 px-4 py-2 md:hidden"
+          >
+            <BrandLockup onDark size="sm" href="/dashboard" />
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-paper hover:text-paper hover:bg-white/10"
+                aria-label="Search"
+                aria-keyshortcuts="Control+K Meta+K"
+                onClick={openSearch}
+              >
+                <Search aria-hidden />
+              </Button>
+              <NotificationBell className="text-paper hover:text-paper hover:bg-white/10" />
+              <Sheet open={open} onOpenChange={setOpen}>
+                <SheetTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="text-paper hover:bg-white/10"
+                      aria-label="Open menu"
+                    />
+                  }
+                >
+                  <Menu className="size-5" />
+                </SheetTrigger>
+                <SheetContent
+                  data-dark-nav
+                  side="left"
+                  className="bg-sidebar text-paper w-72 max-w-[85vw] border-none p-0"
+                >
+                  <SheetTitle className="sr-only">Menu</SheetTitle>
+                  <SidebarBody onNavigate={() => setOpen(false)} />
+                </SheetContent>
+              </Sheet>
+            </div>
           </div>
         )}
-        {children}
-      </main>
-      {me.active_studio && !assistantPage ? (
-        <StudioAssistant key={me.active_studio.id} identity={[me.user.id, me.active_studio.id].join("/")} />
-      ) : null}
-    </div>
+        <main
+          id="main"
+          tabIndex={-1}
+          className={
+            assistantPage
+              ? "w-full min-w-0"
+              : "max-w-page mx-auto w-full min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-8"
+          }
+        >
+          {/* Notices sit above the page with a gap; the wrapper vanishes when none is showing. */}
+          {!assistantPage && (
+            <div className="mb-6 space-y-3 empty:hidden">
+              <VerifyEmailBanner />
+              <UploadsBanner />
+            </div>
+          )}
+          {heading ? <RouteSkeleton /> : children}
+        </main>
+        {me.active_studio && !assistantPage ? (
+          <StudioAssistant key={me.active_studio.id} identity={[me.user.id, me.active_studio.id].join("/")} />
+        ) : null}
+      </div>
+    </InstantNav.Provider>
   );
 }

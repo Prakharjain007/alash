@@ -57,7 +57,7 @@ export function InstagramStepSetting({
           <>
             Add your Instagram or Facebook link in{" "}
             <Link href="/settings/studio" className="text-burgundy underline-offset-2 hover:underline">
-              Studio profile
+              Studio details
             </Link>{" "}
             first.
           </>

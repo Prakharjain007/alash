@@ -41,7 +41,7 @@ type Words = { eyebrow: string; title: string; heading: string; steps: boolean; 
 function useWords(id: string, title: string) {
   const key = `slate.poster.${id}`;
   const defaults: Words = {
-    eyebrow: "Find Me",
+    eyebrow: "Spotlight",
     title,
     heading: "Find yours with a selfie",
     steps: true,
@@ -105,8 +105,8 @@ function Poster({ id, g }: { id: string; g: NonNullable<ReturnType<typeof useGal
     <div className="space-y-6">
       <div className="space-y-6 print:hidden">
         <PageHeader
-          back={{ href: `/bookings/${id}?tab=find-me`, label: "Back to Find Me" }}
-          eyebrow="Find Me"
+          back={{ href: `/bookings/${id}?tab=find-me`, label: "Back to Spotlight" }}
+          eyebrow="Spotlight"
           title="QR poster"
           description="Print it for the entrance or the tables. Guests scan it, take a selfie and see only the photos they are in."
           actions={
@@ -130,7 +130,7 @@ function Poster({ id, g }: { id: string; g: NonNullable<ReturnType<typeof useGal
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
                 <Label htmlFor="poster-ai" className="text-subsection text-ink font-semibold">
-                  <ScanFace className="text-peacock size-4" aria-hidden /> Find Me
+                  <ScanFace className="text-peacock size-4" aria-hidden /> Spotlight
                 </Label>
                 <p className="text-ink-soft text-sm">
                   {g.ai_enabled
@@ -172,8 +172,8 @@ function Poster({ id, g }: { id: string; g: NonNullable<ReturnType<typeof useGal
               </p>
               <p className="text-ink-soft">
                 A guest whose camera can&apos;t scan opens the guest page and types it in to reach this
-                wedding&apos;s Find Me page. It is <strong className="text-ink">not the gallery PIN</strong>:
-                it never opens the couple&apos;s full gallery or their selection, only each guest&apos;s own
+                wedding&apos;s Spotlight page. It is <strong className="text-ink">not the gallery PIN</strong>
+                : it never opens the couple&apos;s full gallery or their selection, only each guest&apos;s own
                 photos after a selfie.
               </p>
             </div>
@@ -308,7 +308,7 @@ function Poster({ id, g }: { id: string; g: NonNullable<ReturnType<typeof useGal
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {confirming === "ai" ? "Turn on Find Me?" : "Share the gallery?"}
+              {confirming === "ai" ? "Turn on Spotlight?" : "Share the gallery?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirming === "ai"
@@ -321,7 +321,7 @@ function Poster({ id, g }: { id: string; g: NonNullable<ReturnType<typeof useGal
             <AlertDialogAction
               onClick={() =>
                 void (confirming === "ai"
-                  ? save({ ai_enabled: true }, "Find Me is on")
+                  ? save({ ai_enabled: true }, "Spotlight is on")
                   : save({ published: true }, "Gallery shared"))
               }
             >

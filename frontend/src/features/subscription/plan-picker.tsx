@@ -51,7 +51,7 @@ export function PlanPrice({ plan }: { plan: Plan }) {
 function limits(p: Plan): string[] {
   return [
     p.max_active_events ? `${p.max_active_events} live galleries at a time` : "Unlimited live galleries",
-    p.ai_events_included ? `${p.ai_events_included} Find Me events included` : "Find Me with event packs",
+    p.ai_events_included ? `${p.ai_events_included} Spotlight events included` : "Spotlight with event packs",
     `Galleries stay live for ${p.gallery_days >= 365 ? "a year" : `${p.gallery_days} days`}`,
   ];
 }

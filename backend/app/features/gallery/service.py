@@ -297,7 +297,7 @@ async def update_gallery(
         await plans.enable_ai(db, ctx.studio, gallery)
     if data.instagram_step and not growth.instagram_handle(ctx.studio.instagram or ""):
         raise UnprocessableError(
-            "Add your Instagram link in Settings, Studio profile first.", code="instagram_missing"
+            "Add your Instagram link in Settings, Studio details first.", code="instagram_missing"
         )
     if data.cover_photo_id and not await db.scalar(
         select(Photo.id).where(Photo.id == data.cover_photo_id, Photo.order_id == gallery.order_id)

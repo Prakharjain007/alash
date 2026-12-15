@@ -82,7 +82,7 @@ export default function SettingsHome() {
           <PageRow
             href="/settings/studio"
             icon={Store}
-            title="Studio profile"
+            title="Studio details"
             summary={
               s ? [s.name, s.city].filter(Boolean).join(", ") : "Name, logo, contacts, region, studio QR"
             }
@@ -90,14 +90,14 @@ export default function SettingsHome() {
           <PageRow
             href="/settings/availability"
             icon={CalendarCheck2}
-            title="Availability"
+            title="Booking capacity"
             summary="Functions per day, closed dates and days you take fewer bookings"
           />
           <PageRow
             href="/settings/plan"
             icon={CreditCard}
-            title="Plan and AI credits"
-            summary="Your plan, trial and AI event credits"
+            title="Plan and Spotlight credits"
+            summary="Your plan and trial, and the credits that turn on Spotlight for a wedding"
           />
           {has("team.manage") ? (
             <PageRow
@@ -130,14 +130,14 @@ export default function SettingsHome() {
           <PageRow
             href="/settings/gallery"
             icon={Images}
-            title="Gallery defaults"
+            title="New gallery setup"
             summary="What every new gallery starts with: access, downloads, selection buttons"
           />
           <PageRow
             href="/settings/guest-page"
             icon={ScanFace}
-            title="Guest page"
-            summary="How the Find Me page looks: template, cover photo, colours, fonts"
+            title="Spotlight page"
+            summary="How the Spotlight page looks: template, cover photo, colours, fonts"
           />
           <DialogRow
             icon={Droplet}
@@ -187,7 +187,7 @@ export default function SettingsHome() {
           <PageRow
             href="/settings/billing"
             icon={ReceiptText}
-            title="Billing and invoices"
+            title="Quotes and invoices"
             summary="Letterheads, GST, numbering, UPI, quotation terms, billing passcode"
           />
           {has("studio.manage") ? (
@@ -202,7 +202,7 @@ export default function SettingsHome() {
             <PageRow
               href="/settings/services"
               icon={ListChecks}
-              title="Price list"
+              title="Services and rates"
               summary="What each service costs you and what you charge, for your margin on quotations"
             />
           ) : null}
@@ -213,8 +213,8 @@ export default function SettingsHome() {
         <PageRow
           href="/settings/page"
           icon={Globe}
-          title="Studio page"
-          summary="Your public page with photos, services, reviews and an enquiry form; links for each channel"
+          title="Studio website"
+          summary="Your public one-page site with photos, services, reviews and an enquiry form; links for each channel"
         />
       </Group>
 
@@ -222,7 +222,7 @@ export default function SettingsHome() {
         <PageRow
           href="/settings/messages"
           icon={MessageSquareText}
-          title="Messages"
+          title="Message wording"
           summary="Your wording for booking, crew, payment and gallery WhatsApp messages"
         />
       </Group>

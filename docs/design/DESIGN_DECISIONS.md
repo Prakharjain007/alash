@@ -667,25 +667,69 @@ interactive and use a third-party library, and the Slate branding should show on
   set during a trial and takes effect once paid. The credit is a small outlined pill linking to sign-up.
 - **Icons** stay lucide-react (ISC licence, fine for commercial use); no second icon library.
 
-## 2026-12-13: Album selection and Find Me become separate tabs (owner request)
+## 2026-12-13: Album selection and Spotlight become separate tabs (owner request)
 
 The owner couldn't find the gallery or selection links and found the Gallery tab overwhelming: album
 selection and guest photos were one flow with one 8-group settings sheet, and the links sat in a folded
 strip above the tabs.
 
-- **Two flows, two tabs.** *Album selection* (the couple and family choose album photos) and *Find Me*
+- **Two flows, two tabs.** *Album selection* (the couple and family choose album photos) and *Spotlight*
   (guests take a selfie and see their photos; the view-only gallery link lives here too). *Delivery*
   takes deliverables, films, editing access, dispatch, renewals and the upload lock. Insights became
-  Find Me's "How it's going" and People sections. The links strip above the tabs is gone.
-- **One name for guest face search: Find Me** (`FIND_ME` constant), on studio screens, guest pages,
+  Spotlight's "How it's going" and People sections. The links strip above the tabs is gone.
+- **One name for guest face search: Spotlight** (`FIND_ME` constant), on studio screens, guest pages,
   help, plans and marketing. "Selfie search", "face search" and "guest selfie" are no longer used in copy.
 - **Same shape on both tabs**, each layer on a different surface so sections read apart at a glance:
   status card on the hero wash with a rani-to-gold top rule → links under an oxblood `band` heading,
   as white `LinkCard`s with a tone rule (rani / peacock / gold) and a gold Copy button → the work under a
   `ruled` heading → settings on a recessed parchment `SettingsArea` with a dashed edge.
 - **Settings hierarchy without saying "default".** Essentials (Album selection: how clients get in,
-  pick limit, deadline; Find Me: who sees what, guest downloads) sit in one white card; everything else
+  pick limit, deadline; Spotlight: who sees what, guest downloads) sit in one white card; everything else
   is folded under "More options" with a one-line summary, so the studio sees what it is set to without
   opening it.
 - **Sharing stays one switch** (one gallery behind both flows); both status cards say that sharing turns
   on every link of the booking.
+
+## 2026-12-15: Find Me is renamed Spotlight (owner request)
+
+- **Guest face search is called Spotlight** in every piece of copy: studio screens, guest pages, help,
+  the assistant's handbook, plans and marketing. The settings page that styles it is the
+  **Spotlight page** (it was "Guest page"), so the studio sees one name for the feature and its look.
+- Internal names stay as they were (`FIND_ME` constant, `?tab=find-me`, `/settings/guest-page`, API
+  routes), so saved links and bookmarks keep working.
+- Generic "guest pages" (every page a guest opens) keeps its plain meaning.
+
+## 2026-12-15: Settings names say what each page is for (owner request)
+
+- Renamed where the old name was vague or overlapped: Studio profile → **Studio details**, Studio page →
+  **Studio website**, Guest page → **Spotlight page**, Plan and AI credits → **Plan and Spotlight credits**,
+  Availability → **Booking capacity**, Gallery defaults → **New gallery setup** (settings are never called
+  "default"), Price list → **Services and rates**, Billing and invoices → **Quotes and invoices**,
+  Messages → **Message wording**. Google Drive, Packages and Data and privacy stay.
+- Every item in the settings side list has a one-line tooltip (the main sidebar's pattern); the settings
+  home keeps its summaries. Name and logo live in Studio details; the website and Spotlight pages say so
+  in their descriptions.
+- URLs stay the same, and the old names stay as search aliases, so bookmarks and habits still work.
+
+## 2026-12-15: Sidebar moves at once, keeps its top, can collapse (owner request)
+
+- **Instant switch.** A sidebar click marks the new item active and swaps the page area for the route
+  skeleton (`RouteSkeleton`, the same one `(studio)/loading.tsx` shows) straight away; the page replaces it
+  when it arrives. The per-link spinner is gone. Ctrl/⌘-click and middle-click still open a new tab.
+- **Fixed top.** Studio Slate, the studio, the switcher and Search stay put; only the menu scrolls, between
+  the fixed top and the fixed foot.
+- **Studio Slate is visible.** The lockup moved from a faded line at the foot to the top of the sidebar,
+  full strength, over a gold hairline (`border-champagne/30`).
+- **Collapse.** The foot has Collapse: the desktop sidebar becomes a 4.5rem icon rail with a tooltip on
+  every icon. The choice is kept in the browser (`slate.sidebar.collapsed`). Phones keep the sheet.
+
+## 2026-12-15: Dark mode passes WCAG AA everywhere (owner request)
+
+- shadcn's built-in `dark:` utilities (tabs, inputs, selects, badges, checkbox, buttons) were written for
+  shadcn's own dark palette and overrode ours, e.g. dark text on the oxblood active chip. They are removed:
+  tokens switch, classes don't.
+- A white `bg-surface` pill inside an oxblood band now sets `text-ink`, so its buttons don't inherit the
+  band's light text.
+- antd placeholders and secondary text take `ink-muted` / `ink-soft` from the token map in both themes.
+- Checked with an in-page scan of every studio page in both themes (text against its real background,
+  gradients at their worst end): no text under 4.5:1 (3:1 for large text), disabled controls excepted.

@@ -10,8 +10,9 @@ Sidebar (oxblood)
   People     Clients · Enquiries (/leads) · Crew · Team
   Money      Billing (/billing: Overview · Invoices · Payments · Expenses · Quotations)
   ─────
-  Settings   (/settings/*: Studio profile · Plan and AI credits · Google Drive ·
-              Billing and invoices · Gallery defaults · Packages · Services and pricing · Data and privacy)
+  Settings   (/settings/*: Studio details · Studio website · Plan and Spotlight credits · Booking capacity ·
+              Google Drive · New gallery setup · Spotlight page · Packages · Services and rates ·
+              Quotes and invoices · Message wording · Data and privacy)
   Sign out
 Public, no sidebar: /g/[code] client gallery · /guest and /guest/[code] selfie search
                     /s/[code] studio QR event lookup · /q/[token] family quotation
@@ -91,7 +92,7 @@ history: **Needs PRD/API** (audit log has no studio endpoint).
 
 ### Events (Bookings)
 Couple/client and POCs, functions with venue, crew and team, money, photos, gallery and selection,
-deliverables (exports): **Built**, as tabs Functions · Quotation · Photos · Album selection · Find Me · Delivery · Money. Album selection (couple and family pick photos) and Find Me (guests find their photos; the view-only link sits here too) are separate flows, each with a status card, link cards, its work, and its own settings (Essentials first, More options folded). Delivery holds deliverables, films, editing access, dispatch, renewals and the upload lock. Old `?tab=gallery|access` links open Album selection and `?tab=insights` opens Find Me. Settings, Gallery defaults sets what new galleries start with. Event cover image and an
+deliverables (exports): **Built**, as tabs Functions · Quotation · Photos · Album selection · Spotlight · Delivery · Money. Album selection (couple and family pick photos) and Spotlight (guests find their photos; the view-only link sits here too) are separate flows, each with a status card, link cards, its work, and its own settings (Essentials first, More options folded). Delivery holds deliverables, films, editing access, dispatch, renewals and the upload lock. Old `?tab=gallery|access` links open Album selection and `?tab=insights` opens Spotlight. Settings, Gallery defaults sets what new galleries start with. Event cover image and an
 activity timeline: **Needs PRD/API**.
 
 ### Calendar
@@ -104,7 +105,9 @@ exists), "Today", "Upcoming", "Mine" filters: **Data exists**. Priorities: **Nee
 
 ### Settings
 Home `/settings`: grouped rows that open a page, open in place, or open a window (2026-11-30). Pages: Studio
-profile, Plan and AI credits, Google Drive, Gallery defaults, Guest page, Packages, Services and pricing, Billing and invoices, Data and privacy.
+details, Studio website, Plan and Spotlight credits, Booking capacity, Google Drive, New gallery setup, Spotlight page,
+Packages, Services and rates, Quotes and invoices, Message wording, Data and privacy. Each item in the side list
+explains itself in a tooltip on hover or focus (2026-12-15).
 In place: Alerts and team tools, Google Drive summary. Window: Watermark. **Built.**
 
 **Guest page** (`/settings/guest-page`, needs `media.manage`; 2026-12-08): the studio's look for the selfie

@@ -8,10 +8,10 @@ export async function generateMetadata({ params }: { params: Promise<{ code: str
   return studioPageMetadata(
     `/api/v1/guest/${encodeURIComponent(code)}`,
     (d) => ({
-      title: typeof d.title === "string" ? `Find Me: ${d.title}` : undefined,
+      title: typeof d.title === "string" ? `Spotlight: ${d.title}` : undefined,
       studio: typeof d.studio_name === "string" ? d.studio_name : undefined,
     }),
-    "Find Me",
+    "Spotlight",
   );
 }
 
