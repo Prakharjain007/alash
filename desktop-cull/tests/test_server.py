@@ -62,10 +62,6 @@ def test_review_flow(event: Path, tmp_path: Path, monkeypatch) -> None:  # noqa:
     assert client.post("/api/undo", headers=h).json()["undone"] == "export"
     chapters = client.get("/api/chapters", headers=h).json()
     assert client.put(f"/api/chapters/{chapters[0]['id']}", json={"name": "Haldi"}, headers=h).status_code == 200
-    story = client.post("/api/highlights", json={"count": 5}, headers=h).json()["ids"]
-    assert story
-    hx = client.post("/api/highlights/export", json={"ids": story, "per_chapter": True}, headers=h).json()
-    assert (Path(hx["folder"]) / "Haldi").is_dir()
     assert client.post("/api/rescore", json={"profile": "aggressive"}, headers=h).json()["profile"] == "aggressive"
     cams = client.get("/api/cameras", headers=h).json()
     assert len(cams) == 2

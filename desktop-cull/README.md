@@ -44,14 +44,13 @@ Selection** up to that limit. Review the other categories in their own tabs. A c
 changes that view only. **All Photos** always lists the source photos. Export uses the final list.
 
 - **Import card**: copies a card into the event (and a backup drive at the same time), checks every copy by checksum, resumes after an interruption; the card is never changed.
-- **Tethered shooting**: watches the folder your camera software saves into (EOS Utility, Nikon, Sony Imaging Edge or any other) and imports each finished frame through the same verified copy, backup and manifest as a card import, then scores it. See below.
+- **Tethered shooting** (Import card → Advanced): watches the folder your camera software saves into (EOS Utility, Nikon, Sony Imaging Edge or any other) and imports each finished frame through the same verified copy, backup and manifest as a card import, then scores it. See below.
 - **AI select**: per-burst keeper, sensitivity presets, review buckets (AI selected, Needs review, Duplicates, Blurred, Closed eyes, Mid-speech, Exposure, No subject, Framing), eye-first sharpness, compare view with eyes at full size.
 - **Subject-aware checks**: sharpness is measured on the faces or the salient subject and compared with the rest of the shoot (same camera, and same chapter once it has 30 or more frames), so a crisp subject on a soft background is kept and a soft subject is flagged as motion blur or out of focus. **No subject** collects blank and accidental frames (lens cap, floor, nothing in focus) while keeping detail shots; **Framing** collects tilted horizons and faces cut by the frame edge. Both are soft categories you can switch off under **Cull criteria**. Older catalogs are measured from their cached previews the next time the event is opened; faces and people names stay.
 - **Album picks that cover the event**: automatic Final Selection fills up function by function, chapter by chapter, then the couple, VIPs and recurring people, groups, and a mix of portrait, candid, group, detail and wide shots across the day, while near-duplicates of a photo already chosen lose value. Each automatic pick shows why it was chosen (for example "first from Haldi", "first photo of a VIP", "adds a detail shot"). **Cover every person** and **Mix shot types** switch those goals off; rebuild automatic picks to apply them. Nothing is deleted; every flag only moves a photo between categories.
-- **Learns your taste**: your picks and rejects train a small local model that shifts future suggestions.
+- **Learns your taste**: your picks and rejects train a small local model that shifts future suggestions; it learns each time you rebuild automatic picks.
 - **Multi-camera**: finds each body's clock offset by matching moments; pin it by hand when unsure.
 - **People and VIPs**: faces grouped on this computer; VIP photos count for more.
-- **Wedding story**: 30 to 150 highlights across named chapters, never two of the same moment.
 - **Export**: verified copies (RAW + JPEG, RAW only or JPEG only), XMP stars/labels/rejects/keywords, CSV report; undo moves an export to the project bin.
 - **Resumable**: results live in `<event>/.studioslate-cull/catalog.db`; a crash or closed lid loses only photos in flight.
 
@@ -104,7 +103,7 @@ The portrait control design draws on Imagenomic’s documentation of detail band
 controls. Slate renders the effect locally using its bundled MediaPipe models and its own filters.
 [Imagenomic Portraiture controls](https://imagenomic.com/StaticFiles/Portraiture2PluginUsersGuide.pdf#page=22)
 
-Open **Export final selection** to see missing function coverage, unreadable files and pending
+Open **Export & send** (or step 3 in the header) and expand **Export files for editing** to see missing function coverage, unreadable files and pending
 analysis before exporting. Choose originals for an XMP handoff or finished JPEG, TIFF, WebP or
 PNG copies. Rendered exports offer a maximum long edge and JPEG/WebP quality. PNG, TIFF and
 WebP preserve cutout transparency. JPEG and client gallery copies use a white background.
@@ -120,7 +119,7 @@ Choose **Keep available offline** before disconnecting a drive. This switches th
 a catalog and previews stored on this computer. Reopen it from Recent events to review and rate
 cached photos while the originals are offline. Use **Relink originals** after moving an event or
 changing drive letters. Slate checks event-relative paths, sizes and modification times before
-changing the link. Use **Restore catalog** in the header to open a verified backup. Restoring
+changing the link. Use **Restore a catalog backup** under Recent events on the home screen to open a verified backup. Restoring
 creates a separate local catalog. Replacing a registration keeps its previous files available.
 
 ### Required shots and delivery verification
@@ -132,7 +131,7 @@ a function or people produces a suggestion. The exact moment or family combinati
 photographer confirmation. Link a frame from the short list or by its event-relative path.
 Unresolved requirements appear in export preflight.
 
-Connect Slate web and link a booking in **Review and export**. **Load booking checklist** pulls
+Connect Slate web and pick a booking in **Export & send**. **Load booking checklist** pulls
 the studio and couple's changes and **Sync with booking** publishes the desktop list and its
 human-confirmed coverage states. The booking's **Photos → Wedding photo checklist** works on a
 phone and updates while open. Crew or studio staff with the booking permission can mark capture as
@@ -147,16 +146,16 @@ booking gallery's authorised clients. It does not indicate that the couple opene
 Verified backup evidence comes from matching card or camera import manifests; older or manual
 copies may show as unverified. A photo edited again needs a new gallery export.
 
-For client delivery, open **Review and export**. Slate groups delivery JPEGs by recognized function
-and puts unclassified frames in **Other photos**.
-In Slate web, open a booking’s **Photos** tab and use **Copy Slate Cull connection code**. Paste
-the code under **Send to the client gallery** in Slate Cull. Select the booking and click
-**Export and upload privately**. If the connection drops, upload the existing JPEGs to continue from
-saved progress. Open the booking’s **Photos** tab to check processing and show the folders when
-ready. Use **Gallery → Album selection** for the couple’s selector link and **Sharing** for the guest link.
-After the couple submits, **Submitted album picks** in the same Slate Cull dialog copies the matched
-RAW and JPEG sources and reports missing originals. It can also generate 12 × 8 in proofs with one or
-two photos per page. Keep the returned originals for final album edits and lab-specific layout.
+The header shows where the event stands: **Import → Cull → Send to album selection → Couple’s picks**.
+To send, open **Export & send**. In Slate web, open the booking’s **Album selection** tab and copy
+the Slate Cull connection code; paste it in Slate Cull, pick the booking and click
+**Send N picks to album selection**. Slate groups the JPEGs by recognised function (unclassified
+frames go to **Other photos**) and uploads them into private folders. If the connection drops,
+**Resume sending** continues from saved progress. Back in the booking’s **Album selection** tab,
+**Add to album selection** shows the culled photos to the couple once processing is done; then send
+the selection link from the same tab. After the couple submits, **Copy the couple’s picks** copies
+the matched RAW and JPEG originals into `Album picks` and reports missing ones. Keep them for final
+album edits and lab-specific layout.
 
 The Lightroom XMP profile writes saved exposure, contrast, highlights, shadows, saturation and
 crop. The Capture One and Photo Mechanic option writes ratings, labels and keywords. Render TIFF,

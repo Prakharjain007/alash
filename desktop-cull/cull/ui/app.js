@@ -93,7 +93,7 @@ function renderSummary() {
   const summary = S.summary;
   $("event-header").hidden = false;
   $("layout").classList.add("has-event");
-  for (const id of ["side", "filters-btn", "undo-btn", "export-btn", "workflow-btn", "tether-btn"]) $(id).hidden = false;
+  for (const id of ["side", "filters-btn", "undo-btn", "export-btn", "stages"]) $(id).hidden = false;
   $("resume-event").hidden = false;
   $("resume-name").textContent = summary.name;
   $("project").textContent = summary.name;
@@ -107,6 +107,20 @@ function renderSummary() {
   renderFinalChapters();
   $("taste").textContent = summary.taste_blend > 0 ? `Your taste counts for ${Math.round(summary.taste_blend * 100)}% of the suggestions.` : "";
   renderBuckets();
+  renderStages();
+}
+
+/** Import → Cull → Send to album selection → Couple's picks: where this event stands, one step marked current. */
+function renderStages() {
+  const s = S.summary;
+  const current = !s.final_count ? "cull" : s.booking_link ? "picks" : "send";
+  const order = ["import", "cull", "send", "picks"];
+  for (const button of $("stages").querySelectorAll("button")) {
+    const position = order.indexOf(button.dataset.stage) - order.indexOf(current);
+    button.classList.toggle("done", position < 0);
+    if (position === 0) button.setAttribute("aria-current", "step");
+    else button.removeAttribute("aria-current");
+  }
 }
 
 function renderCriteria() {
@@ -515,7 +529,6 @@ function showView(view, focus = false) {
   $("pick-shortcut-text").textContent = view === "compare" ? "Mark to keep" : "Add to Final";
   $("battle-shortcut").hidden = view === "compare";
   $("next-group-shortcut").hidden = view !== "compare";
-  $("swipe-actions").hidden = view !== "loupe" || !S.swipeReview;
   updateReviewControls();
   if (view === "loupe") renderLoupe().catch((e) => toast(e.message));
   const tile = document.querySelector(`.tile[data-i="${S.index}"]`);
@@ -660,7 +673,7 @@ async function loadBattle(photo, isCurrent) {
   S.compare = frames;
   S.battlePicks = new Set();
   S.cmpIndex = Math.max(0, frames.findIndex((frame) => frame.id === photo.id));
-  $("compare-title").textContent = `Battle Mode · ${ids.length} similar frames`;
+  $("compare-title").textContent = `Compare · ${ids.length} similar frames`;
   renderCompare();
   return true;
 }
@@ -707,7 +720,7 @@ async function advanceBattle(save) {
       S.summary = await api(`/api/battle/${anchor}`, { method: "POST", body: { ids: [...S.battlePicks], compared: S.compare.map((frame) => frame.id) } });
       renderSummary();
       await loadPhotos();
-      toast("Battle picks saved");
+      toast("Picks saved");
     }
     while (S.view === "compare" && S.battleQueue.length) {
       const row = S.battleQueue.shift();
@@ -953,7 +966,7 @@ async function openWorkspace(workspace, focusHeading = false) {
   const root = $("workspace-view");
   root.dataset.workspace = workspace;
   const counts = S.summary.counts;
-  const heading = { overview: "Project overview", inbox: "Smart review", coverage: "Coverage", storyboard: "Storyboard" };
+  const heading = { overview: "Project overview", inbox: "Smart review", coverage: "Coverage" };
   const headingNode = el("h2", { tabindex: "-1" }, heading[workspace]);
   const moveFocus = focusHeading || root.contains(document.activeElement);
   const list = el("div", { class: "workspace-list" });
@@ -976,15 +989,15 @@ async function openWorkspace(workspace, focusHeading = false) {
       "Compare alternatives and recover important shots", "inbox", !needsAnalysis && Boolean(counts.needs_review));
     reviewStep.disabled = !analysed;
     const coverageStep = workspaceAction("Check coverage", null, () => openWorkspace("coverage"),
-      "Check functions, chapters, and important people", "coverage", !needsAnalysis && !counts.needs_review);
+      "Check functions, chapters, and important people", "coverage", !needsAnalysis && !counts.needs_review && !finalCount);
     coverageStep.disabled = !analysed;
     const editStep = workspaceAction("AI Edit", null, () => editFinalPicks("edit"),
       "Tone, colour and crop for selected photos", "final");
     const retouchStep = workspaceAction("AI Retouch", null, () => editFinalPicks("retouch"),
       "Skin smoothing, spot healing and background blur", "final");
     editStep.disabled = retouchStep.disabled = !finalCount;
-    const exportStep = workspaceAction("Review and export", null, exportDialog,
-      "Connect a Slate booking, export, and upload selected JPEGs", "move");
+    const exportStep = workspaceAction("Send to album selection", finalCount || null, () => exportDialog(),
+      "Send Final Selection to the booking for the couple to choose, or export for editing", "move", Boolean(finalCount) && !needsAnalysis && !counts.needs_review);
     list.append(analyseStep, reviewStep, coverageStep, editStep, retouchStep, exportStep);
     const shortcuts = el("div", { class: "workspace-list overview-shortcuts" },
       workspaceAction("All photographs", photos, () => setFilter({ bucket: "all" }), "Browse the complete event", "all"),
@@ -1017,8 +1030,7 @@ async function openWorkspace(workspace, focusHeading = false) {
   } else if (workspace === "inbox") {
     list.append(
       workspaceAction("Needs review", counts.needs_review || 0, () => setFilter({ bucket: "needs_review" }), "Check uncertain picks and quality flags", "inbox"),
-      workspaceAction("Battle Mode", counts.duplicate || 0, () => startBattleQueue().catch((error) => toast(error.message)), "Compare similar shots and choose the keepers", "all"),
-      workspaceAction("One-photo review", counts.needs_review || 0, () => startSwipe(), "Keep, reject, or skip one photo at a time", "storyboard"),
+      workspaceAction("Compare similar shots", counts.duplicate || 0, () => startBattleQueue().catch((error) => toast(error.message)), "Compare similar shots and choose the keepers", "all"),
       workspaceAction("Exposure exceptions", counts.exposure || 0, () => setFilter({ bucket: "exposure" }), "Check flagged shadows and highlights", "overview"),
     );
     if (S.summary.errors) {
@@ -1095,18 +1107,6 @@ async function openWorkspace(workspace, focusHeading = false) {
         }
       }
     } catch (error) { toast(error.message); }
-  } else {
-    list.append(workspaceAction("Build wedding highlights", null, storyDialog, "Choose a smaller story set across the event", "storyboard", true),
-      workspaceAction("Export final selection", S.summary.final_count, exportDialog, "Export originals or editing metadata", "final"));
-    const selected = await api("/api/photos?bucket=final").catch(() => []);
-    if (S.workspace !== workspace || !list.isConnected) return;
-    const strip = el("div", { class: "storyboard-strip" });
-    for (const chapter of S.chapters) {
-      const cover = selected.find((photo) => photo.chapter === chapter.id);
-      if (cover) strip.append(el("button", { type: "button", class: "outline", onclick: () => setFilter({ bucket: "final", chapter: chapter.id }) },
-        el("img", { src: img(cover.id, "thumb"), alt: "" }), chapter.name));
-    }
-    if (strip.childElementCount) root.append(strip);
   }
 }
 
@@ -1134,25 +1134,6 @@ function renderClusters(grid) {
     } }, el("img", { src: img(photo.id, "thumb"), alt: photo.name, loading: "lazy" }), title);
   });
   grid.replaceChildren(...(cards.length ? cards : [el("p", { class: "grid-empty" }, "No similar-photo groups in this view.")]));
-}
-
-async function startSwipe() {
-  await setFilter({ bucket: "needs_review" });
-  if (!S.photos.length) { toast("No photos need review."); return; }
-  S.swipeReview = true;
-  showView("loupe", true);
-}
-
-async function swipeDecision(label) {
-  const photo = currentPhoto();
-  if (!photo || S.swipeBusy) return;
-  S.swipeBusy = true;
-  try {
-    if (label) await decide({ label }, [photo.id]);
-    if (S.index + 1 < S.photos.length) select(S.index + 1);
-    else openWorkspace("inbox");
-  } catch (error) { toast(error.message); }
-  finally { S.swipeBusy = false; }
 }
 
 // --- decisions ---------------------------------------------------------------------------------
@@ -1205,7 +1186,7 @@ function analysisControls(running) {
   S.analysisRunning = running;
   if ($("workflow-analyse")) $("workflow-analyse").disabled = running || !S.summary?.photos;
   $("analyse-btn").textContent = running ? "Stop analysis" : "Analyse";
-  for (const id of ["profile", "eco", "learn-btn", "sync-btn", "selection-limit-btn", "rebuild-final", "priority-people"]) $(id).disabled = running;
+  for (const id of ["profile", "eco", "sync-btn", "selection-limit-btn", "rebuild-final", "priority-people"]) $(id).disabled = running;
   for (const box of $("criteria").querySelectorAll("[data-criterion]")) box.disabled = running;
   if (!S.people.length) $("priority-people").disabled = true;
 }
@@ -1292,6 +1273,10 @@ function rebuildFinalDialog() {
   const rebuild = el("button", { type: "button", class: "primary", onclick: async () => {
     rebuild.disabled = true;
     try {
+      // Your keeps and rejects so far teach the suggestions before the picks are rebuilt.
+      status.textContent = "Learning from your picks…";
+      await api("/api/learn", { method: "POST" }).catch(() => null);
+      status.textContent = "Rebuilding…";
       await api("/api/final-selection", { method: "POST", body: { limit, populate: true } });
       close();
       await refreshAll();
@@ -1368,6 +1353,9 @@ function ingestDialog() {
   dialog(el("h2", {}, "Import a card"),
     el("p", { class: "hint" }, "Copies every photo and video, checks each copy against the card, and can write a second copy to another drive. The card is only read."),
     el("label", {}, "Card", card), el("label", {}, "Event folder", event), el("label", {}, "Backup drive", backup), el("label", {}, "Into folder", sub), status,
+    S.summary ? el("details", { class: "advanced" }, el("summary", {}, "Advanced"),
+      el("p", { class: "hint" }, "Shooting tethered? Slate can import each frame as your camera software saves it."),
+      el("button", { type: "button", class: "outline", onclick: tetherDialog }, "Tethered shooting…")) : null,
     el("div", { class: "row" },
       el("button", { type: "button", class: "ghost", onclick: close }, "Close"),
       el("button", { type: "button", class: "primary", onclick: async () => {
@@ -1384,6 +1372,8 @@ function ingestDialog() {
 }
 
 function labelTether(t) {
+  // Tethering lives under Import card → Advanced; the header only shows a watch that is running.
+  $("tether-btn").hidden = !t?.running;
   $("tether-btn").textContent = t?.running ? `Watching · ${t.ingested.toLocaleString()} imported` : "Tethered shooting";
 }
 
@@ -1435,7 +1425,7 @@ function tetherDialog() {
   tick();
 }
 
-async function exportDialog() {
+async function exportDialog({ focus } = {}) {
   const files = el("select", { id: "export-format" }, el("option", { value: "both" }, "Original RAW and JPEG"),
     el("option", { value: "raw" }, "Original RAW (JPEG if no RAW)"),
     el("option", { value: "jpeg" }, "Original JPEG"),
@@ -1480,45 +1470,21 @@ async function exportDialog() {
   const status = el("p", { role: "status", class: "hint" });
   const checks = el("div");
   const handoff = el("section", { class: "delivery-handoff", "aria-label": "Client gallery handoff" });
-  const booking = el("input", { type: "url", value: S.summary.booking_link || "", placeholder: "Paste a booking’s Photos link" });
-  const linkStatus = el("p", { role: "status", class: "hint" });
   const bookingPhotos = el("a", { class: "outline booking-photos-link", hidden: !S.summary.booking_link,
-    href: S.summary.booking_link, target: "_blank", rel: "noopener noreferrer" }, "Open booking Photos");
-  const saveLink = el("button", { class: "outline", type: "button", onclick: async () => {
-    if (!booking.reportValidity()) return;
-    saveLink.disabled = true;
-    try {
-      const result = await api("/api/booking-link", { method: "PUT", body: { url: booking.value } });
-      S.summary.booking_link = result.url;
-      booking.value = result.url || "";
-      bookingPhotos.hidden = !result.url;
-      if (result.url) bookingPhotos.href = result.url;
-      else bookingPhotos.removeAttribute("href");
-      linkStatus.textContent = result.url ? "Booking linked to this event." : "Booking link cleared.";
-    } catch (error) {
-      linkStatus.textContent = error.message;
-    } finally {
-      saveLink.disabled = false;
-    }
-  } }, "Save booking link");
+    href: S.summary.booking_link, target: "_blank", rel: "noopener noreferrer" }, "Open album selection in Slate");
   const exportFolders = el("div");
   const code = el("input", { type: "password", autocomplete: "off", placeholder: "Paste connection code" });
   const query = el("input", { type: "search", maxlength: 150, placeholder: "Booking, client or number" });
   const book = el("select", {});
   const cloudStatus = el("p", { role: "status", class: "hint" });
   const uploadStatus = el("p", { role: "status", class: "hint" });
-  const go = el("button", { type: "button", class: "primary", disabled: true }, "Upload gallery JPEGs privately");
   const more = el("button", { type: "button", class: "outline", hidden: true }, "Load more");
   const search = el("button", { type: "button", class: "outline" }, "Search bookings");
   const results = el("div", { hidden: true }, el("label", {}, "Find a booking or client", query),
     el("div", { class: "row" }, search, more), el("label", {}, "Upload to booking", book));
   const connect = el("button", { type: "button", class: "outline" }, "Connect Slate web");
-  const direct = el("button", { type: "button", class: "primary", disabled: true }, "Export and upload privately");
-  const album = el("button", { type: "button", class: "outline", disabled: true }, "Export submitted album picks");
-  const albumLayout = el("select", {},
-    el("option", { value: "" }, "Originals only"),
-    el("option", { value: "single" }, "One photo per page"),
-    el("option", { value: "pair" }, "Two photos per page"));
+  const send = el("button", { type: "button", class: "primary", disabled: true }, "Send to album selection");
+  const album = el("button", { type: "button", class: "outline", disabled: true }, "Copy the couple’s picks");
   const albumStatus = el("p", { role: "status", class: "hint" });
   let albumBusy = false;
   let delivery = {};
@@ -1526,10 +1492,15 @@ async function exportDialog() {
   let offset = 0;
   let currentQuery = "";
   let uploadTimer;
+  const resumable = () => Boolean(delivery.error && delivery.exported && !delivery.failed && !delivery.running);
   const updateUpload = () => {
-    go.disabled = exporting || !delivery.exported || delivery.failed > 0 || delivery.running || !book.value;
-    go.textContent = delivery.exported ? "Upload " + delivery.exported + " JPEGs privately" : "Upload gallery JPEGs privately";
-    direct.disabled = exporting || delivery.running || !book.value || !S.summary.final_count;
+    // One button: send the current Final Selection, or pick up an interrupted send where it stopped.
+    const count = S.summary.final_count;
+    send.disabled = exporting || delivery.running || !book.value || !count;
+    send.textContent = resumable() ? "Resume sending" : `Send ${count.toLocaleString()} ${count === 1 ? "pick" : "picks"} to album selection`;
+    const sent = Boolean(delivery.total && delivery.done === delivery.total && !delivery.running && !delivery.error);
+    send.className = sent ? "outline" : "primary";
+    bookingPhotos.className = (sent ? "primary" : "outline") + " booking-photos-link";
     album.disabled = albumBusy || !book.value;
   };
   async function loadBookings({ append = false, quiet = false, connecting = false } = {}) {
@@ -1580,9 +1551,8 @@ async function exportDialog() {
       if (delivery.error) uploadStatus.textContent = delivery.done + " of " + delivery.total + " sent. " + delivery.error;
       else if (delivery.running) uploadStatus.textContent =
         (delivery.rendering ? "Rendering " : "Uploading ") + delivery.done + " of " + delivery.total + "…";
-      else if (delivery.total) uploadStatus.textContent = delivery.done + " sent. Check processing in the booking’s Photos tab, then show the folders in the gallery when ready.";
-      else uploadStatus.textContent = delivery.exported ? delivery.exported + " gallery JPEGs ready." :
-        "Export Client gallery JPEGs by function to continue.";
+      else if (delivery.total) uploadStatus.textContent = delivery.done + " sent privately. In Slate, open the booking’s Album selection, add them, then send the couple their link.";
+      else uploadStatus.textContent = "";
       if (delivery.url) {
         S.summary.booking_link = delivery.url;
         bookingPhotos.href = delivery.url;
@@ -1593,7 +1563,7 @@ async function exportDialog() {
     updateUpload();
   }
   async function sendGallery(renderFirst) {
-    go.disabled = direct.disabled = true;
+    send.disabled = true;
     try {
       await api("/api/slate/upload", { method: "POST", body: {
         booking_id: book.value, render_first: renderFirst, ...batchValues(),
@@ -1604,15 +1574,14 @@ async function exportDialog() {
       updateUpload();
     }
   }
-  go.onclick = () => sendGallery(false);
-  direct.onclick = () => sendGallery(true);
+  send.onclick = () => sendGallery(!resumable());
   album.onclick = async () => {
     albumBusy = true;
     updateUpload();
     albumStatus.textContent = "Matching submitted picks and exporting…";
     try {
       const result = await api("/api/slate/album", {
-        method: "POST", body: { booking_id: book.value, layout: albumLayout.value },
+        method: "POST", body: { booking_id: book.value },
       });
       albumStatus.replaceChildren(el("span", {}, result.matched + " picks copied to " + result.folder),
         result.missing.length ? el("ul", {}, result.missing.map((name) => el("li", {}, name))) : null);
@@ -1623,15 +1592,16 @@ async function exportDialog() {
       updateUpload();
     }
   };
-  handoff.append(el("h3", {}, "Send to the client gallery"),
-    el("p", { class: "hint" }, "In a Slate web booking, open Photos and copy the Slate Cull connection code. Uploads arrive in private folders."),
+  const picks = el("section", { class: "delivery-picks", "aria-labelledby": "picks-heading" },
+    el("h3", { id: "picks-heading" }, "The couple’s picks"),
+    el("p", { class: "hint" }, "After the couple submits on their album selection link, copy the originals (RAW and JPEG) of their picks into this event."),
+    el("div", { class: "row" }, album), albumStatus);
+  handoff.append(el("h3", {}, "Send to album selection"),
+    el("p", { class: "hint" }, "Uploads Final Selection as gallery JPEGs, sorted by function, into private folders of the booking. Nothing is shown to the couple until you add them on the booking’s Album selection tab."),
     el("label", {}, "Slate connection code", code), el("div", { class: "row" }, connect,
       el("a", { class: "link", href: "https://app.studioslate.in/bookings", target: "_blank", rel: "noopener noreferrer" }, "Open Slate bookings")),
-    cloudStatus, results, uploadStatus, el("div", { class: "row" }, direct, go, bookingPhotos),
-    el("details", {}, el("summary", {}, "Submitted album picks"),
-      el("label", {}, "Album page layout", albumLayout), album, albumStatus),
-    el("details", {}, el("summary", {}, "Manual handoff"), exportFolders,
-      el("label", {}, "Booking Photos link", booking), el("div", { class: "row" }, saveLink), linkStatus));
+    el("p", { class: "hint" }, "Find the code on the booking’s Album selection tab in Slate."),
+    cloudStatus, results, uploadStatus, el("div", { class: "row" }, send, bookingPhotos), picks);
   const copyPath = (path, label) => el("button", { type: "button", class: "outline", onclick: async () => {
     try { await navigator.clipboard.writeText(path); toast("Folder path copied"); }
     catch { toast("Select and copy the folder path from the export result."); }
@@ -1690,11 +1660,17 @@ async function exportDialog() {
       start.disabled = false;
     }
   };
-  dialog(el("h2", {}, "Review and export"),
-    el("p", { class: "hint" }, `${S.summary?.final_count || 0} photos in Final Selection. Exports create copies.`),
-    checks, el("label", { for: "export-format" }, "Files", files), edits, el("label", {}, "Destination folder", folder),
-    el("label", { class: "field-inline check" }, xmp, "Include XMP metadata"), editorField, status, handoff,
-    el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: close }, "Close"), start));
+  start.className = "outline";
+  const exportFiles = el("details", { class: "export-files" }, el("summary", {}, "Export files for editing"),
+    el("p", { class: "hint" }, "Originals with XMP for Lightroom, Capture One or Photo Mechanic, or finished copies. Exports create copies."),
+    el("label", { for: "export-format" }, "Files", files), edits, el("label", {}, "Destination folder", folder),
+    el("label", { class: "field-inline check" }, xmp, "Include XMP metadata"), editorField, status, exportFolders,
+    el("div", { class: "row" }, start));
+  dialog(el("h2", {}, "Export & send"),
+    el("p", { class: "hint" }, `${S.summary?.final_count || 0} photos in Final Selection.`),
+    checks, handoff, exportFiles,
+    el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: close }, "Close")));
+  if (focus === "picks") album.scrollIntoView({ block: "center" });
   try {
     const [functions, preflight] = await Promise.all([api("/api/function-coverage"), api("/api/export-preflight")]);
     const missing = functions.filter((item) => !item.selected).map((item) => item.name);
@@ -1727,28 +1703,6 @@ async function exportDialog() {
     faceCrop.checked = batch.face_crop;
   }).catch(() => {});
   await pollExport();
-}
-
-function storyDialog() {
-  const count = el("select", {}, ...[30, 60, 100, 150].map((n) => el("option", { value: n, selected: n === 60 }, `${n} photos`)));
-  const perChapter = el("input", { type: "checkbox" });
-  const preview = el("div", { class: "story" });
-  let ids = [];
-  dialog(el("h2", {}, "Wedding story"),
-    el("p", { class: "hint" }, "Picks the strongest photos across your chapters in time order, favouring your picks, stars and VIPs, and never two of the same moment. Name chapters in the sidebar first (double-click)."),
-    el("label", {}, "How many", count), preview,
-    el("div", { class: "opts" }, el("label", {}, perChapter, "One folder per chapter")),
-    el("div", { class: "row" },
-      el("button", { type: "button", class: "ghost", onclick: close }, "Close"),
-      el("button", { type: "button", class: "outline", onclick: async () => {
-        ids = (await api("/api/highlights", { method: "POST", body: { count: Number(count.value) } })).ids;
-        preview.replaceChildren(...ids.map((id) => el("img", { src: img(id, "thumb"), alt: "" })));
-      } }, "Build"),
-      el("button", { type: "button", class: "primary", onclick: async () => {
-        if (!ids.length) { toast("Build the story first"); return; }
-        const r = await api("/api/highlights/export", { method: "POST", body: { ids, per_chapter: perChapter.checked } });
-        close(); toast(`${r.photos} photos copied to ${r.folder}`);
-      } }, "Copy to Highlights")));
 }
 
 function syncDialog() {
@@ -1908,22 +1862,6 @@ $("cluster-btn").onclick = () => {
   $("cluster-btn").setAttribute("aria-pressed", String(S.clusterView));
   renderGrid();
 };
-let touchStart;
-$("stage").addEventListener("touchstart", (event) => {
-  touchStart = S.swipeReview && event.touches.length === 1 ? event.touches[0] : null;
-}, { passive: true });
-$("stage").addEventListener("touchend", (event) => {
-  if (!touchStart || !S.swipeReview) return;
-  const end = event.changedTouches[0];
-  const dx = end.clientX - touchStart.clientX;
-  const dy = end.clientY - touchStart.clientY;
-  touchStart = null;
-  if (Math.abs(dx) >= 72 && Math.abs(dx) > 1.5 * Math.abs(dy)) swipeDecision(dx > 0 ? "pick" : "reject");
-}, { passive: true });
-$("stage").addEventListener("touchcancel", () => { touchStart = null; });
-$("swipe-reject").onclick = () => swipeDecision("reject");
-$("swipe-next").onclick = () => swipeDecision();
-$("swipe-keep").onclick = () => swipeDecision("pick");
 $("battle-save").onclick = () => advanceBattle(true);
 $("battle-skip").onclick = () => advanceBattle(false);
 $("battle-zoom").onclick = () => {
@@ -1947,10 +1885,16 @@ $("empty-import").onclick = ingestDialog;
 $("tether-btn").onclick = tetherDialog;
 $("help-btn").onclick = helpDialog;
 $("undo-btn").onclick = undo;
-$("export-btn").onclick = exportDialog;
-$("workflow-btn").onclick = () => openWorkspace("overview", true);
+$("export-btn").onclick = () => exportDialog();
+for (const button of $("stages").querySelectorAll("button")) {
+  button.onclick = () => ({
+    import: ingestDialog,
+    cull: () => openWorkspace("overview", true),
+    send: () => exportDialog(),
+    picks: () => exportDialog({ focus: "picks" }),
+  })[button.dataset.stage]();
+}
 $("selection-limit-btn").onclick = () => selectionDialog({ startAnalysis: true });
-$("story-btn").onclick = storyDialog;
 $("sync-btn").onclick = syncDialog;
 $("analyse-btn").onclick = async () => {
   if ($("analyse-btn").disabled) return;
@@ -1983,17 +1927,7 @@ for (const box of $("criteria").querySelectorAll("[data-criterion]")) {
     } catch (e) { box.checked = !box.checked; toast(e.message); }
   };
 }
-$("learn-btn").onclick = async () => {
-  try {
-    const r = await api("/api/learn", { method: "POST" });
-    await refreshAll();
-    $("taste").textContent = r.pairwise_trained
-      ? `Learned shot preferences from ${r.battles} Battle Mode decisions. Rebuild automatic picks to apply them.`
-      : r.trained ? `Learned from ${r.samples} decisions. Rebuild automatic picks to update Final Selection.`
-      : `Keep and reject photos to train (${r.samples}/30 decisions), or review similar shots in Battle Mode (${r.battles}/12 decisions).`;
-  } catch (error) { toast(error.message); }
-};
-$("people-help").onclick = () => toast("Star the couple and family: photos with VIPs count for more in the suggestions and the story.");
+$("people-help").onclick = () => toast("Star the couple and family: photos with VIPs count for more in the suggestions.");
 $("zoom").oninput = (e) => document.documentElement.style.setProperty("--tile", `${e.target.value}px`);
 window.addEventListener("resize", () => { if (S.view === "loupe" && S.detail) { const i = $("stage").querySelector("img"); if (i) drawBoxes(i, S.detail); } });
 

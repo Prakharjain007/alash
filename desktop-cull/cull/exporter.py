@@ -335,25 +335,6 @@ def render_photo(cat, pid, photo, recipe, retoucher=None):
                            retoucher=retoucher, replacement_image=replacement)
 
 
-def export_highlights(cat: Catalog, ids: list[int], per_chapter: bool = False) -> dict:
-    """Copies the story in time order (001-, 002-...), optionally one folder per chapter."""
-    dest = _new_export_dir(cat.folder / "Highlights", cat.folder, True)
-    names = {r["id"]: r["name"] for r in cat.q("SELECT id, name FROM chapters")}
-    rows = {r["id"]: dict(r) for r in cat.q(
-        f"SELECT id, rel, chapter FROM photos WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else {}
-    if len(rows) != len(ids):
-        raise ValueError("Select distinct photos from this event.")
-    written = []
-    for n, pid in enumerate(ids, 1):
-        r = rows[pid]
-        folder = dest / (_chapter_folder(names.get(r["chapter"], "Story")) if per_chapter else "")
-        target = folder / f"{n:03d}-{Path(r['rel']).name}"
-        _copy(cat.folder / r["rel"], target)
-        written.append(str(target))
-    cat.record("export", {"files": written, "dest": str(dest)})
-    return {"photos": len(written), "folder": str(dest)}
-
-
 def undo_last_export(cat: Catalog) -> int:
     """Moves the last export's files into the project bin (never deletes)."""
     rows = cat.q("SELECT * FROM history WHERE action='export' ORDER BY id DESC LIMIT 1")
