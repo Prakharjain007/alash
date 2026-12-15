@@ -19,7 +19,9 @@ from app.features.assistant.provider import draft_response
 from app.features.assistant.schemas import ChatInput
 from app.features.assistant.service import deterministic_reply
 from app.features.billing import service as billing
+from app.features.billing.models import Invoice, InvoiceStatus, Payment
 from app.features.bookings.models import EventFunction, Order, OrderStatus
+from app.features.clients.models import Client
 from app.features.clients.service import studio_today
 from app.features.crm.models import Lead, Task
 from app.features.search.retrieval import requested_kinds, retrieve, words
@@ -129,6 +131,77 @@ async def finance_answer(
     return SearchAnswer(answer=answer, sources=[SearchSource(title="Billing summary", href="/billing")])
 
 
+_DUES = re.compile(
+    r"\b(?:owe[sd]?|owing|dues?|unpaid|balance due|balances? (?:left|pending|remaining)|"
+    r"pending (?:payments?|amounts?|balances?)|yet to pay|not (?:yet )?paid|(?:have|has)n'?t paid|"
+    r"outstanding|overdue (?:invoices?|payments?))\b"
+)
+DUES_SHOWN = 10
+
+
+async def dues_answer(
+    db: AsyncSession, ctx: StudioContext, question: str, *, show_billing: bool
+) -> SearchAnswer | None:
+    """Who still owes the studio: issued invoices less credit notes and payments, per client."""
+    if not _DUES.search(question):
+        return None
+    billing_link = SearchSource(title="Billing", href="/billing")
+    if not show_billing:
+        return SearchAnswer(
+            answer="Open Billing and unlock it with an account that can manage billing.",
+            sources=[billing_link],
+        )
+    paid = (
+        select(func.coalesce(func.sum(Payment.amount_paise), 0))
+        .where(Payment.invoice_id == Invoice.id, Payment.voided_at.is_(None))
+        .correlate(Invoice)
+        .scalar_subquery()
+    )
+    per_invoice = (
+        select(
+            Invoice.client_id.label("client_id"),
+            Invoice.due_date.label("due_date"),
+            (billing.net_total() - paid).label("balance"),
+        )
+        .where(Invoice.studio_id == ctx.studio_id, Invoice.status == InvoiceStatus.ISSUED)
+        .subquery()
+    )
+    due = func.sum(per_invoice.c.balance).label("due")
+    rows = (
+        await db.execute(
+            select(
+                Client.id,
+                Client.full_name,
+                due,
+                func.count().label("invoices"),
+                func.min(per_invoice.c.due_date).label("oldest"),
+            )
+            .join(Client, Client.id == per_invoice.c.client_id)
+            .where(per_invoice.c.balance > 0, Client.studio_id == ctx.studio_id)
+            .group_by(Client.id, Client.full_name)
+            .order_by(due.desc())
+        )
+    ).all()
+    if not rows:
+        return SearchAnswer(
+            answer="Nobody owes you anything: every issued invoice is paid.", sources=[billing_link]
+        )
+    today = studio_today(ctx)
+    total = sum(int(row.due) for row in rows)
+    lines = []
+    for row in rows[:DUES_SHOWN]:
+        count = "1 invoice" if row.invoices == 1 else f"{row.invoices} invoices"
+        late = " · overdue" if row.oldest is not None and row.oldest < today else ""
+        lines.append(f"- **{row.full_name}**: {inr(int(row.due))} ({count}{late})")
+    people = "1 client owes" if len(rows) == 1 else f"{len(rows)} clients owe"
+    more = f"\n\nAnd {len(rows) - DUES_SHOWN} more in Billing." if len(rows) > DUES_SHOWN else ""
+    return SearchAnswer(
+        answer=f"{people} you **{inr(total)}** in total.\n\n" + "\n".join(lines) + more,
+        sources=[SearchSource(title=row.full_name, href=f"/clients/{row.id}") for row in rows[:4]]
+        + [billing_link],
+    )
+
+
 async def operation_count(db: AsyncSession, ctx: StudioContext, question: str) -> SearchAnswer | None:
     if re.fullmatch(
         r"how many (?:(?:open|overdue|completed) )?tasks(?: (?:do we have|are there))?", question
@@ -210,6 +283,8 @@ async def answer_question(
     normalized = " ".join(question.casefold().rstrip("?.!\u0964").split())
     if finance := await finance_answer(db, ctx, normalized, show_billing=show_billing):
         return finance
+    if dues := await dues_answer(db, ctx, normalized, show_billing=show_billing):
+        return dues
     if reply := await deterministic_reply(body, ctx, db):
         sources = []
         for keyword, title, href in (

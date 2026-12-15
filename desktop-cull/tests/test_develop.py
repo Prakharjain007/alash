@@ -187,6 +187,7 @@ def test_gallery_export_and_booking_link_use_the_current_event(tmp_path, monkeyp
 
 
 def test_desktop_delivery_resumes_and_does_not_reupload(tmp_path, monkeypatch):
+    import hashlib
     import time
     from uuid import uuid4
 
@@ -210,22 +211,39 @@ def test_desktop_delivery_resumes_and_does_not_reupload(tmp_path, monkeypatch):
             return {"items": [{"id": booking, "client_name": "Example Client"}], "total": 1}
         if path.endswith("/folder"):
             return {"id": "folder"}
-        if path.endswith("/uploads"):
-            return {"tickets": [{"photo_id": "photo", "upload_token": "ticket", "part_size": 4096,
-                                 "parts": [{"part_number": 1, "url": "https://storage.example/1"}]}]}
-        if path.endswith("/resume"):
-            return {"completed": False, "part_size": 4096,
-                    "parts": [{"part_number": 1, "url": "https://storage.example/2"}]}
-        assert path.endswith("/complete") and body == {"upload_token": "ticket"}
+        signed = {"url": "https://storage.example/t", "headers": {"Content-Type": "image/webp"}}
+        if path.endswith("/drive-uploads"):
+            return {"already_there": [], "rejected": [], "tickets": [{
+                "photo_id": "photo", "drive_upload_url": "https://drive.example/s1", "chunk_size": 16 << 20,
+                "thumb": signed, "display": signed}]}
+        if path.endswith("/restart"):
+            assert body == {"reason": "gone"}
+            return {"photo_id": "photo", "drive_upload_url": "https://drive.example/s2", "chunk_size": 16 << 20,
+                    "thumb": signed, "display": signed}
+        assert path.endswith("/complete")
+        assert body["drive_file_id"] == "drive-file" and body["md5"] == received[0]
+        assert body["has_copies"] and body["width"] == 40 and body["height"] == 30
         return {}
 
-    def storage(url, data):
-        assert data.startswith(b"\xff\xd8")
-        if url.endswith("/1"):
-            raise server.slate_web.SlateError("Interrupted", 503)
+    drive, received = [], []
 
+    def google(url, data, content_range):
+        drive.append((url, content_range))
+        size = content_range.rpartition("/")[2]
+        if len(drive) == 1:
+            assert content_range == f"bytes 0-{int(size) - 1}/{size}" and data.startswith(b"\xff\xd8")
+            raise server.slate_web.SlateError("Interrupted", 400)  # the first run stops here
+        if len(drive) == 2:
+            assert url.endswith("/s1") and content_range == f"bytes */{size}" and data == b""  # where are we?
+            raise server.slate_web.DriveRefused("gone", 404)  # ... that session has ended
+        assert url.endswith("/s2") and content_range.startswith("bytes 0-")
+        received.append(hashlib.md5(data).hexdigest())
+        return "done", "drive-file"
+
+    copies = []
     monkeypatch.setattr(server.slate_web, "api", slate)
-    monkeypatch.setattr(server.slate_web, "_put", storage)
+    monkeypatch.setattr(server.slate_web, "_drive_put", google)
+    monkeypatch.setattr(server.slate_web, "_put_copy", lambda signed, data: copies.append(data[:4]))
 
     def upload(render_first=False):
         started = client.post("/api/slate/upload", json={"booking_id": booking, "render_first": render_first})
@@ -246,8 +264,9 @@ def test_desktop_delivery_resumes_and_does_not_reupload(tmp_path, monkeypatch):
     assert upload()["done"] == 1
     assert uploads_only() == previous  # nothing re-uploaded; only where the originals sit is re-sent
     assert f"/bookings/{booking}/storage" in calls
-    assert calls.count("/folders/folder/uploads") == 1
-    assert calls.count("/photos/photo/resume") == 1
+    assert calls.count("/folders/folder/drive-uploads") == 1
+    assert calls.count("/photos/photo/restart") == 1 and calls.count("/photos/photo/complete") == 1
+    assert [url[-2:] for url, _ in drive] == ["s1", "s1", "s2"] and copies == [b"RIFF", b"RIFF"]
     assert booking in client.get("/api/summary").json()["booking_link"]
 
     def album_api(token, path, body=None):

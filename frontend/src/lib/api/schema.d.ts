@@ -2843,7 +2843,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/cull/folders/{folder_id}/uploads": {
+    "/api/v1/cull/folders/{folder_id}/drive-uploads": {
         parameters: {
             query?: never;
             header?: never;
@@ -2852,7 +2852,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start */
+        /**
+         * Start
+         * @description A Google Drive resumable session per file, the same as the browser gets (ADR 0018): Slate Cull
+         *     sends the bytes straight to the studio's Drive in `chunk_size` chunks, then calls complete.
+         */
         post: operations["desktop_cull_start"];
         delete?: never;
         options?: never;
@@ -2869,7 +2873,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Complete */
+        /**
+         * Complete
+         * @description Checks with Google that the original arrived whole (size, MD5), then starts processing.
+         */
         post: operations["desktop_cull_complete"];
         delete?: never;
         options?: never;
@@ -2877,7 +2884,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/cull/photos/{photo_id}/resume": {
+    "/api/v1/cull/photos/{photo_id}/restart": {
         parameters: {
             query?: never;
             header?: never;
@@ -2886,8 +2893,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Resume */
-        post: operations["desktop_cull_resume"];
+        /**
+         * Restart
+         * @description A fresh Drive session when Google stopped taking the file (full, daily limit, gone, damaged).
+         */
+        post: operations["desktop_cull_restart"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3100,6 +3110,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/g/{code}/drive-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Drive Links
+         * @description Originals, read-only from the studio's Google Drive (couple and family only). Ask until
+         *     `status` is not "preparing".
+         */
+        get: operations["public_gallery_drive_links"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/g/{code}/enquire": {
         parameters: {
             query?: never;
@@ -3256,7 +3287,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Download */
+        /**
+         * Download
+         * @description A short-lived link to the photo; originals come straight from the studio's Google Drive.
+         */
         get: operations["public_gallery_download"];
         put?: never;
         post?: never;
@@ -3353,7 +3387,8 @@ export interface paths {
         };
         /**
          * Zip Download
-         * @description Ask until `ready`, then open `url` (a short-lived storage link).
+         * @description Web-size copies in a ZIP: ask until `ready`, then open `url` (a short-lived storage link).
+         *     Sets over 300 photos come in `parts`; ask for each `part` in turn.
          */
         get: operations["public_gallery_zip_download"];
         put?: never;
@@ -3434,6 +3469,26 @@ export interface paths {
         put?: never;
         /** Export */
         post: operations["galleries_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/galleries/orders/{order_id}/export/cleanup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Cleanup
+         * @description The studio has downloaded the selection: bin its Selected copies in Drive now.
+         */
+        post: operations["galleries_export_cleanup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4568,7 +4623,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start Uploads */
+        /**
+         * Start Uploads
+         * @description Opens a Google Drive upload session per file, on the first of the studio's Drives with room.
+         */
         post: operations["media_start_uploads"];
         delete?: never;
         options?: never;
@@ -4643,7 +4701,7 @@ export interface paths {
         put?: never;
         /**
          * Abort Upload
-         * @description Discards an unfinished upload (its uploaded parts too). A finished photo is left alone.
+         * @description Discards an unfinished upload. A finished photo is left alone.
          */
         post: operations["media_abort_upload"];
         delete?: never;
@@ -4663,7 +4721,8 @@ export interface paths {
         put?: never;
         /**
          * Complete Upload
-         * @description Joins the uploaded parts and starts processing. Repeating it is harmless.
+         * @description Checks with Google that the original arrived whole, then starts processing. Repeating it is
+         *     harmless.
          */
         post: operations["media_complete_upload"];
         delete?: never;
@@ -4672,7 +4731,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/media/photos/{photo_id}/resume": {
+    "/api/v1/media/photos/{photo_id}/restart": {
         parameters: {
             query?: never;
             header?: never;
@@ -4682,10 +4741,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Resume Upload
-         * @description Which parts of an upload storage already has, plus fresh signed URLs for the rest.
+         * Restart Upload
+         * @description A fresh Drive session for a file Google stopped taking (on the next Drive when it was full).
          */
-        post: operations["media_resume_upload"];
+        post: operations["media_restart_upload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7171,15 +7230,6 @@ export interface components {
             /** Accept */
             accept: boolean;
         };
-        /** ContactIn */
-        ContactIn: {
-            /** Name */
-            name: string;
-            /** Phone */
-            phone: string;
-            /** Relation */
-            relation?: string | null;
-        };
         /** ContactOut */
         ContactOut: {
             /**
@@ -7197,7 +7247,7 @@ export interface components {
         /** ContactsReplace */
         ContactsReplace: {
             /** Contacts */
-            contacts: components["schemas"]["ContactIn"][];
+            contacts: components["schemas"]["app__features__bookings__schemas__ContactIn"][];
         };
         /** CreditNoteIn */
         CreditNoteIn: {
@@ -7613,6 +7663,9 @@ export interface components {
         DesignIn: {
             /** Address */
             address: string;
+            bride?: components["schemas"]["SitePersonIn"];
+            /** Contacts */
+            contacts?: components["schemas"]["app__features__invitation_site__ContactIn"][];
             /**
              * Coverphoto
              * @default
@@ -7620,6 +7673,17 @@ export interface components {
             coverPhoto: string;
             /** Date */
             date: string;
+            /**
+             * Family
+             * @default
+             */
+            family: string;
+            groom?: components["schemas"]["SitePersonIn"];
+            /**
+             * Hashtag
+             * @default
+             */
+            hashtag: string;
             /** Names */
             names: string;
             /** Note */
@@ -7630,8 +7694,18 @@ export interface components {
             photos?: string[];
             /** Schedule */
             schedule: components["schemas"]["InvitationScheduleItemIn"][];
+            /**
+             * Story
+             * @default
+             */
+            story: string;
             /** Template */
             template: number;
+            /**
+             * Travel
+             * @default
+             */
+            travel: string;
             /** Venue */
             venue: string;
         };
@@ -7852,6 +7926,45 @@ export interface components {
             /** Queued */
             queued: number;
         };
+        /** DriveLinkItem */
+        DriveLinkItem: {
+            /** Label */
+            label: string;
+            /** Url */
+            url: string;
+        };
+        /**
+         * DriveLinkOut
+         * @description Originals in the studio's Google Drive, read-only: ask until `status` is not "preparing".
+         *     `skipped` photos haven't reached Drive yet. Links stop working at `expires_at` (or when the
+         *     gallery closes, when it is null).
+         */
+        DriveLinkOut: {
+            /** Error */
+            error?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /**
+             * Links
+             * @default []
+             */
+            links: components["schemas"]["DriveLinkItem"][];
+            /**
+             * Photo Count
+             * @default 0
+             */
+            photo_count: number;
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "preparing" | "ready" | "failed";
+        };
         /** DriveLocation */
         DriveLocation: {
             /** Account */
@@ -7958,6 +8071,70 @@ export interface components {
          * @enum {string}
          */
         DriveSync: "pending" | "waiting" | "done" | "failed" | "not_connected" | "skipped";
+        /** DriveUploadBatchOut */
+        DriveUploadBatchOut: {
+            /**
+             * Already There
+             * @description Files already in this folder (same name and size), not sent again
+             */
+            already_there: string[];
+            /**
+             * Rejected
+             * @description Files refused before upload, with the reason
+             */
+            rejected: string[];
+            /** Tickets */
+            tickets: components["schemas"]["DriveUploadTicket"][];
+        };
+        /** DriveUploadDone */
+        DriveUploadDone: {
+            /** Drive File Id */
+            drive_file_id: string;
+            /**
+             * Has Copies
+             * @description The browser PUT both web copies
+             * @default false
+             */
+            has_copies: boolean;
+            /** Height */
+            height?: number | null;
+            /** Md5 */
+            md5?: string | null;
+            /** Width */
+            width?: number | null;
+        };
+        /**
+         * DriveUploadTicket
+         * @description Send the original straight to the studio's Google Drive: PUT it to `drive_upload_url` in
+         *     chunks of `chunk_size` bytes with Content-Range (ask with `bytes *\/size` where to resume).
+         *     Non-RAW files also PUT their 400 px (`thumb`) and 2048 px (`display`) WebP copies. Then call
+         *     complete with Google's file id. If Google refuses (full, session gone, damaged), call restart.
+         */
+        DriveUploadTicket: {
+            /** Chunk Size */
+            chunk_size: number;
+            /** Content Type */
+            content_type: string;
+            display: components["schemas"]["SignedUpload"] | null;
+            /**
+             * Drive Connection Id
+             * Format: uuid
+             */
+            drive_connection_id: string;
+            /**
+             * Drive Upload Url
+             * @description Google's resumable session URL; holds no token
+             */
+            drive_upload_url: string;
+            /** Filename */
+            filename: string;
+            /**
+             * Photo Id
+             * Format: uuid
+             */
+            photo_id: string;
+            thumb: components["schemas"]["SignedUpload"] | null;
+        };
         /** DueRow */
         DueRow: {
             /** Balance Paise */
@@ -8303,6 +8480,14 @@ export interface components {
             supplier_id?: string | null;
             /** Supplier Name */
             supplier_name?: string | null;
+        };
+        /**
+         * ExportCleanupOut
+         * @description The Selected copies are going to the Drive bin (Google empties it after 30 days).
+         */
+        ExportCleanupOut: {
+            /** Queued */
+            queued: boolean;
         };
         /** ExportCount */
         ExportCount: {
@@ -8879,6 +9064,10 @@ export interface components {
             daily_reminders: boolean;
             /** Downloads */
             downloads: number;
+            /** Drive Export Delete On */
+            drive_export_delete_on?: string | null;
+            /** Drive Export Gb */
+            drive_export_gb?: number | null;
             /** Drive Export Urls */
             drive_export_urls: string[];
             /**
@@ -9736,8 +9925,18 @@ export interface components {
         };
         /** InvitationScheduleItemIn */
         InvitationScheduleItemIn: {
+            /**
+             * Address
+             * @default
+             */
+            address: string;
             /** Date */
             date: string;
+            /**
+             * Dress
+             * @default
+             */
+            dress: string;
             /** Name */
             name: string;
             /** Venue */
@@ -10505,6 +10704,12 @@ export interface components {
             kind: string;
             /** Link */
             link: string | null;
+            /**
+             * Priority
+             * @default normal
+             * @enum {string}
+             */
+            priority: "high" | "normal";
             /** Read */
             read: boolean;
             /** Title */
@@ -10567,7 +10772,7 @@ export interface components {
              */
             client_id: string;
             /** Contacts */
-            contacts?: components["schemas"]["ContactIn"][];
+            contacts?: components["schemas"]["app__features__bookings__schemas__ContactIn"][];
             /**
              * Couple Phone
              * @description The couple's WhatsApp number for their album link (if not the client's)
@@ -11179,19 +11384,6 @@ export interface components {
             offset: number;
             /** Total */
             total: number;
-        };
-        /** PartUrl */
-        PartUrl: {
-            /**
-             * Part Number
-             * @description 1-based
-             */
-            part_number: number;
-            /**
-             * Url
-             * @description Signed PUT URL for this part's bytes; short-lived
-             */
-            url: string;
         };
         /** PasscodeSet */
         PasscodeSet: {
@@ -13505,6 +13697,14 @@ export interface components {
              */
             attendance: "Coming" | "Maybe" | "Can't come";
             /**
+             * Dietary
+             * @default
+             * @enum {string}
+             */
+            dietary: "" | "Vegetarian" | "Jain" | "Vegan" | "Non-vegetarian";
+            /** Events */
+            events?: string[];
+            /**
              * Guest Id
              * Format: uuid
              */
@@ -13516,37 +13716,13 @@ export interface components {
             /** Party */
             party: number;
         };
-        /** ResumeIn */
-        ResumeIn: {
-            /** Upload Token */
-            upload_token: string;
-        };
-        /**
-         * ResumeOut
-         * @description Where an upload stands: parts storage already has, and fresh URLs for the rest.
-         */
-        ResumeOut: {
+        /** RestartUploadIn */
+        RestartUploadIn: {
             /**
-             * Completed
-             * @description Already confirmed; nothing left to send
+             * Reason
+             * @enum {string}
              */
-            completed: boolean;
-            /** Done Parts */
-            done_parts: number[];
-            /** Part Count */
-            part_count: number;
-            /** Part Size */
-            part_size: number;
-            /**
-             * Parts
-             * @description Signed URLs for the parts still missing
-             */
-            parts: components["schemas"]["PartUrl"][];
-            /**
-             * Photo Id
-             * Format: uuid
-             */
-            photo_id: string;
+            reason: "full" | "gone" | "corrupt" | "busy";
         };
         /**
          * ReviewPaymentReport
@@ -14004,6 +14180,21 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** SignedUpload */
+        SignedUpload: {
+            /**
+             * Headers
+             * @description Send these headers with the PUT
+             */
+            headers?: {
+                [key: string]: string;
+            };
+            /**
+             * Url
+             * @description Signed PUT URL; short-lived
+             */
+            url: string;
+        };
         /**
          * SignupConfirmOut
          * @description The new account, signed in; the studio name and page to continue to from sign-up.
@@ -14025,6 +14216,24 @@ export interface components {
         /** SiteIn */
         SiteIn: {
             design: components["schemas"]["DesignIn"];
+        };
+        /** SitePersonIn */
+        SitePersonIn: {
+            /**
+             * Intro
+             * @default
+             */
+            intro: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Parents
+             * @default
+             */
+            parents: string;
         };
         /** SocialLink */
         SocialLink: {
@@ -14814,15 +15023,20 @@ export interface components {
             /** Files */
             files: components["schemas"]["FileIn"][];
         };
-        /** UploadBatchOut */
-        UploadBatchOut: {
-            /**
-             * Rejected
-             * @description Files refused before upload, with the reason
-             */
-            rejected: string[];
-            /** Tickets */
-            tickets: components["schemas"]["app__features__media__schemas__UploadTicket"][];
+        /** UploadTicket */
+        UploadTicket: {
+            /** Expires In */
+            expires_in: number;
+            /** Headers */
+            headers: {
+                [key: string]: string;
+            };
+            /** Key */
+            key: string;
+            /** Method */
+            method: string;
+            /** Upload Url */
+            upload_url: string;
         };
         /** Usage */
         Usage: {
@@ -15298,9 +15512,20 @@ export interface components {
         };
         /**
          * ZipOut
-         * @description A folder ZIP: `ready` with a short-lived `url`, or still being prepared (ask again).
+         * @description A ZIP of web-size copies: `ready` with a short-lived `url`, or still being prepared (ask
+         *     again). Big sets come in `parts` of up to 300 photos; ask for each `part` (0-based).
          */
         ZipOut: {
+            /**
+             * Part
+             * @default 0
+             */
+            part: number;
+            /**
+             * Parts
+             * @default 1
+             */
+            parts: number;
             /** Photo Count */
             photo_count: number;
             /** Ready */
@@ -15326,21 +15551,6 @@ export interface components {
             /** Reference */
             reference?: string | null;
         };
-        /** UploadTicket */
-        app__features__billing__schemas__UploadTicket: {
-            /** Expires In */
-            expires_in: number;
-            /** Headers */
-            headers: {
-                [key: string]: string;
-            };
-            /** Key */
-            key: string;
-            /** Method */
-            method: string;
-            /** Upload Url */
-            upload_url: string;
-        };
         /**
          * ConfirmIn
          * @description Marks a query as booked: dates and crew are checked again, the advance can be recorded,
@@ -15359,6 +15569,15 @@ export interface components {
              * @default 0
              */
             advance_paise: number;
+        };
+        /** ContactIn */
+        app__features__bookings__schemas__ContactIn: {
+            /** Name */
+            name: string;
+            /** Phone */
+            phone: string;
+            /** Relation */
+            relation?: string | null;
         };
         /** ConfirmIn */
         app__features__faces__schemas__ConfirmIn: {
@@ -15382,30 +15601,12 @@ export interface components {
             /** Phone */
             phone: string;
         };
-        /**
-         * UploadTicket
-         * @description A resumable multipart upload: PUT each part's bytes to its URL (any order, in parallel),
-         *     then call complete. Keep `upload_token` to resume later (it lasts days; the URLs minutes).
-         */
-        app__features__media__schemas__UploadTicket: {
-            /** Filename */
-            filename: string;
-            /** Part Count */
-            part_count: number;
-            /**
-             * Part Size
-             * @description Bytes per part; the last part holds the rest
-             */
-            part_size: number;
-            /** Parts */
-            parts: components["schemas"]["PartUrl"][];
-            /**
-             * Photo Id
-             * Format: uuid
-             */
-            photo_id: string;
-            /** Upload Token */
-            upload_token: string;
+        /** ContactIn */
+        app__features__invitation_site__ContactIn: {
+            /** Name */
+            name: string;
+            /** Phone */
+            phone: string;
         };
         /** VerifyIn */
         app__features__subscriptions__schemas__VerifyIn: {
@@ -25660,7 +25861,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__features__billing__schemas__UploadTicket"];
+                    "application/json": components["schemas"]["UploadTicket"];
                 };
             };
             /** @description Bad Request */
@@ -26177,7 +26378,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__features__billing__schemas__UploadTicket"];
+                    "application/json": components["schemas"]["UploadTicket"];
                 };
             };
             /** @description Bad Request */
@@ -26264,7 +26465,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__features__billing__schemas__UploadTicket"];
+                    "application/json": components["schemas"]["UploadTicket"];
                 };
             };
             /** @description Bad Request */
@@ -32678,7 +32879,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UploadBatchOut"];
+                    "application/json": components["schemas"]["DriveUploadBatchOut"];
                 };
             };
             /** @description Bad Request */
@@ -32757,7 +32958,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ResumeIn"];
+                "application/json": components["schemas"]["DriveUploadDone"];
             };
         };
         responses: {
@@ -32835,7 +33036,7 @@ export interface operations {
             };
         };
     };
-    desktop_cull_resume: {
+    desktop_cull_restart: {
         parameters: {
             query?: never;
             header?: never;
@@ -32846,7 +33047,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ResumeIn"];
+                "application/json": components["schemas"]["RestartUploadIn"];
             };
         };
         responses: {
@@ -32856,7 +33057,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ResumeOut"];
+                    "application/json": components["schemas"]["DriveUploadTicket"];
                 };
             };
             /** @description Bad Request */
@@ -33943,6 +34144,93 @@ export interface operations {
             };
         };
     };
+    public_gallery_drive_links: {
+        parameters: {
+            query?: {
+                scope?: "all" | "picks" | "favourites";
+            };
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriveLinkOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     public_gallery_enquiry: {
         parameters: {
             query?: never;
@@ -34750,7 +35038,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DownloadOut"];
-                    "image/jpeg": unknown;
                 };
             };
             /** @description Bad Request */
@@ -35257,6 +35544,8 @@ export interface operations {
             query?: {
                 folder_id?: string | null;
                 marked?: boolean;
+                scope?: "folder" | "all" | "picks" | "favourites";
+                part?: number;
             };
             header?: never;
             path: {
@@ -35790,6 +36079,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    galleries_export_cleanup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportCleanupOut"];
                 };
             };
             /** @description Bad Request */
@@ -42148,7 +42522,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UploadBatchOut"];
+                    "application/json": components["schemas"]["DriveUploadBatchOut"];
                 };
             };
             /** @description Bad Request */
@@ -42656,11 +43030,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResumeIn"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             204: {
@@ -42745,7 +43115,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ResumeIn"];
+                "application/json": components["schemas"]["DriveUploadDone"];
             };
         };
         responses: {
@@ -42823,7 +43193,7 @@ export interface operations {
             };
         };
     };
-    media_resume_upload: {
+    media_restart_upload: {
         parameters: {
             query?: never;
             header?: never;
@@ -42834,7 +43204,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ResumeIn"];
+                "application/json": components["schemas"]["RestartUploadIn"];
             };
         };
         responses: {
@@ -42844,7 +43214,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ResumeOut"];
+                    "application/json": components["schemas"]["DriveUploadTicket"];
                 };
             };
             /** @description Bad Request */

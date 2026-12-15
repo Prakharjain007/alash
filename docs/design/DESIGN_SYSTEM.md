@@ -69,8 +69,9 @@ Never colour a whole card by tone; the tile, the badge or the figure carries it.
 `accent` is **not** a light fill in the app: the marketing `@theme` sets `--color-accent` to oxblood, so app
 components use `champagne-subtle` for hover/highlight fills and never `bg-accent`.
 
-Client-gallery themes (`features/gallery/client/shared.tsx`) and quotation/invoice document designs are
-studio-chosen content and are the only place other palettes appear.
+Client-gallery themes (`features/gallery/client/shared.tsx`), quotation/invoice document designs and
+invitation designs (`features/makers/`, including the ten wedding websites with their own fonts in
+`invite-fonts.ts`) are studio-chosen content and are the only place other palettes and faces appear.
 
 ### Gradients (2026-12-08)
 
@@ -106,7 +107,7 @@ and shadow overridden by tokens. Everywhere else uses shadcn/ReUI.
 | Page h1, wedding names | `text-title font-bold` (h1 gets Cormorant automatically) | Cormorant 34/40, 700 |
 | Section h2 | `text-section font-bold` | Cormorant 24/30, 700 |
 | Dialog/sheet titles | built into `DialogTitle`/`SheetTitle` | Cormorant 20/28, 600 |
-| Stat card numbers (money, counts) | built into `Stat` (`text-figure`) | Inter 40px, 600, tabular numerals (2026-12-13: Cormorant numerals read badly) |
+| Stat card numbers (money, counts) | built into `Stat` (`font-figure text-figure`) | Playfair Display 600, lining tabular numerals, sized to the card (18–40px, `clamp(1.125rem, 16cqi, 2.5rem)`) so crore amounts stay on one line (2026-12-15). Plain stat rows stay Inter |
 | Big dates and figures elsewhere | `font-display tabular-nums text-2xl…3xl font-semibold` | Inter (any `font-display` element with `tabular-nums` or `lining-nums` is set in Inter) |
 | Card titles, form section titles (h3/legend) | `text-subsection font-semibold` | Inter 15/22, 600 |
 | Body, inputs, buttons, tables, nav | `text-sm` | Inter 14/20, 400–500 |
@@ -159,8 +160,11 @@ status card. One primary button per view still holds.
 ## Loading and empty
 
 Never a blank screen or a lone spinner. Loading uses skeletons in the shape of what is coming
-(`RowsSkeleton` rows with an avatar and two lines, `StatsSkeleton`, `CardsSkeleton`, the route
-`loading.tsx` header + figures + rows) with a slow light sweep (`shimmer`; still under reduced motion).
+(`RowsSkeleton` rows with an avatar and two lines, `StatsSkeleton`, `CardsSkeleton`) with a slow light
+sweep (`skeleton-sweep`; still under reduced motion). Every signed-in route has its own `loading.tsx`
+built from `shared/page-skeletons.tsx` in the shape of that page (real title and description, then its
+figures, tabs, table, cards, form sections, calendar grid or booking hero), so nothing jumps when the
+content arrives (2026-12-15).
 Empty states are invitations: a tone tile, what will appear here, and the one action that makes it
 appear, on the hero wash.
 

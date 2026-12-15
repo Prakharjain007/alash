@@ -35,7 +35,7 @@ from app.features.clients.models import Client
 from app.features.crew.models import CrewMember
 from app.features.crm.models import Lead, Task
 from app.features.faces.models import Face, Guest, GuestMatch, Person
-from app.features.gallery.models import Favourite, Gallery, GalleryView, Pick, Selector
+from app.features.gallery.models import Favourite, Gallery, GalleryDriveLink, GalleryView, Pick, Selector
 from app.features.gallery.renewals import GalleryRenewal
 from app.features.gallery.videos import GalleryVideo
 from app.features.guest_brand.models import GuestBrand
@@ -81,6 +81,7 @@ __all__ = [
     "FunctionCrew",
     "FunctionStaff",
     "Gallery",
+    "GalleryDriveLink",
     "GalleryRenewal",
     "GalleryVideo",
     "GalleryView",

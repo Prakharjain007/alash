@@ -234,6 +234,9 @@ class GalleryOut(BaseModel):
     downloads: int
     # The selection's Selected folder in each Google account it was exported to (download from there).
     drive_export_urls: list[str]
+    # When the Selected copies in Drive go to the Drive bin (null = nothing exported or already deleted)
+    drive_export_delete_on: datetime | None = None
+    drive_export_gb: float | None = None
 
 
 class PickSummary(BaseModel):
@@ -255,6 +258,12 @@ class PhotoPicks(BaseModel):
 class ExportOut(BaseModel):
     queued: int
     skipped_not_in_drive: int
+
+
+class ExportCleanupOut(BaseModel):
+    """The Selected copies are going to the Drive bin (Google empties it after 30 days)."""
+
+    queued: bool
 
 
 # --- public gallery ------------------------------------------------------------------------
@@ -415,8 +424,29 @@ class DownloadOut(BaseModel):
 
 
 class ZipOut(BaseModel):
-    """A folder ZIP: `ready` with a short-lived `url`, or still being prepared (ask again)."""
+    """A ZIP of web-size copies: `ready` with a short-lived `url`, or still being prepared (ask
+    again). Big sets come in `parts` of up to 300 photos; ask for each `part` (0-based)."""
 
     ready: bool
     url: str | None = None
     photo_count: int
+    part: int = 0
+    parts: int = 1
+
+
+class DriveLinkItem(BaseModel):
+    label: str
+    url: str
+
+
+class DriveLinkOut(BaseModel):
+    """Originals in the studio's Google Drive, read-only: ask until `status` is not "preparing".
+    `skipped` photos haven't reached Drive yet. Links stop working at `expires_at` (or when the
+    gallery closes, when it is null)."""
+
+    status: Literal["preparing", "ready", "failed"]
+    links: list[DriveLinkItem] = []
+    photo_count: int = 0
+    skipped: int = 0
+    expires_at: datetime | None = None
+    error: str | None = None

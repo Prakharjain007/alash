@@ -15,12 +15,6 @@ export function isTransient(error: unknown): boolean {
   return status === 0 || status === 408 || status === 429 || status >= 500;
 }
 
-/** An upload answer that ends this attempt at the file: the upload must start again from a new ticket. */
-export function isExpiredUpload(error: unknown): boolean {
-  if (error instanceof ApiError) return error.code === "upload_expired";
-  return error instanceof UploadHttpError && error.status === 409;
-}
-
 export type RetryOptions = {
   attempts?: number;
   baseMs?: number;

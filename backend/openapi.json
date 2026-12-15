@@ -2675,38 +2675,6 @@
         "title": "ConsentIn",
         "type": "object"
       },
-      "ContactIn": {
-        "properties": {
-          "name": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "phone": {
-            "title": "Phone",
-            "type": "string"
-          },
-          "relation": {
-            "anyOf": [
-              {
-                "maxLength": 60,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Relation"
-          }
-        },
-        "required": [
-          "name",
-          "phone"
-        ],
-        "title": "ContactIn",
-        "type": "object"
-      },
       "ContactOut": {
         "properties": {
           "id": {
@@ -2747,7 +2715,7 @@
         "properties": {
           "contacts": {
             "items": {
-              "$ref": "#/components/schemas/ContactIn"
+              "$ref": "#/components/schemas/app__features__bookings__schemas__ContactIn"
             },
             "maxItems": 2,
             "title": "Contacts",
@@ -3864,6 +3832,17 @@
             "title": "Address",
             "type": "string"
           },
+          "bride": {
+            "$ref": "#/components/schemas/SitePersonIn"
+          },
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/app__features__invitation_site__ContactIn"
+            },
+            "maxItems": 2,
+            "title": "Contacts",
+            "type": "array"
+          },
           "coverPhoto": {
             "default": "",
             "maxLength": 500,
@@ -3874,6 +3853,21 @@
           "date": {
             "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$",
             "title": "Date",
+            "type": "string"
+          },
+          "family": {
+            "default": "",
+            "maxLength": 140,
+            "title": "Family",
+            "type": "string"
+          },
+          "groom": {
+            "$ref": "#/components/schemas/SitePersonIn"
+          },
+          "hashtag": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Hashtag",
             "type": "string"
           },
           "names": {
@@ -3911,11 +3905,23 @@
             "title": "Schedule",
             "type": "array"
           },
+          "story": {
+            "default": "",
+            "maxLength": 1500,
+            "title": "Story",
+            "type": "string"
+          },
           "template": {
-            "maximum": 109.0,
+            "maximum": 119.0,
             "minimum": 0.0,
             "title": "Template",
             "type": "integer"
+          },
+          "travel": {
+            "default": "",
+            "maxLength": 800,
+            "title": "Travel",
+            "type": "string"
           },
           "venue": {
             "maxLength": 120,
@@ -4454,6 +4460,84 @@
         "title": "DriveImportOut",
         "type": "object"
       },
+      "DriveLinkItem": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "url"
+        ],
+        "title": "DriveLinkItem",
+        "type": "object"
+      },
+      "DriveLinkOut": {
+        "description": "Originals in the studio's Google Drive, read-only: ask until `status` is not \"preparing\".\n`skipped` photos haven't reached Drive yet. Links stop working at `expires_at` (or when the\ngallery closes, when it is null).",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "links": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DriveLinkItem"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "photo_count": {
+            "default": 0,
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "skipped": {
+            "default": 0,
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "preparing",
+              "ready",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "DriveLinkOut",
+        "type": "object"
+      },
       "DriveLocation": {
         "properties": {
           "account": {
@@ -4745,6 +4829,164 @@
         ],
         "title": "DriveSync",
         "type": "string"
+      },
+      "DriveUploadBatchOut": {
+        "properties": {
+          "already_there": {
+            "description": "Files already in this folder (same name and size), not sent again",
+            "items": {
+              "type": "string"
+            },
+            "title": "Already There",
+            "type": "array"
+          },
+          "rejected": {
+            "description": "Files refused before upload, with the reason",
+            "items": {
+              "type": "string"
+            },
+            "title": "Rejected",
+            "type": "array"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/DriveUploadTicket"
+            },
+            "title": "Tickets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tickets",
+          "already_there",
+          "rejected"
+        ],
+        "title": "DriveUploadBatchOut",
+        "type": "object"
+      },
+      "DriveUploadDone": {
+        "properties": {
+          "drive_file_id": {
+            "maxLength": 200,
+            "minLength": 5,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Drive File Id",
+            "type": "string"
+          },
+          "has_copies": {
+            "default": false,
+            "description": "The browser PUT both web copies",
+            "title": "Has Copies",
+            "type": "boolean"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "md5": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Md5"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "drive_file_id"
+        ],
+        "title": "DriveUploadDone",
+        "type": "object"
+      },
+      "DriveUploadTicket": {
+        "description": "Send the original straight to the studio's Google Drive: PUT it to `drive_upload_url` in\nchunks of `chunk_size` bytes with Content-Range (ask with `bytes */size` where to resume).\nNon-RAW files also PUT their 400 px (`thumb`) and 2048 px (`display`) WebP copies. Then call\ncomplete with Google's file id. If Google refuses (full, session gone, damaged), call restart.",
+        "properties": {
+          "chunk_size": {
+            "title": "Chunk Size",
+            "type": "integer"
+          },
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedUpload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "drive_connection_id": {
+            "format": "uuid",
+            "title": "Drive Connection Id",
+            "type": "string"
+          },
+          "drive_upload_url": {
+            "description": "Google's resumable session URL; holds no token",
+            "title": "Drive Upload Url",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "photo_id": {
+            "format": "uuid",
+            "title": "Photo Id",
+            "type": "string"
+          },
+          "thumb": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedUpload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "photo_id",
+          "filename",
+          "drive_upload_url",
+          "drive_connection_id",
+          "chunk_size",
+          "content_type",
+          "thumb",
+          "display"
+        ],
+        "title": "DriveUploadTicket",
+        "type": "object"
       },
       "DueRow": {
         "properties": {
@@ -5748,6 +5990,20 @@
           "created_at"
         ],
         "title": "ExpenseOut",
+        "type": "object"
+      },
+      "ExportCleanupOut": {
+        "description": "The Selected copies are going to the Drive bin (Google empties it after 30 days).",
+        "properties": {
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "queued"
+        ],
+        "title": "ExportCleanupOut",
         "type": "object"
       },
       "ExportCount": {
@@ -7284,6 +7540,29 @@
           "downloads": {
             "title": "Downloads",
             "type": "integer"
+          },
+          "drive_export_delete_on": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drive Export Delete On"
+          },
+          "drive_export_gb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drive Export Gb"
           },
           "drive_export_urls": {
             "items": {
@@ -9466,9 +9745,21 @@
       },
       "InvitationScheduleItemIn": {
         "properties": {
+          "address": {
+            "default": "",
+            "maxLength": 180,
+            "title": "Address",
+            "type": "string"
+          },
           "date": {
             "maxLength": 16,
             "title": "Date",
+            "type": "string"
+          },
+          "dress": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Dress",
             "type": "string"
           },
           "name": {
@@ -11353,6 +11644,15 @@
             ],
             "title": "Link"
           },
+          "priority": {
+            "default": "normal",
+            "enum": [
+              "high",
+              "normal"
+            ],
+            "title": "Priority",
+            "type": "string"
+          },
           "read": {
             "title": "Read",
             "type": "boolean"
@@ -11505,7 +11805,7 @@
           },
           "contacts": {
             "items": {
-              "$ref": "#/components/schemas/ContactIn"
+              "$ref": "#/components/schemas/app__features__bookings__schemas__ContactIn"
             },
             "maxItems": 2,
             "title": "Contacts",
@@ -13361,26 +13661,6 @@
           "offset"
         ],
         "title": "Page[PaymentOut]",
-        "type": "object"
-      },
-      "PartUrl": {
-        "properties": {
-          "part_number": {
-            "description": "1-based",
-            "title": "Part Number",
-            "type": "integer"
-          },
-          "url": {
-            "description": "Signed PUT URL for this part's bytes; short-lived",
-            "title": "Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "part_number",
-          "url"
-        ],
-        "title": "PartUrl",
         "type": "object"
       },
       "PasscodeSet": {
@@ -19513,6 +19793,27 @@
             "title": "Attendance",
             "type": "string"
           },
+          "dietary": {
+            "default": "",
+            "enum": [
+              "",
+              "Vegetarian",
+              "Jain",
+              "Vegan",
+              "Non-vegetarian"
+            ],
+            "title": "Dietary",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "maxLength": 60,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Events",
+            "type": "array"
+          },
           "guest_id": {
             "format": "uuid",
             "title": "Guest Id",
@@ -19547,67 +19848,23 @@
         "title": "ReplyIn",
         "type": "object"
       },
-      "ResumeIn": {
+      "RestartUploadIn": {
         "properties": {
-          "upload_token": {
-            "maxLength": 2000,
-            "minLength": 10,
-            "title": "Upload Token",
+          "reason": {
+            "enum": [
+              "full",
+              "gone",
+              "corrupt",
+              "busy"
+            ],
+            "title": "Reason",
             "type": "string"
           }
         },
         "required": [
-          "upload_token"
+          "reason"
         ],
-        "title": "ResumeIn",
-        "type": "object"
-      },
-      "ResumeOut": {
-        "description": "Where an upload stands: parts storage already has, and fresh URLs for the rest.",
-        "properties": {
-          "completed": {
-            "description": "Already confirmed; nothing left to send",
-            "title": "Completed",
-            "type": "boolean"
-          },
-          "done_parts": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Done Parts",
-            "type": "array"
-          },
-          "part_count": {
-            "title": "Part Count",
-            "type": "integer"
-          },
-          "part_size": {
-            "title": "Part Size",
-            "type": "integer"
-          },
-          "parts": {
-            "description": "Signed URLs for the parts still missing",
-            "items": {
-              "$ref": "#/components/schemas/PartUrl"
-            },
-            "title": "Parts",
-            "type": "array"
-          },
-          "photo_id": {
-            "format": "uuid",
-            "title": "Photo Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "photo_id",
-          "completed",
-          "part_size",
-          "part_count",
-          "done_parts",
-          "parts"
-        ],
-        "title": "ResumeOut",
+        "title": "RestartUploadIn",
         "type": "object"
       },
       "ReviewPaymentReport": {
@@ -20839,6 +21096,28 @@
         "title": "SignedPut",
         "type": "object"
       },
+      "SignedUpload": {
+        "properties": {
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Send these headers with the PUT",
+            "title": "Headers",
+            "type": "object"
+          },
+          "url": {
+            "description": "Signed PUT URL; short-lived",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "SignedUpload",
+        "type": "object"
+      },
       "SignupConfirmOut": {
         "description": "The new account, signed in; the studio name and page to continue to from sign-up.",
         "properties": {
@@ -20916,6 +21195,30 @@
           "design"
         ],
         "title": "SiteIn",
+        "type": "object"
+      },
+      "SitePersonIn": {
+        "properties": {
+          "intro": {
+            "default": "",
+            "maxLength": 240,
+            "title": "Intro",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 60,
+            "title": "Name",
+            "type": "string"
+          },
+          "parents": {
+            "default": "",
+            "maxLength": 140,
+            "title": "Parents",
+            "type": "string"
+          }
+        },
+        "title": "SitePersonIn",
         "type": "object"
       },
       "SocialLink": {
@@ -23379,29 +23682,40 @@
         "title": "UploadBatchIn",
         "type": "object"
       },
-      "UploadBatchOut": {
+      "UploadTicket": {
         "properties": {
-          "rejected": {
-            "description": "Files refused before upload, with the reason",
-            "items": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "headers": {
+            "additionalProperties": {
               "type": "string"
             },
-            "title": "Rejected",
-            "type": "array"
+            "title": "Headers",
+            "type": "object"
           },
-          "tickets": {
-            "items": {
-              "$ref": "#/components/schemas/app__features__media__schemas__UploadTicket"
-            },
-            "title": "Tickets",
-            "type": "array"
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "upload_url": {
+            "title": "Upload Url",
+            "type": "string"
           }
         },
         "required": [
-          "tickets",
-          "rejected"
+          "key",
+          "upload_url",
+          "method",
+          "headers",
+          "expires_in"
         ],
-        "title": "UploadBatchOut",
+        "title": "UploadTicket",
         "type": "object"
       },
       "Usage": {
@@ -24608,8 +24922,18 @@
         "type": "object"
       },
       "ZipOut": {
-        "description": "A folder ZIP: `ready` with a short-lived `url`, or still being prepared (ask again).",
+        "description": "A ZIP of web-size copies: `ready` with a short-lived `url`, or still being prepared (ask\nagain). Big sets come in `parts` of up to 300 photos; ask for each `part` (0-based).",
         "properties": {
+          "part": {
+            "default": 0,
+            "title": "Part",
+            "type": "integer"
+          },
+          "parts": {
+            "default": 1,
+            "title": "Parts",
+            "type": "integer"
+          },
           "photo_count": {
             "title": "Photo Count",
             "type": "integer"
@@ -24688,42 +25012,6 @@
         "title": "RefundIn",
         "type": "object"
       },
-      "app__features__billing__schemas__UploadTicket": {
-        "properties": {
-          "expires_in": {
-            "title": "Expires In",
-            "type": "integer"
-          },
-          "headers": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Headers",
-            "type": "object"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "method": {
-            "title": "Method",
-            "type": "string"
-          },
-          "upload_url": {
-            "title": "Upload Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "upload_url",
-          "method",
-          "headers",
-          "expires_in"
-        ],
-        "title": "UploadTicket",
-        "type": "object"
-      },
       "app__features__bookings__schemas__ConfirmIn": {
         "description": "Marks a query as booked: dates and crew are checked again, the advance can be recorded,\nand the quotation the family agreed to is fixed.",
         "properties": {
@@ -24745,6 +25033,38 @@
           }
         },
         "title": "ConfirmIn",
+        "type": "object"
+      },
+      "app__features__bookings__schemas__ContactIn": {
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          },
+          "relation": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relation"
+          }
+        },
+        "required": [
+          "name",
+          "phone"
+        ],
+        "title": "ContactIn",
         "type": "object"
       },
       "app__features__faces__schemas__ConfirmIn": {
@@ -24802,48 +25122,25 @@
         "title": "VerifyIn",
         "type": "object"
       },
-      "app__features__media__schemas__UploadTicket": {
-        "description": "A resumable multipart upload: PUT each part's bytes to its URL (any order, in parallel),\nthen call complete. Keep `upload_token` to resume later (it lasts days; the URLs minutes).",
+      "app__features__invitation_site__ContactIn": {
         "properties": {
-          "filename": {
-            "title": "Filename",
+          "name": {
+            "maxLength": 60,
+            "title": "Name",
             "type": "string"
           },
-          "part_count": {
-            "title": "Part Count",
-            "type": "integer"
-          },
-          "part_size": {
-            "description": "Bytes per part; the last part holds the rest",
-            "title": "Part Size",
-            "type": "integer"
-          },
-          "parts": {
-            "items": {
-              "$ref": "#/components/schemas/PartUrl"
-            },
-            "title": "Parts",
-            "type": "array"
-          },
-          "photo_id": {
-            "format": "uuid",
-            "title": "Photo Id",
-            "type": "string"
-          },
-          "upload_token": {
-            "title": "Upload Token",
+          "phone": {
+            "maxLength": 20,
+            "pattern": "^\\+?[0-9 ]{0,19}$",
+            "title": "Phone",
             "type": "string"
           }
         },
         "required": [
-          "photo_id",
-          "filename",
-          "upload_token",
-          "part_size",
-          "part_count",
-          "parts"
+          "name",
+          "phone"
         ],
-        "title": "UploadTicket",
+        "title": "ContactIn",
         "type": "object"
       },
       "app__features__subscriptions__schemas__VerifyIn": {
@@ -37375,7 +37672,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__features__billing__schemas__UploadTicket"
+                  "$ref": "#/components/schemas/UploadTicket"
                 }
               }
             },
@@ -37998,7 +38295,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__features__billing__schemas__UploadTicket"
+                  "$ref": "#/components/schemas/UploadTicket"
                 }
               }
             },
@@ -38099,7 +38396,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__features__billing__schemas__UploadTicket"
+                  "$ref": "#/components/schemas/UploadTicket"
                 }
               }
             },
@@ -46264,8 +46561,9 @@
         ]
       }
     },
-    "/api/v1/cull/folders/{folder_id}/uploads": {
+    "/api/v1/cull/folders/{folder_id}/drive-uploads": {
       "post": {
+        "description": "A Google Drive resumable session per file, the same as the browser gets (ADR 0018): Slate Cull\nsends the bytes straight to the studio's Drive in `chunk_size` chunks, then calls complete.",
         "operationId": "desktop_cull_start",
         "parameters": [
           {
@@ -46294,7 +46592,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UploadBatchOut"
+                  "$ref": "#/components/schemas/DriveUploadBatchOut"
                 }
               }
             },
@@ -46379,6 +46677,7 @@
     },
     "/api/v1/cull/photos/{photo_id}/complete": {
       "post": {
+        "description": "Checks with Google that the original arrived whole (size, MD5), then starts processing.",
         "operationId": "desktop_cull_complete",
         "parameters": [
           {
@@ -46396,7 +46695,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ResumeIn"
+                "$ref": "#/components/schemas/DriveUploadDone"
               }
             }
           },
@@ -46490,9 +46789,10 @@
         ]
       }
     },
-    "/api/v1/cull/photos/{photo_id}/resume": {
+    "/api/v1/cull/photos/{photo_id}/restart": {
       "post": {
-        "operationId": "desktop_cull_resume",
+        "description": "A fresh Drive session when Google stopped taking the file (full, daily limit, gone, damaged).",
+        "operationId": "desktop_cull_restart",
         "parameters": [
           {
             "in": "path",
@@ -46509,7 +46809,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ResumeIn"
+                "$ref": "#/components/schemas/RestartUploadIn"
               }
             }
           },
@@ -46520,7 +46820,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResumeOut"
+                  "$ref": "#/components/schemas/DriveUploadTicket"
                 }
               }
             },
@@ -46597,7 +46897,7 @@
             "description": "Too Many Requests"
           }
         },
-        "summary": "Resume",
+        "summary": "Restart",
         "tags": [
           "desktop cull"
         ]
@@ -47820,6 +48120,124 @@
         ]
       }
     },
+    "/api/v1/g/{code}/drive-links": {
+      "get": {
+        "description": "Originals, read-only from the studio's Google Drive (couple and family only). Ask until\n`status` is not \"preparing\".",
+        "operationId": "public_gallery_drive_links",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "picks",
+                "favourites"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Drive Links",
+        "tags": [
+          "public gallery"
+        ]
+      }
+    },
     "/api/v1/g/{code}/enquire": {
       "post": {
         "description": "The Enquire button in galleries: guests and families asking about their own events.",
@@ -48879,6 +49297,7 @@
     },
     "/api/v1/g/{code}/photos/{photo_id}/download": {
       "get": {
+        "description": "A short-lived link to the photo; originals come straight from the studio's Google Drive.",
         "operationId": "public_gallery_download",
         "parameters": [
           {
@@ -48923,8 +49342,7 @@
                 "schema": {
                   "$ref": "#/components/schemas/DownloadOut"
                 }
-              },
-              "image/jpeg": {}
+              }
             },
             "description": "Successful Response"
           },
@@ -49552,7 +49970,7 @@
     },
     "/api/v1/g/{code}/zip": {
       "get": {
-        "description": "Ask until `ready`, then open `url` (a short-lived storage link).",
+        "description": "Web-size copies in a ZIP: ask until `ready`, then open `url` (a short-lived storage link).\nSets over 300 photos come in `parts`; ask for each `part` in turn.",
         "operationId": "public_gallery_zip_download",
         "parameters": [
           {
@@ -49589,6 +50007,34 @@
               "default": false,
               "title": "Marked",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "folder",
+              "enum": [
+                "folder",
+                "all",
+                "picks",
+                "favourites"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "part",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 200,
+              "minimum": 0,
+              "title": "Part",
+              "type": "integer"
             }
           }
         ],
@@ -50341,6 +50787,110 @@
           }
         },
         "summary": "Export",
+        "tags": [
+          "galleries"
+        ]
+      }
+    },
+    "/api/v1/galleries/orders/{order_id}/export/cleanup": {
+      "post": {
+        "description": "The studio has downloaded the selection: bin its Selected copies in Drive now.",
+        "operationId": "galleries_export_cleanup",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportCleanupOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Export Cleanup",
         "tags": [
           "galleries"
         ]
@@ -57986,6 +58536,7 @@
     },
     "/api/v1/media/folders/{folder_id}/uploads": {
       "post": {
+        "description": "Opens a Google Drive upload session per file, on the first of the studio's Drives with room.",
         "operationId": "media_start_uploads",
         "parameters": [
           {
@@ -58014,7 +58565,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UploadBatchOut"
+                  "$ref": "#/components/schemas/DriveUploadBatchOut"
                 }
               }
             },
@@ -58628,7 +59179,7 @@
     },
     "/api/v1/media/photos/{photo_id}/abort": {
       "post": {
-        "description": "Discards an unfinished upload (its uploaded parts too). A finished photo is left alone.",
+        "description": "Discards an unfinished upload. A finished photo is left alone.",
         "operationId": "media_abort_upload",
         "parameters": [
           {
@@ -58642,16 +59193,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResumeIn"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -58735,7 +59276,7 @@
     },
     "/api/v1/media/photos/{photo_id}/complete": {
       "post": {
-        "description": "Joins the uploaded parts and starts processing. Repeating it is harmless.",
+        "description": "Checks with Google that the original arrived whole, then starts processing. Repeating it is\nharmless.",
         "operationId": "media_complete_upload",
         "parameters": [
           {
@@ -58753,7 +59294,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ResumeIn"
+                "$ref": "#/components/schemas/DriveUploadDone"
               }
             }
           },
@@ -58847,10 +59388,10 @@
         ]
       }
     },
-    "/api/v1/media/photos/{photo_id}/resume": {
+    "/api/v1/media/photos/{photo_id}/restart": {
       "post": {
-        "description": "Which parts of an upload storage already has, plus fresh signed URLs for the rest.",
-        "operationId": "media_resume_upload",
+        "description": "A fresh Drive session for a file Google stopped taking (on the next Drive when it was full).",
+        "operationId": "media_restart_upload",
         "parameters": [
           {
             "in": "path",
@@ -58867,7 +59408,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ResumeIn"
+                "$ref": "#/components/schemas/RestartUploadIn"
               }
             }
           },
@@ -58878,7 +59419,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResumeOut"
+                  "$ref": "#/components/schemas/DriveUploadTicket"
                 }
               }
             },
@@ -58955,7 +59496,7 @@
             "description": "Too Many Requests"
           }
         },
-        "summary": "Resume Upload",
+        "summary": "Restart Upload",
         "tags": [
           "media"
         ]

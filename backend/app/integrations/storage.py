@@ -5,16 +5,13 @@
 - `local`: development/test only. Files live under STORAGE_LOCAL_DIR, and "presigned" URLs
   are HMAC-signed API URLs served by `local_storage_router`. Settings refuse it in production.
 
-Photo uploads are multipart (fixed-size parts, each PUT to its own signed URL) so an interrupted
-upload resumes from the parts storage already holds: `list_parts` is the record of what arrived.
-On R2 a bucket lifecycle rule aborts multipart uploads left unfinished (STORAGE_DESIGN.md).
+Only web copies, ZIPs and documents live here. Photo originals go straight to the studio's Google
+Drive (ADR 0018) and are never stored in R2.
 """
 
 import asyncio
 import re
 import shutil
-import time
-import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -39,17 +36,6 @@ class PresignedUpload:
 
 
 @dataclass(frozen=True)
-class UploadedPart:
-    number: int
-    size: int
-    etag: str
-
-
-class MultipartUploadGone(Exception):
-    """The multipart upload doesn't exist: never started, aborted, expired or already completed."""
-
-
-@dataclass(frozen=True)
 class ObjectInfo:
     size: int
     content_type: str | None
@@ -67,11 +53,6 @@ class Storage(Protocol):
     async def put(self, key: str, data: bytes, content_type: str) -> None: ...
     async def put_file(self, key: str, path: Path, content_type: str) -> None: ...
     async def delete_prefix(self, prefix: str) -> int: ...
-    async def create_multipart(self, key: str, content_type: str) -> str: ...
-    def presign_part(self, key: str, upload_id: str, part_number: int, max_bytes: int) -> str: ...
-    async def list_parts(self, key: str, upload_id: str) -> list[UploadedPart]: ...
-    async def complete_multipart(self, key: str, upload_id: str, parts: list[UploadedPart]) -> None: ...
-    async def abort_multipart(self, key: str, upload_id: str) -> None: ...
 
 
 def validate_key(key: str) -> str:
@@ -193,92 +174,6 @@ class R2Storage:
             ExtraArgs={"ContentType": content_type, "CacheControl": "private, max-age=86400"},
         )
 
-    # --- multipart (resumable photo uploads) ---------------------------------------------------
-
-    @staticmethod
-    def _gone(exc: Exception) -> bool:
-        code = getattr(exc, "response", {}).get("Error", {}).get("Code")
-        return code in ("NoSuchUpload", "404", "NotFound")
-
-    async def create_multipart(self, key: str, content_type: str) -> str:
-        result = await asyncio.to_thread(
-            self._client.create_multipart_upload,
-            Bucket=self._bucket,
-            Key=validate_key(key),
-            ContentType=content_type,
-            CacheControl="private, max-age=86400",
-        )
-        return str(result["UploadId"])
-
-    def presign_part(self, key: str, upload_id: str, part_number: int, max_bytes: int) -> str:
-        url: str = self._client.generate_presigned_url(
-            "upload_part",
-            Params={
-                "Bucket": self._bucket,
-                "Key": validate_key(key),
-                "UploadId": upload_id,
-                "PartNumber": part_number,
-            },
-            ExpiresIn=self._ttl,
-        )
-        return url
-
-    async def list_parts(self, key: str, upload_id: str) -> list[UploadedPart]:
-        from botocore.exceptions import ClientError
-
-        parts: list[UploadedPart] = []
-        marker = 0
-        while True:
-            try:
-                page = await asyncio.to_thread(
-                    self._client.list_parts,
-                    Bucket=self._bucket,
-                    Key=validate_key(key),
-                    UploadId=upload_id,
-                    PartNumberMarker=marker,
-                )
-            except ClientError as exc:
-                if self._gone(exc):
-                    raise MultipartUploadGone(key) from None
-                raise
-            parts += [
-                UploadedPart(number=int(p["PartNumber"]), size=int(p["Size"]), etag=str(p["ETag"]))
-                for p in page.get("Parts", [])
-            ]
-            if not page.get("IsTruncated"):
-                return parts
-            marker = int(page["NextPartNumberMarker"])
-
-    async def complete_multipart(self, key: str, upload_id: str, parts: list[UploadedPart]) -> None:
-        from botocore.exceptions import ClientError
-
-        try:
-            await asyncio.to_thread(
-                self._client.complete_multipart_upload,
-                Bucket=self._bucket,
-                Key=validate_key(key),
-                UploadId=upload_id,
-                MultipartUpload={"Parts": [{"ETag": p.etag, "PartNumber": p.number} for p in parts]},
-            )
-        except ClientError as exc:
-            if self._gone(exc):
-                raise MultipartUploadGone(key) from None
-            raise
-
-    async def abort_multipart(self, key: str, upload_id: str) -> None:
-        from botocore.exceptions import ClientError
-
-        try:
-            await asyncio.to_thread(
-                self._client.abort_multipart_upload,
-                Bucket=self._bucket,
-                Key=validate_key(key),
-                UploadId=upload_id,
-            )
-        except ClientError as exc:
-            if not self._gone(exc):
-                raise
-
 
 class LocalStorage:
     def __init__(self, settings: Settings) -> None:
@@ -364,86 +259,6 @@ class LocalStorage:
         path = self.path_for(key)
         path.unlink(missing_ok=True)
         path.with_name(path.name + ".type").unlink(missing_ok=True)
-
-    # --- multipart: parts are files under multipart/<upload id>/, joined on completion ----------
-
-    def _parts_dir(self, upload_id: str) -> Path:
-        if not re.fullmatch(r"[0-9a-f]{32}", upload_id):
-            raise MultipartUploadGone(upload_id)
-        return self.path_for(f"multipart/{upload_id}")
-
-    def _meta(self, key: str, upload_id: str) -> tuple[Path, str]:
-        folder = self._parts_dir(upload_id)
-        meta = folder / "upload.key"
-        if not meta.is_file():
-            raise MultipartUploadGone(key)
-        stored_key, content_type = meta.read_text().split("\n", 1)
-        if stored_key != key:
-            raise MultipartUploadGone(key)
-        return folder, content_type
-
-    async def create_multipart(self, key: str, content_type: str) -> str:
-        upload_id = uuid.uuid4().hex
-        folder = self._parts_dir(upload_id)
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "upload.key").write_text(f"{validate_key(key)}\n{content_type}")
-        return upload_id
-
-    def presign_part(self, key: str, upload_id: str, part_number: int, max_bytes: int) -> str:
-        token = self._token("part", key, self._ttl, uid=upload_id, n=part_number, max=max_bytes)
-        return f"{self._upload_base}/api/v1/storage/local/{token}"
-
-    async def write_part(self, key: str, upload_id: str, part_number: int, data: bytes) -> None:
-        folder, _ = self._meta(key, upload_id)
-
-        def write() -> None:  # write, then rename: a half-written part never counts as uploaded
-            tmp = folder / f"{part_number:05d}.tmp"
-            tmp.write_bytes(data)
-            tmp.replace(folder / f"{part_number:05d}.part")
-
-        await asyncio.to_thread(write)
-
-    async def list_parts(self, key: str, upload_id: str) -> list[UploadedPart]:
-        folder, _ = self._meta(key, upload_id)
-        return [
-            UploadedPart(number=int(p.stem), size=p.stat().st_size, etag=str(p.stat().st_size))
-            for p in sorted(folder.glob("*.part"))
-        ]
-
-    async def complete_multipart(self, key: str, upload_id: str, parts: list[UploadedPart]) -> None:
-        folder, content_type = self._meta(key, upload_id)
-        target = self.path_for(key)
-
-        def join() -> None:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            tmp = target.with_name(target.name + ".joining")
-            with tmp.open("wb") as out:
-                for part in parts:
-                    with (folder / f"{part.number:05d}.part").open("rb") as src:
-                        shutil.copyfileobj(src, out, 1024 * 1024)
-            tmp.replace(target)
-            target.with_name(target.name + ".type").write_text(content_type)
-            shutil.rmtree(folder, ignore_errors=True)
-
-        await asyncio.to_thread(join)
-
-    async def abort_multipart(self, key: str, upload_id: str) -> None:
-        try:
-            folder, _ = self._meta(key, upload_id)
-        except MultipartUploadGone:
-            return
-        await asyncio.to_thread(shutil.rmtree, folder, True)
-
-    def remove_stale_multipart(self, older_than_seconds: int) -> int:
-        """Deletes unfinished local multipart uploads older than the resume window (hourly)."""
-        root = self._root / "multipart"
-        if not root.is_dir():
-            return 0
-        cutoff = time.time() - older_than_seconds
-        stale = [d for d in root.iterdir() if d.is_dir() and d.stat().st_mtime < cutoff]
-        for folder in stale:
-            shutil.rmtree(folder, ignore_errors=True)
-        return len(stale)
 
 
 _storage: Storage | None = None

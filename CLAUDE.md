@@ -36,7 +36,7 @@ Decided 2026-11-09; reasons in `docs/adr/`. Ask before changing any of it.
 | Database | PostgreSQL on AWS RDS Mumbai; SQLAlchemy 2 async + asyncpg; Alembic migrations; pgvector for faces (ADR 0002); float16 rows + per-event in-memory search for now (ADR 0012) |
 | Jobs | Procrastinate (Postgres-backed queue), separate worker process; no Redis (ADR 0003) |
 | Auth | Own implementation: opaque session cookie + HMAC CSRF token; email+password (Argon2id), phone OTP (MSG91), Google OIDC with PKCE (ADR 0004) |
-| Storage | Cloudflare R2 (S3 API via boto3) for web copies and staging; studio Google Drive (`drive.file`) for originals (ADR 0005) |
+| Storage | Cloudflare R2 (S3 API via boto3) for web copies; studio Google Drive (`drive.file`) for originals, uploaded straight there (ADR 0005, 0018) |
 | Edge | Cloudflare CDN/WAF; no business logic at the edge (ADR 0007). Images are served by the signed `/api/v1/img/{token}` route behind the CDN instead of a Worker (ADR 0013) |
 | Face AI | ONNX Runtime CPU workers in the same Python codebase, behind provider interfaces (ADR 0006) |
 | Payments | Razorpay, server-created orders, verified signatures, idempotent webhooks (ADR 0011) |
@@ -76,7 +76,7 @@ Build order is slices S1–S6 in `docs/FEATURE_MAP.md`. S1–S6 are built and te
 ### Hybrid storage (originals in the studio's Google Drive)
 - Originals/RAW live permanently in the **studio's own Google Drive**. Use the `drive.file` scope only (app-created folders) to avoid restricted-scope review.
 - Drive folders mirror the wedding and its function names. Exports go to `/<Wedding>/Selected/<Function>/`.
-- **Upload pipeline (TF2):** browser → R2 staging (hours) → in parallel: 400 px thumb + 2048 px display copy (AVIF/WebP) to R2/CDN · face AI reads the **original** (2048 px is too small for back-row faces) · forward the original to Drive (resumable, exponential backoff). Delete staging **only after Drive confirms**.
+- **Upload pipeline (TF2, ADR 0018):** browser → the studio's Drive directly (a resumable session the API opens; 16 MB chunks, resume after drops and reloads; the token never reaches the browser) · the browser makes the 400 px thumb + 2048 px display copy and puts them to R2 (the worker makes them from the Drive original when it can't) · complete checks Drive's size and MD5 · face AI reads the **original** back from Drive (2048 px is too small for back-row faces). Full / rate-limited / revoked Drives switch to the next connected Drive. The desktop cull app sends its gallery JPEGs the same way (`/cull/folders/{id}/drive-uploads`); nothing is staged in R2.
 - Selection export: originals are copied inside the studio's Drive into `/<Wedding>/Selected/{Important,Selected,With comments}/<Function>/` plus `Comments.txt`; re-export follows changed picks (stale copies go to the Drive bin). The studio downloads the folder from Drive; no ZIP of originals goes through our servers.
 - Drive limit: 750 GB/day per user. Queue Drive work per studio and spread it across days. On quota errors, pause and resume the next day, and notify the studio.
 - Watermarks are applied on the fly, never stored as separate copies.

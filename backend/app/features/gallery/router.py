@@ -186,6 +186,14 @@ async def export(order_id: uuid.UUID, studio: CurrentStudio, db: DbSession) -> s
     return await service.export_to_drive(db, studio, order_id)
 
 
+@router.post("/orders/{order_id}/export/cleanup", response_model=schemas.ExportCleanupOut)
+async def export_cleanup(
+    order_id: uuid.UUID, studio: CurrentStudio, db: DbSession
+) -> schemas.ExportCleanupOut:
+    """The studio has downloaded the selection: bin its Selected copies in Drive now."""
+    return await service.cleanup_export(db, studio, order_id)
+
+
 # --- public (clients and guests) ----------------------------------------------------------
 
 
@@ -297,22 +305,16 @@ async def add_family(
     return await public.add_family(db, code, request, body)
 
 
-@public_router.get(
-    "/{code}/photos/{photo_id}/download",
-    response_model=schemas.DownloadOut,
-    responses={200: {"content": {"image/jpeg": {}}}},
-)
+@public_router.get("/{code}/photos/{photo_id}/download", response_model=schemas.DownloadOut)
 async def download(
     code: str,
     photo_id: uuid.UUID,
     request: Request,
     db: DbSession,
     size: Literal["social", "web", "original"] = "web",
-) -> Response | schemas.DownloadOut:
-    result = await public.download(db, code, request, photo_id, size)
-    if isinstance(result, tuple):
-        return _file(*result)
-    return result
+) -> schemas.DownloadOut:
+    """A short-lived link to the photo; originals come straight from the studio's Google Drive."""
+    return await public.download(db, code, request, photo_id, size)
 
 
 @public_router.get("/{code}/zip", response_model=schemas.ZipOut)
@@ -322,9 +324,30 @@ async def zip_download(
     db: DbSession,
     folder_id: uuid.UUID | None = None,
     marked: bool = False,
+    scope: Literal["folder", "all", "picks", "favourites"] = "folder",
+    part: Annotated[int, Query(ge=0, le=200)] = 0,
 ) -> schemas.ZipOut:
-    """Ask until `ready`, then open `url` (a short-lived storage link)."""
-    return await public.zip_folder(db, code, request, folder_id, marked)
+    """Web-size copies in a ZIP: ask until `ready`, then open `url` (a short-lived storage link).
+    Sets over 300 photos come in `parts`; ask for each `part` in turn."""
+    return await public.zip_folder(db, code, request, folder_id, marked, scope, part)
+
+
+@public_router.get(
+    "/{code}/drive-links",
+    response_model=schemas.DriveLinkOut,
+    dependencies=[Depends(rate_limit.ceiling_by_ip("gallery-drive-links", limit=120, window_seconds=3600))],
+)
+async def drive_links(
+    code: str,
+    request: Request,
+    db: DbSession,
+    scope: Literal["all", "picks", "favourites"] = "all",
+) -> schemas.DriveLinkOut:
+    """Originals, read-only from the studio's Google Drive (couple and family only). Ask until
+    `status` is not "preparing"."""
+    from app.features.gallery.drive_links import request_link
+
+    return await request_link(db, code, request, scope)
 
 
 @public_router.put(

@@ -114,41 +114,47 @@ class UploadBatchIn(BaseModel):
     files: Annotated[list[FileIn], Field(min_length=1, max_length=200)]
 
 
-class PartUrl(BaseModel):
-    part_number: int = Field(description="1-based")
-    url: str = Field(description="Signed PUT URL for this part's bytes; short-lived")
+class SignedUpload(BaseModel):
+    url: str = Field(description="Signed PUT URL; short-lived")
+    headers: dict[str, str] = Field(default_factory=dict, description="Send these headers with the PUT")
 
 
-class UploadTicket(BaseModel):
-    """A resumable multipart upload: PUT each part's bytes to its URL (any order, in parallel),
-    then call complete. Keep `upload_token` to resume later (it lasts days; the URLs minutes)."""
+class DriveUploadTicket(BaseModel):
+    """Send the original straight to the studio's Google Drive: PUT it to `drive_upload_url` in
+    chunks of `chunk_size` bytes with Content-Range (ask with `bytes */size` where to resume).
+    Non-RAW files also PUT their 400 px (`thumb`) and 2048 px (`display`) WebP copies. Then call
+    complete with Google's file id. If Google refuses (full, session gone, damaged), call restart."""
 
     photo_id: uuid.UUID
     filename: str
-    upload_token: str
-    part_size: int = Field(description="Bytes per part; the last part holds the rest")
-    part_count: int
-    parts: list[PartUrl]
+    drive_upload_url: str = Field(description="Google's resumable session URL; holds no token")
+    drive_connection_id: uuid.UUID
+    chunk_size: int
+    content_type: str
+    thumb: SignedUpload | None
+    display: SignedUpload | None
 
 
-class ResumeIn(BaseModel):
-    upload_token: Annotated[str, StringConstraints(min_length=10, max_length=2000)]
-
-
-class ResumeOut(BaseModel):
-    """Where an upload stands: parts storage already has, and fresh URLs for the rest."""
-
-    photo_id: uuid.UUID
-    completed: bool = Field(description="Already confirmed; nothing left to send")
-    part_size: int
-    part_count: int
-    done_parts: list[int]
-    parts: list[PartUrl] = Field(description="Signed URLs for the parts still missing")
-
-
-class UploadBatchOut(BaseModel):
-    tickets: list[UploadTicket]
+class DriveUploadBatchOut(BaseModel):
+    tickets: list[DriveUploadTicket]
+    already_there: list[str] = Field(
+        description="Files already in this folder (same name and size), not sent again"
+    )
     rejected: list[str] = Field(description="Files refused before upload, with the reason")
+
+
+class RestartUploadIn(BaseModel):
+    reason: Literal["full", "gone", "corrupt", "busy"]
+
+
+class DriveUploadDone(BaseModel):
+    drive_file_id: Annotated[
+        str, StringConstraints(min_length=5, max_length=200, pattern=r"^[A-Za-z0-9_-]+$")
+    ]
+    md5: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None = None
+    width: Annotated[int, Field(gt=0, le=100_000)] | None = None
+    height: Annotated[int, Field(gt=0, le=100_000)] | None = None
+    has_copies: bool = Field(default=False, description="The browser PUT both web copies")
 
 
 class PhotoOut(BaseModel):

@@ -102,7 +102,7 @@ export function Stat({
     <div
       data-featured={featured || undefined}
       className={cn(
-        "relative min-w-0 px-5 py-4",
+        "relative min-w-0 px-5 py-4 group-data-[variant=cards]/stats:@container",
         "group-data-[variant=cards]/stats:border-line group-data-[variant=cards]/stats:bg-surface group-data-[variant=cards]/stats:shadow-card group-data-[variant=cards]/stats:overflow-hidden group-data-[variant=cards]/stats:rounded-2xl group-data-[variant=cards]/stats:border group-data-[variant=cards]/stats:p-4 sm:group-data-[variant=cards]/stats:p-5",
         featured &&
           "group-data-[variant=cards]/stats:bg-oxblood group-data-[variant=cards]/stats:border-oxblood group-data-[variant=cards]/stats:shadow-raised",
@@ -147,9 +147,11 @@ export function Stat({
       </div>
       <dd
         className={cn(
-          "relative mt-3 font-sans leading-none font-semibold tracking-tight tabular-nums",
-          // Phones put two cards in a row: a smaller figure keeps lakh-sized amounts (₹7,67,650) whole.
-          "group-data-[variant=cards]/stats:sm:text-figure text-2xl wrap-anywhere sm:text-3xl",
+          "relative mt-3 leading-none font-semibold lining-nums tabular-nums",
+          // Plain stat rows keep Inter; cards set the figure in Playfair, sized to the card's width
+          // (two cards share a row on phones), so long amounts shrink rather than break mid-number.
+          "font-sans text-2xl tracking-tight wrap-anywhere sm:text-3xl",
+          "group-data-[variant=cards]/stats:font-figure group-data-[variant=cards]/stats:text-figure group-data-[variant=cards]/stats:tracking-normal group-data-[variant=cards]/stats:whitespace-nowrap",
           featured && "text-paper",
           !featured && tone === "default" && "text-ink",
           !featured && tone === "danger" && "text-danger",

@@ -13,6 +13,7 @@ from datetime import datetime
 import structlog
 from PIL import ExifTags, Image, ImageFilter, ImageOps, ImageStat
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import session_factory
 from app.features.media.models import DriveSync, Photo, PhotoStatus
@@ -87,15 +88,51 @@ def render_copies(data: bytes) -> tuple[bytes, bytes, int, int, datetime | None,
     )
 
 
+class OriginalUnavailableError(Exception):
+    """Drive didn't hand back the original; the job is retried later."""
+
+
+def _sharpness_of(data: bytes) -> float:
+    with Image.open(io.BytesIO(data)) as image:
+        return sharpness(image)
+
+
+async def _finish_from_browser_copies(photo: Photo) -> bool:
+    """A photo sent straight to Drive whose browser already made both web copies: only the
+    sharpness score is left, read from the 2048 px copy. False when the copy can't be read."""
+    assert photo.display_key is not None
+    try:
+        data = await get_storage().get(photo.display_key)
+        photo.sharpness = await asyncio.to_thread(_sharpness_of, data)
+    except OSError, ValueError, Image.DecompressionBombError:
+        return False
+    return True
+
+
+async def _original(db: AsyncSession, photo: Photo) -> bytes:
+    """The bytes to make web copies from: the original in the studio's Drive."""
+    from app.features.media.drive import download_original
+
+    data = await download_original(db, photo)
+    if data is None:
+        raise OriginalUnavailableError(str(photo.id))
+    return data
+
+
 async def process_photo(photo_id: str) -> None:
     storage = get_storage()
     async with session_factory()() as db:
         photo = await db.scalar(select(Photo).where(Photo.id == uuid.UUID(photo_id)).with_for_update())
-        if photo is None or photo.status == PhotoStatus.READY or not photo.staging_key:
+        if photo is None or photo.status == PhotoStatus.READY:
             return
-        if not photo.is_raw:
+        if not photo.drive_file_id:
+            return
+        browser_copies = not photo.is_raw and photo.thumb_key and photo.display_key
+        if browser_copies and not await _finish_from_browser_copies(photo):
+            photo.thumb_key = photo.display_key = None  # unreadable: make them from the original
+        if not photo.is_raw and not photo.display_key:
             try:
-                data = await storage.get(photo.staging_key)
+                data = await _original(db, photo)
                 # CPU-heavy (seconds for a 24 MP photo): off the event loop so other work keeps moving
                 thumb, display, width, height, taken, sharp = await asyncio.to_thread(render_copies, data)
             except (OSError, ValueError, Image.DecompressionBombError) as exc:
@@ -114,16 +151,15 @@ async def process_photo(photo_id: str) -> None:
             await storage.put(f"{base}/t.webp", thumb, "image/webp")
             await storage.put(f"{base}/d.webp", display, "image/webp")
             photo.thumb_key, photo.display_key = f"{base}/t.webp", f"{base}/d.webp"
-            photo.width, photo.height, photo.taken_at, photo.sharpness = width, height, taken, sharp
-        else:
+            photo.width, photo.height, photo.sharpness = width, height, sharp
+            photo.taken_at = photo.taken_at or taken
+        elif photo.is_raw:
             photo.faces_status = "skipped"
         shared = photo.share_id is not None
-        staging: str | None = None
         if shared:
             # A share keeps web copies only: the original stays on the studio's own disk.
             photo.faces_status = "off"
             photo.drive_status = DriveSync.SKIPPED
-            staging, photo.staging_key = photo.staging_key, None
         elif not photo.is_raw:
             from app.features.gallery.models import Gallery
 
@@ -134,9 +170,6 @@ async def process_photo(photo_id: str) -> None:
         await db.commit()
         faces_needed = photo.faces_status == "pending"
     if shared:
-        if staging:
-            await storage.delete(staging)
         return
     if faces_needed:
         await enqueue("faces.detect_photo", lock=f"faces:{photo_id}", photo_id=photo_id)
-    await enqueue("media.forward_to_drive", lock=f"drive:{photo_id}", photo_id=photo_id)

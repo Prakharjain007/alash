@@ -6,6 +6,9 @@ import type { Picked } from "@/features/media/uploads/sources";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 
+import { isTransient } from "@/features/media/retry";
+import { askDrive, DriveHttpError, putDriveChunk } from "@/features/media/uploads/drive-upload";
+
 import { makeWebCopies, WebCopyError } from "./web-copies";
 
 /**
@@ -71,32 +74,40 @@ export function photoType(file: File): string | null {
 
 const SAFE_TYPE = /^[\w.+-]+\/[\w.+-]+$/;
 
-/** PUT the original to Google's upload session, reporting progress; returns the Drive file id. */
-function sendToDrive(url: string, file: File, type: string, onProgress: (loaded: number) => void) {
-  return new Promise<string>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("PUT", url);
-    xhr.setRequestHeader("Content-Type", type);
-    xhr.upload.onprogress = (e) => onProgress(e.loaded);
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          return resolve(String(JSON.parse(xhr.responseText).id));
-        } catch {
-          // fall through to the error below
-        }
+const CHUNK = 16 * 1024 * 1024; // a multiple of Google's 256 KiB
+const TRIES = 6;
+
+/**
+ * Sends the original to Google's resumable session in chunks; a dropped connection costs at most
+ * one chunk: Google is asked how much it has and the rest follows. Returns the Drive file id.
+ */
+async function sendToDrive(url: string, file: File, onProgress: (loaded: number) => void): Promise<string> {
+  let sent = 0;
+  let unsure = false;
+  for (let failures = 0; ;) {
+    try {
+      if (unsure) {
+        const where = await askDrive(url, file.size);
+        if (where.done) return where.fileId;
+        sent = where.received;
+        unsure = false;
       }
-      reject(
-        new WebCopyError(
-          xhr.status === 403 || xhr.status === 429
-            ? "Google Drive didn't take this file: it may be full or busy. Try again later."
-            : "Sending to Google Drive failed. Try again.",
-        ),
-      );
-    };
-    xhr.onerror = () => reject(new WebCopyError("Lost the connection to Google Drive. Try again."));
-    xhr.send(file);
-  });
+      const reply = await putDriveChunk(url, file, sent, CHUNK, (loaded) => onProgress(sent + loaded));
+      if (reply.done) return reply.fileId;
+      sent = reply.received;
+      onProgress(sent);
+      failures = 0;
+    } catch (e) {
+      if (e instanceof DriveHttpError && (e.driveFull || e.dailyLimit))
+        throw new WebCopyError(
+          "Google Drive didn't take this file: it may be full or busy. Try again later.",
+        );
+      if (!isTransient(e) || ++failures >= TRIES)
+        throw new WebCopyError("Sending to Google Drive failed. Try again.");
+      unsure = true;
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** failures));
+    }
+  }
 }
 
 async function put(target: { url: string; headers: Record<string, string> }, body: Blob) {
@@ -123,7 +134,7 @@ async function run(item: ShareUpload) {
     if (!ticket) throw new WebCopyError(slots.rejected[0] ?? "This file can't be shared.");
     photoId = ticket.photo_id;
     patch(item.id, { state: "uploading" });
-    const driveFileId = await sendToDrive(ticket.drive_upload_url, file, type, (loaded) =>
+    const driveFileId = await sendToDrive(ticket.drive_upload_url, file, (loaded) =>
       patch(item.id, { loaded }),
     );
     if (copies && ticket.thumb && ticket.display) {

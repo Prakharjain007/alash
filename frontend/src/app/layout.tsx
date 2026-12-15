@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Cormorant_Garamond, Inter } from "next/font/google";
+import { Cormorant_Garamond, Inter, Playfair_Display } from "next/font/google";
 import { headers } from "next/headers";
 
 import { Providers } from "@/components/providers";
@@ -13,6 +13,13 @@ const cormorant = Cormorant_Garamond({
   variable: "--font-cormorant",
   subsets: ["latin"],
   weight: ["500", "600", "700"],
+  display: "swap",
+});
+/* Stat card figures only (2026-12-15): a high-contrast serif with full-height numerals. */
+const playfair = Playfair_Display({
+  variable: "--font-playfair",
+  subsets: ["latin"],
+  weight: ["600"],
   display: "swap",
 });
 
@@ -31,7 +38,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     // suppressHydrationWarning: the theme script sets the .dark class on <html> before React loads.
     <html
       lang="en-IN"
-      className={`${inter.variable} ${cormorant.variable} h-full antialiased`}
+      className={`${inter.variable} ${cormorant.variable} ${playfair.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <body className="min-h-full">

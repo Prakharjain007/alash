@@ -213,8 +213,12 @@ async def gallery_out(db: AsyncSession, gallery: Gallery) -> schemas.GalleryOut:
     frontend = get_settings().frontend_url
     studio = await db.get_one(Studio, gallery.studio_id)
     roots = (gallery.export_state or {}).get("roots", {})
+    from app.features.gallery.exports import delete_on, export_size
+
     return schemas.GalleryOut(
         drive_export_urls=[f"https://drive.google.com/drive/folders/{fid}" for fid in roots.values()],
+        drive_export_delete_on=delete_on(gallery),
+        drive_export_gb=round(export_size(gallery) / 1024**3, 1) if roots else None,
         id=gallery.id,
         order_id=gallery.order_id,
         code=gallery.code,
@@ -551,3 +555,28 @@ async def export_to_drive(db: AsyncSession, ctx: StudioContext, order_id: uuid.U
     )
     await db.commit()
     return schemas.ExportOut(queued=len(ready), skipped_not_in_drive=skipped)
+
+
+async def cleanup_export(
+    db: AsyncSession, ctx: StudioContext, order_id: uuid.UUID
+) -> schemas.ExportCleanupOut:
+    """ "I've downloaded it": the selection's Selected copies go to the studio's Drive bin now
+    (the originals in the function folders are untouched)."""
+    ctx.require(Capability.MEDIA_MANAGE)
+    gallery = await get_or_create(db, ctx, order_id)
+    roots = (gallery.export_state or {}).get("roots", {})
+    if roots:
+        await enqueue(
+            "selection.cleanup_export", lock=f"export-cleanup:{gallery.id}", gallery_id=str(gallery.id)
+        )
+        audit.record(
+            db,
+            "gallery.export_cleaned",
+            actor_user_id=ctx.user.id,
+            studio_id=ctx.studio_id,
+            entity_type="gallery",
+            entity_id=gallery.id,
+            data={"accounts": len(roots)},
+        )
+        await db.commit()
+    return schemas.ExportCleanupOut(queued=bool(roots))

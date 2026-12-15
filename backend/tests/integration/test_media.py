@@ -1,19 +1,24 @@
+import hashlib
 import io
-import re
 import uuid
 from datetime import UTC, datetime
 
 import httpx
+import pytest
 import respx
 from PIL import Image
 from sqlalchemy import select
 
 from app.core import crypto
 from app.database.session import session_factory
-from app.features.media.drive import next_with_room, requeue_waiting
+from app.features.media.drive import next_with_room
 from app.features.media.models import DriveConnection, Photo
 from tests.conftest import Api, ClientFactory
+from tests.fake_google import google
 from tests.helpers import add_member, booking_payload, create_client_record, owner_with_studio
+
+# Google's HTTP is mocked here with respx (or scoped by hand), not by the autouse fake.
+OWN_GOOGLE_MOCK = True
 
 
 def jpeg(width: int = 1200, height: int = 800, color: str = "orange") -> bytes:
@@ -22,36 +27,58 @@ def jpeg(width: int = 1200, height: int = 800, color: str = "orange") -> bytes:
     return out.getvalue()
 
 
-async def start(client: Api, folder_id: str, data: bytes, name: str = "IMG_0001.jpg") -> dict:  # type: ignore[type-arg]
-    batch = (
-        await client.post(
+async def connect_drive(client: Api, token: str = "refresh-fake") -> str:  # noqa: S107 - a fake
+    """Gives the client's studio a connected Drive (the fake Google's), once; returns its id."""
+    studio_id = (await client.get("/api/v1/studios/current")).json()["id"]
+    async with session_factory()() as db:
+        conn = await db.scalar(select(DriveConnection).where(DriveConnection.studio_id == studio_id))
+        if conn is None:
+            conn = DriveConnection(
+                studio_id=studio_id, refresh_token_encrypted=crypto.encrypt(token), google_email="d1@x.com"
+            )
+            db.add(conn)
+            await db.commit()
+        return str(conn.id)
+
+
+async def start_batch(client: Api, folder_id: str, files: list[tuple[str, int]]) -> httpx.Response:
+    with google().active():
+        return await client.post(
             f"/api/v1/media/folders/{folder_id}/uploads",
-            json={"files": [{"filename": name, "size_bytes": len(data), "content_type": "image/jpeg"}]},
+            json={
+                "files": [
+                    {"filename": n, "size_bytes": size, "content_type": "image/jpeg"} for n, size in files
+                ]
+            },
         )
-    ).json()
-    return dict(batch["tickets"][0])
 
 
-async def put_parts(client: Api, data: bytes, part_size: int, parts: list[dict]) -> None:  # type: ignore[type-arg]
-    for part in parts:
-        n = part["part_number"]
-        chunk = data[(n - 1) * part_size : n * part_size]
-        put = await client.put(part["url"].replace("http://testserver", ""), content=chunk)
-        assert put.status_code == 204, put.text
+async def start(client: Api, folder_id: str, data: bytes, name: str = "IMG_0001.jpg") -> dict:  # type: ignore[type-arg]
+    """Asks for an upload ticket: a Drive session URL (connecting the fake Drive first)."""
+    await connect_drive(client)
+    batch = await start_batch(client, folder_id, [(name, len(data))])
+    assert batch.status_code == 200, batch.text
+    return dict(batch.json()["tickets"][0])
+
+
+async def complete(client: Api, ticket: dict, file_id: str, data: bytes) -> httpx.Response:  # type: ignore[type-arg]
+    with google().active():
+        return await client.post(
+            f"/api/v1/media/photos/{ticket['photo_id']}/complete",
+            json={"drive_file_id": file_id, "md5": hashlib.md5(data).hexdigest()},  # noqa: S324
+        )
 
 
 async def upload(client: Api, folder_id: str, data: bytes, name: str = "IMG_0001.jpg") -> dict:  # type: ignore[type-arg]
-    """The browser's flow: ticket, PUT every part to its signed URL, complete."""
+    """The browser's flow: ticket, send the original to Google, complete."""
     ticket = await start(client, folder_id, data, name)
-    await put_parts(client, data, ticket["part_size"], ticket["parts"])
-    done = await client.post(
-        f"/api/v1/media/photos/{ticket['photo_id']}/complete", json={"upload_token": ticket["upload_token"]}
-    )
+    file_id = google().send(ticket["drive_upload_url"], data)
+    done = await complete(client, ticket, file_id, data)
     assert done.status_code == 200, done.text
     return dict(done.json())
 
 
-async def test_upload_creates_web_copies_and_waits_for_drive(make_client: ClientFactory) -> None:
+async def test_upload_goes_straight_to_drive_and_makes_web_copies(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
     client_id = await create_client_record(owner)
     booking = (await owner.post("/api/v1/bookings", json=booking_payload(client_id))).json()
@@ -59,10 +86,17 @@ async def test_upload_creates_web_copies_and_waits_for_drive(make_client: Client
     assert [f["name"] for f in folders] == ["Haldi", "Wedding"]
     photo = await upload(owner, folders[0]["id"], jpeg())
     assert photo["status"] == "ready" and photo["width"] == 1200
-    assert photo["drive_status"] == "not_connected"
+    assert photo["drive_status"] == "done"
+    # the original sits in the booking's function folder in Drive, opened for the browser's origin
+    [original] = google().originals()
+    assert original.data == jpeg() and google().files[original.parents[0]].name == "Haldi"
+    assert google().origins == ["http://localhost:3000"]
     thumb = await owner.get(photo["thumb_url"].replace("http://testserver", ""))
     with Image.open(io.BytesIO(thumb.content)) as img:
         assert max(img.size) == 400
+    async with session_factory()() as db:
+        stored = await db.get_one(Photo, photo["id"])
+        assert stored.drive_file_id
     listed = (await owner.get(f"/api/v1/media/folders/{folders[0]['id']}/photos")).json()
     assert listed["total"] == 1
     rejected = (
@@ -74,59 +108,47 @@ async def test_upload_creates_web_copies_and_waits_for_drive(make_client: Client
     assert rejected["tickets"] == [] and "notes.pdf" in rejected["rejected"][0]
 
 
+async def test_upload_needs_a_connected_drive(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    folder_id = await _folder_of_new_booking(owner)
+    refused = await start_batch(owner, folder_id, [("a.jpg", 100)])
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "drive_not_connected"
+
+
 async def test_fake_image_is_rejected(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
-    booking = (
-        await owner.post("/api/v1/bookings", json=booking_payload(await create_client_record(owner)))
-    ).json()
-    folder = (await owner.get(f"/api/v1/media/orders/{booking['id']}/folders")).json()[0]
+    folder_id = await _folder_of_new_booking(owner)
     data = b"<html>not an image</html>"
-    ticket = await start(owner, folder["id"], data, "x.jpg")
-    await put_parts(owner, data, ticket["part_size"], ticket["parts"])
-    done = await owner.post(
-        f"/api/v1/media/photos/{ticket['photo_id']}/complete", json={"upload_token": ticket["upload_token"]}
-    )
-    assert done.status_code == 422 and done.json()["error"]["code"] == "invalid_image"
+    ticket = await start(owner, folder_id, data, "x.jpg")
+    done = await complete(owner, ticket, google().send(ticket["drive_upload_url"], data), data)
+    assert done.status_code == 200 and done.json()["status"] == "failed"
 
 
-async def test_forward_to_drive_after_connect(make_client: ClientFactory) -> None:
+async def test_browser_made_web_copies_are_used_as_they_are(make_client: ClientFactory) -> None:
+    """The browser sends the 2048 px and 400 px copies itself; the server only scores sharpness."""
     owner = await owner_with_studio(make_client)
-    booking = (
-        await owner.post("/api/v1/bookings", json=booking_payload(await create_client_record(owner)))
-    ).json()
-    folder = (await owner.get(f"/api/v1/media/orders/{booking['id']}/folders")).json()[0]
-    photo = await upload(owner, folder["id"], jpeg())
-    studio_id = (await owner.get("/api/v1/studios/current")).json()["id"]
+    folder_id = await _folder_of_new_booking(owner)
+    data = jpeg(3000, 2000)
+    ticket = await start(owner, folder_id, data)
+    for key, edge in (("thumb", 400), ("display", 2048)):
+        out = io.BytesIO()
+        Image.new("RGB", (edge, edge * 2 // 3), "teal").save(out, "WEBP")
+        signed = ticket[key]
+        put = await owner.put(
+            signed["url"].replace("http://testserver", ""), content=out.getvalue(), headers=signed["headers"]
+        )
+        assert put.status_code in (200, 204), put.text
+    file_id = google().send(ticket["drive_upload_url"], data)
+    google().download_fails = True  # no need to read the original back for copies
+    with google().active():
+        done = await owner.post(
+            f"/api/v1/media/photos/{ticket['photo_id']}/complete",
+            json={"drive_file_id": file_id, "width": 3000, "height": 2000, "has_copies": True},
+        )
+    assert done.status_code == 200 and done.json()["status"] == "ready", done.text
     async with session_factory()() as db:
-        db.add(DriveConnection(studio_id=studio_id, refresh_token_encrypted=crypto.encrypt("refresh-1")))
-        await db.commit()
-    from pydantic import SecretStr
-
-    from app.core.config import get_settings
-
-    settings = get_settings()
-    settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
-    try:
-        with respx.mock(assert_all_called=False) as mock:
-            mock.post("https://oauth2.googleapis.com/token").mock(
-                return_value=httpx.Response(200, json={"access_token": "a"})
-            )
-            created = iter(["root", "booking", "folder"])
-            mock.post("https://www.googleapis.com/drive/v3/files").mock(
-                side_effect=lambda req: httpx.Response(200, json={"id": next(created)})
-            )
-            mock.post(re.compile(r"https://www.googleapis.com/upload/drive/v3/files.*")).mock(
-                return_value=httpx.Response(200, headers={"Location": "https://upload.example/session"})
-            )
-            mock.put("https://upload.example/session").mock(
-                return_value=httpx.Response(200, json={"id": "file-1"})
-            )
-            assert await requeue_waiting() == 1
-    finally:
-        settings.google_client_id, settings.google_client_secret = "", None
-    async with session_factory()() as db:
-        stored = await db.scalar(select(Photo).where(Photo.id == photo["id"]))
-        assert stored is not None and stored.drive_status == "done" and stored.drive_file_id == "file-1"
+        stored = await db.get_one(Photo, ticket["photo_id"])
+        assert stored.width == 3000 and stored.sharpness is not None and stored.display_key
 
 
 async def test_staff_upload_only_to_assigned_bookings(make_client: ClientFactory) -> None:
@@ -152,137 +174,6 @@ async def test_staff_upload_only_to_assigned_bookings(make_client: ClientFactory
     assert (await photographer.delete(f"/api/v1/media/folders/{folders[0]['id']}")).status_code == 403
 
 
-async def test_parallel_drive_forwards_create_each_folder_once(make_client: ClientFactory) -> None:
-    """Regression: parallel upload jobs each created their own booking folder in Drive."""
-    import asyncio
-
-    from pydantic import SecretStr
-
-    from app.core.config import get_settings
-    from app.features.media.drive import forward_to_drive
-
-    owner = await owner_with_studio(make_client)
-    booking = (
-        await owner.post("/api/v1/bookings", json=booking_payload(await create_client_record(owner)))
-    ).json()
-    folder = (await owner.get(f"/api/v1/media/orders/{booking['id']}/folders")).json()[0]
-    photos = [
-        await upload(owner, folder["id"], jpeg(color=c), f"IMG_{i}.jpg")
-        for i, c in enumerate(["red", "green", "blue"])
-    ]
-    studio_id = (await owner.get("/api/v1/studios/current")).json()["id"]
-    async with session_factory()() as db:
-        db.add(DriveConnection(studio_id=studio_id, refresh_token_encrypted=crypto.encrypt("refresh-1")))
-        await db.commit()
-
-    settings = get_settings()
-    settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
-    created: list[str] = []
-
-    def make_folder(request: httpx.Request) -> httpx.Response:
-        created.append(request.content.decode())
-        return httpx.Response(200, json={"id": f"folder-{len(created)}"})
-
-    try:
-        with respx.mock(assert_all_called=False) as mock:
-            mock.post("https://oauth2.googleapis.com/token").mock(
-                return_value=httpx.Response(200, json={"access_token": "a"})
-            )
-            mock.post("https://www.googleapis.com/drive/v3/files").mock(side_effect=make_folder)
-            mock.get(re.compile(r"https://www.googleapis.com/drive/v3/files/.*")).mock(
-                return_value=httpx.Response(200, json={"id": "x", "trashed": False})
-            )
-            mock.post(re.compile(r"https://www.googleapis.com/upload/drive/v3/files.*")).mock(
-                return_value=httpx.Response(200, headers={"Location": "https://upload.example/session"})
-            )
-            mock.put("https://upload.example/session").mock(
-                return_value=httpx.Response(200, json={"id": "file-1"})
-            )
-            await asyncio.gather(*(forward_to_drive(p["id"]) for p in photos))
-    finally:
-        settings.google_client_id, settings.google_client_secret = "", None
-
-    assert len(created) == 3, created  # studio root, the booking, the function folder: once each
-    async with session_factory()() as db:
-        stored = (await db.scalars(select(Photo).where(Photo.id.in_([p["id"] for p in photos])))).all()
-        assert {p.drive_status for p in stored} == {"done"}
-
-
-async def test_booking_can_use_a_second_drive(make_client: ClientFactory) -> None:
-    """A studio with two Drive accounts sends a booking's originals to the one chosen for it."""
-    from pydantic import SecretStr
-
-    from app.core.config import get_settings
-    from app.features.media.drive import forward_to_drive
-    from app.features.media.models import DriveFolder
-
-    owner = await owner_with_studio(make_client)
-    booking = (
-        await owner.post("/api/v1/bookings", json=booking_payload(await create_client_record(owner)))
-    ).json()
-    folder = (await owner.get(f"/api/v1/media/orders/{booking['id']}/folders")).json()[0]
-    photo = await upload(owner, folder["id"], jpeg())
-    studio_id = (await owner.get("/api/v1/studios/current")).json()["id"]
-    async with session_factory()() as db:
-        first = DriveConnection(
-            studio_id=studio_id,
-            google_email="a@x.com",
-            is_default=True,
-            refresh_token_encrypted=crypto.encrypt("r1"),
-        )
-        second = DriveConnection(
-            studio_id=studio_id, google_email="b@x.com", refresh_token_encrypted=crypto.encrypt("r2")
-        )
-        db.add_all([first, second])
-        await db.commit()
-        second_id = second.id
-
-    status = (await owner.get("/api/v1/media/drive")).json()
-    assert [a["google_email"] for a in status["accounts"]] == ["a@x.com", "b@x.com"]
-    chosen = await owner.put(
-        f"/api/v1/media/orders/{booking['id']}/drive", json={"connection_id": str(second_id)}
-    )
-    assert chosen.status_code == 200 and chosen.json()["connection_id"] == str(second_id)
-
-    settings = get_settings()
-    settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
-    made = iter(range(1, 100))
-    try:
-        with respx.mock(assert_all_called=False) as mock:
-            mock.post("https://oauth2.googleapis.com/token").mock(
-                return_value=httpx.Response(200, json={"access_token": "a"})
-            )
-            mock.post("https://www.googleapis.com/drive/v3/files").mock(
-                side_effect=lambda req: httpx.Response(200, json={"id": f"f{next(made)}"})
-            )
-            mock.post(re.compile(r"https://www.googleapis.com/upload/drive/v3/files.*")).mock(
-                return_value=httpx.Response(200, headers={"Location": "https://upload.example/session"})
-            )
-            mock.put("https://upload.example/session").mock(
-                return_value=httpx.Response(200, json={"id": "file-1"})
-            )
-            await forward_to_drive(photo["id"])
-    finally:
-        settings.google_client_id, settings.google_client_secret = "", None
-
-    async with session_factory()() as db:
-        stored = await db.scalar(select(Photo).where(Photo.id == photo["id"]))
-        assert stored is not None and stored.drive_connection_id == second_id
-        rows = (await db.scalars(select(DriveFolder))).all()
-        assert {r.connection_id for r in rows} == {second_id}
-        assert {r.key.split(":")[0] for r in rows} == {"order", "folder"}
-
-    # Make the second account the default, then disconnecting it promotes the other.
-    assert (
-        await owner.patch(f"/api/v1/media/drive/accounts/{second_id}", json={"is_default": True})
-    ).status_code == 204
-    accounts = (await owner.get("/api/v1/media/drive")).json()["accounts"]
-    assert accounts[0]["google_email"] == "b@x.com" and accounts[0]["is_default"]
-    assert (await owner.delete(f"/api/v1/media/drive/accounts/{second_id}")).status_code == 204
-    accounts = (await owner.get("/api/v1/media/drive")).json()["accounts"]
-    assert [(a["google_email"], a["is_default"]) for a in accounts] == [("a@x.com", True)]
-
-
 async def test_local_upload_links_can_skip_the_web_proxy() -> None:
     """Upload bytes must not go through Next.js's dev proxy: it cuts bodies off at 10 MB, the API
     then waits for the rest, and the proxy gives up after 30 s with a bare 500. With
@@ -291,16 +182,13 @@ async def test_local_upload_links_can_skip_the_web_proxy() -> None:
     from app.integrations.storage import LocalStorage
 
     settings = get_settings()
-    proxied = LocalStorage(settings).presign_part("studios/x/staging/a", "0" * 32, 1, 100)
-    assert proxied.startswith("http://testserver/api/v1/storage/local/")
+    proxied = LocalStorage(settings).presign_upload("studios/x/web/a/t.webp", "image/webp", 100)
+    assert proxied.url.startswith("http://testserver/api/v1/storage/local/")
     direct = LocalStorage(settings.model_copy(update={"storage_local_upload_url": "http://localhost:8000/"}))
-    assert direct.presign_part("studios/x/staging/a", "0" * 32, 1, 100).startswith(
-        "http://localhost:8000/api/v1/storage/local/"
-    )
-    signed = direct.presign_upload("studios/x/staging/a", "image/jpeg", 100)  # logos, documents
+    signed = direct.presign_upload("studios/x/web/a/t.webp", "image/webp", 100)  # web copies, logos
     assert signed.url.startswith("http://localhost:8000/api/v1/storage/local/")
     # downloads still use the browser's origin
-    assert direct.presign_download("studios/x/staging/a").startswith("http://testserver/")
+    assert direct.presign_download("studios/x/web/a/t.webp").startswith("http://testserver/")
 
 
 async def test_large_upload_streams_to_storage_and_completes(make_client: ClientFactory) -> None:
@@ -317,22 +205,14 @@ async def test_large_upload_streams_to_storage_and_completes(make_client: Client
 async def test_complete_is_idempotent_for_client_retries(make_client: ClientFactory) -> None:
     """The browser retries "complete" after a dropped connection; the second call is a no-op."""
     owner = await owner_with_studio(make_client)
-    client_id = await create_client_record(owner)
-    booking = (await owner.post("/api/v1/bookings", json=booking_payload(client_id))).json()
-    folder = (await owner.get(f"/api/v1/media/orders/{booking['id']}/folders")).json()[0]
+    folder_id = await _folder_of_new_booking(owner)
     data = jpeg()
-    ticket = await start(owner, folder["id"], data)
-    await put_parts(owner, data, ticket["part_size"], ticket["parts"])
-    url = f"/api/v1/media/photos/{ticket['photo_id']}/complete"
-    first = await owner.post(url, json={"upload_token": ticket["upload_token"]})
-    again = await owner.post(url, json={"upload_token": ticket["upload_token"]})
+    ticket = await start(owner, folder_id, data)
+    file_id = google().send(ticket["drive_upload_url"], data)
+    first, again = await complete(owner, ticket, file_id, data), await complete(owner, ticket, file_id, data)
     assert first.status_code == 200 and again.status_code == 200 and again.json()["status"] == "ready"
-    listed = (await owner.get(f"/api/v1/media/folders/{folder['id']}/photos")).json()
+    listed = (await owner.get(f"/api/v1/media/folders/{folder_id}/photos")).json()
     assert listed["total"] == 1
-    resumed = await owner.post(
-        f"/api/v1/media/photos/{ticket['photo_id']}/resume", json={"upload_token": ticket["upload_token"]}
-    )
-    assert resumed.json()["completed"] is True and resumed.json()["parts"] == []
 
 
 async def _folder_of_new_booking(owner: Api) -> str:
@@ -341,100 +221,171 @@ async def _folder_of_new_booking(owner: Api) -> str:
     return str((await owner.get(f"/api/v1/media/orders/{booking['id']}/folders")).json()[0]["id"])
 
 
-async def test_interrupted_upload_resumes_from_the_parts_storage_has(
-    make_client: ClientFactory, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
-    """A dropped connection or a closed browser loses only unfinished parts: resume lists what
-    arrived, signs fresh URLs for the rest, and complete joins them into the original bytes."""
-    from app.core.config import get_settings
-
-    monkeypatch.setattr(get_settings(), "upload_part_bytes", 64 * 1024)
+async def test_interrupted_upload_resumes_where_google_stopped(make_client: ClientFactory) -> None:
+    """A dropped connection loses only the unfinished chunk: Google says how much it has (308 with
+    Range) and the rest follows. Complete before the end is refused."""
     owner = await owner_with_studio(make_client)
     folder_id = await _folder_of_new_booking(owner)
-    data = jpeg(1600, 1200, "teal") + bytes(150 * 1024)  # parts of 64 KiB, the last one short
+    data = jpeg(1600, 1200, "teal") + bytes(600 * 1024)
     ticket = await start(owner, folder_id, data)
-    assert (
-        ticket["part_count"] == -(-len(data) // (64 * 1024)) and len(ticket["parts"]) == ticket["part_count"]
-    )
-    body = {"upload_token": ticket["upload_token"]}
-    photo_url = f"/api/v1/media/photos/{ticket['photo_id']}"
-
-    sent = [p for p in ticket["parts"] if p["part_number"] != 2]  # part 2 is lost mid-flight
-    await put_parts(owner, data, ticket["part_size"], sent)
-    early = await owner.post(f"{photo_url}/complete", json=body)
+    url, chunk = ticket["drive_upload_url"], 256 * 1024
+    assert ticket["chunk_size"] % chunk == 0
+    assert google().put(url, data, start=0, end=chunk).status_code == 308
+    asked = google().status(url, len(data))
+    assert asked.status_code == 308 and asked.headers["Range"] == f"bytes=0-{chunk - 1}"
+    early = await complete(owner, ticket, "drvmissing", data)
     assert early.status_code == 422 and early.json()["error"]["code"] == "upload_incomplete"
-    assert early.json()["error"]["details"]["missing"] == [2]
-
-    resumed = (await owner.post(f"{photo_url}/resume", json=body)).json()
-    assert resumed["completed"] is False
-    assert resumed["done_parts"] == [n for n in range(1, ticket["part_count"] + 1) if n != 2]
-    assert [p["part_number"] for p in resumed["parts"]] == [2]
-    await put_parts(owner, data, resumed["part_size"], resumed["parts"])
-    await put_parts(owner, data, resumed["part_size"], sent[:1])  # a repeated part is harmless
-    done = await owner.post(f"{photo_url}/complete", json=body)
+    finished = google().put(url, data, start=chunk)
+    assert finished.status_code == 200
+    again = google().status(url, len(data))  # asking after the end returns the same file
+    assert again.json()["id"] == finished.json()["id"]
+    done = await complete(owner, ticket, finished.json()["id"], data)
     assert done.status_code == 200, done.text
     assert done.json()["status"] == "ready" and done.json()["width"] == 1600
-    assert done.json()["size_bytes"] == len(data)
+    assert len(google().originals()) == 1
 
 
-async def test_resume_is_scoped_to_the_studio_and_its_token(make_client: ClientFactory) -> None:
+async def test_upload_steps_are_scoped_to_the_studio(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
-    folder_id = await _folder_of_new_booking(owner)
+    booking = (
+        await owner.post("/api/v1/bookings", json=booking_payload(await create_client_record(owner)))
+    ).json()
+    folders = (await owner.get(f"/api/v1/media/orders/{booking['id']}/folders")).json()
+    folder_id, other_folder = folders[0]["id"], folders[1]["id"]
     data = jpeg()
-    first, second = await start(owner, folder_id, data, "a.jpg"), await start(owner, folder_id, data, "b.jpg")
-    # another photo's token doesn't open this upload
-    mixed = await owner.post(
-        f"/api/v1/media/photos/{first['photo_id']}/resume", json={"upload_token": second["upload_token"]}
-    )
-    assert mixed.status_code == 409 and mixed.json()["error"]["code"] == "upload_expired"
-    # another studio sees nothing at all
+    ticket = await start(owner, folder_id, data, "a.jpg")
+    file_id = google().send(ticket["drive_upload_url"], data)
     stranger = await owner_with_studio(make_client, email="other@example.com")
-    for step in ("resume", "complete"):
-        foreign = await stranger.post(
-            f"/api/v1/media/photos/{first['photo_id']}/{step}", json={"upload_token": first["upload_token"]}
-        )
-        assert foreign.status_code == 404
+    with google().active():
+        for step, body in (("complete", {"drive_file_id": file_id}), ("restart", {"reason": "gone"})):
+            foreign = await stranger.post(f"/api/v1/media/photos/{ticket['photo_id']}/{step}", json=body)
+            assert foreign.status_code == 404
+        # a file in some other Drive folder doesn't count as this photo's original
+        other = await start(owner, other_folder, data, "b.jpg")
+        wrong = await complete(owner, other, file_id, data)
+    assert wrong.status_code == 422 and wrong.json()["error"]["code"] == "upload_incomplete"
 
 
-async def test_aborted_upload_asks_to_start_again(make_client: ClientFactory) -> None:
-    from app.database.session import session_factory as sessions
-    from app.features.media.service import _UploadPlan
-    from app.integrations.storage import get_storage
-
-    owner = await owner_with_studio(make_client)
-    folder_id = await _folder_of_new_booking(owner)
-    ticket = await start(owner, folder_id, jpeg())
-    async with sessions()() as db:
-        photo = await db.get_one(Photo, ticket["photo_id"])
-        plan = _UploadPlan.from_token(ticket["upload_token"], photo)
-        assert photo.staging_key
-        await get_storage().abort_multipart(photo.staging_key, plan.upload_id)  # e.g. R2 lifecycle rule
-    gone = await owner.post(
-        f"/api/v1/media/photos/{ticket['photo_id']}/resume", json={"upload_token": ticket["upload_token"]}
-    )
-    assert gone.status_code == 409 and gone.json()["error"]["code"] == "upload_expired"
-    put = await owner.put(ticket["parts"][0]["url"].replace("http://testserver", ""), content=b"x")
-    assert put.status_code == 409 and put.json()["error"]["code"] == "upload_expired"
-
-
-async def test_storage_outage_is_a_503_the_browser_retries(make_client: ClientFactory, monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    from app.integrations.storage import get_storage
-
+async def test_damaged_file_is_deleted_and_sent_again(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
     folder_id = await _folder_of_new_booking(owner)
     data = jpeg()
     ticket = await start(owner, folder_id, data)
-    await put_parts(owner, data, ticket["part_size"], ticket["parts"])
+    damaged = data[:-10] + b"0123456789"  # same size, different bytes
+    file_id = google().send(ticket["drive_upload_url"], damaged)
+    refused = await complete(owner, ticket, file_id, data)
+    assert refused.status_code == 422 and refused.json()["error"]["code"] == "upload_corrupt"
+    assert google().originals() == []  # the broken copy is gone from Drive
+    with google().active():
+        fresh = (
+            await owner.post(f"/api/v1/media/photos/{ticket['photo_id']}/restart", json={"reason": "corrupt"})
+        ).json()
+    assert fresh["drive_upload_url"] != ticket["drive_upload_url"]
+    done = await complete(owner, ticket, google().send(fresh["drive_upload_url"], data), data)
+    assert done.status_code == 200 and done.json()["status"] == "ready"
 
-    async def down(*_: object) -> None:
-        raise OSError("connection reset")
 
-    monkeypatch.setattr(get_storage(), "list_parts", down)
-    url = f"/api/v1/media/photos/{ticket['photo_id']}/complete"
-    failed = await owner.post(url, json={"upload_token": ticket["upload_token"]})
-    assert failed.status_code == 503 and failed.json()["error"]["code"] == "storage_unavailable"
-    monkeypatch.undo()
-    assert (await owner.post(url, json={"upload_token": ticket["upload_token"]})).status_code == 200
+async def test_same_file_is_never_sent_twice(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    folder_id = await _folder_of_new_booking(owner)
+    data = jpeg()
+    await upload(owner, folder_id, data, "IMG_1.jpg")
+    again = (await start_batch(owner, folder_id, [("IMG_1.jpg", len(data)), ("IMG_2.jpg", len(data))])).json()
+    assert again["already_there"] == ["IMG_1.jpg"]
+    assert [t["filename"] for t in again["tickets"]] == ["IMG_2.jpg"]
+
+
+async def test_full_drive_moves_new_uploads_to_the_next_drive(make_client: ClientFactory) -> None:
+    """Google refuses a file bigger than the free space when the session opens: that Drive is
+    marked full and the upload (and the rest of the booking) goes to the next one."""
+    owner = await owner_with_studio(make_client)
+    folder_id = await _folder_of_new_booking(owner)
+    first_id = await connect_drive(owner)
+    async with session_factory()() as db:
+        studio_id = (await db.get_one(DriveConnection, first_id)).studio_id
+        db.add(
+            DriveConnection(
+                studio_id=studio_id,
+                refresh_token_encrypted=crypto.encrypt("refresh-2"),
+                google_email="d2@x.com",
+                position=1,
+            )
+        )
+        await db.commit()
+    google().full_starts = 1
+    data = jpeg()
+    ticket = await start(owner, folder_id, data)
+    async with session_factory()() as db:
+        first = await db.get_one(DriveConnection, first_id)
+        assert first.full_since is not None and str(ticket["drive_connection_id"]) != first_id
+    # mid-file the next Drive fills up too: the browser asks for a restart on another Drive
+    google().busy_starts = 0
+    with google().active():
+        refused = await owner.post(
+            f"/api/v1/media/photos/{ticket['photo_id']}/restart", json={"reason": "full"}
+        )
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "drive_full"
+    alerts = [a["kind"] for a in (await owner.get("/api/v1/notifications")).json()["items"]]
+    assert alerts.count("drive_switched") == 1
+
+
+async def test_revoked_or_busy_drive_is_skipped(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    folder_id = await _folder_of_new_booking(owner)
+    first_id = await connect_drive(owner, token="refresh-dead")
+    async with session_factory()() as db:
+        studio_id = (await db.get_one(DriveConnection, first_id)).studio_id
+        db.add(
+            DriveConnection(
+                studio_id=studio_id, refresh_token_encrypted=crypto.encrypt("refresh-2"), position=1
+            )
+        )
+        await db.commit()
+    google().revoked.add("refresh-dead")
+    ticket = await start(owner, folder_id, jpeg())
+    assert str(ticket["drive_connection_id"]) != first_id
+    async with session_factory()() as db:
+        assert (await db.get_one(DriveConnection, first_id)).status == "error"
+    google().busy_starts = 1  # Google's daily limit on the second Drive, and no third one
+    busy = await start_batch(owner, folder_id, [("x.jpg", 100)])
+    assert busy.status_code == 409 and busy.json()["error"]["code"] == "drive_busy"
+
+
+async def test_drive_outage_is_a_503_the_browser_retries(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    folder_id = await _folder_of_new_booking(owner)
+    data = jpeg()
+    ticket = await start(owner, folder_id, data)
+    file_id = google().send(ticket["drive_upload_url"], data)
+    google().down = True
+    failed = await complete(owner, ticket, file_id, data)
+    assert failed.status_code == 503 and failed.json()["error"]["code"] == "drive_unavailable"
+    google().down = False
+    assert (await complete(owner, ticket, file_id, data)).status_code == 200
+
+
+async def test_face_scan_waits_for_drive_instead_of_using_the_small_copy(make_client: ClientFactory) -> None:
+    from app.features.faces.service import detect_photo, retry_waiting_faces
+
+    owner = await owner_with_studio(make_client)
+    folder_id = await _folder_of_new_booking(owner)
+    photo = await upload(owner, folder_id, jpeg())
+    async with session_factory()() as db:
+        stored = await db.get_one(Photo, photo["id"])
+        stored.faces_status = "pending"
+        await db.commit()
+    google().download_fails = True
+    with google().active():
+        await detect_photo(photo["id"])
+    async with session_factory()() as db:
+        assert (await db.get_one(Photo, photo["id"])).faces_status == "waiting"
+    alerts = [a["kind"] for a in (await owner.get("/api/v1/notifications")).json()["items"]]
+    assert "faces_waiting" in alerts
+    google().download_fails = False
+    with google().active():
+        assert await retry_waiting_faces() == 1
+    async with session_factory()() as db:
+        assert (await db.get_one(Photo, photo["id"])).faces_status == "done"
 
 
 async def test_abandoned_uploads_are_cleaned_up_after_the_resume_window(make_client: ClientFactory) -> None:
@@ -511,99 +462,18 @@ async def test_background_jobs_skip_duplicates_while_waiting() -> None:
     assert runs == ["1", "1"]
 
 
-async def test_r2_multipart_pages_parts_and_reports_a_missing_upload() -> None:
-    """R2 path without network: botocore's Stubber checks the exact S3 calls."""
-    import pytest
-    from botocore.stub import Stubber
-    from pydantic import SecretStr
-
-    from app.core.config import get_settings
-    from app.integrations.storage import MultipartUploadGone, R2Storage, UploadedPart
-
-    settings = get_settings().model_copy(
-        update={
-            "r2_account_id": "acct",
-            "r2_access_key_id": "key",
-            "r2_secret_access_key": SecretStr("secret"),
-            "r2_bucket": "photos",
-        }
-    )
-    r2 = R2Storage(settings)
-    key = "studios/s1/staging/p1"
-    with Stubber(r2._client) as stub:
-        stub.add_response(
-            "create_multipart_upload",
-            {"UploadId": "u1"},
-            {
-                "Bucket": "photos",
-                "Key": key,
-                "ContentType": "image/jpeg",
-                "CacheControl": "private, max-age=86400",
-            },
-        )
-        stub.add_response(
-            "list_parts",
-            {
-                "Parts": [{"PartNumber": 1, "Size": 8, "ETag": '"a"'}],
-                "IsTruncated": True,
-                "NextPartNumberMarker": 1,
-            },
-            {"Bucket": "photos", "Key": key, "UploadId": "u1", "PartNumberMarker": 0},
-        )
-        stub.add_response(
-            "list_parts",
-            {"Parts": [{"PartNumber": 2, "Size": 3, "ETag": '"b"'}], "IsTruncated": False},
-            {"Bucket": "photos", "Key": key, "UploadId": "u1", "PartNumberMarker": 1},
-        )
-        stub.add_response(
-            "complete_multipart_upload",
-            {},
-            {
-                "Bucket": "photos",
-                "Key": key,
-                "UploadId": "u1",
-                "MultipartUpload": {
-                    "Parts": [{"ETag": '"a"', "PartNumber": 1}, {"ETag": '"b"', "PartNumber": 2}]
-                },
-            },
-        )
-        stub.add_client_error("list_parts", service_error_code="NoSuchUpload", http_status_code=404)
-        assert await r2.create_multipart(key, "image/jpeg") == "u1"
-        parts = await r2.list_parts(key, "u1")
-        assert parts == [UploadedPart(1, 8, '"a"'), UploadedPart(2, 3, '"b"')]
-        await r2.complete_multipart(key, "u1", parts)
-        with pytest.raises(MultipartUploadGone):
-            await r2.list_parts(key, "u1")
-        stub.assert_no_pending_responses()
-    url = r2.presign_part(key, "u1", 3, 100)
-    assert "partNumber=3" in url and "uploadId=u1" in url
-
-
-async def test_discard_aborts_the_unfinished_upload_but_never_a_finished_photo(
+async def test_discard_drops_the_unfinished_upload_but_never_a_finished_photo(
     make_client: ClientFactory,
 ) -> None:
     owner = await owner_with_studio(make_client)
     folder_id = await _folder_of_new_booking(owner)
-    data = jpeg()
-    ticket = await start(owner, folder_id, data)
-    await put_parts(owner, data, ticket["part_size"], ticket["parts"])  # parts sent, never completed
-    body = {"upload_token": ticket["upload_token"]}
-    aborted = await owner.post(f"/api/v1/media/photos/{ticket['photo_id']}/abort", json=body)
+    ticket = await start(owner, folder_id, jpeg())
+    aborted = await owner.post(f"/api/v1/media/photos/{ticket['photo_id']}/abort")
     assert aborted.status_code == 204
     async with session_factory()() as db:
         assert await db.get(Photo, ticket["photo_id"]) is None
-    put = await owner.put(ticket["parts"][0]["url"].replace("http://testserver", ""), content=b"x")
-    assert put.status_code == 409  # the multipart upload is gone too
-
     kept = await upload(owner, folder_id, jpeg(color="navy"), "kept.jpg")
-    async with session_factory()() as db:
-        photo = await db.get_one(Photo, kept["id"])
-        assert photo.status == "ready"
-    # a finished photo isn't deleted by a stale "discard"
-    ticket2 = await start(owner, folder_id, jpeg(color="olive"), "other.jpg")
-    same = await owner.post(
-        f"/api/v1/media/photos/{kept['id']}/abort", json={"upload_token": ticket2["upload_token"]}
-    )
+    same = await owner.post(f"/api/v1/media/photos/{kept['id']}/abort")  # a stale "discard"
     assert same.status_code == 204
     async with session_factory()() as db:
         assert await db.get(Photo, kept["id"]) is not None
@@ -621,7 +491,7 @@ async def test_folder_summary_counts_photos_without_listing_them(make_client: Cl
         await db.commit()
     summary = (await owner.get(f"/api/v1/media/folders/{folder_id}/summary")).json()
     assert summary["total"] == 3 and summary["ready"] == 2 and summary["failed"] == 1
-    assert summary["processing"] == 0 and summary["drive_not_connected"] == 3 and summary["in_drive"] == 0
+    assert summary["processing"] == 0 and summary["drive_not_connected"] == 0 and summary["in_drive"] == 3
     assert [p["filename"] for p in summary["failed_photos"]] == ["blue.jpg"]
     stranger = await owner_with_studio(make_client, email="other@example.com")
     assert (await stranger.get(f"/api/v1/media/folders/{folder_id}/summary")).status_code == 404
@@ -655,10 +525,7 @@ async def test_staff_uploads_lock_once_the_couple_submits(make_client: ClientFac
     )
     assert blocked.status_code == 409 and blocked.json()["error"]["code"] == "uploads_locked"
     data = jpeg()
-    await put_parts(photographer, data, ticket["part_size"], ticket["parts"])
-    late = await photographer.post(
-        f"/api/v1/media/photos/{ticket['photo_id']}/complete", json={"upload_token": ticket["upload_token"]}
-    )
+    late = await complete(photographer, ticket, google().send(ticket["drive_upload_url"], data), data)
     assert late.status_code == 200
     # the owner can still upload; reopening the selection lets the team add photos again
     assert (await upload(owner, folder["id"], jpeg(color="blue"), "IMG_OWNER.jpg"))["status"] == "ready"
@@ -669,11 +536,6 @@ async def test_staff_uploads_lock_once_the_couple_submits(make_client: ClientFac
         json={"name": couple_sel["name"], "phone": couple_sel["phone"]},
     )
     assert (await upload(photographer, folder["id"], jpeg(color="green"), "IMG_3.jpg"))["status"] == "ready"
-
-
-FULL = httpx.Response(
-    403, json={"error": {"errors": [{"reason": "storageQuotaExceeded"}], "code": 403, "message": "full"}}
-)
 
 
 async def _two_drives(owner: Api, *, spillover: bool = True) -> tuple[dict, dict, object, object]:  # type: ignore[type-arg]
@@ -698,202 +560,6 @@ async def _two_drives(owner: Api, *, spillover: bool = True) -> tuple[dict, dict
     if not spillover:
         assert (await owner.put("/api/v1/media/drive/settings", json={"spillover": False})).status_code == 204
     return booking, folder, ids[0], ids[1]
-
-
-def _google(
-    mock: respx.MockRouter, uploads: list[httpx.Response], quota: tuple[str, str] = ("1000", "10")
-) -> None:
-    made = iter(range(1, 1000))
-    mock.post("https://oauth2.googleapis.com/token").mock(
-        return_value=httpx.Response(200, json={"access_token": "a"})
-    )
-    mock.post("https://www.googleapis.com/drive/v3/files").mock(
-        side_effect=lambda req: httpx.Response(200, json={"id": f"f{next(made)}"})
-    )
-    mock.get(re.compile(r"https://www.googleapis.com/drive/v3/files/.*")).mock(
-        return_value=httpx.Response(200, json={"id": "x", "trashed": False})
-    )
-    mock.get("https://www.googleapis.com/drive/v3/about").mock(
-        return_value=httpx.Response(200, json={"storageQuota": {"limit": quota[0], "usage": quota[1]}})
-    )
-    mock.post(re.compile(r"https://www.googleapis.com/upload/drive/v3/files.*")).mock(
-        return_value=httpx.Response(200, headers={"Location": "https://upload.example/session"})
-    )
-    mock.put("https://upload.example/session").mock(side_effect=uploads)
-
-
-async def test_full_drive_hands_the_booking_to_the_next_drive(make_client: ClientFactory) -> None:
-    from pydantic import SecretStr
-
-    from app.core.config import get_settings
-    from app.features.bookings.models import Order
-    from app.features.media.drive import forward_to_drive
-    from app.features.media.models import Folder
-
-    owner = await owner_with_studio(make_client)
-    booking, folder, first_id, second_id = await _two_drives(owner)
-    photo = await upload(owner, folder["id"], jpeg())
-    settings = get_settings()
-    settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
-    try:
-        with respx.mock(assert_all_called=False) as mock:
-            _google(mock, [FULL, httpx.Response(200, json={"id": "file-2"})])
-            await forward_to_drive(photo["id"])
-            space = (await owner.get(f"/api/v1/media/folders/{folder['id']}/drive-space")).json()
-    finally:
-        settings.google_client_id, settings.google_client_secret = "", None
-
-    async with session_factory()() as db:
-        stored = await db.scalar(select(Photo).where(Photo.id == photo["id"]))
-        assert (
-            stored is not None and stored.drive_status == "done" and stored.drive_connection_id == second_id
-        )
-        full = await db.get_one(DriveConnection, first_id)
-        assert full.full_since is not None
-        order = await db.get_one(Order, booking["id"])
-        assert order.drive_connection_id == second_id  # later uploads go straight to the new Drive
-        assert (await db.get_one(Folder, folder["id"])).drive_connection_id is None
-    alerts = (await owner.get("/api/v1/notifications")).json()["items"]
-    assert any(a["kind"] == "drive_switched" and "b@x.com" in a["title"] for a in alerts)
-    # the space check reads Google's figures for where the folder now goes, and lists the full one
-    assert space["google_email"] == "b@x.com" and space["free_bytes"] == 990
-    assert [(o["google_email"], o["full"]) for o in space["others"]] == [("a@x.com", True)]
-    accounts = (await owner.get("/api/v1/media/drive")).json()["accounts"]
-    assert accounts[0]["full"] is True and accounts[1]["free_bytes"] == 990
-
-
-async def test_full_drive_without_spillover_waits_and_alerts_the_owner(make_client: ClientFactory) -> None:
-    from pydantic import SecretStr
-
-    from app.core.config import get_settings
-    from app.features.media.drive import forward_to_drive
-    from app.integrations import messaging
-
-    owner = await owner_with_studio(make_client)
-    _booking, folder, first_id, _ = await _two_drives(owner, spillover=False)
-    photo = await upload(owner, folder["id"], jpeg())
-    settings = get_settings()
-    settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
-    try:
-        with respx.mock(assert_all_called=False) as mock:
-            _google(mock, [FULL, FULL])
-            await forward_to_drive(photo["id"])
-            await forward_to_drive(photo["id"])  # a retry: still full, no second alert
-            # the studio frees space: the periodic check clears "full" and the photo goes through
-            mock.put("https://upload.example/session").mock(
-                return_value=httpx.Response(200, json={"id": "f"})
-            )
-            await requeue_waiting()
-    finally:
-        settings.google_client_id, settings.google_client_secret = "", None
-
-    alerts = [
-        a for a in (await owner.get("/api/v1/notifications")).json()["items"] if a["kind"] == "drive_full"
-    ]
-    assert len(alerts) == 1 and "a@x.com" in alerts[0]["title"]
-    emails = [m for m in messaging.OUTBOX if m.subject == "Your Google Drive is full"]
-    assert len(emails) == 1 and "a@x.com" in emails[0].body
-    async with session_factory()() as db:
-        stored = await db.scalar(select(Photo).where(Photo.id == photo["id"]))
-        assert stored is not None and stored.drive_status == "done" and stored.drive_connection_id == first_id
-        assert (await db.get_one(DriveConnection, first_id)).full_since is None
-
-
-async def test_drive_problems_reach_the_studio_once(make_client: ClientFactory) -> None:
-    """Revoked access, the daily upload limit and photos that keep failing each raise one alert."""
-    import pytest
-    from pydantic import SecretStr
-
-    from app.core.config import get_settings
-    from app.features.media.drive import forward_to_drive
-    from app.integrations import google_drive, messaging
-
-    owner = await owner_with_studio(make_client)
-    booking, folder, first_id, second_id = await _two_drives(owner, spillover=False)
-    async with session_factory()() as db:  # one Drive: a revoked one has nowhere to go, so it waits
-        await db.delete(await db.get_one(DriveConnection, second_id))
-        await db.commit()
-    photo = await upload(owner, folder["id"], jpeg())
-    settings = get_settings()
-    settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
-    limit = httpx.Response(
-        429, json={"error": {"errors": [{"reason": "userRateLimitExceeded"}], "code": 429}}
-    )
-    try:
-        with respx.mock(assert_all_called=False) as mock:
-            _google(mock, [limit, limit])
-            await forward_to_drive(photo["id"])
-            await forward_to_drive(photo["id"])  # an hour later: still paused, no second alert
-            async with session_factory()() as db:
-                stored = await db.get_one(Photo, photo["id"])
-                stored.drive_attempts = 9
-                await db.commit()
-            mock.put("https://upload.example/session").mock(return_value=httpx.Response(503))
-            with pytest.raises(google_drive.DriveTransientError):
-                await forward_to_drive(photo["id"])  # the 10th failure: FAILED, worker retries later
-            mock.put("https://upload.example/session").mock(return_value=httpx.Response(401))
-            async with session_factory()() as db:
-                stored = await db.get_one(Photo, photo["id"])
-                stored.drive_status, stored.drive_attempts = "waiting", 0
-                await db.commit()
-            await forward_to_drive(photo["id"])
-            await forward_to_drive(photo["id"])  # still revoked: no second alert or email
-    finally:
-        settings.google_client_id, settings.google_client_secret = "", None
-
-    alerts = (await owner.get("/api/v1/notifications")).json()["items"]
-    kinds = [a["kind"] for a in alerts]
-    assert kinds.count("drive_paused") == 1
-    assert kinds.count("drive_failed") == 1
-    # One alert per Drive account that lost access, however often its uploads are retried.
-    revoked = [a["title"] for a in alerts if a["kind"] == "drive_error"]
-    assert len(revoked) == len(set(revoked)) and any("a@x.com" in t for t in revoked)
-    emails = [
-        m for m in messaging.OUTBOX if m.subject == "Reconnect your Google Drive" and "a@x.com" in m.body
-    ]
-    assert len(emails) == 1
-    async with session_factory()() as db:
-        assert (await db.get_one(DriveConnection, first_id)).status == "error"
-        stored = await db.get_one(Photo, photo["id"])
-        assert stored.drive_status == "not_connected" and stored.staging_key
-    assert booking["id"]
-
-
-async def test_revoked_drive_hands_photos_to_the_next_drive(make_client: ClientFactory) -> None:
-    """A Drive that loses access raises one alert, and its photos go on to the next Drive in order."""
-    from pydantic import SecretStr
-
-    from app.core.config import get_settings
-    from app.features.media.drive import forward_to_drive
-    from app.integrations import messaging
-
-    owner = await owner_with_studio(make_client)
-    _booking, folder, first_id, second_id = await _two_drives(owner, spillover=False)
-    photo = await upload(owner, folder["id"], jpeg())
-    settings = get_settings()
-    settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
-    try:
-        with respx.mock(assert_all_called=False) as mock:
-            _google(mock, [httpx.Response(401), httpx.Response(200, json={"id": "file-2"})])
-            await forward_to_drive(photo["id"])
-            await forward_to_drive(photo["id"])  # a late retry: already saved, nothing more happens
-    finally:
-        settings.google_client_id, settings.google_client_secret = "", None
-
-    async with session_factory()() as db:
-        assert (await db.get_one(DriveConnection, first_id)).status == "error"
-        stored = await db.get_one(Photo, photo["id"])
-        assert stored.drive_status == "done" and stored.drive_connection_id == second_id
-    revoked = [
-        a["title"]
-        for a in (await owner.get("/api/v1/notifications")).json()["items"]
-        if a["kind"] == "drive_error"
-    ]
-    assert len(revoked) == 1 and "a@x.com" in revoked[0]
-    emails = [
-        m for m in messaging.OUTBOX if m.subject == "Reconnect your Google Drive" and "a@x.com" in m.body
-    ]
-    assert len(emails) == 1
 
 
 async def test_studio_arranges_its_drives_in_order(make_client: ClientFactory) -> None:
@@ -936,3 +602,66 @@ async def test_studio_arranges_its_drives_in_order(make_client: ClientFactory) -
     member, _ = await add_member(owner, make_client, "p@example.com", "photographer", "P")
     denied = await member.put("/api/v1/media/drive/order", json={"ids": order})
     assert denied.status_code == 403
+
+
+async def test_drive_page_shows_broken_logins_instead_of_connected(make_client: ClientFactory) -> None:
+    """A revoked login, or one without Drive access, shows as broken (once alerted), never "Connected"."""
+    from pydantic import SecretStr
+
+    from app.core.config import get_settings
+
+    owner = await owner_with_studio(make_client)
+    await _two_drives(owner)
+    settings = get_settings()
+    settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
+
+    def token(request: httpx.Request) -> httpx.Response:
+        if b"refresh_token=r1" in request.content:
+            return httpx.Response(400, json={"error": "invalid_grant"})
+        return httpx.Response(200, json={"access_token": "a"})
+
+    no_access = {"error": {"code": 403, "errors": [{"reason": "insufficientPermissions"}]}}
+    try:
+        with respx.mock(assert_all_called=False) as mock:
+            mock.post("https://oauth2.googleapis.com/token").mock(side_effect=token)
+            mock.get("https://www.googleapis.com/drive/v3/about").mock(
+                return_value=httpx.Response(403, json=no_access)
+            )
+            body = (await owner.get("/api/v1/media/drive")).json()
+            again = (await owner.get("/api/v1/media/drive")).json()
+    finally:
+        settings.google_client_id, settings.google_client_secret = "", None
+
+    assert [a["status"] for a in body["accounts"]] == ["error", "error"]
+    assert body["connected"] is False and again["connected"] is False
+    alerts = [
+        a for a in (await owner.get("/api/v1/notifications")).json()["items"] if a["kind"] == "drive_error"
+    ]
+    assert len(alerts) == 2  # one per Drive, not one per page load
+
+
+async def test_drive_connect_without_the_drive_box_is_refused() -> None:
+    from pydantic import SecretStr
+
+    from app.core.config import get_settings
+    from app.core.errors import AppError
+    from app.integrations import google_drive
+
+    settings = get_settings()
+    settings.google_client_id, settings.google_client_secret = "cid", SecretStr("secret")
+    try:
+        with respx.mock() as mock:
+            mock.post("https://oauth2.googleapis.com/token").mock(
+                return_value=httpx.Response(
+                    200,
+                    json={
+                        "refresh_token": "r",
+                        "scope": "openid https://www.googleapis.com/auth/userinfo.email",
+                    },
+                )
+            )
+            with pytest.raises(AppError) as refused:
+                await google_drive.exchange_code(settings, "code")
+    finally:
+        settings.google_client_id, settings.google_client_secret = "", None
+    assert refused.value.code == "drive_scope"

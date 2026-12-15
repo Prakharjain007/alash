@@ -188,11 +188,61 @@ async def prune_removed_copies() -> int:
     return removed
 
 
+async def prune_unpicked_copies(now: datetime | None = None) -> int:
+    """Family-only galleries drop the 2048 px copies of photos nobody picked (cost).
+
+    Only when no one else views the gallery: it is face-only (PIN viewers see nothing) and Find Me
+    is off. Starts `gallery_trim_after_days` after the couple submits, so a quick reopen loses
+    nothing. Kept: thumbnails, every Selected or Important photo (any selector), the cover.
+    Originals stay in Drive. Share links have their own photos and are never touched here."""
+    from app.features.gallery.models import Visibility
+    from app.features.media.models import Photo
+    from app.integrations.storage import get_storage
+
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=get_settings().gallery_trim_after_days)
+    picked = (
+        select(Pick.photo_id)
+        .join(Selector, Selector.id == Pick.selector_id)
+        .where(Selector.gallery_id == Gallery.id, Pick.mark.in_([Mark.SELECTED, Mark.IMPORTANT]))
+    )
+    submitted = select(Selector.id).where(
+        Selector.gallery_id == Gallery.id,
+        Selector.is_primary.is_(True),
+        Selector.submitted_at.is_not(None),
+        Selector.submitted_at <= cutoff,
+    )
+    removed = 0
+    async with session_factory()() as db:
+        rows = (
+            await db.scalars(
+                select(Photo)
+                .join(Gallery, Gallery.order_id == Photo.order_id)
+                .where(
+                    Gallery.ai_enabled.is_(False),
+                    Gallery.visibility == Visibility.FACE_ONLY,
+                    submitted.exists(),
+                    Photo.display_key.is_not(None),
+                    Photo.id.not_in(picked),
+                    (Gallery.cover_photo_id.is_(None)) | (Gallery.cover_photo_id != Photo.id),
+                )
+                .limit(1000)
+            )
+        ).all()
+        storage = get_storage()
+        for photo in rows:
+            assert photo.display_key
+            await storage.delete(photo.display_key)
+            photo.display_key = None
+            removed += 1
+        await db.commit()
+    return removed
+
+
 async def abandoned_uploads(now: datetime | None = None) -> int:
-    """Uploads never finished within the resume window: the hidden photo rows and their staging
-    bytes go. Unfinished multipart parts go too (on R2 the bucket lifecycle rule aborts them)."""
+    """Uploads never finished within the resume window (a Drive session lasts about a week): the
+    hidden photo rows and any web copies go. Google drops the unused Drive session by itself."""
     from app.features.media.models import Photo, PhotoStatus
-    from app.integrations.storage import LocalStorage, get_storage
+    from app.integrations.storage import get_storage
 
     window = get_settings().upload_resume_seconds
     cutoff = (now or datetime.now(UTC)) - timedelta(seconds=window)
@@ -206,12 +256,16 @@ async def abandoned_uploads(now: datetime | None = None) -> int:
             )
         ).all()
         for photo in rows:
-            if photo.staging_key:
-                await storage.delete(photo.staging_key)
+            for key in (photo.thumb_key, photo.display_key):
+                if key:
+                    await storage.delete(key)
+            if photo.order_id is not None and photo.share_id is None and not photo.is_raw:
+                # web copies the browser put before giving up (not recorded on the row until complete)
+                base = f"studios/{photo.studio_id}/web/{photo.order_id.hex}/{photo.id.hex}"
+                for name in ("t.webp", "d.webp"):
+                    await storage.delete(f"{base}/{name}")
             await db.delete(photo)
         await db.commit()
-    if isinstance(storage, LocalStorage):
-        storage.remove_stale_multipart(window)
     return len(rows)
 
 
@@ -233,6 +287,9 @@ async def run_hourly() -> None:
     from app.features.bookings.reminders import booking_detail_reminders
     from app.features.crm.service import task_reminders
     from app.features.faces.guests import send_ready_emails
+    from app.features.faces.service import retry_waiting_faces
+    from app.features.gallery.drive_links import close_expired as close_drive_links
+    from app.features.gallery.exports import selected_copies_upkeep
     from app.features.gallery.zips import delete_old_zips
     from app.features.search.retrieval import refresh_vectors
     from app.features.shares.service import expire_shares
@@ -249,8 +306,12 @@ async def run_hourly() -> None:
         "expired_galleries": await expire_galleries(),
         "expired_shares": await expire_shares(),
         "pruned_copies": await prune_removed_copies(),
+        "trimmed_copies": await prune_unpicked_copies(),
         "old_zips": await delete_old_zips(),
+        "closed_drive_links": await close_drive_links(),
+        **{f"selected_copies_{k}": v for k, v in (await selected_copies_upkeep()).items()},
         "abandoned_uploads": await abandoned_uploads(),
+        "faces_retried": await retry_waiting_faces(),
         "gst_reminders": await _gst_reminders(),
         "quote_expiry_reminders": await _quote_expiry_reminders(),
     }

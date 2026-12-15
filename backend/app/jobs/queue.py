@@ -25,13 +25,14 @@ log = structlog.get_logger(__name__)
 # task name -> (module:function, queue, retry attempts)
 HANDLERS: dict[str, tuple[str, str, int]] = {
     "media.process_photo": ("app.features.media.processing:process_photo", "media", 5),
-    "media.forward_to_drive": ("app.features.media.drive:forward_to_drive", "media", 10),
     "media.import_from_drive": ("app.features.media.drive:import_from_drive", "media", 5),
     "faces.detect_photo": ("app.features.faces.service:detect_photo", "ai", 5),
     "faces.regroup_event": ("app.features.faces.service:regroup_event", "ai", 3),
     "notifications.deliver": ("app.features.notifications.service:deliver", "notifications", 5),
     "gallery.build_zip": ("app.features.gallery.zips:build_zip", "media", 3),
+    "gallery.drive_links": ("app.features.gallery.drive_links:prepare", "media", 3),
     "selection.export_to_drive": ("app.features.gallery.exports:export_selection", "media", 5),
+    "selection.cleanup_export": ("app.features.gallery.exports:cleanup_export", "media", 5),
     "subscriptions.cancel_replaced": ("app.features.subscriptions.service:cancel_replaced", "default", 10),
 }
 

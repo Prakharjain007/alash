@@ -300,9 +300,9 @@ async def test_two_selectors_merge_reopen_and_deadline(make_client: ClientFactor
     assert (await a.get(f"/api/v1/g/{code}")).json()["selection_open"] is False
     assert (await a.put(f"/api/v1/g/{code}/picks/{ids[2]}", json={"mark": "selected"})).status_code == 409
 
-    # no Drive connected: export reports what it couldn't copy instead of failing
+    # originals go straight to Drive on upload, so none is left out of the export
     export = (await owner.post(f"/api/v1/galleries/orders/{order}/export")).json()
-    assert export["queued"] == 0 and export["skipped_not_in_drive"] >= 1
+    assert export["skipped_not_in_drive"] == 0
 
 
 async def test_select_favourites_keeps_important_and_stops_at_the_limit(make_client: ClientFactory) -> None:
@@ -495,3 +495,47 @@ async def test_reminders_are_kept_when_whatsapp_is_off(
 
     monkeypatch.setattr(get_settings(), "whatsapp_provider", "console")
     assert await maintenance.selection_reminders(morning + timedelta(hours=2)) == 1
+
+
+async def test_family_only_gallery_drops_unpicked_web_copies(make_client: ClientFactory) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select, update
+
+    from app.database.session import session_factory
+    from app.features import maintenance
+    from app.features.gallery.models import Gallery, Visibility
+    from app.features.media.models import Photo
+
+    owner = await owner_with_studio(make_client)
+    gallery, photos = await _gallery_with_photos(owner)
+    code = gallery["code"]
+    token = parse_qs(urlparse(gallery["selectors"][0]["link"]).query)["s"][0]
+    client = await make_client()
+    await client.post(f"/api/v1/g/{code}/access", json={"pin": "246813", "selector_token": token})
+    await client.put(f"/api/v1/g/{code}/picks/{photos[1]['id']}", json={"mark": "selected"})
+    await client.post(f"/api/v1/g/{code}/submit")
+    later = datetime.now(UTC) + timedelta(days=15)
+
+    async def keys() -> dict[str, str | None]:
+        async with session_factory()() as db:
+            return {str(p.id): p.display_key for p in await db.scalars(select(Photo))}
+
+    async def set_gallery(**values: object) -> None:
+        async with session_factory()() as db:
+            await db.execute(update(Gallery).where(Gallery.code == code).values(**values))
+            await db.commit()
+
+    # Viewers can see every photo (private) or Find Me is on: nothing is trimmed.
+    assert await maintenance.prune_unpicked_copies(later) == 0
+    await set_gallery(visibility=Visibility.FACE_ONLY, ai_enabled=True)
+    assert await maintenance.prune_unpicked_copies(later) == 0
+
+    # Family only: not before the grace days, then every unpicked copy but the cover goes.
+    await set_gallery(ai_enabled=False, cover_photo_id=photos[2]["id"])
+    assert await maintenance.prune_unpicked_copies() == 0
+    assert await maintenance.prune_unpicked_copies(later) == 1
+    assert await maintenance.prune_unpicked_copies(later) == 0
+    after = await keys()
+    assert after[photos[0]["id"]] is None
+    assert after[photos[1]["id"]] is not None and after[photos[2]["id"]] is not None

@@ -45,7 +45,7 @@ test("Slate search routes destinations, answers with sources, and refuses unrela
 
   for (const question of [
     "What is the orbital period of Neptune?",
-    "Can you create a new task for this studio?",
+    "Tell me a joke",
     "Can you write Python code for my studio?",
   ]) {
     await input.fill(question);

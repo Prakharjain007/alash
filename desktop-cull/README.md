@@ -122,8 +122,10 @@ For client delivery, open **Review and export**. Slate groups delivery JPEGs by 
 and puts unclassified frames in **Other photos**.
 In Slate web, open a booking’s **Photos** tab and use **Copy Slate Cull connection code**. Paste
 the code under **Send to the client gallery** in Slate Cull. Select the booking and click
-**Export and upload privately**. If the connection drops, upload the existing JPEGs to continue from
-saved progress. Open the booking’s **Photos** tab to check processing and show the folders when
+**Export and upload privately**. The JPEGs go straight to the studio's Google Drive (in 16 MB chunks,
+checked by size and MD5); Slate stores only the small gallery copies. The booking's studio needs a
+connected Drive. If the connection drops, upload the existing JPEGs to continue from saved progress:
+Slate Cull asks Google how much arrived and sends only the rest. Open the booking’s **Photos** tab to check processing and show the folders when
 ready. Use **Gallery → Album selection** for the couple’s selector link and **Sharing** for the guest link.
 After the couple submits, **Submitted album picks** in the same Slate Cull dialog copies the matched
 RAW and JPEG sources and reports missing originals. It can also generate 12 × 8 in proofs with one or

@@ -335,11 +335,7 @@ async def update_share(
 
 
 async def _delete_bytes(share: Share, photos: list[Photo]) -> None:
-    storage = get_storage()
-    await storage.delete_prefix(web_prefix(share.studio_id, share.id))
-    for p in photos:
-        if p.staging_key:
-            await storage.delete(p.staging_key)
+    await get_storage().delete_prefix(web_prefix(share.studio_id, share.id))
 
 
 async def delete_share(db: AsyncSession, ctx: StudioContext, share_id: uuid.UUID) -> None:
@@ -369,7 +365,7 @@ async def remove_photo(
         raise NotFoundError("Photo not found.")
     await _close_links(db, [photo])
     storage = get_storage()
-    for key in (photo.thumb_key, photo.display_key, photo.staging_key):
+    for key in (photo.thumb_key, photo.display_key):
         if key:
             await storage.delete(key)
     await db.delete(photo)

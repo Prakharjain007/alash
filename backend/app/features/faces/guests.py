@@ -547,7 +547,7 @@ def _indexing(order_id: uuid.UUID | InstrumentedAttribute[uuid.UUID]) -> ColumnE
     return (
         (Photo.order_id == order_id)
         & Photo.status.in_([PhotoStatus.PROCESSING, PhotoStatus.READY])
-        & Photo.faces_status.in_(["pending", "off"])
+        & Photo.faces_status.in_(["pending", "off", "waiting"])
     )
 
 

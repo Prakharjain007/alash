@@ -7,6 +7,16 @@ import { toast } from "sonner";
 import { Panel } from "@/components/layout/page";
 import { Stat, StatGroup } from "@/components/shared/stat";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/shared/states";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CopyButton } from "@/components/shared/copy-button";
 import type { S } from "@/features/studio-data";
@@ -109,15 +119,21 @@ export function MergedPicks({
   orderId,
   picks,
   driveUrls,
+  deleteOn,
+  sizeGb,
   canExport,
 }: {
   orderId: string;
   picks: ReturnType<typeof usePicks>;
   driveUrls: string[];
+  /** When the Selected copies go to the studio's Drive bin (they use its storage). */
+  deleteOn?: string | null;
+  sizeGb?: number | null;
   canExport: boolean;
 }) {
   const refresh = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [confirmClean, setConfirmClean] = useState(false);
   if (picks.isPending) return <RowsSkeleton rows={2} />;
   if (picks.isError) return <ErrorState error={picks.error} onRetry={() => picks.refetch()} />;
   const c = pickCounts(picks.data);
@@ -151,6 +167,20 @@ export function MergedPicks({
     }
   }
 
+  async function cleanUp() {
+    try {
+      const r = await call(
+        api.POST("/api/v1/galleries/orders/{order_id}/export/cleanup", {
+          params: { path: { order_id: orderId } },
+        }),
+      );
+      await refresh.invalidateQueries({ queryKey: galleryKeys.gallery(orderId) });
+      if (r.queued) toast.success("The Selected copies are going to your Drive bin");
+    } catch (e) {
+      showError(e, "Couldn't delete the copies.");
+    }
+  }
+
   return (
     <div className="space-y-4">
       <StatGroup>
@@ -174,6 +204,12 @@ export function MergedPicks({
             Selected and With comments (with a Comments.txt), each split by function. Then download the folder
             from Drive. Copy again after changes: Drive follows the latest picks.
           </p>
+          {deleteOn && driveUrls.length ? (
+            <p className="text-warning text-sm font-medium">
+              Copies in Drive{sizeGb ? ` (about ${sizeGb} GB)` : ""} deleted on {formatDate(deleteOn)} to free
+              your storage. Download them before then.
+            </p>
+          ) : null}
         </div>
         {canExport && pickedNames.length > 0 && <OriginalMatcher names={pickedNames} />}
         <div className="flex flex-wrap gap-2">
@@ -214,6 +250,11 @@ export function MergedPicks({
               Open in Drive{driveUrls.length > 1 ? ` (${i + 1})` : ""}
             </a>
           ))}
+          {canExport && driveUrls.length ? (
+            <Button variant="outline" onClick={() => setConfirmClean(true)}>
+              I&apos;ve downloaded it
+            </Button>
+          ) : null}
           {canExport ? (
             <Button disabled={busy} onClick={() => void exportToDrive()}>
               {busy ? "Starting…" : driveUrls.length ? "Copy again to Drive" : "Copy to Drive"}
@@ -221,6 +262,28 @@ export function MergedPicks({
           ) : null}
         </div>
       </Panel>
+      <AlertDialog open={confirmClean} onOpenChange={setConfirmClean}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete the Selected copies now?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The copies in the Selected folder go to your Google Drive bin, which frees the space once Google
+              empties it. The originals in the function folders stay. You can copy to Drive again anytime.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep them</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirmClean(false);
+                void cleanUp();
+              }}
+            >
+              Delete the copies
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

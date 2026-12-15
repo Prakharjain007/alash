@@ -5,8 +5,12 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api } from "@/lib/api/client";
 import { call } from "@/lib/api/errors";
 
-import { putWithProgress } from "../api";
-import { UploadManager, type UploadView } from "./manager";
+import { makeWebCopies } from "@/features/shares/web-copies";
+
+import { UploadHttpError } from "../retry";
+import { askDrive, putDriveChunk } from "./drive-upload";
+import { ALREADY_THERE, UploadManager, type UploadView } from "./manager";
+import { md5OfBlob } from "./md5";
 import { IndexedDbPersistence, MemoryPersistence } from "./persist";
 
 const browser = typeof window !== "undefined";
@@ -20,32 +24,39 @@ export const uploads = new UploadManager({
         body: { files: [{ filename: file.name, size_bytes: file.size, content_type: file.type }] },
       }),
     );
+    if (batch.already_there.length) return ALREADY_THERE;
     return batch.tickets[0] ?? batch.rejected[0] ?? "This file can't be uploaded.";
   },
-  resume: (photoId, token) =>
+  restart: (photoId, reason) =>
     call(
-      api.POST("/api/v1/media/photos/{photo_id}/resume", {
+      api.POST("/api/v1/media/photos/{photo_id}/restart", {
         params: { path: { photo_id: photoId } },
-        body: { upload_token: token },
+        body: { reason },
       }),
     ),
-  async complete(photoId, token) {
+  async complete(photoId, done) {
     await call(
       api.POST("/api/v1/media/photos/{photo_id}/complete", {
         params: { path: { photo_id: photoId } },
-        body: { upload_token: token },
+        body: done,
       }),
     );
   },
-  async abort(photoId, token) {
+  async abort(photoId) {
     await call(
-      api.POST("/api/v1/media/photos/{photo_id}/abort", {
-        params: { path: { photo_id: photoId } },
-        body: { upload_token: token },
-      }),
+      api.POST("/api/v1/media/photos/{photo_id}/abort", { params: { path: { photo_id: photoId } } }),
     );
   },
-  putPart: (url, body, onProgress) => putWithProgress(url, body, {}, (f) => onProgress(f * body.size)),
+  sendChunk: (url, file, start, chunk, onProgress) => putDriveChunk(url, file, start, chunk, onProgress),
+  askDrive: (url, size) => askDrive(url, size),
+  // JPEG/PNG/WebP only: RAW and HEIC copies are made on the server from the original in Drive
+  makeCopies: (file) =>
+    /^image\/(jpeg|png|webp)$/.test(file.type) ? makeWebCopies(file) : Promise.resolve(null),
+  async putCopy(to, body) {
+    const res = await fetch(to.url, { method: "PUT", body, headers: to.headers });
+    if (!res.ok) throw new UploadHttpError(res.status);
+  },
+  md5: (file) => md5OfBlob(file),
   async probe() {
     try {
       await fetch("/api/v1/auth/me", { cache: "no-store", credentials: "same-origin" });

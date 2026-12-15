@@ -56,13 +56,13 @@ async def purge_expired_auth_data(timestamp: int) -> None:
 
 
 @job_app.periodic(cron="*/30 * * * *")  # every 30 minutes
-@job_app.task(name="maintenance.retry_drive_waiting", queue="media", queueing_lock="retry_drive_waiting")
-async def retry_drive_waiting(timestamp: int) -> None:
-    """Re-queues Drive uploads that paused for quota or connection problems."""
+@job_app.task(name="maintenance.recheck_full_drives", queue="media", queueing_lock="recheck_full_drives")
+async def recheck_full_drives(timestamp: int) -> None:
+    """Asks Google whether full Drives have room again, so uploads can use them once more."""
     init_engine(get_settings())
-    from app.features.media.drive import requeue_waiting
+    from app.features.media.drive import recheck_full
 
-    await requeue_waiting()
+    await recheck_full()
 
 
 @job_app.periodic(cron="7 * * * *")  # hourly

@@ -631,7 +631,7 @@ async def download(
     request: Request,
     photo_id: uuid.UUID,
     size: Literal["social", "web", "original"],
-) -> schemas.DownloadOut | tuple[str, bytes, str]:
+) -> schemas.DownloadOut:
     access = await load(db, code, request)
     _require_access(access)
     if not _can_download(access):
@@ -658,19 +658,12 @@ async def download(
     )
     await db.commit()
     if size == "original" and access.kind == "selector":
-        # Full size for the couple: from Drive (or staging while it's still on its way there).
-        if photo.staging_key:
-            return (
-                photo.original_filename,
-                await get_storage().get(photo.staging_key),
-                photo.content_type,
-            )
-        if photo.drive_file_id:
-            from app.features.media.drive import download_original
+        # Full size for the couple, straight from the studio's Drive: the bytes never pass through
+        # our servers.
+        from app.features.gallery.drive_links import original_url
 
-            data = await download_original(db, photo)  # from the account that holds it
-            if data is not None:
-                return photo.original_filename, data, photo.content_type
+        if (url := await original_url(db, g, photo)) is not None:
+            return schemas.DownloadOut(url=url)
     # "social": 1080 px, enough for Instagram and WhatsApp; "web": the 2048 px display copy.
     name = photo.original_filename.rsplit(".", 1)[0] + ".webp"
     width = SOCIAL_EDGE if size == "social" else None
@@ -680,14 +673,25 @@ async def download(
 
 
 async def zip_folder(
-    db: AsyncSession, code: str, request: Request, folder_id: uuid.UUID | None, marked: bool
+    db: AsyncSession,
+    code: str,
+    request: Request,
+    folder_id: uuid.UUID | None,
+    marked: bool,
+    scope: Literal["folder", "all", "picks", "favourites"] = "folder",
+    part: int = 0,
 ) -> schemas.ZipOut:
-    """The visitor's ZIP of a folder (or their marked photos): a storage link once it is built,
-    or "not ready" while a background job builds it (see gallery/zips.py)."""
+    """The visitor's ZIP of web-size copies: a folder, the whole gallery, their album picks or their
+    favourites, in parts of up to ZIP_LIMIT photos. A storage link once it is built, or "not ready"
+    while a background job builds it (see gallery/zips.py)."""
     access = await load(db, code, request)
     _require_access(access)
     if not _can_download(access):
         raise ForbiddenError("Downloads are turned off for this gallery.", code="downloads_off")
+    if marked:
+        scope = "picks"
+    if scope == "folder" and folder_id is None:
+        scope = "all"
     g = access.gallery
     query = (
         select(Photo)
@@ -699,22 +703,33 @@ async def zip_folder(
             Folder.hidden.is_(False),
         )
     )
-    if folder_id:
+    if scope == "folder":
         query = query.where(Photo.folder_id == folder_id)
-    if marked:
+    if scope in ("picks", "favourites"):
         if access.selector is None:
             raise UnprocessableError("Only selectors have marked photos.", code="view_only")
-        query = query.join(
-            Pick, (Pick.photo_id == Photo.id) & (Pick.selector_id == access.selector.id)
-        ).where(Pick.mark.in_([Mark.SELECTED, Mark.IMPORTANT]))
+        if scope == "picks":
+            query = query.join(
+                Pick, (Pick.photo_id == Photo.id) & (Pick.selector_id == access.selector.id)
+            ).where(Pick.mark.in_([Mark.SELECTED, Mark.IMPORTANT]))
+        else:
+            query = query.join(
+                Favourite, (Favourite.photo_id == Photo.id) & (Favourite.selector_id == access.selector.id)
+            )
     visible = await visible_photo_ids(db, access)
     if visible is not None:
         query = query.where(Photo.id.in_(visible or {uuid.uuid4()}))
-    rows = list(await db.scalars(query.order_by(Photo.position).limit(ZIP_LIMIT + 1)))
-    if len(rows) > ZIP_LIMIT:
-        raise UnprocessableError(
-            f"Download up to {ZIP_LIMIT} photos at a time; choose a folder.", code="zip_too_big"
+    total = int(await db.scalar(select(func.count()).select_from(query.subquery())) or 0)
+    parts = max(1, -(-total // ZIP_LIMIT))
+    if part < 0 or part >= parts:
+        raise NotFoundError("That part of the download doesn't exist.", code="zip_part_missing")
+    rows = list(
+        await db.scalars(
+            query.order_by(Folder.position, Photo.position).offset(part * ZIP_LIMIT).limit(ZIP_LIMIT)
         )
+    )
+    if not rows:
+        raise UnprocessableError("There are no photos to download here yet.", code="nothing_to_download")
     from app.features.gallery.zips import LINK_SECONDS, ready_or_queue, zip_key
 
     wm = _watermark(access)
@@ -723,11 +738,12 @@ async def zip_folder(
     photo_ids = [p.id for p in rows]
     key = zip_key(g.id, photo_ids, wm, datetime.now(UTC), width)
     if not await ready_or_queue(key, photo_ids, wm, width):
-        return schemas.ZipOut(ready=False, photo_count=len(rows))
+        return schemas.ZipOut(ready=False, photo_count=len(rows), part=part, parts=parts)
     db.add(GalleryView(gallery_id=g.id, kind="download", actor=access.kind or "viewer", count=len(rows)))
     await db.commit()
-    url = get_storage().presign_download(key, LINK_SECONDS, filename=f"{g.code}.zip")
-    return schemas.ZipOut(ready=True, url=url, photo_count=len(rows))
+    suffix = "" if parts == 1 else f"-part{part + 1}"
+    url = get_storage().presign_download(key, LINK_SECONDS, filename=f"{g.code}{suffix}.zip")
+    return schemas.ZipOut(ready=True, url=url, photo_count=len(rows), part=part, parts=parts)
 
 
 def _selector_of(access: Access) -> Selector:

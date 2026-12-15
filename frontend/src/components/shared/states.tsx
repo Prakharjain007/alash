@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 
+import { BookingSkeleton } from "./page-skeletons";
 import { TONE_TILE, type Tone } from "./tone";
 
 /**
@@ -143,30 +144,12 @@ export function CardsSkeleton({ count = 6 }: { count?: number }) {
   );
 }
 
-/** Loading a record page (a booking): its header card, the date strip, the figures and a list. */
+/** Loading the booking page in its own shape (the same skeleton as its route `loading.tsx`), at the
+ * page's detail width. */
 export function DetailSkeleton() {
   return (
-    <div className="skeleton-delay space-y-section" aria-busy="true" aria-label="Loading">
-      <div className="bg-surface border-line shadow-card space-y-5 rounded-2xl border p-5 sm:p-6">
-        <Skeleton className="h-3.5 w-24" />
-        <Skeleton className="h-9 w-2/3 max-w-md" />
-        <div className="flex flex-wrap gap-2">
-          {Array.from({ length: 4 }, (_, i) => (
-            <Skeleton key={i} className="h-9 w-28 rounded-lg" />
-          ))}
-        </div>
-        <div className="border-line grid gap-4 border-t pt-5 sm:grid-cols-4">
-          {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="space-y-2">
-              <Skeleton className="h-3 w-16 opacity-70" />
-              <Skeleton className="h-4 w-32" />
-            </div>
-          ))}
-        </div>
-      </div>
-      <Skeleton className="h-20 w-full rounded-xl" />
-      <StatsSkeleton count={4} />
-      <RowsSkeleton rows={3} />
+    <div className="max-w-detail w-full" aria-busy="true" aria-label="Loading">
+      <BookingSkeleton />
     </div>
   );
 }

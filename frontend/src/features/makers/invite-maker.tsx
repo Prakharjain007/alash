@@ -12,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Send,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useEffect, useId, useState, type CSSProperties } from "react";
@@ -35,8 +36,11 @@ import {
   inviteTemplates,
   occasions,
   readInvite,
+  sampleWedding,
+  signatures,
   type Invite,
 } from "./invite-data";
+import { SignatureThumb, WeddingWebsite } from "./invite-website";
 import styles from "./makers.module.css";
 
 function isPhotoLink(value: string) {
@@ -73,7 +77,13 @@ async function invitationApi(path: string, method = "GET", body?: object) {
   return response.json();
 }
 
-export function Invitation({
+/** Shows a design as guests see it: a signature website, or an invitation card. */
+export function Invitation(props: { data: Invite; sample?: boolean; siteId?: string }) {
+  const design = inviteTemplates[props.data.template]?.signature;
+  return design ? <WeddingWebsite design={design} {...props} /> : <CardInvitation {...props} />;
+}
+
+function CardInvitation({
   data,
   sample = false,
   siteId,
@@ -297,12 +307,22 @@ const draftSchema = inviteSchema.extend({
   coverPhoto: inviteSchema.shape.note,
   photos: inviteSchema.shape.note.array().max(6),
 });
-const steps = ["Design", "Details", "Schedule", "Photos", "Share"] as const;
+const steps = ["Design", "Details", "Couple", "Schedule", "Photos", "Share"] as const;
 const schedulePresets = ["Haldi", "Mehendi", "Sangeet", "Muhurtham", "Reception"];
 const openingLabels = ["Rise into view", "Zoom in", "Fold open", "Slide in", "Reveal"];
+function signatureHero(key: string) {
+  return signatures.find((design) => design.key === key)?.hero ?? "";
+}
 
 type Site = { id: string; design: Invite };
-type Reply = { name: string; attendance: string; party: number; note: string };
+type Reply = {
+  name: string;
+  attendance: string;
+  party: number;
+  note: string;
+  events?: string[];
+  dietary?: string;
+};
 type Notice = { tone: "info" | "danger" | "success"; text: string } | null;
 
 const NOTICE_TONE = {
@@ -324,6 +344,7 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
   const [restored, setRestored] = useState(false);
   const [occasion, setOccasion] = useState("Wedding");
   const [tone, setTone] = useState("All");
+  const [kind, setKind] = useState<"websites" | "cards">("websites");
   const [share, setShare] = useState("");
   const [notice, setNotice] = useState<Notice>(null);
   // Phones and tablets show one pane at a time; desktop shows both side by side.
@@ -338,6 +359,7 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
         if (!saved.success) return;
         setData(saved.data);
         setOccasion(inviteTemplates[saved.data.template].occasion);
+        setKind(inviteTemplates[saved.data.template].signature ? "websites" : "cards");
         setRestored(true);
         if (typeof saved.data.names === "string") setSiteId(JSON.parse(raw).siteId ?? "");
       } catch {
@@ -376,7 +398,10 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
   }
   function addFunction(name: string) {
     if (data.schedule.length >= 8) return;
-    update({ ...data, schedule: [...data.schedule, { name, date: "", venue: "" }] });
+    update({
+      ...data,
+      schedule: [...data.schedule, { name, date: "", venue: "", address: "", dress: "" }],
+    });
   }
   function goTo(index: number) {
     setStep(index);
@@ -389,7 +414,7 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
       !parsed.success &&
       parsed.error.issues.some((issue) => issue.path[0] === "coverPhoto" || issue.path[0] === "photos")
     ) {
-      setStep(3);
+      setStep(steps.indexOf("Photos"));
       setNotice({ tone: "danger", text: "Every photo needs a direct link that starts with https://." });
       return;
     }
@@ -442,11 +467,19 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
   }
 
   const current = steps[step];
-  const shown = inviteTemplates.filter(
-    (template) =>
-      (occasion === "All occasions" || template.occasion === occasion) &&
-      (tone === "All" || template.tone === tone),
+  const signature = inviteTemplates[data.template].signature;
+  const shown = inviteTemplates.filter((template) =>
+    kind === "websites"
+      ? template.signature
+      : !template.signature &&
+        (occasion === "All occasions" || template.occasion === occasion) &&
+        (tone === "All" || template.tone === tone),
   );
+  const contacts = [0, 1].map((index) => data.contacts[index] ?? { name: "", phone: "" });
+  function setContact(index: number, change: Partial<Invite["contacts"][number]>) {
+    const next = contacts.map((contact, i) => (i === index ? { ...contact, ...change } : contact));
+    update({ ...data, contacts: next.filter((contact) => contact.name || contact.phone) });
+  }
   const coming = replies?.filter((r) => r.attendance === "Coming").reduce((sum, r) => sum + r.party, 0) ?? 0;
 
   return (
@@ -514,6 +547,7 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                       setPublishing("idle");
                       setData(design);
                       setOccasion(selected ? inviteTemplates[design.template].occasion : "Wedding");
+                      setKind(inviteTemplates[design.template].signature || !selected ? "websites" : "cards");
                       save(design, selected?.id ?? "");
                     }}
                   >
@@ -543,6 +577,7 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                   {
                     Design: "Choose a design",
                     Details: "Invitation details",
+                    Couple: "Bride, groom and story",
                     Schedule: "Schedule",
                     Photos: "Invitation photos",
                     Share: "Publish and share",
@@ -553,35 +588,70 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
 
             {current === "Design" ? (
               <div className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Occasion" htmlFor={`${uid}-occasion`}>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Field label="Design type" htmlFor={`${uid}-kind`}>
                     <NativeSelect
-                      id={`${uid}-occasion`}
-                      value={occasion}
-                      onChange={(event) => setOccasion(event.target.value)}
+                      id={`${uid}-kind`}
+                      value={kind}
+                      onChange={(event) => setKind(event.target.value as "websites" | "cards")}
                     >
-                      <option>All occasions</option>
-                      {occasions.map((name) => (
-                        <option key={name}>{name}</option>
-                      ))}
+                      <option value="websites">Wedding websites</option>
+                      <option value="cards">Invitation cards</option>
                     </NativeSelect>
                   </Field>
-                  <Field label="Colour" htmlFor={`${uid}-tone`}>
-                    <NativeSelect
-                      id={`${uid}-tone`}
-                      value={tone}
-                      onChange={(event) => setTone(event.target.value)}
-                    >
-                      <option value="All">Light and dark</option>
-                      <option>Light</option>
-                      <option>Dark</option>
-                    </NativeSelect>
-                  </Field>
+                  {kind === "cards" ? (
+                    <>
+                      <Field label="Occasion" htmlFor={`${uid}-occasion`}>
+                        <NativeSelect
+                          id={`${uid}-occasion`}
+                          value={occasion}
+                          onChange={(event) => setOccasion(event.target.value)}
+                        >
+                          <option>All occasions</option>
+                          {occasions.map((name) => (
+                            <option key={name}>{name}</option>
+                          ))}
+                        </NativeSelect>
+                      </Field>
+                      <Field label="Colour" htmlFor={`${uid}-tone`}>
+                        <NativeSelect
+                          id={`${uid}-tone`}
+                          value={tone}
+                          onChange={(event) => setTone(event.target.value)}
+                        >
+                          <option value="All">Light and dark</option>
+                          <option>Light</option>
+                          <option>Dark</option>
+                        </NativeSelect>
+                      </Field>
+                    </>
+                  ) : null}
                 </div>
                 <p className="text-ink-muted text-sm">
-                  {shown.length} {shown.length === 1 ? "design" : "designs"}. Your choice shows in the
-                  preview.
+                  {kind === "websites"
+                    ? "Full one-page wedding websites with the couple, your story, every function, directions and RSVP."
+                    : `${shown.length} ${shown.length === 1 ? "design" : "designs"}.`}{" "}
+                  Your choice shows in the preview.
                 </p>
+                {kind === "websites" && !data.names.trim() ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      update({
+                        ...sampleWedding,
+                        template: signature ? data.template : sampleWedding.template,
+                        phone: data.phone,
+                        coverPhoto: data.coverPhoto,
+                        photos: data.photos,
+                      })
+                    }
+                  >
+                    <Sparkles aria-hidden />
+                    Fill with a sample couple
+                  </Button>
+                ) : null}
                 <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
                   {shown.map((template) => {
                     const picked = template.id === data.template;
@@ -599,26 +669,32 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                           )}
                         >
                           {/* The design's own palette: studio-chosen content, like client-gallery themes. */}
-                          <span
-                            className="block bg-(--card-paper) p-3 text-(--card-ink)"
-                            style={palette(template)}
-                            aria-hidden="true"
-                          >
+                          {template.signature ? (
+                            <SignatureThumb design={template.signature} names={data.names.trim()} />
+                          ) : (
                             <span
-                              className={cn(styles.templateArt, "aspect-[4/3]")}
-                              data-opening={template.opening}
+                              className="block bg-(--card-paper) p-3 text-(--card-ink)"
+                              style={palette(template)}
+                              aria-hidden="true"
                             >
-                              <span className="line-clamp-2 text-center">
-                                {data.names.trim() || template.occasion}
+                              <span
+                                className={cn(styles.templateArt, "aspect-[4/3]")}
+                                data-opening={template.opening}
+                              >
+                                <span className="line-clamp-2 text-center">
+                                  {data.names.trim() || template.occasion}
+                                </span>
                               </span>
                             </span>
-                          </span>
+                          )}
                           <span className="block min-w-0 px-3 py-2">
                             <span className="text-ink line-clamp-2 block text-sm leading-snug font-semibold">
                               {template.name}
                             </span>
                             <span className="text-ink-muted block truncate text-xs">
-                              {openingLabels[template.opening]}
+                              {template.signature
+                                ? signatureHero(template.signature)
+                                : openingLabels[template.opening]}
                             </span>
                           </span>
                           {picked ? (
@@ -698,6 +774,146 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                     onChange={(event) => update({ ...data, note: event.target.value })}
                   />
                 </Field>
+                {signature ? (
+                  <>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field
+                        label="Family line"
+                        htmlFor={`${uid}-family`}
+                        hint="Shown at the foot of the page."
+                      >
+                        <Input
+                          id={`${uid}-family`}
+                          maxLength={140}
+                          placeholder="With love from the Sharma & Mehta families"
+                          value={data.family}
+                          onChange={(event) => update({ ...data, family: event.target.value })}
+                        />
+                      </Field>
+                      <Field label="Wedding hashtag" htmlFor={`${uid}-hashtag`}>
+                        <Input
+                          id={`${uid}-hashtag`}
+                          maxLength={40}
+                          placeholder="#AnArjunStory"
+                          value={data.hashtag}
+                          onChange={(event) => update({ ...data, hashtag: event.target.value })}
+                        />
+                      </Field>
+                      {contacts.map((contact, index) => (
+                        <div key={index} className="contents">
+                          <Field label={`Family contact ${index + 1} name`} htmlFor={`${uid}-c${index}-name`}>
+                            <Input
+                              id={`${uid}-c${index}-name`}
+                              maxLength={60}
+                              value={contact.name}
+                              onChange={(event) => setContact(index, { name: event.target.value })}
+                            />
+                          </Field>
+                          <Field
+                            label={`Family contact ${index + 1} phone`}
+                            htmlFor={`${uid}-c${index}-phone`}
+                          >
+                            <Input
+                              id={`${uid}-c${index}-phone`}
+                              type="tel"
+                              maxLength={20}
+                              value={contact.phone}
+                              onChange={(event) =>
+                                setContact(index, { phone: event.target.value.replace(/[^\d+ ]/g, "") })
+                              }
+                            />
+                          </Field>
+                        </div>
+                      ))}
+                    </div>
+                    <Field
+                      label="Travel and stay"
+                      htmlFor={`${uid}-travel`}
+                      hint="Nearest airport, hotel block, local tips. One per line."
+                    >
+                      <Textarea
+                        id={`${uid}-travel`}
+                        maxLength={800}
+                        rows={3}
+                        value={data.travel}
+                        onChange={(event) => update({ ...data, travel: event.target.value })}
+                      />
+                    </Field>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+
+            {current === "Couple" ? (
+              <div className="space-y-5">
+                {!signature ? (
+                  <p className="border-line text-ink-muted rounded-xl border border-dashed px-4 py-4 text-sm">
+                    Invitation cards don&apos;t show these. Pick a wedding website design to use them.
+                  </p>
+                ) : null}
+                {(["bride", "groom"] as const).map((role) => (
+                  <fieldset key={role} className="grid gap-4 sm:grid-cols-2">
+                    <legend className="text-subsection mb-2 font-semibold">
+                      {role === "bride" ? "Bride" : "Groom"}
+                    </legend>
+                    <Field
+                      label={`${role === "bride" ? "Bride" : "Groom"}'s full name`}
+                      htmlFor={`${uid}-${role}-name`}
+                    >
+                      <Input
+                        id={`${uid}-${role}-name`}
+                        maxLength={60}
+                        value={data[role].name}
+                        onChange={(event) =>
+                          update({ ...data, [role]: { ...data[role], name: event.target.value } })
+                        }
+                      />
+                    </Field>
+                    <Field
+                      label="Parents"
+                      htmlFor={`${uid}-${role}-parents`}
+                      hint={role === "bride" ? 'Shown as "Daughter of …"' : 'Shown as "Son of …"'}
+                    >
+                      <Input
+                        id={`${uid}-${role}-parents`}
+                        maxLength={140}
+                        value={data[role].parents}
+                        onChange={(event) =>
+                          update({ ...data, [role]: { ...data[role], parents: event.target.value } })
+                        }
+                      />
+                    </Field>
+                    <Field
+                      label="A line about them"
+                      htmlFor={`${uid}-${role}-intro`}
+                      className="sm:col-span-2"
+                      hint={`${data[role].intro.length}/240`}
+                    >
+                      <Textarea
+                        id={`${uid}-${role}-intro`}
+                        maxLength={240}
+                        rows={2}
+                        value={data[role].intro}
+                        onChange={(event) =>
+                          update({ ...data, [role]: { ...data[role], intro: event.target.value } })
+                        }
+                      />
+                    </Field>
+                  </fieldset>
+                ))}
+                <Field
+                  label="How we met"
+                  htmlFor={`${uid}-story`}
+                  hint={`Leave a blank line between paragraphs (the cinematic design shows each as a chapter). ${data.story.length}/1500`}
+                >
+                  <Textarea
+                    id={`${uid}-story`}
+                    maxLength={1500}
+                    rows={6}
+                    value={data.story}
+                    onChange={(event) => update({ ...data, story: event.target.value })}
+                  />
+                </Field>
               </div>
             ) : null}
 
@@ -750,12 +966,14 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                             <Trash2 aria-hidden />
                           </Button>
                         </div>
-                        <div className="grid gap-4 sm:grid-cols-3">
+                        <div className="grid gap-4 sm:grid-cols-2">
                           {(
                             [
                               ["name", "Function", "text", 60],
                               ["date", "Date and time (India)", "datetime-local", undefined],
                               ["venue", "Venue", "text", 120],
+                              ["address", "Venue address", "text", 180],
+                              ["dress", "Dress code or colours", "text", 80],
                             ] as const
                           ).map(([key, label, type, limit]) => (
                             <Field key={key} label={label} htmlFor={`${uid}-f${index}-${key}`}>
@@ -931,6 +1149,11 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
                                     {r.attendance === "Can't come" ? "" : ` · ${r.party}`}
                                   </span>
                                 </p>
+                                {r.events?.length || r.dietary ? (
+                                  <p className="text-ink-soft mt-0.5">
+                                    {[r.events?.join(", "), r.dietary].filter(Boolean).join(" · ")}
+                                  </p>
+                                ) : null}
                                 {r.note ? <p className="text-ink-soft mt-0.5">{r.note}</p> : null}
                               </li>
                             ))}
@@ -987,7 +1210,13 @@ export function InviteMaker({ studioId }: { studioId?: string }) {
             <Eye className="text-peacock size-3.5" aria-hidden />
             Live preview, as guests see it
           </p>
-          <Invitation key={data.template} data={data} sample />
+          {signature ? (
+            <div className="border-line shadow-card max-h-[calc(100svh-7rem)] overflow-y-auto rounded-2xl border">
+              <Invitation data={data} sample />
+            </div>
+          ) : (
+            <Invitation key={data.template} data={data} sample />
+          )}
         </aside>
       </div>
     </div>
@@ -1022,6 +1251,13 @@ export function SharedInvitation() {
       window.removeEventListener("hashchange", read);
     };
   }, []);
+  if (data && inviteTemplates[data.template]?.signature) {
+    return (
+      <main>
+        <Invitation data={data} siteId={siteId} />
+      </main>
+    );
+  }
   return (
     <main className={styles.guest}>
       {data === undefined ? (

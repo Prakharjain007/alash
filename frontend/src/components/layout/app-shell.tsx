@@ -42,6 +42,7 @@ import { VerifyEmailBanner } from "@/features/auth/verify-email-banner";
 import { UploadsBanner } from "@/features/media/uploads/uploads-banner";
 import { SearchDialog, useSearchShortcut } from "@/features/search/search-dialog";
 import { NotificationBell } from "@/features/crm/notification-bell";
+import { PriorityBanner } from "@/features/crm/priority-banner";
 import { api } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 
@@ -185,6 +186,9 @@ function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void 
   const link = (
     <Link
       href={item.href}
+      // Prefetch the whole page, not just its loading.tsx: the pages are thin client shells, and
+      // with the page already in hand React skips the skeleton and its ~300ms reveal throttle.
+      prefetch
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
       className={cn(
@@ -410,6 +414,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="mb-6 space-y-3 empty:hidden">
             <VerifyEmailBanner />
             <UploadsBanner />
+            <PriorityBanner />
           </div>
         )}
         {children}

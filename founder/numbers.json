@@ -1,28 +1,80 @@
 {
-  "business": "Studio Slate (Studio plan, founding price ₹6,999/yr = ₹583/month; one 'day' = one month, volume = paying studios that month)",
-  "unit": "studio-month",
-  "price": 583,
-  "variable": [
-    {"label": "Selection-only weddings (1.67/month x ₹60, internal estimate)", "cost": 100},
-    {"label": "Face AI + WhatsApp weddings (1.67/month x ₹175, internal estimate)", "cost": 292},
-    {"label": "Razorpay fee (2% of ₹688 incl. GST)", "cost": 14}
-  ],
-  "fixed_monthly": [
-    {"label": "Beta server (Oracle Always Free)", "cost": 0},
-    {"label": "R2 storage beyond free tier + backups (estimate)", "cost": 1500},
-    {"label": "Domain, email sending, misc SaaS (estimate)", "cost": 600},
-    {"label": "Accountant / GST filing (estimate)", "cost": 1500},
-    {"label": "Founder salary (not stated, left at 0)", "cost": 0}
-  ],
-  "startup": [
-    {"label": "Company + GST registration (estimate)", "cost": 15000},
-    {"label": "Trademark filing, 1 class (startup/individual fee)", "cost": 4500},
-    {"label": "Privacy policy, terms, DPDP review (estimate)", "cost": 15000},
-    {"label": "Launch ads and demo content (estimate)", "cost": 20000},
-    {"label": "Domain (1 year)", "cost": 1000}
-  ],
-  "days_per_month": 1,
-  "capacity_per_day": 150,
-  "plan_per_day": 50,
-  "ramp_per_day": [2, 4, 7, 10, 14, 18, 22, 26, 30, 35, 40, 45]
+ "business": "Studio Slate (Studio plan ₹7,999/yr = ₹667/month list; one 'day' = one month, volume = paying studios that month). Costs after the infra.md fixes. LEAN: Stage A hosting until 30 studios (avg ₹2,500 yr 1), marketing ₹5,000/month",
+ "unit": "studio-month",
+ "price": 667,
+ "variable": [
+  {
+   "label": "Selection-only weddings (1.67/month x ₹25, infra.md est.)",
+   "cost": 42
+  },
+  {
+   "label": "Find Me weddings incl. WhatsApp (1.67/month x ₹60, infra.md est.)",
+   "cost": 100
+  },
+  {
+   "label": "Razorpay fee (2% of ₹787 incl. GST)",
+   "cost": 16
+  }
+ ],
+ "fixed_monthly": [
+  {
+   "label": "Hosting: Stage A (₹500) to month 6, Stage B after (yr-1 average, est.)",
+   "cost": 2500
+  },
+  {
+   "label": "Domain, email sending, misc SaaS (estimate)",
+   "cost": 600
+  },
+  {
+   "label": "Accountant / GST filing (estimate)",
+   "cost": 1500
+  },
+  {
+   "label": "Marketing (founder-led WhatsApp groups + ₹5k ads, estimate)",
+   "cost": 5000
+  },
+  {
+   "label": "Founder salary (not stated, left at 0)",
+   "cost": 0
+  }
+ ],
+ "startup": [
+  {
+   "label": "Company + GST registration (estimate)",
+   "cost": 15000
+  },
+  {
+   "label": "Trademark filing, 1 class (startup/individual fee)",
+   "cost": 4500
+  },
+  {
+   "label": "Privacy policy, terms, DPDP review (estimate)",
+   "cost": 15000
+  },
+  {
+   "label": "Launch content: demo wedding, videos (estimate)",
+   "cost": 20000
+  },
+  {
+   "label": "Domain (1 year)",
+   "cost": 1000
+  }
+ ],
+ "days_per_month": 1,
+ "capacity_per_day": 300,
+ "plan_per_day": 100,
+ "ramp_per_day": [
+  3,
+  6,
+  10,
+  15,
+  20,
+  26,
+  32,
+  40,
+  50,
+  60,
+  70,
+  80
+ ]
 }

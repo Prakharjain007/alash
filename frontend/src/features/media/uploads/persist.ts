@@ -11,10 +11,16 @@ export type SavedUpload = {
   lastModified: number;
   type: string;
   photoId?: string;
-  token?: string;
-  partSize?: number;
-  partCount?: number;
-  doneParts: number[];
+  /** Google's resumable session for the original (no token in it), and how much Google has. */
+  sessionUrl?: string;
+  sent?: number;
+  chunkSize?: number;
+  /** The file's MD5, sent with "complete" so the server can check what Google received. */
+  md5?: string;
+  /** The browser put both web copies; their size is the upright photo's. */
+  copiesDone?: boolean;
+  width?: number;
+  height?: number;
   finished: boolean;
   error?: string;
   source: Source | null; // a File System Access handle (Chrome/Edge), structured-cloneable
@@ -94,7 +100,7 @@ export class MemoryPersistence implements UploadPersistence {
     return [...this.items.values()].filter((i) => i.owner === owner).map((i) => ({ ...i }));
   }
   async put(item: SavedUpload) {
-    this.items.set(item.id, { ...item, doneParts: [...item.doneParts] });
+    this.items.set(item.id, { ...item });
   }
   async remove(id: string) {
     this.items.delete(id);

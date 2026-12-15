@@ -20,3 +20,15 @@
 | Capacity | 150 studios | **Estimate.** What one founder can support on WhatsApp in a season |
 
 Before relying on any of these, get real quotes for the CA, legal and registration costs, and measure the face AI cost per wedding on the first beta event.
+
+## Run 3 (13 Dec 2026): changed inputs
+
+| Input | Value | Source |
+|---|---:|---|
+| Price | ₹667 a month | Proposed Studio list price ₹7,999 a year (`pricing.md`, run 3) |
+| Selection-only wedding | ₹25 | **Estimate**, `infra.md` §6: 5,000 photos × about 0.3 MB of web copies × R2 about ₹1.3 per GB-month × 12, after dropping the stored 2048 px copy |
+| Find Me wedding incl. WhatsApp | ₹60 | **Estimate**, `infra.md` §6: ₹25 storage + ₹5–15 face compute after fix 1 + about ₹15–20 WhatsApp. Not measured on a live wedding |
+| Hosting | ₹2,500 a month (yr-1 average) | **Estimate**, `infra.md` §2: Stage A about ₹500 for months 1–6, Stage B about ₹7,000 after 30 studios. Full-cost run uses ₹7,000 from month 1 (`numbers-full-cost.json`) |
+| Marketing | ₹5,000 a month | **Estimate**, founder's choice; full-cost run uses ₹10,000 |
+| Ramp, 3 → 80 studios | | **Estimate**, slower than the panel's buy rate; a free plan should feed it but no conversion is measured yet |
+| Competitor prices | | Wedza: wedza.in/pricing, wedza.in/facefind-ai, wedza.in/wedza-gallery (read 13 Dec 2026). Camtom ₹3,499: `competitors.md` (28 Nov 2026) |
