@@ -748,3 +748,21 @@ strip above the tabs.
 - The time list became three columns (hour, minute in 5s, am/pm) instead of 96 quarter-hour rows; picking a
   minute completes the time and closes it. Without a chosen half, 7–11 read as morning and 12–6 as
   afternoon, matching how typed times are read.
+
+## 2026-12-16: Invitations become scrollable wedding websites (owner request)
+
+- The owner asked for a full, scrollable, responsive invitation website where the studio can add and
+  remove text and photos, with an optional RSVP form.
+- The maker has four steps (Design, Details, Page, Share). Page is a list of sections the studio adds,
+  reorders, edits and removes: text, photos (grid or one under another, up to 12 each, 36 per site),
+  schedule, venue, countdown and RSVP. Schedule, venue, countdown and RSVP appear at most once.
+- RSVP is optional: without an RSVP section the public reply endpoint returns 404, and an optional reply-by
+  date closes replies at the end of that day in IST (409 `rsvp_closed`). Party size and note can be turned off.
+- Guests see a full-screen cover, a sticky section menu (buttons that scroll, because hash-mode invites keep
+  the design in the URL hash) and alternating bands. The renderer uses container queries, so the phone
+  preview in the editor and the real page lay out the same way.
+- Invitations published before sections open with their message, schedule, venue and RSVP turned into
+  sections (`withSections`), so nothing already shared changes for guests.
+- The invite keeps its own studio-chosen palette and faces (as before); the editor around it uses Studio
+  Slate tokens only. The full-screen preview has a light title bar so its close button stays visible over
+  dark designs.

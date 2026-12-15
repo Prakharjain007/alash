@@ -1,3 +1,5 @@
+import uuid
+
 from tests.conftest import ClientFactory
 from tests.helpers import owner_with_studio
 from tests.integration.test_gallery import _gallery_with_photos
@@ -56,3 +58,72 @@ async def test_booking_invitation_shares_only_selected_gallery_photos_and_upload
     saved = await owner.put(url.removesuffix("/public"), json={"design": {**design, "photos": []}})
     assert saved.status_code == 200
     assert (await guest.get(f"{url}/photo/{picked}", follow_redirects=False)).status_code == 404
+
+
+async def test_sections_carry_photos_and_make_rsvp_optional(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    guest = await make_client()
+    upload = await owner.post(
+        f"{BASE}/photo-upload", files={"file": ("story.jpg", jpeg(color="blue"), "image/jpeg")}
+    )
+    ref = upload.json()["ref"]
+    rsvp = {"id": "r1", "kind": "rsvp", "title": "Will you join us?", "askParty": False}
+    design = {
+        "template": 3,
+        "names": "Meera & Kabir",
+        "date": "2027-03-04T18:30",
+        "venue": "",
+        "address": "",
+        "note": "",
+        "phone": "",
+        "schedule": [],
+        "sections": [
+            {"id": "t1", "kind": "text", "title": "Our story", "body": "We met at college."},
+            {"id": "p1", "kind": "photos", "title": "Us", "layout": "stack", "photos": [ref]},
+            {"id": "c1", "kind": "countdown"},
+            rsvp,
+        ],
+    }
+    published = await owner.post(BASE, json={"design": design})
+    assert published.status_code == 200, published.text
+    site = f"{BASE}/{published.json()['id']}"
+    public = (await guest.get(f"{site}/public")).json()
+    assert [s["kind"] for s in public["sections"]] == ["text", "photos", "countdown", "rsvp"]
+    assert public["sections"][3]["askNote"] is True  # defaults are filled in
+    photo = await guest.get(f"{site}/public/photo/{ref}", follow_redirects=False)
+    assert photo.status_code == 307
+
+    reply = {"guest_id": str(uuid.uuid4()), "name": "Asha", "attendance": "Coming", "party": 1, "note": ""}
+    assert (await guest.post(f"{site}/public/reply", json=reply)).status_code == 200
+
+    # A reply-by date that has passed closes the form.
+    closed = {**design, "sections": [*design["sections"][:3], {**rsvp, "deadline": "2020-01-01"}]}
+    assert (await owner.put(site, json={"design": closed})).status_code == 200
+    late = await guest.post(f"{site}/public/reply", json=reply)
+    assert late.status_code == 409 and late.json()["error"]["code"] == "rsvp_closed"
+
+    # Without an RSVP section the invitation takes no replies, and dropped photos stop loading.
+    without = {**design, "sections": design["sections"][:1]}
+    assert (await owner.put(site, json={"design": without})).status_code == 200
+    assert (await guest.post(f"{site}/public/reply", json=reply)).status_code == 404
+    assert (await guest.get(f"{site}/public/photo/{ref}", follow_redirects=False)).status_code == 404
+
+
+async def test_sections_are_checked(make_client: ClientFactory) -> None:
+    owner = await owner_with_studio(make_client)
+    base = {
+        "template": 0,
+        "names": "A & B",
+        "date": "2027-03-04",
+        "venue": "",
+        "address": "",
+        "note": "",
+        "phone": "",
+        "schedule": [],
+    }
+    twice = [{"id": "a", "kind": "rsvp"}, {"id": "b", "kind": "rsvp"}]
+    same_id = [{"id": "a", "kind": "text"}, {"id": "a", "kind": "photos"}]
+    bad_kind = [{"id": "a", "kind": "html", "body": "<script>"}]
+    for sections in (twice, same_id, bad_kind):
+        response = await owner.post(BASE, json={"design": {**base, "sections": sections}})
+        assert response.status_code == 422, sections

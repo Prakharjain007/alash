@@ -1,0 +1,485 @@
+/*
+ * The guest invitation website. Its colours and serif face are the studio-chosen template's (studio
+ * content, like client-gallery themes), so they come from --paper, --ink and --accent, not app tokens.
+ * Layout follows the container, so the editor's preview frame behaves like a real phone.
+ */
+.site {
+  container-type: inline-size;
+  --tint: color-mix(in srgb, var(--accent) 12%, var(--paper));
+  --rule: color-mix(in srgb, var(--accent) 55%, var(--paper));
+  --soft: color-mix(in srgb, var(--ink) 78%, var(--paper));
+  color: var(--ink);
+  background: var(--paper);
+  font:
+    400 1rem/1.65 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.site h1,
+.site h2,
+.eventName,
+.footerNames,
+.countdown strong {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  color: var(--ink);
+}
+
+/* Cover: one screen tall, with the template's frame drawn around the names. */
+.hero {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  min-height: var(--screen, 100svh);
+  padding: 3rem 1.5rem;
+  text-align: center;
+  background: radial-gradient(circle at 50% 0%, var(--tint), transparent 70%), var(--paper);
+}
+.hero::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 1.1rem;
+  pointer-events: none;
+  border: 1px solid var(--rule);
+  border-radius: 46% 46% 0.75rem 0.75rem / 28% 28% 0.75rem 0.75rem;
+}
+.site[data-opening="1"] .hero::before {
+  border-radius: 50%;
+  inset: 2.5rem 1rem;
+}
+.site[data-opening="2"] .hero::before {
+  border-radius: 0;
+  inset: 1.4rem;
+  border-width: 1px 0;
+  box-shadow:
+    0 7px 0 -5px var(--rule),
+    0 -7px 0 -5px var(--rule);
+}
+.site[data-opening="3"] .hero::before {
+  border-radius: 2.5rem 0.5rem;
+}
+.site[data-opening="4"] .hero::before {
+  border-radius: 0;
+  inset: 1.2rem;
+  border-style: double;
+  border-width: 5px;
+}
+.heroPhoto {
+  z-index: -2;
+  object-fit: cover;
+}
+/* Over a photo, the paper colour veils it so the names stay readable. */
+.hero[data-photo]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--paper) 94%, transparent) 0%,
+    color-mix(in srgb, var(--paper) 78%, transparent) 45%,
+    color-mix(in srgb, var(--paper) 40%, transparent) 100%
+  );
+}
+.heroText {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  gap: 0.75rem;
+  justify-items: center;
+  max-width: 40rem;
+  animation: lift 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.site[data-opening="1"] .heroText {
+  animation-name: zoom;
+}
+.site[data-opening="2"] .heroText {
+  animation-name: fold;
+}
+.site[data-opening="3"] .heroText {
+  animation-name: side;
+}
+.site[data-opening="4"] .heroText {
+  animation-name: reveal;
+}
+.hero h1 {
+  font-size: clamp(2.5rem, 13cqi, 5.5rem);
+  line-height: 1.02;
+}
+.occasion {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.heroDate {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.scrollCue {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 1rem;
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+.scrollCue svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+/* Section menu: sticks to the top of whatever scrolls the page (the window, or a preview frame). */
+.menu {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  gap: 0.25rem;
+  justify-content: safe center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0.5rem 0.75rem;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+.menu button {
+  flex: none;
+  min-height: 2.5rem;
+  padding: 0 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.menu button:hover {
+  background: var(--tint);
+}
+
+.band {
+  padding: clamp(3rem, 12cqi, 6rem) 1.5rem;
+  scroll-margin-top: 3.5rem;
+}
+.band[data-tint] {
+  background: var(--tint);
+}
+.inner {
+  max-width: 46rem;
+  margin: 0 auto;
+  display: grid;
+  gap: 1.5rem;
+}
+.band h2 {
+  font-size: clamp(2rem, 8cqi, 3rem);
+  line-height: 1.1;
+  text-align: center;
+}
+.band h2::after {
+  content: "";
+  display: block;
+  width: 3.5rem;
+  height: 1px;
+  margin: 1rem auto 0;
+  background: var(--rule);
+}
+.prose {
+  display: grid;
+  gap: 1rem;
+  font-size: 1.075rem;
+  text-align: center;
+  white-space: pre-line;
+}
+
+.photos {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.photos img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  border-radius: 0.75rem;
+}
+/* Two columns at every width; an odd number of photos leads with a wide one, so the grid ends even. */
+.photos[data-layout="grid"] img:first-child:nth-last-child(odd) {
+  grid-column: 1 / -1;
+  aspect-ratio: 16 / 10;
+}
+.photos[data-layout="stack"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+.photos[data-layout="stack"] img {
+  aspect-ratio: 3 / 2;
+}
+
+.timeline {
+  display: grid;
+  gap: 1.75rem;
+  margin: 0 auto;
+  padding-left: 1.75rem;
+  border-left: 1px solid var(--rule);
+  list-style: none;
+  width: min(100%, 32rem);
+}
+.timeline li {
+  position: relative;
+  display: grid;
+  gap: 0.2rem;
+}
+.timeline li::before {
+  content: "";
+  position: absolute;
+  left: calc(-1.75rem - 0.4rem);
+  top: 0.55rem;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+}
+.eventName {
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+.timeline a,
+.footer a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  width: fit-content;
+}
+
+.venue {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: center;
+  text-align: center;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+.button,
+.buttonQuiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  padding: 0 1.3rem;
+  border-radius: 999px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.button {
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+.buttonQuiet {
+  border: 1px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+}
+.button svg,
+.buttonQuiet svg,
+.footer svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.countdown {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  width: min(100%, 30rem);
+  margin: 0 auto;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.countdown span {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.9rem 0.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.75rem;
+  background: var(--paper);
+}
+.countdown strong {
+  font-size: clamp(1.6rem, 8cqi, 2.5rem);
+  line-height: 1;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.rsvp {
+  display: grid;
+  gap: 0.5rem;
+  width: min(100%, 30rem);
+  margin: 0 auto;
+}
+.rsvp > label,
+.rsvp legend {
+  font-weight: 600;
+  margin-top: 0.5rem;
+}
+.rsvp fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.rsvp input:not([type="radio"]),
+.rsvp textarea {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 45%, var(--paper));
+  border-radius: 0.6rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.rsvp :focus-visible,
+.site button:focus-visible,
+.site a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+.choices label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.4rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 45%, var(--paper));
+  border-radius: 0.6rem;
+  background: var(--paper);
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+.choices label[data-on] {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+.choices input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  cursor: pointer;
+}
+.choices label:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.rsvp .button {
+  margin-top: 1rem;
+}
+.replyBy {
+  text-align: center;
+  color: var(--soft);
+}
+.status {
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.6rem;
+  background: var(--paper);
+  text-align: center;
+  font-weight: 600;
+}
+
+.footer {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: center;
+  padding: 3rem 1.5rem 3.5rem;
+  border-top: 1px solid var(--rule);
+  text-align: center;
+}
+.footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+  font-weight: 600;
+}
+.footerNames {
+  font-size: 1.6rem;
+}
+
+@container (min-width: 48rem) {
+  .hero {
+    padding: 4rem 3rem;
+  }
+  .hero::before {
+    inset: 1.75rem;
+  }
+  .band {
+    padding-inline: 3rem;
+  }
+}
+
+@keyframes lift {
+  from {
+    transform: translateY(1.25rem);
+    opacity: 0;
+  }
+}
+@keyframes zoom {
+  from {
+    transform: scale(0.92);
+    opacity: 0;
+  }
+}
+@keyframes fold {
+  from {
+    transform: scaleY(0.75);
+    transform-origin: top;
+    opacity: 0;
+  }
+}
+@keyframes side {
+  from {
+    transform: translateX(1.5rem);
+    opacity: 0;
+  }
+}
+@keyframes reveal {
+  from {
+    clip-path: inset(0 0 100% 0);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .heroText {
+    animation: none;
+  }
+}
