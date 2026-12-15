@@ -15,9 +15,9 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
 }) => {
   await registerOwner(page);
   await createBooking(page, "Kavya Rao");
-  await openBookingTab(page, "Find Me");
-  await page.getByRole("button", { name: "Turn on Find Me" }).click();
-  await expect(page.getByText("Find Me is on").first()).toBeVisible();
+  await openBookingTab(page, "Spotlight");
+  await page.getByRole("button", { name: "Turn on Spotlight" }).click();
+  await expect(page.getByText("Spotlight is on").first()).toBeVisible();
   const settings = page.locator('section[aria-labelledby="find-me-settings-title"]');
   await settings.getByText("Guests can download (2048 px)").click();
   await expect(settings.getByRole("switch", { name: "Guests can download (2048 px)" })).toBeChecked();
@@ -30,7 +30,7 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
     })),
   );
   await expect(page.getByText("3 of 3 uploaded")).toBeVisible({ timeout: 30_000 });
-  await openBookingTab(page, "Find Me");
+  await openBookingTab(page, "Spotlight");
   await expect(page.getByRole("button", { name: "Share the gallery" })).toHaveCount(0);
   await page.getByRole("button", { name: "Set a PIN", exact: true }).click();
   const access = page.getByRole("dialog", { name: "How clients get in" });
@@ -40,7 +40,7 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await page.getByRole("button", { name: "Share the gallery" }).click();
   await expect(page.getByRole("button", { name: "Stop sharing the gallery" })).toBeVisible();
 
-  // The Find Me link card has the venue poster.
+  // The Spotlight link card has the venue poster.
   await expect(page.getByRole("link", { name: "QR poster", exact: true })).toHaveCount(1);
   await page.getByRole("link", { name: "QR poster", exact: true }).click();
   // The poster has other large lines too; the event code is the one that is six digits.
@@ -56,7 +56,7 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await guest.goto("/guest");
   await guest.getByLabel("Event code from the poster").fill(eventCode);
   await guest.getByRole("button", { name: "Continue" }).click();
-  await expect(guest.getByRole("heading", { name: "Find Me", exact: true })).toBeVisible();
+  await expect(guest.getByRole("heading", { name: "Spotlight", exact: true })).toBeVisible();
   await expect(guest.getByRole("heading", { name: "Kavya Rao wedding" })).toBeVisible();
 
   // Consent comes first (DPDP), with no sign-in; the button stays off until the box is ticked.
@@ -132,6 +132,6 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   await page.goto("/leads");
   const lead = page.getByRole("list", { name: "Leads" }).getByRole("listitem").filter({ hasText: "Ishaan" });
   await expect(lead.getByRole("heading", { name: "Ishaan" })).toBeVisible();
-  await expect(lead.getByRole("definition").filter({ hasText: "Find Me page" })).toBeVisible();
+  await expect(lead.getByRole("definition").filter({ hasText: "Spotlight page" })).toBeVisible();
   await expect(lead.getByRole("definition").filter({ hasText: "14 Feb 2027" })).toBeVisible();
 });

@@ -33,7 +33,7 @@ export function WhiteLabelSetting({ studio }: { studio: S["StudioOut"] }) {
     <Panel>
       <SettingSwitch
         label="Only my brand on client pages"
-        help="Galleries, guest pages, your studio page and shared documents show your name and logo only; page titles and link previews use your studio name; emails to clients come from your studio name without our sign-off. Your own web address for these pages is set up separately. It takes effect on a paid plan; during a trial the Studio Slate credit stays."
+        help="Galleries, guest pages, your studio website and shared documents show your name and logo only; page titles and link previews use your studio name; emails to clients come from your studio name without our sign-off. Your own web address for these pages is set up separately. It takes effect on a paid plan; during a trial the Studio Slate credit stays."
         checked={studio.white_label ?? false}
         disabled={busy}
         onChange={change}

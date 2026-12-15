@@ -48,8 +48,8 @@ test("owner manages tasks, enquiries and sees their plan", async ({ page, browse
     .getByRole("link", { name: /Sana Khan/ })
     .first()
     .click();
-  // The guest event code sits on the Find Me link card.
-  await openBookingTab(page, "Find Me");
+  // The guest event code sits on the Spotlight link card.
+  await openBookingTab(page, "Spotlight");
   const code = (
     await page
       .getByText(/Event code/)

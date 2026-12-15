@@ -129,7 +129,7 @@ function Editor({ page, readOnly }: { page: S["StudioPageOut"]; readOnly: boolea
           })),
       });
       setD(draftFrom(saved));
-      toast.success(saved.published ? "Studio page saved and live" : "Studio page saved");
+      toast.success(saved.published ? "Studio website saved and live" : "Studio website saved");
     } catch (e) {
       showError(e, "Couldn't save the page.");
     }
@@ -228,7 +228,7 @@ function Editor({ page, readOnly }: { page: S["StudioPageOut"]; readOnly: boolea
       >
         {priced.length === 0 ? (
           <p className="text-ink-soft text-sm">
-            Your price list is empty. Add services in Settings, Price list, then choose them here.
+            Your price list is empty. Add services in Settings, Services and rates, then choose them here.
           </p>
         ) : (
           <ul className="space-y-2">
@@ -671,8 +671,8 @@ export default function StudioPageSettings() {
   return (
     <div className="space-y-section">
       <PageHeader
-        title="Studio page"
-        description="A one-page site with your work, services, reviews and an enquiry form. Enquiries land in Leads."
+        title="Studio website"
+        description="Your public one-page site: your work, services, reviews and an enquiry form. Share its link on Instagram or WhatsApp; enquiries land in Leads. Your name and logo come from Studio details."
       />
       {page.isPending ? <RowsSkeleton /> : null}
       {page.isError ? <ErrorState error={page.error} onRetry={() => page.refetch()} /> : null}

@@ -125,7 +125,7 @@ export default function ForGuestsPage() {
       <MarketingSection
         id="privacy"
         title="Your face, your choice"
-        lede="Find Me is useful only if you can trust it. These rules are built in."
+        lede="Spotlight is useful only if you can trust it. These rules are built in."
       >
         <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           <BenefitTile

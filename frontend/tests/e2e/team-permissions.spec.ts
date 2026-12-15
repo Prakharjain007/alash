@@ -57,7 +57,7 @@ test("a photographer joins by invitation and sees only their assigned work", asy
   await staff.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(staff.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await expect(staff.getByRole("link", { name: /^Data and privacy/ })).toBeVisible();
-  await expect(staff.getByRole("link", { name: /^Studio profile/ })).toHaveCount(0);
+  await expect(staff.getByRole("link", { name: /^Studio details/ })).toHaveCount(0);
   await staff.goto("/bookings");
   await expect(staff.getByRole("link", { name: "Sana Khan Wedding" })).toBeVisible();
   await expect(staff.getByRole("link", { name: "Kavya Nair Wedding" })).toHaveCount(0);

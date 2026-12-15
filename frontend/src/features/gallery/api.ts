@@ -103,7 +103,7 @@ export const THEMES: { value: S["Theme"]; label: string }[] = [
 
 const defaultsKey = ["gallery", "defaults"] as const;
 
-/** Settings every new gallery starts with (Settings, Gallery defaults). */
+/** Settings every new gallery starts with (Settings, New gallery setup). */
 export function useGalleryDefaults() {
   return useQuery({ queryKey: defaultsKey, queryFn: () => call(api.GET("/api/v1/galleries/defaults")) });
 }

@@ -221,7 +221,7 @@ function Drive() {
           <Panel>
             <SettingSwitch
               label="When a Drive is full, use my next Drive with room"
-              help="The rest of that booking's or share's originals go to the next Drive in the list above that has space, and you get a note saying where. Find Me, selection and share links keep working either way."
+              help="The rest of that booking's or share's originals go to the next Drive in the list above that has space, and you get a note saying where. Spotlight, selection and share links keep working either way."
               checked={d.spillover}
               disabled={!manage}
               onChange={(v) =>

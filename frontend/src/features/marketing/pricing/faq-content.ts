@@ -59,7 +59,7 @@ export function billingFaq(trialDays: number | null): FaqItem[] {
     {
       q: "What are AI face-search events?",
       icon: ScanFace,
-      a: "Find Me, the guest face search, is switched on per wedding. Each wedding that uses it counts as one event. Plans include some events, and you can buy a pack when you need more.",
+      a: "Spotlight, the guest face search, is switched on per wedding. Each wedding that uses it counts as one event. Plans include some events, and you can buy a pack when you need more.",
     },
   ];
 }
@@ -113,7 +113,7 @@ export function faqGroups(): FaqGroup[] {
     {
       id: "faces",
       icon: ScanFace,
-      title: "Find Me and privacy",
+      title: "Spotlight and privacy",
       items: [
         {
           q: "Do you keep the guest's selfie?",

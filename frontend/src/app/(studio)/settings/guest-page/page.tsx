@@ -21,12 +21,12 @@ function GuestPage() {
   return (
     <>
       <PageHeader
-        title={orderId ? "This event's guest page" : "Guest page"}
+        title={orderId ? "This event's Spotlight page" : "Spotlight page"}
         back={orderId ? { href: `/bookings/${orderId}`, label: "Back to the booking" } : undefined}
         description={
           orderId
-            ? "How the Find Me page looks for this event's guests."
-            : "How the Find Me page looks to guests: the page they open from the QR poster. Every event uses this look unless you give it its own."
+            ? "How the Spotlight page looks for this event's guests."
+            : "The page guests open from the QR poster to find their photos. Your name and logo come from Studio details; here you choose how it looks. Every event uses this look unless you give it its own."
         }
       />
       <GuestBrandEditor orderId={orderId} />

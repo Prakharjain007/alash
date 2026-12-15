@@ -85,7 +85,7 @@ async def submit(db: AsyncSession, order: Order, data: FamilyReviewIn) -> None:
             order.studio_id,
             "family_review",
             f"{data.name} left a {data.rating}-star review"[:160],
-            f"{order.title}. Approve it to show it on your studio page.",
+            f"{order.title}. Approve it to show it on your studio website.",
             "/settings/page#reviews",
         )
     await db.commit()
@@ -135,7 +135,7 @@ async def decide(
         profile: StudioProfile = await _ensure(db, await db.get_one(Studio, ctx.studio_id))
         if len(profile.reviews) >= MAX_PAGE_REVIEWS:
             raise ConflictError(
-                f"Your studio page shows at most {MAX_PAGE_REVIEWS} reviews. Remove one there first.",
+                f"Your studio website shows at most {MAX_PAGE_REVIEWS} reviews. Remove one there first.",
                 code="page_reviews_full",
             )
         entry: dict[str, object] = {

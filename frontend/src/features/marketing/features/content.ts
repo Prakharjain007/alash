@@ -35,7 +35,7 @@ export type FeaturePage = {
 export const FEATURE_PAGES: Record<FeatureSlug, FeaturePage> = {
   "face-search": {
     slug: "face-search",
-    metaTitle: "Find Me: AI face search for wedding guests",
+    metaTitle: "Spotlight: AI face search for wedding guests",
     metaDescription:
       "Guests scan a QR code, take a selfie and get the photos they appear in on WhatsApp. Consent comes first and the selfie is deleted right after the search.",
     title: "Every guest finds their own photos, with a selfie.",

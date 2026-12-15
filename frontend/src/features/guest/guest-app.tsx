@@ -391,7 +391,7 @@ function Consent({ code, event }: { code: string; event: Event }) {
     <section aria-labelledby="consent-title" className="max-w-xl space-y-5">
       <div className="space-y-1.5">
         <h2 id="consent-title" className="text-section font-semibold">
-          Find Me
+          Spotlight
         </h2>
         <p className="text-[var(--g-soft)]">
           Find your photos with one selfie: see every photo you&apos;re in. No app and no sign-up.
@@ -1400,7 +1400,7 @@ function SearchReadyEmail({ code, requested }: { code: string; requested: boolea
   return (
     <div className={cn(CARD, "mb-5 p-4 text-sm")}>
       <p>
-        More photos are being prepared for Find Me. You can search now or come back when the batch is ready.
+        More photos are being prepared for Spotlight. You can search now or come back when the batch is ready.
       </p>
       {requested || save.isSuccess ? (
         <p className="mt-2" role="status">

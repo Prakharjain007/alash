@@ -484,7 +484,7 @@ export function QuoteDesigner({
         <Toggle
           id="ql-links"
           label="Social links"
-          hint="Instagram, WhatsApp, website, from your studio profile."
+          hint="Instagram, WhatsApp, website, from your Studio details."
           checked={layout.show_links}
           onChange={(v) => set("show_links", v)}
         />

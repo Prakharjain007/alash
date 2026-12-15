@@ -159,7 +159,7 @@ const BOOKING_TABS = {
   Quotation: "quotation",
   Photos: "photos",
   "Album selection": "selection",
-  "Find Me": "find-me",
+  Spotlight: "find-me",
   Delivery: "delivery",
   Money: "money",
 } as const;

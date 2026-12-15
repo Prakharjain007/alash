@@ -433,7 +433,7 @@ export function ProtectionControl({ g, orderId }: GroupProps) {
   );
 }
 
-/** Turns Find Me on for this event. It cannot be turned off again (it uses an AI event). */
+/** Turns Spotlight on for this event. It cannot be turned off again (it uses an AI event). */
 export function FindMeSwitch({ g, orderId }: GroupProps) {
   const save = useSaveGallery(orderId);
   return (
@@ -451,7 +451,7 @@ export function FindMeSwitch({ g, orderId }: GroupProps) {
   );
 }
 
-/** The studio QR listing and the look of this event's Find Me page. */
+/** The studio QR listing and the look of this event's Spotlight page. */
 export function FindMePageControl({ g, orderId }: GroupProps) {
   const save = useSaveGallery(orderId);
   return (

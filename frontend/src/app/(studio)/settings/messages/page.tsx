@@ -182,7 +182,7 @@ export default function MessagesPage() {
   return (
     <div className="space-y-section">
       <PageHeader
-        title="Messages"
+        title="Message wording"
         description="Your wording for the WhatsApp messages Studio Slate drafts. You can still edit each message before sending."
       />
       {studio.isPending ? (
