@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api/client";
 import { call } from "@/lib/api/errors";
 import type { components } from "@/lib/api/schema";
+import { DateTimePicker } from "@/components/shared/date-picker";
 
 type Shot = components["schemas"]["ChecklistItem"];
 
@@ -189,11 +190,12 @@ export function ShotChecklist({ orderId }: { orderId: string }) {
               placeholder="Assigned crew"
               maxLength={120}
             />
-            <Input
+            <DateTimePicker
+              id="shot-review-deadline"
               aria-label="Review deadline"
-              type="datetime-local"
+              timeLabel="Review deadline time"
               value={due}
-              onChange={(event) => setDue(event.target.value)}
+              onChange={setDue}
             />
             <Button size="sm" type="submit" disabled={busy}>
               Add shot

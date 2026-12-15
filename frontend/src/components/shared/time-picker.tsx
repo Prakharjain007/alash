@@ -1,17 +1,71 @@
 "use client";
 
 import { Clock } from "lucide-react";
+import type React from "react";
 import { useEffect, useRef, useState } from "react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
-/** Every quarter hour of the day, as "HH:MM". */
-const SLOTS = Array.from({ length: 96 }, (_, i) => {
-  const h = Math.floor(i / 4);
-  const m = (i % 4) * 15;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-});
+const HOURS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0"));
+
+/** "17:30" → { hour: 5, minute: "30", half: "pm" }. */
+function split(value: string): { hour: number; minute: string; half: "am" | "pm" } | null {
+  const m = /^(\d{2}):(\d{2})/.exec(value);
+  if (!m) return null;
+  const h = Number(m[1]);
+  return { hour: h % 12 === 0 ? 12 : h % 12, minute: m[2], half: h < 12 ? "am" : "pm" };
+}
+
+function join(hour: number, minute: string, half: "am" | "pm"): string {
+  const h = (hour % 12) + (half === "pm" ? 12 : 0);
+  return `${String(h).padStart(2, "0")}:${minute}`;
+}
+
+/** Without a chosen half, 7–11 read as morning and 12–6 as afternoon or evening, like typing does. */
+function guessHalf(hour: number): "am" | "pm" {
+  return hour >= 7 && hour <= 11 ? "am" : "pm";
+}
+
+function Column({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <p className="text-ink-muted text-caption px-1 pb-1 text-center font-medium">{label}</p>
+      <div role="listbox" aria-label={label} className="max-h-56 space-y-0.5 overflow-y-auto pr-0.5">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Option({
+  selected,
+  onPick,
+  children,
+}: {
+  selected: boolean;
+  onPick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={selected}
+      data-selected={selected || undefined}
+      onClick={onPick}
+      className={cn(
+        "focus-visible:ring-burgundy w-full rounded-md px-2 py-1.5 text-center text-sm tabular-nums outline-none focus-visible:ring-2",
+        selected
+          ? "bg-primary text-paper shadow-cta font-semibold"
+          : "text-ink hover:bg-champagne-subtle focus-visible:bg-champagne-subtle",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
 
 /** "17:30" → "5:30 pm". */
 export function formatTime(value: string | null | undefined): string {
@@ -84,23 +138,32 @@ export function TimePicker({
   const problem = !typing && draft && !parseTypedTime(draft) ? "Type a time like 5:30 pm or 17:30." : null;
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Open the list scrolled to the chosen time (or mid-morning), not at midnight.
+  const parts = split(current);
+
+  // Open with the chosen hour and minute in view, and focus on the hour.
   useEffect(() => {
     if (!open) return;
     const frame = requestAnimationFrame(() => {
-      const target = current ? (SLOTS.find((s) => s >= current) ?? SLOTS[SLOTS.length - 1]) : "10:00";
-      const el = listRef.current?.querySelector<HTMLElement>(`[data-time="${target}"]`);
-      el?.scrollIntoView({ block: "center" });
-      el?.focus({ preventScroll: true });
+      listRef.current?.querySelectorAll<HTMLElement>("[data-selected]").forEach((el) => {
+        el.scrollIntoView({ block: "center" });
+      });
+      const first =
+        listRef.current?.querySelector<HTMLElement>("[data-selected]") ??
+        listRef.current?.querySelector<HTMLElement>("[role=option]");
+      first?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [open, current]);
+  }, [open]);
 
-  function pick(slot: string) {
-    onChange(slot);
+  function set(next: string, close = false) {
+    onChange(next);
     setDraft(null);
-    setOpen(false);
+    if (close) setOpen(false);
   }
+  const pickHour = (hour: number) => set(join(hour, parts?.minute ?? "00", parts?.half ?? guessHalf(hour)));
+  // A minute completes the time, so the list closes.
+  const pickMinute = (minute: string) => set(join(parts?.hour ?? 10, minute, parts?.half ?? "am"), true);
+  const pickHalf = (half: "am" | "pm") => set(join(parts?.hour ?? 10, parts?.minute ?? "00", half));
 
   return (
     <div className={cn("relative", className)}>
@@ -143,38 +206,43 @@ export function TimePicker({
         >
           <Clock className="size-4" aria-hidden />
         </PopoverTrigger>
-        <PopoverContent align="end" className="w-40 p-1">
-          <div ref={listRef} role="listbox" aria-label="Times" className="max-h-64 overflow-y-auto">
+        <PopoverContent align="end" className="w-64 p-2">
+          <div ref={listRef} className="flex gap-1.5">
+            <Column label="Hour">
+              {HOURS.map((h) => (
+                <Option key={h} selected={parts?.hour === h} onPick={() => pickHour(h)}>
+                  {h}
+                </Option>
+              ))}
+            </Column>
+            <Column label="Minute">
+              {MINUTES.map((m) => (
+                <Option key={m} selected={parts?.minute === m} onPick={() => pickMinute(m)}>
+                  {m}
+                </Option>
+              ))}
+            </Column>
+            <Column label="am / pm">
+              {(["am", "pm"] as const).map((half) => (
+                <Option key={half} selected={parts?.half === half} onPick={() => pickHalf(half)}>
+                  {half}
+                </Option>
+              ))}
+            </Column>
+          </div>
+          <div className="border-line mt-2 flex items-center justify-between gap-2 border-t pt-2">
+            <p className="text-ink-muted text-caption tabular-nums">
+              {current ? formatTime(current) : "No time"}
+            </p>
             {current ? (
               <button
                 type="button"
-                onClick={() => pick("")}
-                className="text-ink-soft hover:bg-surface-sunken focus-visible:bg-surface-sunken w-full rounded-md px-3 py-1.5 text-left text-sm outline-none"
+                onClick={() => set("", true)}
+                className="text-burgundy hover:bg-champagne-subtle rounded-md px-2 py-1 text-sm font-medium"
               >
                 Clear time
               </button>
             ) : null}
-            {SLOTS.map((slot) => {
-              const selected = slot === current;
-              return (
-                <button
-                  key={slot}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  data-time={slot}
-                  onClick={() => pick(slot)}
-                  className={cn(
-                    "w-full rounded-md px-3 py-1.5 text-left text-sm tabular-nums outline-none",
-                    selected
-                      ? "bg-oxblood text-surface"
-                      : "text-ink hover:bg-champagne-subtle focus-visible:bg-champagne-subtle",
-                  )}
-                >
-                  {formatTime(slot)}
-                </button>
-              );
-            })}
           </div>
         </PopoverContent>
       </Popover>

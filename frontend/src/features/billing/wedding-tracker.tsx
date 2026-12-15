@@ -18,6 +18,7 @@ import { formatDate, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/li
 import { FamilyReviewCard } from "./family-review-form";
 import { PLAN_STATUS, planBadgeLabel } from "./payment-plan";
 import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
+import { DatePicker } from "@/components/shared/date-picker";
 
 type Tracking = S["WeddingTracking"];
 type Info = S["ShareInfo"];
@@ -165,14 +166,7 @@ function PaidForm({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="paid-on">Paid on</Label>
-          <Input
-            id="paid-on"
-            type="date"
-            className="h-11"
-            max={todayIso()}
-            value={paidOn}
-            onChange={(e) => setPaidOn(e.target.value)}
-          />
+          <DatePicker id="paid-on" size="lg" toDate={new Date()} value={paidOn} onChange={setPaidOn} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="paid-method">How</Label>
