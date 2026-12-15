@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api/client";
@@ -10,13 +10,20 @@ import type { components } from "@/lib/api/schema";
 type Checklist = components["schemas"]["CoupleChecklist"];
 
 export default function PhotoChecklistPage() {
-  const [token, setToken] = useState("");
   const [data, setData] = useState<Checklist>();
   const [selected, setSelected] = useState<string[]>([]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { setToken(window.location.hash.slice(1)); }, []);
+  // The couple's token travels in the link's #hash, so it never reaches server logs.
+  const token = useSyncExternalStore(
+    (changed) => {
+      window.addEventListener("hashchange", changed);
+      return () => window.removeEventListener("hashchange", changed);
+    },
+    () => window.location.hash.slice(1),
+    () => "",
+  );
 
   async function load() {
     setBusy(true);
@@ -36,9 +43,11 @@ export default function PhotoChecklistPage() {
     if (!data) return;
     setBusy(true);
     try {
-      const updated = await call(api.POST("/api/v1/cull/client-checklist", {
-        body: { token, revision: data.revision, confirmed: selected },
-      }));
+      const updated = await call(
+        api.POST("/api/v1/cull/client-checklist", {
+          body: { token, revision: data.revision, confirmed: selected },
+        }),
+      );
       setData(updated);
       setStatus("Your selections were sent to the studio.");
     } catch (error) {
@@ -60,23 +69,33 @@ export default function PhotoChecklistPage() {
               {data.items.map((item) => (
                 <li key={item.id} className="border-line bg-surface rounded-lg border p-3">
                   <label className="flex gap-3">
-                    <input type="checkbox" checked={selected.includes(item.id)} onChange={(event) => {
-                      const checked = event.target.checked;
-                      setSelected((prior) => checked ? [...prior, item.id] : prior.filter((id) => id !== item.id));
-                    }} />
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(item.id)}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setSelected((prior) =>
+                          checked ? [...prior, item.id] : prior.filter((id) => id !== item.id),
+                        );
+                      }}
+                    />
                     <span>{item.title}</span>
                   </label>
                 </li>
               ))}
             </ul>
-            <Button disabled={busy || !data.items.length} onClick={() => void confirm()}>Save confirmations</Button>
+            <Button disabled={busy || !data.items.length} onClick={() => void confirm()}>
+              Save confirmations
+            </Button>
           </>
         ) : null}
         {token ? (
           <Button variant="outline" disabled={busy} onClick={() => void load()}>
             {data ? "Reload checklist" : "Open checklist"}
           </Button>
-        ) : <p>Open the checklist link shared by your studio.</p>}
+        ) : (
+          <p>Open the checklist link shared by your studio.</p>
+        )}
         <p role="status">{status}</p>
       </div>
     </main>

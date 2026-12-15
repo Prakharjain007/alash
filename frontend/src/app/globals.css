@@ -795,6 +795,24 @@ html.dark .shimmer {
   }
 }
 
+/* Print the quotation sheet without the studio or marketing navigation. */
+@media print {
+  body:has(#quotation-preview)
+    *:not(:has(#quotation-preview)):not(#quotation-preview):not(#quotation-preview *) {
+    display: none !important;
+  }
+  body:has(#quotation-preview) *:has(#quotation-preview) {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    transform: none !important;
+  }
+}
+
 /* --- Floating labels (2026-12-13) -----------------------------------------------------------
    A Field whose control is a plain text box shows its label inside the box, where a placeholder
    would be; on focus or once filled the label moves up onto the border, so the field name is
@@ -813,7 +831,7 @@ html.dark .shimmer {
   position: relative;
   /* Headroom for the raised label, so a scrolling box never clips it. */
   padding-top: 0.5rem;
-  & > label {
+  & > label:first-child {
     position: absolute;
     left: 0.6rem;
     top: 1.875rem;
@@ -834,11 +852,11 @@ html.dark .shimmer {
       color 160ms var(--ease-out-soft);
   }
   @media (width >= 48rem) {
-    &:has(> input) > label {
+    &:has(> input) > label:first-child {
       top: 1.75rem;
     }
   }
-  &:has(> textarea) > label {
+  &:has(> textarea) > label:first-child {
     top: 1.75rem;
   }
   & > :is(input, textarea) {
@@ -852,7 +870,7 @@ html.dark .shimmer {
     opacity: 1;
   }
   /* Raised: focused, filled, or the browser autofilled it. */
-  &:has(> :is(input, textarea):is(:focus, :not(:placeholder-shown), :autofill)) > label {
+  &:has(> :is(input, textarea):is(:focus, :not(:placeholder-shown), :autofill)) > label:first-child {
     top: 0.5rem;
     font-size: 0.75rem;
     line-height: 1rem;
@@ -860,10 +878,10 @@ html.dark .shimmer {
     color: var(--c-ink-soft);
     background-color: var(--c-surface);
   }
-  &:has(> :is(input, textarea):focus) > label {
+  &:has(> :is(input, textarea):focus) > label:first-child {
     color: var(--c-burgundy);
   }
-  &:has(> [aria-invalid="true"]) > label {
+  &:has(> [aria-invalid="true"]) > label:first-child {
     color: var(--c-danger);
   }
 }
@@ -882,7 +900,7 @@ html.dark .shimmer {
   & > :nth-child(2) {
     margin-top: 0;
   }
-  & > label {
+  & > label:first-child {
     position: absolute;
     left: 0.6rem;
     top: 0.5rem;
@@ -899,7 +917,7 @@ html.dark .shimmer {
     white-space: nowrap;
     pointer-events: none;
   }
-  &:focus-within > label {
+  &:focus-within > label:first-child {
     color: var(--c-burgundy);
   }
 }

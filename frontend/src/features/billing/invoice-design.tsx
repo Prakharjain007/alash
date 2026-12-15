@@ -132,8 +132,19 @@ function Editor({ initial }: { initial: Layout }) {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-      <div className="space-y-5">
+    <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+      <nav
+        aria-label="Invoice design navigation"
+        className="bg-surface border-line sticky top-16 z-10 flex gap-2 rounded-lg border p-1 lg:hidden"
+      >
+        <a href="#invoice-design-controls" className="flex-1 px-3 py-2 text-center text-sm font-medium">
+          Edit design
+        </a>
+        <a href="#invoice-design-preview" className="flex-1 px-3 py-2 text-center text-sm font-medium">
+          Preview
+        </a>
+      </nav>
+      <div id="invoice-design-controls" className="min-w-0 scroll-mt-28 space-y-5">
         <fieldset className="space-y-3">
           <legend className="text-ink text-sm font-medium">Template</legend>
           <p className="text-ink-soft text-caption">
@@ -314,7 +325,9 @@ function Editor({ initial }: { initial: Layout }) {
           </Button>
         </div>
       </div>
-      <InvoicePreview layout={layout} />
+      <div id="invoice-design-preview" className="min-w-0 scroll-mt-28">
+        <InvoicePreview layout={layout} />
+      </div>
     </div>
   );
 }

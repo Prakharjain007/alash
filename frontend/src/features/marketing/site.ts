@@ -63,6 +63,7 @@ export const NAV = [
   { href: "/features", label: "Features" },
   { href: "/for-studios", label: "For studios" },
   { href: "/for-guests", label: "For guests" },
+  { href: "/tools", label: "Tools" },
   { href: "/why-studio-slate", label: "Why Studio Slate" },
   { href: "/pricing", label: "Pricing" },
   { href: "/faq", label: "FAQ" },

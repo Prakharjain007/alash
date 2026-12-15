@@ -12,6 +12,8 @@ import type { components } from "@/lib/api/schema";
 type Shot = components["schemas"]["ChecklistItem"];
 
 export function ShotChecklist({ orderId }: { orderId: string }) {
+  // Read once per mount: "overdue" doesn't need to tick while the panel is open.
+  const [now] = useState(() => Date.now());
   const params = { path: { order_id: orderId } };
   const queryKey = ["booking-shot-checklist", orderId];
   const list = useQuery({
@@ -32,9 +34,12 @@ export function ShotChecklist({ orderId }: { orderId: string }) {
     setBusy(true);
     setNotice("");
     try {
-      await call(api.POST("/api/v1/cull/studio/{order_id}/checklist", {
-        params, body: { revision: list.data.revision, items },
-      }));
+      await call(
+        api.POST("/api/v1/cull/studio/{order_id}/checklist", {
+          params,
+          body: { revision: list.data.revision, items },
+        }),
+      );
       await list.refetch();
       return true;
     } catch (error) {
@@ -69,7 +74,14 @@ export function ShotChecklist({ orderId }: { orderId: string }) {
     <details className="border-line bg-surface rounded-lg border p-4">
       <summary className="text-ink cursor-pointer font-medium">Wedding photo checklist</summary>
       {list.isPending ? <p role="status">Loading coverage…</p> : null}
-      {list.isError ? <p role="alert">Couldn’t load coverage. <Button variant="outline" onClick={() => void list.refetch()}>Retry</Button></p> : null}
+      {list.isError ? (
+        <p role="alert">
+          Couldn’t load coverage.{" "}
+          <Button variant="outline" onClick={() => void list.refetch()}>
+            Retry
+          </Button>
+        </p>
+      ) : null}
       {data ? (
         <div className="mt-3 space-y-3">
           <p className="text-ink-muted text-sm">
@@ -77,51 +89,127 @@ export function ShotChecklist({ orderId }: { orderId: string }) {
           </p>
           <ul className="space-y-2">
             {items.map((item) => {
-              const overdue = item.due && Date.parse(item.due) < Date.now() && !item.captured;
+              const overdue = item.due && Date.parse(item.due) < now && !item.captured;
               return (
                 <li key={item.id} className="border-line grid gap-2 rounded-md border p-3">
                   <strong>{item.title}</strong>
                   <p className="text-ink-muted text-sm">
-                    {[item.function, item.crew, item.due && new Date(item.due).toLocaleString(), overdue ? "Overdue" : null,
-                      item.confirmed_by_couple ? "Couple confirmed" : null, item.selected ? "In Final Selection" : null]
-                      .filter(Boolean).join(" · ")}
+                    {[
+                      item.function,
+                      item.crew,
+                      item.due && new Date(item.due).toLocaleString(),
+                      overdue ? "Overdue" : null,
+                      item.confirmed_by_couple ? "Couple confirmed" : null,
+                      item.selected ? "In Final Selection" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" disabled={busy}
-                      onClick={() => void save(items.map((shot) => shot.id === item.id
-                        ? { ...shot, captured: !shot.captured, selected: shot.captured ? false : shot.selected } : shot))}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        void save(
+                          items.map((shot) =>
+                            shot.id === item.id
+                              ? {
+                                  ...shot,
+                                  captured: !shot.captured,
+                                  selected: shot.captured ? false : shot.selected,
+                                }
+                              : shot,
+                          ),
+                        )
+                      }
+                    >
                       {item.captured ? "Reopen coverage" : "Mark captured"}
                     </Button>
                     {!item.confirmed_by_studio ? (
-                      <Button size="sm" variant="outline" disabled={busy}
-                        onClick={() => void save(items.map((shot) => shot.id === item.id
-                          ? { ...shot, confirmed_by_studio: true } : shot))}>Confirm requirement</Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() =>
+                          void save(
+                            items.map((shot) =>
+                              shot.id === item.id ? { ...shot, confirmed_by_studio: true } : shot,
+                            ),
+                          )
+                        }
+                      >
+                        Confirm requirement
+                      </Button>
                     ) : null}
                   </div>
                 </li>
               );
             })}
           </ul>
-          <form className="grid gap-2 sm:grid-cols-3" onSubmit={async (event) => {
-            event.preventDefault();
-            if (!title.trim()) return;
-            if (await save([...items, { id: crypto.randomUUID(), title: title.trim(), crew: crew.trim(),
-              due: due ? new Date(due).toISOString() : null, function: "",
-              confirmed_by_studio: false, confirmed_by_couple: false, captured: false, selected: false }])) {
-              setTitle("");
-              setCrew("");
-              setDue("");
-            }
-          }}>
-            <Input aria-label="Required shot" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Required shot" maxLength={160} required />
-            <Input aria-label="Assigned crew" value={crew} onChange={(event) => setCrew(event.target.value)} placeholder="Assigned crew" maxLength={120} />
-            <Input aria-label="Review deadline" type="datetime-local" value={due} onChange={(event) => setDue(event.target.value)} />
-            <Button size="sm" type="submit" disabled={busy}>Add shot</Button>
+          <form
+            className="grid gap-2 sm:grid-cols-3"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (!title.trim()) return;
+              if (
+                await save([
+                  ...items,
+                  {
+                    id: crypto.randomUUID(),
+                    title: title.trim(),
+                    crew: crew.trim(),
+                    due: due ? new Date(due).toISOString() : null,
+                    function: "",
+                    confirmed_by_studio: false,
+                    confirmed_by_couple: false,
+                    captured: false,
+                    selected: false,
+                  },
+                ])
+              ) {
+                setTitle("");
+                setCrew("");
+                setDue("");
+              }
+            }}
+          >
+            <Input
+              aria-label="Required shot"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Required shot"
+              maxLength={160}
+              required
+            />
+            <Input
+              aria-label="Assigned crew"
+              value={crew}
+              onChange={(event) => setCrew(event.target.value)}
+              placeholder="Assigned crew"
+              maxLength={120}
+            />
+            <Input
+              aria-label="Review deadline"
+              type="datetime-local"
+              value={due}
+              onChange={(event) => setDue(event.target.value)}
+            />
+            <Button size="sm" type="submit" disabled={busy}>
+              Add shot
+            </Button>
           </form>
-          <Button size="sm" variant="outline" disabled={busy || !items.length} onClick={() => void copyLink()}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || !items.length}
+            onClick={() => void copyLink()}
+          >
             Create couple review link
           </Button>
-          <p role="status" className="text-ink-muted break-all text-sm">{notice}</p>
+          <p role="status" className="text-ink-muted text-sm break-all">
+            {notice}
+          </p>
         </div>
       ) : null}
     </details>

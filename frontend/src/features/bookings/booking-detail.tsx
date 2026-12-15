@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { FilmStrip } from "@/components/film-strip";
+import Link from "next/link";
 import { PageContainer, PageHeader, Panel, Section } from "@/components/layout/page";
 import styles from "@/features/bookings/booking-surface.module.css";
 import { SubNav, type SubNavItem } from "@/components/layout/sub-nav";
@@ -21,7 +22,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useCan } from "@/features/auth/me-context";
 import { BookingMoney } from "@/features/billing/booking-money";
 import { BookingQuotation } from "@/features/billing/booking-quotation";
@@ -281,6 +282,15 @@ export function BookingDetail({ id }: { id: string }) {
                   <Button variant="outline" onClick={() => setEditing("details")}>
                     <Pencil className="size-4" aria-hidden /> Edit booking
                   </Button>
+                  {can("studio.manage") &&
+                    (booking.status === "confirmed" || booking.status === "completed") && (
+                      <Link
+                        href={`/invitations?booking=${booking.id}`}
+                        className={buttonVariants({ variant: "outline" })}
+                      >
+                        Create invitation
+                      </Link>
+                    )}
                   {booking.status === "quoted" ? (
                     <>
                       <Button variant="outline" onClick={() => setConfirm({ kind: "decline" })}>
