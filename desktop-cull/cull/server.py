@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from cull import (albums, checklist, develop, exporter, final_selection, ingest, people, pipeline, portrait, recovery, scoring, slate_web, story,
+from cull import (albums, checklist, develop, exporter, final_selection, ingest, people, pipeline, portrait, recovery, scoring, slate_web,
                   tether, timeline, updates)
 from cull.catalog import Catalog
 from cull.media import discover
@@ -437,34 +437,6 @@ def _summary(c: Catalog) -> dict:
             "final_people_first": bool(c.get("final_people_first", False)),
             "criteria": final_selection.criteria(c),
         }
-
-
-class BookingLinkIn(BaseModel):
-    url: str = Field(max_length=2048)
-
-
-@app.put("/api/booking-link")
-def booking_link(body: BookingLinkIn) -> dict:
-    url = body.url.strip()
-    normalized = None
-    if url:
-        try:
-            parsed = urlsplit(url)
-            host, port = parsed.hostname, parsed.port
-            parts = parsed.path.strip("/").split("/")
-            local = host in {"localhost", "127.0.0.1"}
-            supported = (local and parsed.scheme in {"http", "https"}) or (
-                host in {"app.studioslate.in", "studioslate.in"} and parsed.scheme == "https" and port in {None, 443}
-            )
-            if parsed.username or parsed.password or not supported or len(parts) != 2 or parts[0] != "bookings":
-                raise ValueError
-            booking = UUID(parts[1])
-            origin = f"{parsed.scheme}://{host}" + (f":{port}" if port else "")
-            normalized = f"{origin}/bookings/{booking}?tab=photos"
-        except ValueError as exc:
-            raise HTTPException(422, "Paste the Photos link from a Studio Slate booking.") from exc
-    cat().put("booking_link", normalized)
-    return {"url": normalized}
 
 
 class CatalogBackupIn(BaseModel):
@@ -1488,32 +1460,6 @@ def chapter_name(chapter_id: int, body: ChapterIn) -> dict:
     return {"ok": True}
 
 
-class HighlightsIn(BaseModel):
-    count: int = Field(60, ge=5, le=300)
-
-
-@app.post("/api/highlights")
-def highlights(body: HighlightsIn) -> dict:
-    return {"ids": story.highlights(cat(), body.count)}
-
-
-class HighlightsExportIn(BaseModel):
-    ids: list[int] = Field(min_length=1, max_length=1000)
-    per_chapter: bool = False
-
-
-@app.post("/api/highlights/export")
-def highlights_export(body: HighlightsExportIn) -> dict:
-    if not cat().folder.is_dir():
-        raise HTTPException(409, "Reconnect or relink the originals before exporting.")
-    try:
-        return exporter.export_highlights(cat(), body.ids, body.per_chapter)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    except OSError as exc:
-        raise HTTPException(409, str(exc)) from exc
-
-
 # --- export and ingest ------------------------------------------------------------------------
 
 
@@ -1648,7 +1594,7 @@ def connect_slate(body: SlateConnectionIn) -> dict:
 @app.get("/api/slate/bookings")
 def slate_bookings(q: str = Query("", max_length=150), offset: int = Query(0, ge=0, le=100_000)) -> dict:
     if not (token := state.slate_token):
-        raise HTTPException(401, "Copy a Slate Cull connection code from the booking's Photos tab.")
+        raise HTTPException(401, "Copy a Slate Cull connection code from the booking's Album selection tab in Slate.")
     return _slate_bookings(token, q, offset)
 
 
@@ -1659,7 +1605,6 @@ class GalleryUploadIn(BatchEditIn):
 
 class AlbumExportIn(BaseModel):
     booking_id: UUID
-    layout: str = Field("", pattern="^(|single|pair)$")
 
 
 @app.post("/api/slate/album")
@@ -1672,7 +1617,7 @@ def export_album(body: AlbumExportIn) -> dict:
         selection = slate_web.api(token, f"/bookings/{booking_id}/album")
         if not selection["submitted_at"]:
             raise HTTPException(409, "The couple has not submitted their album selection.")
-        return albums.export(c, albums.match(c, booking_id, selection["photos"]), body.layout)
+        return albums.export(c, albums.match(c, booking_id, selection["photos"]))
     except slate_web.SlateError as exc:
         raise HTTPException(exc.status if 400 <= exc.status <= 599 else 502, str(exc)) from exc
     except (OSError, ValueError) as exc:
@@ -1708,7 +1653,7 @@ def start_gallery_upload(body: GalleryUploadIn) -> dict:
         if not body.render_first and (delivery["result"]["failed"] or {item["id"] for item in manifest} != selected):
             raise HTTPException(409, "Export the current Final Selection and resolve any failed files before uploading.")
         booking_id = str(body.booking_id)
-        url = f"{slate_web.ORIGIN}/bookings/{booking_id}?tab=photos"
+        url = f"{slate_web.ORIGIN}/bookings/{booking_id}?tab=selection"
         c.put("booking_link", url)
         job = state.gallery_job = {"running": True, "done": 0, "total": len(selected), "error": None,
                                    "rendering": body.render_first,

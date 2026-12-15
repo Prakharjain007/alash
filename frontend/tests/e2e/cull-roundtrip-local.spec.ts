@@ -11,7 +11,7 @@ test("private desktop delivery and submitted album return", async ({ page, conte
   await registerOwner(page);
   const booking = await createBooking(page, "Cull Roundtrip Client");
   const id = booking.split("/").at(-1)!;
-  await openBookingTab(page, "Photos");
+  await openBookingTab(page, "Album selection");
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByRole("button", { name: "Copy Slate Cull connection code" }).click();
   await expect(page.getByText("Connection code copied. Paste it in Slate Cull.")).toBeVisible();
@@ -74,20 +74,26 @@ test("private desktop delivery and submitted album return", async ({ page, conte
       ).ok(),
     ).toBeTruthy();
     await desktop.goto(base + "/?t=" + token);
-    await desktop.getByRole("button", { name: "Open event", exact: true }).first().click();
-    await desktop.getByLabel("Event folder", { exact: true }).fill(event);
-    await desktop.getByRole("button", { name: "Open", exact: true }).click();
+    // The event is already open through the API, so the home screen offers to resume it.
+    await desktop.getByRole("button", { name: "Resume review" }).click();
     await desktop.locator("#export-btn").click();
     await desktop.getByLabel("Slate connection code").fill(code);
     await desktop.getByRole("button", { name: "Connect Slate web" }).click();
     await desktop.getByLabel("Upload to booking").selectOption(id);
-    await desktop.getByRole("button", { name: "Export and upload privately" }).click();
-    await expect(desktop.getByText(/1 sent\. Check processing/)).toBeVisible({ timeout: 30_000 });
+    await desktop.getByRole("button", { name: "Send 1 pick to album selection" }).click();
+    await expect(desktop.getByText(/1 sent privately/)).toBeVisible({ timeout: 30_000 });
+    await expect(desktop.getByRole("link", { name: "Open album selection in Slate" })).toHaveAttribute(
+      "href",
+      /\?tab=selection$/,
+    );
 
-    await page.goto(booking + "?tab=photos");
-    await page.getByRole("tab", { name: /Slate Cull · Other photos \(private\)/ }).click();
-    await page.getByRole("button", { name: "Show folder in gallery" }).click();
-    await expect(page.getByRole("tab", { name: /Slate Cull · Other photos/ })).not.toContainText("(private)");
+    // The culled photos wait privately until the studio adds them from the booking's Album selection tab.
+    await page.goto(booking + "?tab=selection");
+    await expect(page.getByText("1 photo culled and ready for album selection")).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.getByRole("button", { name: "Add to album selection" }).click();
+    await expect(page.getByText("Culled photos added to album selection")).toBeVisible();
     const csrf = (await context.cookies()).find((c) => c.name === "csrf_token")!.value;
     const gallery = await (
       await page.request.patch("/api/v1/galleries/orders/" + id, {
@@ -109,12 +115,10 @@ test("private desktop delivery and submitted album return", async ({ page, conte
     });
     expect(pick.ok()).toBeTruthy();
     expect((await couple.request.post(g + "/submit")).ok()).toBeTruthy();
-    await desktop.getByText("Submitted album picks", { exact: true }).click();
-    await desktop.getByLabel("Album page layout").selectOption("pair");
-    await desktop.getByRole("button", { name: "Export submitted album picks" }).click();
+    await desktop.getByRole("button", { name: "Copy the couple’s picks" }).click();
     await expect(desktop.getByText(/1 picks copied to/)).toBeVisible();
     expect(existsSync(join(event, "Album picks", "Originals", "0001-synthetic.png"))).toBeTruthy();
-    expect(existsSync(join(event, "Album picks", "Album proof.pdf"))).toBeTruthy();
+    expect(existsSync(join(event, "Album picks", "Album proof.pdf"))).toBeFalsy();
     await couple.close();
   } finally {
     local.kill();

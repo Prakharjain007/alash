@@ -63,6 +63,8 @@ import {
   useSaveGallery,
   VisibilityControl,
 } from "./gallery-settings";
+import { CullHandoff, cullPending, useCullHandoff } from "@/features/media/cull-handoff";
+
 import { LinkCard } from "./link-card";
 import { MergedPicks, SelectionProgress, usePicks } from "./selection-panel";
 import { ShareLinkDialog, type ShareKind } from "./share-link-dialog";
@@ -229,6 +231,7 @@ export function AlbumSelectionTab({ orderId, clientPhone, secondPhone }: Props) 
   const picks = usePicks(orderId);
   const save = useSaveGallery(orderId);
   const can = useCan();
+  const cull = useCullHandoff(orderId);
   if (!allowed) return null;
   if (gallery.isPending) return <RowsSkeleton rows={4} />;
   if (gallery.isError) return <ErrorState error={gallery.error} onRetry={() => gallery.refetch()} />;
@@ -236,8 +239,10 @@ export function AlbumSelectionTab({ orderId, clientPhone, secondPhone }: Props) 
   const submitted = g.selectors.filter((x) => x.submitted_at).length;
   const couple = g.selectors.find((s) => s.is_primary);
 
-  let next = shareStep(g, orderId, save, true);
-  if (!next && couple && !couple.submitted_at)
+  // Culled photos waiting to be added come first; their card holds the primary button until then.
+  const culling = cullPending(cull.data);
+  let next = culling ? null : shareStep(g, orderId, save, true);
+  if (!culling && !next && couple && !couple.submitted_at)
     next = (
       <a
         className={buttonVariants()}
@@ -268,6 +273,8 @@ export function AlbumSelectionTab({ orderId, clientPhone, secondPhone }: Props) 
         orderId={orderId}
         next={next}
       />
+
+      {can("media.manage") ? <CullHandoff orderId={orderId} /> : null}
 
       <Section
         look="band"
