@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { DatePicker } from "@/components/shared/date-picker";
 import { Field } from "@/components/shared/form-layout";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +25,7 @@ import { showError } from "@/lib/notify";
 
 export function NewEnquiry({ onSaved }: { onSaved: () => void }) {
   const [open, setOpen] = useState(false);
+  const [date, setDate] = useState("");
   const qc = useQueryClient();
   const save = useMutation({
     mutationFn: (body: S["ManualEnquiryIn"]) => call(api.POST("/api/v1/leads", { body })),
@@ -57,7 +59,14 @@ export function NewEnquiry({ onSaved }: { onSaved: () => void }) {
 
   return (
     <>
-      <Button onClick={() => setOpen(true)}>New enquiry</Button>
+      <Button
+        onClick={() => {
+          setDate("");
+          setOpen(true);
+        }}
+      >
+        New enquiry
+      </Button>
       <Dialog
         open={open}
         onOpenChange={(value) => {
@@ -91,7 +100,7 @@ export function NewEnquiry({ onSaved }: { onSaved: () => void }) {
                 </NativeSelect>
               </Field>
               <Field label="Event date" htmlFor="lead-new-date">
-                <Input id="lead-new-date" name="date" type="date" />
+                <DatePicker id="lead-new-date" name="date" value={date} onChange={setDate} />
               </Field>
             </div>
             <Field label="What are they looking for?" htmlFor="lead-new-message">

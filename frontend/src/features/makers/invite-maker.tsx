@@ -46,6 +46,8 @@ import {
   type Invite,
 } from "./invite-data";
 import styles from "./makers.module.css";
+import { DatePicker } from "@/components/shared/date-picker";
+import { TimePicker } from "@/components/shared/time-picker";
 
 function palette(template: (typeof inviteTemplates)[number]) {
   return {
@@ -1084,22 +1086,14 @@ function EventDate({
   return (
     <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
       <Field label="Date" htmlFor={id} required={!optional}>
-        <Input
-          id={id}
-          type="date"
-          value={day}
-          onChange={(event) =>
-            onChange(event.target.value ? event.target.value + (time ? "T" + time : "") : "")
-          }
-        />
+        <DatePicker id={id} value={day} onChange={(d) => onChange(d ? d + (time ? "T" + time : "") : "")} />
       </Field>
       <Field label="Time (India)" htmlFor={id + "-time"}>
-        <Input
+        <TimePicker
           id={id + "-time"}
-          type="time"
           disabled={!day}
           value={time}
-          onChange={(event) => onChange(day + (event.target.value ? "T" + event.target.value : ""))}
+          onChange={(t) => onChange(day + (t ? "T" + t : ""))}
         />
       </Field>
     </div>

@@ -733,3 +733,18 @@ strip above the tabs.
 - antd placeholders and secondary text take `ink-muted` / `ink-soft` from the token map in both themes.
 - Checked with an in-page scan of every studio page in both themes (text against its real background,
   gradients at their worst end): no text under 4.5:1 (3:1 for large text), disabled controls excepted.
+
+## 2026-12-15: One date and time picker everywhere, shadcn on react-day-picker (owner choice)
+
+- The owner chose the shadcn picker (react-day-picker, already installed) over antd's DatePicker, so no new
+  library and no ADR change. antd stays limited to booking surfaces (ADR 0015).
+- Every date and time field uses `DatePicker`, `TimePicker` or `DateTimePicker` (`components/shared`); the
+  last native `type="date" | "time" | "datetime-local"` inputs (studio website hours, overheads, paid-on,
+  new enquiry, client gallery shoot date, invitation maker, shot checklist) are replaced. Typing still works
+  (DD/MM/YYYY, "5:30 pm").
+- The calendar wears the system: 40px cells, today in blush with rani-deep text, the selected day on the CTA
+  gradient with `shadow-cta`, ranges on `rani-subtle`, labels in `ink-muted`, disabled days struck through.
+  A footer offers Today (when allowed) and Clear.
+- The time list became three columns (hour, minute in 5s, am/pm) instead of 96 quarter-hour rows; picking a
+  minute completes the time and closes it. Without a chosen half, 7–11 read as morning and 12–6 as
+  afternoon, matching how typed times are read.

@@ -28,6 +28,7 @@ import {
 import type { S } from "@/features/studio-data";
 import { showError } from "@/lib/notify";
 import { formatPaise } from "@/lib/format";
+import { TimePicker } from "@/components/shared/time-picker";
 
 type Photo = { key: string; caption: string; url: string };
 type Review = { name: string; event: string; text: string; rating: string };
@@ -322,21 +323,19 @@ function Editor({ page, readOnly }: { page: S["StudioPageOut"]; readOnly: boolea
                   />
                 </Field>
                 <Field label="From" htmlFor={`slot-start-${s.id}`}>
-                  <Input
+                  <TimePicker
                     id={`slot-start-${s.id}`}
-                    type="time"
                     value={s.start}
                     disabled={readOnly}
-                    onChange={(e) => upd({ start: e.target.value })}
+                    onChange={(v) => upd({ start: v })}
                   />
                 </Field>
                 <Field label="To" htmlFor={`slot-end-${s.id}`}>
-                  <Input
+                  <TimePicker
                     id={`slot-end-${s.id}`}
-                    type="time"
                     value={s.end}
                     disabled={readOnly}
-                    onChange={(e) => upd({ end: e.target.value })}
+                    onChange={(v) => upd({ end: v })}
                   />
                 </Field>
                 <Field label="Bookings" htmlFor={`slot-cap-${s.id}`}>

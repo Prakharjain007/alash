@@ -50,6 +50,7 @@ import {
   FollowCard,
 } from "./shared";
 import type { DownloadSize } from "./viewer";
+import { DatePicker } from "@/components/shared/date-picker";
 
 const loadViewer = () => import("./viewer");
 const Viewer = dynamic(() => loadViewer().then((m) => m.Viewer), { ssr: false });
@@ -194,13 +195,7 @@ function AccessGate({
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="date">Shoot date</Label>
-                <Input
-                  id="date"
-                  type="date"
-                  value={date}
-                  className="h-12 bg-white text-[#1b2340]"
-                  onChange={(e) => setDate(e.target.value)}
-                />
+                <DatePicker id="date" size="lg" value={date} toDate={new Date()} onChange={setDate} />
               </div>
             </div>
           )}
