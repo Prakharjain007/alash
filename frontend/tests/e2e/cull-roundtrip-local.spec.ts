@@ -21,25 +21,25 @@ test("private desktop delivery and submitted album return", async ({ page, conte
   mkdirSync(event);
   writeFileSync(join(event, "synthetic.png"), solidPng(180, 120, [200, 40, 40]));
   const token = randomBytes(24).toString("hex");
-  const local = spawn(
-    // The Cull app's own Python: CULL_PYTHON, else desktop-cull/.venv (see desktop-cull/README.md).
-    process.env.CULL_PYTHON ?? resolve("../desktop-cull/.venv/Scripts/python.exe"),
-    ["run.py", "--engine", "classic"],
-    {
-      cwd: resolve("../desktop-cull"),
-      windowsHide: true,
-      env: {
-        ...process.env,
-        HOME: root,
-        USERPROFILE: root,
-        CULL_NO_BROWSER: "1",
-        CULL_PORT: "0",
-        CULL_TOKEN: token,
-        CULL_WORKERS: "1",
-        CULL_SLATE_ORIGIN: "http://localhost:13002",
-      },
+  // CULL_EXECUTABLE runs the packaged app (SlateCull.exe) instead, to check the build a studio installs.
+  // Otherwise the Cull app's own Python: CULL_PYTHON, else desktop-cull/.venv (see desktop-cull/README.md).
+  const executable = process.env.CULL_EXECUTABLE;
+  const python = process.env.CULL_PYTHON ?? resolve("../desktop-cull/.venv/Scripts/python.exe");
+  const engineArgs = ["--engine", "classic"];
+  const local = spawn(executable ?? python, executable ? engineArgs : ["run.py", ...engineArgs], {
+    cwd: resolve("../desktop-cull"),
+    windowsHide: true,
+    env: {
+      ...process.env,
+      HOME: root,
+      USERPROFILE: root,
+      CULL_NO_BROWSER: "1",
+      CULL_PORT: "0",
+      CULL_TOKEN: token,
+      CULL_WORKERS: "1",
+      CULL_SLATE_ORIGIN: "http://localhost:13002",
     },
-  );
+  });
   try {
     const port = await new Promise<string>((ready, failed) => {
       local.stdout.on("data", (data) => {
