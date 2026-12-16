@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
-import { createBooking, lastMessageTo, openBookingTab, registerOwner, solidPng } from "./helpers";
+import {
+  connectFakeDrive,
+  createBooking,
+  lastMessageTo,
+  openBookingTab,
+  registerOwner,
+  solidPng,
+} from "./helpers";
 
 // Synthetic colour blocks stand in for faces (FACE_PROVIDER=mock): same colour = sure match, near colour = maybe.
 const RED: [number, number, number] = [200, 40, 40];
@@ -14,6 +21,7 @@ test("a guest signs in on WhatsApp, consents, is matched by selfie and can forge
   browser,
 }) => {
   await registerOwner(page);
+  await connectFakeDrive(page);
   await createBooking(page, "Kavya Rao");
   await openBookingTab(page, "Spotlight");
   await page.getByRole("button", { name: "Turn on Spotlight" }).click();

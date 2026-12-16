@@ -23,6 +23,11 @@ const env = {
   JOBS_EAGER_BACKGROUND: "false",
   STORAGE_LOCAL_UPLOAD_URL: "",
   FACE_PROVIDER: "mock",
+  // Photos upload straight to the studio's Drive: an in-memory Drive stands in (connectFakeDrive).
+  DRIVE_FAKE: "true",
+  // The suite signs up more studios than the hourly per-address limit allows; the limits have
+  // their own backend tests.
+  RATE_LIMIT_ENABLED: "false",
   FACE_MODEL_VERSION: "mock-v1",
   FACE_THRESHOLD_SURE: "0.45",
   FACE_THRESHOLD_MAYBE: "0.33",

@@ -61,6 +61,13 @@ export async function registerOwner(page: Page, opts: { name?: string; studio?: 
   return email;
 }
 
+/** Connects the test server's in-memory Google Drive, which photo uploads go straight to. */
+export async function connectFakeDrive(page: Page) {
+  const csrf = (await page.context().cookies()).find((c) => c.name === "csrf_token")?.value ?? "";
+  const res = await page.request.post("/api/v1/dev/drive/connect", { headers: { "X-CSRF-Token": csrf } });
+  expect(res.ok()).toBeTruthy();
+}
+
 export async function addCrew(page: Page, name: string, role: string) {
   await page.goto("/crew");
   await page.getByRole("button", { name: "Add crew member" }).first().click();
