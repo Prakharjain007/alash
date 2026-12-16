@@ -417,9 +417,13 @@ async def test_background_jobs_keep_complete_fast(make_client: ClientFactory) ->
     settings = get_settings()
     settings.jobs_eager_background = True
     try:
-        photos = [await upload(owner, folder["id"], jpeg(color=c), f"IMG_{c}.jpg") for c in ("red", "blue")]
-        assert [p["status"] for p in photos] == ["processing", "processing"]
-        await queue.drain_background()
+        # Google stays faked until the background jobs finish: they read the originals from Drive.
+        with google().active():
+            photos = [
+                await upload(owner, folder["id"], jpeg(color=c), f"IMG_{c}.jpg") for c in ("red", "blue")
+            ]
+            assert [p["status"] for p in photos] == ["processing", "processing"]
+            await queue.drain_background()
     finally:
         settings.jobs_eager_background = False
     listed = (await owner.get(f"/api/v1/media/folders/{folder['id']}/photos")).json()

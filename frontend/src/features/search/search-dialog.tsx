@@ -90,7 +90,7 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const asksQuestion =
     !(navigation && destinations.length > 0) &&
     (question.endsWith("?") ||
-      /^(how|who|what|when|where|why|which|is|are|do|does|calculate|summarize|compare|total)\s/i.test(
+      /^(how|who|what|when|where|why|which|is|are|do|does|can|could|would|calculate|summarize|compare|total|tell|show|list|give|make|write|explain)\s/i.test(
         question,
       ));
   const answer = useMutation({

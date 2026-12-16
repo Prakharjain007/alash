@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-import { createBooking, openBookingTab, registerOwner, solidPng } from "./helpers";
+import { connectFakeDrive, createBooking, openBookingTab, registerOwner, solidPng } from "./helpers";
 
 test("owner uploads and shares a gallery; the couple picks photos and submits", async ({ page, browser }) => {
   await registerOwner(page);
+  await connectFakeDrive(page);
   const bookingUrl = await createBooking(page, "Meera Joshi");
 
   // Upload three synthetic images into the function's folder.
@@ -103,11 +104,9 @@ test("owner uploads and shares a gallery; the couple picks photos and submits", 
     ).toContainText("1");
   }
   await expect(picks.getByRole("heading", { name: "Download the selection" })).toBeVisible();
-  // No Google Drive is connected in tests: the copy reports that nothing is in Drive yet.
+  // The picked originals (one important, one selected) are copied inside the studio's Drive.
   await picks.getByRole("button", { name: "Copy to Drive" }).click();
-  await expect(
-    page.getByText(/aren't in Drive yet|None of these photos are in Drive yet/).first(),
-  ).toBeVisible();
+  await expect(page.getByText("Copying 2 photos into the Selected folder in Drive").first()).toBeVisible();
 
   // The studio sees the submitted picks and a notification.
   await page.goto(`${bookingUrl}?tab=gallery`); // old link: opens Album selection
