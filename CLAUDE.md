@@ -128,7 +128,8 @@ gradients listed in DESIGN_SYSTEM.md only; every page surfaces its next step (`N
 - Every new page follows the UX sequence and templates in `docs/design/PAGE_ARCHITECTURE.md`, reuses the
   components in `docs/design/COMPONENT_CATALOG.md`, and is verified in the browser at 1366/768/375px.
 
-@docs/design/DESIGN_SYSTEM.md
+Before any frontend work, read `docs/design/DESIGN_SYSTEM.md` (the `studio-slate-design` skill points to it). It is
+not imported here so backend-only sessions don't pay for it on every message.
 
 ## Skills to use
 
@@ -169,6 +170,14 @@ Project skills: `studio-slate-design` (frontend design system), `unslop` (UI pol
 | End-to-end | `cd frontend && npm run test:e2e` |
 | Dev email/SMS/WhatsApp outbox | http://localhost:3000/api/v1/dev/outbox |
 | Copy MediaPipe WASM (runs automatically before dev/build) | `cd frontend && node scripts/copy-mediapipe.mjs` |
+
+## Working lean (usage limits)
+- No subagents unless the user asks; do the work inline.
+- No browser screenshots unless a visual change needs proof; read pages with `get_page_text` / `read_page`.
+- Run only the checks that cover what changed (one test file, `-k`, one Vitest file); Playwright only when asked.
+- Keep test output short: `pytest -q --no-header -rN` (add `| tail -30`), `vitest run --reporter=dot`, `| tail` on long logs.
+- Don't poll or sleep-wait; run long commands in the background and wait for the notification.
+- After a task is done, suggest a fresh session for the next unrelated task.
 
 ## Open items (don't assume answers)
 - Final face model, pending the local training/benchmark results and the InsightFace licence quote.
