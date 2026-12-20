@@ -54,6 +54,7 @@ from app.features.subscriptions.models import (
     PlatformPayment,
     Subscription,
     SubscriptionCheckout,
+    UsageCounter,
 )
 from app.features.support.models import SupportQuestion
 
@@ -128,5 +129,6 @@ __all__ = [
     "Supplier",
     "SupportQuestion",
     "Task",
+    "UsageCounter",
     "User",
 ]

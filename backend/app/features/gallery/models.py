@@ -131,6 +131,9 @@ class Gallery(UUIDPrimaryKey, Timestamps, Base):
     ai_enabled: Mapped[bool] = mapped_column(
         default=False, server_default=text("false")
     )  # uses an AI event credit
+    # When the gallery was first published and Spotlight first turned on: yearly plan limits count these.
+    first_published_at: Mapped[datetime | None]
+    ai_enabled_at: Mapped[datetime | None]
     # Guests and growth (owner decision 2026-11-29). All off by default, shown after the consent screen
     # and never to the couple or family. The Instagram step only links to the studio's Instagram;
     # nobody can verify a follow.

@@ -14,15 +14,17 @@ from app.features.studios.models import Studio
 async def hides_slate(db: AsyncSession, studio: Studio) -> bool:
     if not studio.white_label:
         return False
+    from app.features.subscriptions import entitlements
     from app.features.subscriptions.models import Plan, Subscription
 
     row = (
         await db.execute(
-            select(Plan.white_label, Plan.price_paise, Subscription.status)
+            select(Plan.price_paise, Subscription.status)
             .join(Subscription, Subscription.plan_id == Plan.id)
             .where(Subscription.studio_id == studio.id)
-            .order_by(Subscription.created_at.desc())
             .limit(1)
         )
     ).first()
-    return bool(row and row.white_label and row.status == "active" and (row.price_paise or 0) > 0)
+    if not (row and row.status == "active" and (row.price_paise or 0) > 0):
+        return False
+    return await entitlements.has(db, studio.id, entitlements.Feature.WHITE_LABEL)

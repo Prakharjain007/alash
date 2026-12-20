@@ -19,6 +19,8 @@ from app.features.auth.models import AuthSession, User
 from app.features.auth.service import SessionContext
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.models import Invitation, Membership, MembershipStatus, Studio
+from app.features.subscriptions import entitlements
+from app.features.subscriptions.entitlements import Feature
 from app.features.team import schemas
 from app.integrations.messaging import get_email_sender
 
@@ -73,11 +75,20 @@ def _guard_target(ctx: StudioContext, member: Membership) -> None:
         raise ForbiddenError("You can't change your own role.", code="self_change")
 
 
+async def _check_role_in_plan(db: AsyncSession, ctx: StudioContext, role: Role, *, inviting: bool) -> None:
+    """Free is owner only; Starter adds managers; other roles need a plan with team roles."""
+    if inviting:
+        await entitlements.require(db, ctx.studio_id, Feature.TEAM_LOGINS)
+    if role not in (Role.OWNER, Role.MANAGER):
+        await entitlements.require(db, ctx.studio_id, Feature.TEAM_ROLES)
+
+
 async def change_role(
     db: AsyncSession, ctx: StudioContext, membership_id: uuid.UUID, role: str
 ) -> schemas.MemberOut:
     member = await _get_member(db, ctx, membership_id)
     _guard_target(ctx, member)
+    await _check_role_in_plan(db, ctx, Role(role), inviting=False)
     old = member.role
     member.role = Role(role)
     member.capabilities = None  # a new role starts from its own defaults
@@ -170,6 +181,7 @@ async def invite(
     db: AsyncSession, ctx: StudioContext, data: schemas.InvitationCreate
 ) -> schemas.InvitationOut:
     ctx.require(Capability.TEAM_MANAGE)
+    await _check_role_in_plan(db, ctx, Role(data.role), inviting=True)
     await rate_limit.hit(f"invite:studio:{ctx.studio_id}", limit=50, window_seconds=86_400)
     already_member = await db.scalar(
         select(Membership.id)

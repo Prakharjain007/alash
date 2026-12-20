@@ -154,11 +154,24 @@ async def invoice_design(ctx: StudioContext) -> schemas.InvoiceDesign:
     return schemas.InvoiceDesign(layout=invoice_layout_of(ctx.studio))
 
 
+async def require_builder(db: AsyncSession, ctx: StudioContext) -> None:
+    """A new own design (template look, colours, fonts) needs the builder in the plan or as an
+    add-on. Standard quotations and GST invoices are on every plan; a design already saved keeps
+    working."""
+    from app.features.subscriptions import entitlements
+
+    await entitlements.require(db, ctx.studio_id, entitlements.Feature.DOCUMENT_BUILDER)
+
+
 async def save_invoice_design(
     db: AsyncSession, ctx: StudioContext, data: schemas.InvoiceDesign
 ) -> schemas.InvoiceDesign:
     """How every invoice prints (also invoices already made: they're drawn when opened)."""
     require_manage(ctx)
+    if data.layout.design is not None and data.layout.design.model_dump(mode="json") != (
+        (ctx.studio.invoice_layout or {}).get("design")
+    ):
+        await require_builder(db, ctx)
     ctx.studio.invoice_layout = data.layout.model_dump(mode="json")
     audit.record(
         db,
@@ -183,6 +196,10 @@ async def save_quote_layout_default(
 ) -> schemas.QuoteLayoutDefault:
     """The design every new quotation starts with (itemised or total-only prices, sections, look)."""
     require_manage(ctx)
+    if data.layout is not None and data.layout.design is not None:
+        old = (ctx.studio.quote_layout_default or {}).get("design")
+        if data.layout.design.model_dump(mode="json") != old:
+            await require_builder(db, ctx)
     ctx.studio.quote_layout_default = data.layout.model_dump(mode="json") if data.layout else None
     audit.record(
         db,
@@ -1375,6 +1392,10 @@ async def _expense_out(db: AsyncSession, e: Expense) -> schemas.ExpenseOut:
 async def _validate_expense(db: AsyncSession, ctx: StudioContext, data: schemas.ExpenseIn) -> None:
     if data.order_id:
         await _order(db, ctx, data.order_id)
+    if data.crew_member_id:
+        from app.features.subscriptions import entitlements
+
+        await entitlements.require(db, ctx.studio_id, entitlements.Feature.CREW_PAYOUTS)
     if data.crew_member_id and not await db.scalar(
         select(CrewMember.id).where(
             CrewMember.id == data.crew_member_id, CrewMember.studio_id == ctx.studio_id

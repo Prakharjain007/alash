@@ -701,6 +701,11 @@ async def save_draft(
         keys.append(data.content.layout.design.cover_image_key)
     if any(k and not k.startswith(prefix) for k in keys):
         raise UnprocessableError("Image not found. Please upload it again.", code="invalid_upload")
+    design = data.content.layout.design
+    if design is not None and design.model_dump(mode="json") != (
+        (latest.content or {}).get("layout", {}).get("design")
+    ):
+        await billing.require_builder(db, ctx)
     content = _with_booking(data.content, booking) if booking else data.content
     totals = quote_totals(content)
     latest.content = content.model_dump(mode="json")

@@ -27,9 +27,9 @@ async def test_trial_plans_and_limits(make_client: ClientFactory) -> None:
     owner = await owner_with_studio(make_client)
     sub = (await owner.get("/api/v1/subscription")).json()
     assert sub["status"] == "trialing" and sub["ai_credits"] >= 1
-    assert {p["code"] for p in sub["plans"]} >= {"free", "studio", "studio_ai"}
-    assert all(p["price_placeholder"] for p in sub["plans"])  # seeded placeholders, not decided prices
-    blocked = await owner.post("/api/v1/subscription/checkout", json={"plan_code": "studio"})
+    assert {p["code"] for p in sub["plans"]} >= {"free", "starter", "basic", "premium", "signature"}
+    assert not any(p["on_sale"] for p in sub["plans"])  # no price in code: the admin sets them
+    blocked = await owner.post("/api/v1/subscription/checkout", json={"plan_code": "basic"})
     assert blocked.json()["error"]["code"] == "payments_not_configured"
     async with session_factory()() as db:
         await db.execute(update(Subscription).values(trial_ends_at=Subscription.created_at))
@@ -181,7 +181,7 @@ async def test_admin_and_privacy(make_client: ClientFactory) -> None:
     await register(admin, "admin@example.com")
     async with session_factory()() as db:
         await db.execute(update(User).where(User.email == "admin@example.com").values(is_superadmin=True))
-        await db.execute(update(Plan).where(Plan.code == "studio").values(price_paise=1_000_00))
+        await db.execute(update(Plan).where(Plan.code == "basic").values(price_paise=1_000_00))
         await db.commit()
     await pass_admin_mfa(admin)
     assert (await admin.get("/api/v1/admin/overview")).json()["studios"] == 1

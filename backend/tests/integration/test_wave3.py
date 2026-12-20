@@ -779,13 +779,10 @@ async def test_deliverables_tracker(make_client: ClientFactory) -> None:
 
 
 async def test_white_label(make_client: ClientFactory) -> None:
-    from sqlalchemy import update
 
-    from app.database.session import session_factory
     from app.features.notifications.service import deliver
-    from app.features.subscriptions.models import Plan
     from app.integrations import messaging
-    from tests.helpers import make_paying
+    from tests.helpers import make_paying, plan_entitlements
     from tests.integration.test_gallery import _gallery_with_photos
 
     owner = await owner_with_studio(make_client)
@@ -814,8 +811,6 @@ async def test_white_label(make_client: ClientFactory) -> None:
     assert "bookings, billing and photo delivery" in messaging.OUTBOX[-1].body
 
     # A plan without white label can't turn it on.
-    async with session_factory()() as db:
-        await db.execute(update(Plan).values(white_label=False))
-        await db.commit()
-    refused = await owner.patch("/api/v1/studios/current", json={"white_label": True})
-    assert refused.status_code == 403 and refused.json()["error"]["code"] == "plan_limit"
+    async with plan_entitlements(features={"white_label": False}):
+        refused = await owner.patch("/api/v1/studios/current", json={"white_label": True})
+    assert refused.status_code == 403 and refused.json()["error"]["code"] == "plan_feature_locked"

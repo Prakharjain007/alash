@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import structlog
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -36,6 +36,8 @@ from app.features.bookings.models import Order, OrderStatus
 from app.features.clients.models import Client
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.models import Studio
+from app.features.subscriptions import entitlements
+from app.features.subscriptions.entitlements import Feature, Limit
 
 log = structlog.get_logger(__name__)
 
@@ -75,22 +77,14 @@ def step_words(days: int) -> str:
 
 
 async def auto_cap(db: AsyncSession, studio_id: uuid.UUID) -> int:
-    """Automatic reminder messages a studio may send per month: by plan from configuration."""
-    from app.features.subscriptions.models import Plan, Subscription
-
-    settings = get_settings()
-    caps = settings.auto_reminder_plan_caps
-    if caps:
-        code = await db.scalar(
-            select(Plan.code)
-            .join(Subscription, Subscription.plan_id == Plan.id)
-            .where(Subscription.studio_id == studio_id)
-            .order_by(Subscription.created_at.desc())
-            .limit(1)
-        )
-        if code is not None and code in caps:
-            return max(0, caps[code])
-    return settings.auto_reminder_monthly_cap
+    """Automatic WhatsApp messages a studio may send per month: 0 unless its plan includes automatic
+    reminders, then the plan's monthly allowance (shared with selection reminders), under the
+    platform-wide ceiling."""
+    ceiling = get_settings().auto_reminder_monthly_cap
+    if not await entitlements.has(db, studio_id, Feature.AUTO_PAYMENT_REMINDERS):
+        return 0
+    allowed = await entitlements.allowance(db, studio_id, Limit.WHATSAPP_AUTO_PER_MONTH)
+    return ceiling if allowed is None else min(allowed, ceiling)
 
 
 def _month_start(studio: Studio, now: datetime) -> datetime:
@@ -106,17 +100,8 @@ def _zone(studio: Studio) -> ZoneInfo:
 
 
 async def auto_used(db: AsyncSession, studio: Studio, now: datetime | None = None) -> int:
-    now = now or datetime.now(UTC)
-    count = await db.scalar(
-        select(func.count())
-        .select_from(PaymentReminder)
-        .where(
-            PaymentReminder.studio_id == studio.id,
-            PaymentReminder.status == "auto_sent",
-            PaymentReminder.sent_at >= _month_start(studio, now),
-        )
-    )
-    return int(count or 0)
+    """Automatic WhatsApp messages sent this calendar month (payment and selection reminders)."""
+    return await entitlements.monthly_used(db, studio.id, studio.timezone, Limit.WHATSAPP_AUTO_PER_MONTH, now)
 
 
 async def get_rule(db: AsyncSession, ctx: StudioContext) -> schemas.ReminderRuleOut:
@@ -134,6 +119,8 @@ async def save_rule(
     db: AsyncSession, ctx: StudioContext, data: schemas.ReminderRule
 ) -> schemas.ReminderRuleOut:
     billing.require_manage(ctx)
+    if data.auto_send:
+        await entitlements.require(db, ctx.studio_id, Feature.AUTO_PAYMENT_REMINDERS)
     if data.auto_send and await auto_cap(db, ctx.studio_id) <= 0:
         raise ForbiddenError(
             "Automatic reminders aren't part of your plan. Reminder drafts you send yourself are free.",
@@ -464,6 +451,8 @@ async def schedule(db: AsyncSession, now: datetime | None = None) -> dict[str, i
         local = now.astimezone(_zone(studio))
         if not SEND_HOURS[0] <= local.hour < SEND_HOURS[1] or not get_settings().whatsapp_enabled:
             continue
+        if not await entitlements.has(db, studio.id, Feature.AUTO_PAYMENT_REMINDERS):
+            continue  # not in the plan (any more): ready drafts wait for the studio to send
         cap = await auto_cap(db, studio.id)
         used = await auto_used(db, studio, now)
         pending = list(
@@ -514,6 +503,7 @@ async def schedule(db: AsyncSession, now: datetime | None = None) -> dict[str, i
                 break
             reminder.status = "auto_sent"
             reminder.sent_at = now
+            await entitlements.count(db, studio.id, studio.timezone, Limit.WHATSAPP_AUTO_PER_MONTH, now=now)
             used += 1
             counts["auto_sent"] += 1
     await db.commit()

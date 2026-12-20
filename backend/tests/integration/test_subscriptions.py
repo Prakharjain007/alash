@@ -25,7 +25,7 @@ from tests.conftest import Api, ClientFactory
 from tests.helpers import owner_with_studio, pass_admin_mfa, register
 from tests.integration.test_gallery import _gallery_with_photos
 
-STUDIO, STUDIO_AI = 100_000, 200_000  # test prices in paise (the real ones aren't decided)
+BASIC, PREMIUM = 100_000, 200_000  # test prices in paise (the real ones aren't decided)
 
 
 class FakeRazorpay:
@@ -70,7 +70,7 @@ async def rzp(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[FakeRazorpay]:
     # The plan catalogue survives between tests: set known prices, then put the seed back.
     async with session_factory()() as db:
         saved = {p.code: (p.price_paise, p.razorpay_plan_id) for p in await db.scalars(select(Plan))}
-        for code, price in (("free", 0), ("studio", STUDIO), ("studio_ai", STUDIO_AI)):
+        for code, price in (("free", 0), ("basic", BASIC), ("premium", PREMIUM)):
             await db.execute(
                 update(Plan).where(Plan.code == code).values(price_paise=price, razorpay_plan_id=None)
             )
@@ -126,7 +126,7 @@ async def _end_trial(owner: Api) -> None:
 async def _active_on_studio(owner: Api) -> str:
     """Trial over, then Studio bought and charged at checkout. Returns the Razorpay sub id."""
     await _end_trial(owner)
-    checkout = (await owner.post("/api/v1/subscription/checkout", json={"plan_code": "studio"})).json()
+    checkout = (await owner.post("/api/v1/subscription/checkout", json={"plan_code": "basic"})).json()
     await _verify(owner, checkout["subscription_id"], "pay_first")
     sub_id: str = checkout["subscription_id"]
     return sub_id
@@ -175,14 +175,14 @@ async def test_trial_checkout_defers_the_first_charge_then_renews(
     assert sub["status"] == "trialing" and sub["trial_days"] == get_settings().trial_days
     trial_end = datetime.fromisoformat(sub["trial_ends_at"])
 
-    quote = (await owner.get("/api/v1/subscription/quote", params={"plan_code": "studio"})).json()
+    quote = (await owner.get("/api/v1/subscription/quote", params={"plan_code": "basic"})).json()
     assert quote["kind"] == "trial" and quote["payment_required"] is True
     assert quote["charge_now_paise"] == 0 and quote["recurring_paise"] == 118_000
     assert datetime.fromisoformat(quote["first_charge_at"]) == trial_end
 
-    checkout = (await owner.post("/api/v1/subscription/checkout", json={"plan_code": "studio"})).json()
+    checkout = (await owner.post("/api/v1/subscription/checkout", json={"plan_code": "basic"})).json()
     assert checkout["key_id"] == "rzp_test_1" and checkout["amount_paise"] == 0
-    assert rzp.plans == [{"period": "yearly", "amount": 118_000, "name": "Studio"}]  # GST included
+    assert rzp.plans == [{"period": "yearly", "amount": 118_000, "name": "Basic"}]  # GST included
     assert rzp.subscriptions[0]["start_at"] == _ts(trial_end) and rzp.subscriptions[0]["upfront"] is None
     sub_id = checkout["subscription_id"]
     # Nothing changes until the signature checks out.
@@ -198,15 +198,15 @@ async def test_trial_checkout_defers_the_first_charge_then_renews(
     assert forged.json()["error"]["code"] == "bad_signature"
 
     verified = await _verify(owner, sub_id, "pay_auth")
-    assert verified["status"] == "trialing" and verified["renews_with"]["code"] == "studio"
-    assert verified["plan"]["code"] == "studio_ai"  # the trial keeps its plan until it ends
+    assert verified["status"] == "trialing" and verified["renews_with"]["code"] == "basic"
+    assert verified["plan"]["code"] == "premium"  # the trial keeps its plan until it ends
     anon = await make_client()
     await _webhook(
         anon, "evt_auth", "subscription.authenticated", sub_id, payment={"id": "pay_auth", "amount": 500}
     )
     assert (await owner.get("/api/v1/subscription/payments")).json() == []  # the ₹5 token isn't billed
     # Choosing the same plan again is a no-op.
-    again = await owner.post("/api/v1/subscription/checkout", json={"plan_code": "studio"})
+    again = await owner.post("/api/v1/subscription/checkout", json={"plan_code": "basic"})
     assert again.json()["error"]["code"] == "already_on_plan"
 
     # The trial ends and Razorpay makes the first charge.
@@ -219,7 +219,7 @@ async def test_trial_checkout_defers_the_first_charge_then_renews(
     await _webhook(anon, "evt_c1", "subscription.charged", sub_id, **charged)  # replayed event
     await _webhook(anon, "evt_c1b", "subscription.charged", sub_id, **charged)  # same payment, new event
     sub = (await owner.get("/api/v1/subscription")).json()
-    assert sub["status"] == "active" and sub["plan"]["code"] == "studio" and sub["renews_with"] is None
+    assert sub["status"] == "active" and sub["plan"]["code"] == "basic" and sub["renews_with"] is None
     assert _ts(datetime.fromisoformat(sub["current_period_end"])) == _ts(period_end)
     payments = (await owner.get("/api/v1/subscription/payments")).json()
     assert len(payments) == 1 and payments[0]["kind"] == "subscription"
@@ -247,16 +247,16 @@ async def test_failed_renewal_keeps_access_through_grace(
     make_client: ClientFactory, rzp: FakeRazorpay
 ) -> None:
     owner = await owner_with_studio(make_client)
-    quote = (await owner.get("/api/v1/subscription/quote", params={"plan_code": "studio"})).json()
+    quote = (await owner.get("/api/v1/subscription/quote", params={"plan_code": "basic"})).json()
     assert quote["kind"] == "trial"
     await _end_trial(owner)
     assert (await owner.get("/api/v1/subscription")).json()["status"] == "expired"
-    quote = (await owner.get("/api/v1/subscription/quote", params={"plan_code": "studio"})).json()
+    quote = (await owner.get("/api/v1/subscription/quote", params={"plan_code": "basic"})).json()
     assert quote["kind"] == "new" and quote["charge_now_paise"] == 118_000
     sub_id = await _active_on_studio(owner)
     assert rzp.subscriptions[-1]["start_at"] is None  # charged at checkout
     sub = (await owner.get("/api/v1/subscription")).json()
-    assert sub["status"] == "active" and sub["plan"]["code"] == "studio"
+    assert sub["status"] == "active" and sub["plan"]["code"] == "basic"
     assert len((await owner.get("/api/v1/subscription/payments")).json()) == 1
 
     anon = await make_client()
@@ -302,11 +302,11 @@ async def test_upgrade_prorates_and_replaces_the_old_subscription(
     period_end = datetime.fromisoformat(sub["current_period_end"])
     credits = sub["ai_credits"]
 
-    quote = (await owner.get("/api/v1/subscription/quote", params={"plan_code": "studio_ai"})).json()
+    quote = (await owner.get("/api/v1/subscription/quote", params={"plan_code": "premium"})).json()
     days_left = (period_end - datetime.now(UTC)).total_seconds() / 86400
-    net = round((STUDIO_AI - STUDIO) / 365 * days_left)
+    net = round((PREMIUM - BASIC) / 365 * days_left)
     assert quote["kind"] == "upgrade" and abs(quote["charge_now_paise"] - (net + (net * 18 + 50) // 100)) <= 2
-    checkout = (await owner.post("/api/v1/subscription/checkout", json={"plan_code": "studio_ai"})).json()
+    checkout = (await owner.post("/api/v1/subscription/checkout", json={"plan_code": "premium"})).json()
     new = rzp.subscriptions[-1]
     assert new["start_at"] == _ts(period_end) and new["upfront"][1] == checkout["amount_paise"]
 
@@ -323,8 +323,8 @@ async def test_upgrade_prorates_and_replaces_the_old_subscription(
     assert len((await owner.get("/api/v1/subscription/payments")).json()) == 2
 
     upgraded = await _verify(owner, checkout["subscription_id"], "pay_upfront")
-    assert upgraded["plan"]["code"] == "studio_ai" and upgraded["renews_with"]["code"] == "studio_ai"
-    assert upgraded["ai_credits"] == credits + 10  # the difference in AI events included
+    assert upgraded["plan"]["code"] == "premium" and upgraded["renews_with"]["code"] == "premium"
+    assert upgraded["ai_credits"] == credits  # Spotlight events come from the plan's yearly limit now
     assert (old_id, False) in rzp.cancelled  # the old mandate never charges again
     payments = (await owner.get("/api/v1/subscription/payments")).json()
     assert payments[0]["kind"] == "upgrade" and payments[0]["amount_paise"] == checkout["amount_paise"]
@@ -341,7 +341,7 @@ async def test_upgrade_prorates_and_replaces_the_old_subscription(
         subscription={"current_end": _ts(period_end + timedelta(days=365))},
     )
     sub = (await owner.get("/api/v1/subscription")).json()
-    assert sub["plan"]["code"] == "studio_ai" and sub["renews_with"] is None
+    assert sub["plan"]["code"] == "premium" and sub["renews_with"] is None
 
 
 async def test_downgrade_to_free_and_cancel(make_client: ClientFactory, rzp: FakeRazorpay) -> None:
@@ -353,7 +353,7 @@ async def test_downgrade_to_free_and_cancel(make_client: ClientFactory, rzp: Fak
     assert chosen["payment_required"] is False and chosen["subscription_id"] is None
     assert rzp.cancelled == [(sub_id, True)]  # renewal stops at the cycle end
     sub = (await owner.get("/api/v1/subscription")).json()
-    assert sub["plan"]["code"] == "studio" and sub["status"] == "active"
+    assert sub["plan"]["code"] == "basic" and sub["status"] == "active"
     assert sub["cancel_at_period_end"] is True and sub["scheduled_plan"]["code"] == "free"
     assert (await owner.post("/api/v1/subscription/cancel")).json()["error"]["code"] == "nothing_to_cancel"
 
@@ -393,7 +393,7 @@ async def test_cancel_runs_to_period_end_without_a_webhook(
 async def test_trial_cancel_and_free_choice(make_client: ClientFactory, rzp: FakeRazorpay) -> None:
     owner = await owner_with_studio(make_client)
     assert (await owner.post("/api/v1/subscription/cancel")).json()["error"]["code"] == "nothing_to_cancel"
-    checkout = (await owner.post("/api/v1/subscription/checkout", json={"plan_code": "studio"})).json()
+    checkout = (await owner.post("/api/v1/subscription/checkout", json={"plan_code": "basic"})).json()
     await _verify(owner, checkout["subscription_id"], "pay_auth")
     # Cancelling during the trial drops the not-yet-charged mandate at once.
     sub = (await owner.post("/api/v1/subscription/cancel")).json()
@@ -410,7 +410,7 @@ async def test_webhook_completes_a_checkout_the_browser_never_verified(
 ) -> None:
     owner = await owner_with_studio(make_client)
     await _end_trial(owner)
-    checkout = (await owner.post("/api/v1/subscription/checkout", json={"plan_code": "studio"})).json()
+    checkout = (await owner.post("/api/v1/subscription/checkout", json={"plan_code": "basic"})).json()
     sub_id = checkout["subscription_id"]
     anon = await make_client()
     await _webhook(
@@ -426,7 +426,7 @@ async def test_webhook_completes_a_checkout_the_browser_never_verified(
         subscription={"current_end": _ts(end)},
     )
     sub = (await owner.get("/api/v1/subscription")).json()
-    assert sub["status"] == "active" and sub["plan"]["code"] == "studio"
+    assert sub["status"] == "active" and sub["plan"]["code"] == "basic"
     assert len((await owner.get("/api/v1/subscription/payments")).json()) == 1
     before = sub["ai_credits"]
     await _verify(owner, sub_id, "pay_1")  # the late browser callback changes nothing
@@ -438,7 +438,7 @@ async def test_admin_price_change_confirms_and_needs_a_new_razorpay_plan(
     make_client: ClientFactory, rzp: FakeRazorpay
 ) -> None:
     owner = await owner_with_studio(make_client)
-    await owner.post("/api/v1/subscription/checkout", json={"plan_code": "studio"})
+    await owner.post("/api/v1/subscription/checkout", json={"plan_code": "basic"})
     assert rzp.plans and rzp.plans[0]["amount"] == 118_000
     admin = await make_client()
     await register(admin, "admin@example.com")
@@ -446,11 +446,11 @@ async def test_admin_price_change_confirms_and_needs_a_new_razorpay_plan(
         await db.execute(update(User).where(User.email == "admin@example.com").values(is_superadmin=True))
         await db.commit()
     await pass_admin_mfa(admin)
-    studio = next(p for p in (await admin.get("/api/v1/admin/plans")).json() if p["code"] == "studio")
+    studio = next(p for p in (await admin.get("/api/v1/admin/plans")).json() if p["code"] == "basic")
     saved = await admin.put("/api/v1/admin/plans", json={**studio, "price_paise": 150_000})
     assert saved.status_code == 200, saved.text
     async with session_factory()() as db:
-        plan = await db.scalar(select(Plan).where(Plan.code == "studio"))
+        plan = await db.scalar(select(Plan).where(Plan.code == "basic"))
         assert plan is not None and plan.razorpay_plan_id is None and plan.price_placeholder is False
-        await db.execute(update(Plan).where(Plan.code == "studio").values(price_placeholder=True))
+        await db.execute(update(Plan).where(Plan.code == "basic").values(price_placeholder=True))
         await db.commit()

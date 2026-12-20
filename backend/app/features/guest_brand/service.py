@@ -57,23 +57,9 @@ def load_look(stored: dict[str, object] | None) -> schemas.GuestLook:
 
 async def white_label_allowed(db: AsyncSession, studio_id: uuid.UUID) -> bool:
     """Whether the studio's current plan includes white label (read-only: no subscription is made)."""
-    from app.features.subscriptions.models import Plan, Subscription
+    from app.features.subscriptions import entitlements
 
-    allowed = await db.scalar(
-        select(Plan.white_label)
-        .join(Subscription, Subscription.plan_id == Plan.id)
-        .where(Subscription.studio_id == studio_id)
-        .order_by(Subscription.created_at.desc())
-        .limit(1)
-    )
-    if allowed is None:  # no subscription yet: the trial plan a new studio gets (subscriptions.ensure)
-        allowed = await db.scalar(
-            select(Plan.white_label)
-            .where(Plan.is_public.is_(True))
-            .order_by(Plan.ai_events_included.desc(), Plan.sort_order.desc())
-            .limit(1)
-        )
-    return bool(allowed)
+    return await entitlements.has(db, studio_id, entitlements.Feature.WHITE_LABEL)
 
 
 async def _studio_row(db: AsyncSession, studio_id: uuid.UUID) -> GuestBrand | None:
@@ -315,6 +301,9 @@ async def _apply(
     db: AsyncSession, ctx: StudioContext, row: GuestBrand, body: schemas.GuestBrandIn
 ) -> list[str]:
     """Writes the look and images onto the row; returns keys it no longer uses."""
+    from app.features.subscriptions import entitlements
+
+    await entitlements.require(db, ctx.studio_id, entitlements.Feature.CLIENT_BRANDING)
     cover = await _resolve(db, ctx, "cover", body.cover_key, row.cover_key)
     logo = await _resolve(db, ctx, "logo", body.logo_key, row.logo_key)
     dropped = [k for k in (row.cover_key, row.logo_key) if k and k not in (cover, logo)]
@@ -334,7 +323,12 @@ async def _cleanup(db: AsyncSession, studio_id: uuid.UUID, keys: list[str]) -> N
 
 
 async def page_look(db: AsyncSession, gallery: Gallery, studio: Studio) -> schemas.GuestPageLook | None:
-    """The look the guest page draws: the event's own, else the studio's; None keeps the event theme."""
+    """The look the guest page draws: the event's own, else the studio's; None keeps the event theme
+    (also when the studio's plan doesn't include its own branding)."""
+    from app.features.subscriptions import entitlements
+
+    if not await entitlements.has(db, studio.id, entitlements.Feature.CLIENT_BRANDING):
+        return None
     row = await _event_row(db, gallery) or await _studio_row(db, studio.id)
     if row is None:
         return None

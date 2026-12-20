@@ -66,6 +66,22 @@ class NotFoundError(AppError):
     message = "Not found."
 
 
+class PlanFeatureLockedError(AppError):
+    """The studio's plan doesn't include this feature. `details` names the feature and the plan
+    that unlocks it, so the UI can show its upgrade prompt."""
+
+    status_code = 403
+    code = "plan_feature_locked"
+
+
+class PlanLimitReachedError(AppError):
+    """A count-based plan limit is used up. `details` carries the limit, what's used and the plan
+    with more room."""
+
+    status_code = 409
+    code = "plan_limit_reached"
+
+
 class ConflictError(AppError):
     status_code = 409
     code = "conflict"

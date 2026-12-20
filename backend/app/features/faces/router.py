@@ -31,6 +31,7 @@ from app.features.guest_brand import service as guest_brand
 from app.features.studios.branding import hides_slate
 from app.features.studios.dependencies import CurrentStudio
 from app.features.studios.models import Studio
+from app.features.subscriptions import entitlements
 
 router = APIRouter(
     prefix="/guest",
@@ -69,6 +70,8 @@ async def event(
     info = guests.event_info(gallery, studio, guest, hidden=await hides_slate(db, studio))
     info.indexing_pending = await guests.indexing_pending(db, gallery)
     info.look = await guest_brand.page_look(db, gallery, studio)
+    if info.look is None and not await entitlements.has(db, studio.id, entitlements.Feature.CLIENT_BRANDING):
+        info.studio_logo_url, info.brand_color = None, None
     info.ready_email_requested = bool(guest and guest.ready_email)
     info.starts_on, info.ends_on, info.venue = await guests.event_place(db, gallery)
     return info

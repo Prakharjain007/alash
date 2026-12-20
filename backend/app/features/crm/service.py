@@ -223,6 +223,10 @@ async def save_task(
     db: AsyncSession, ctx: StudioContext, data: TaskIn, task_id: uuid.UUID | None = None
 ) -> TaskOut:
     ctx.require(Capability.CLIENTS_WRITE)
+    if data.lead_id is not None:
+        from app.features.subscriptions import entitlements
+
+        await entitlements.require(db, ctx.studio_id, entitlements.Feature.ENQUIRY_FOLLOWUPS)
     assignee_ids = await _validate(db, ctx, data)
     task: Task | None
     if task_id is None:

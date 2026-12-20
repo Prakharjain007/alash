@@ -38,6 +38,8 @@ from app.features.gallery.models import Gallery
 from app.features.notifications import service as notifications
 from app.features.studios.dependencies import StudioContext
 from app.features.studios.models import Studio
+from app.features.subscriptions import entitlements
+from app.features.subscriptions.entitlements import Limit
 from app.features.subscriptions.models import (
     AiPack,
     InvoiceCounter,
@@ -52,6 +54,7 @@ from app.features.subscriptions.schemas import (
     ChangeKind,
     ChangeQuoteOut,
     CheckoutOut,
+    EntitlementsOut,
     PackOut,
     PlanOut,
     PlatformPaymentOut,
@@ -110,6 +113,8 @@ def plan_out(p: Plan) -> PlanOut:
         gallery_days=p.gallery_days,
         price_placeholder=p.price_placeholder,
         on_sale=_on_sale(p.price_paise, p.price_placeholder, p.is_public),
+        features=sorted(k for k, v in entitlements.clean_features(p.features).items() if v),
+        limits=entitlements.clean_limits(p.limits),
     )
 
 
@@ -135,12 +140,7 @@ async def ensure(db: AsyncSession, studio: Studio) -> Subscription:
     if sub is not None:
         await _settle(db, sub)
         return sub
-    plan = await db.scalar(
-        select(Plan)
-        .where(Plan.is_public.is_(True))
-        .order_by(Plan.ai_events_included.desc(), Plan.sort_order.desc())
-        .limit(1)
-    )
+    plan = await entitlements.trial_plan(db)
     if plan is None:
         plan = Plan(code="trial", name="Trial", interval="month", ai_events_included=1, is_public=False)
         db.add(plan)
@@ -242,7 +242,13 @@ async def check_event_limit(db: AsyncSession, studio: Studio, gallery: Gallery) 
     """Before publishing: the plan must be active and have room for another live event."""
     sub = await require_active(db, studio)
     plan = await db.get_one(Plan, sub.plan_id)
-    if plan.max_active_events is None or gallery.published:
+    if gallery.published:
+        return plan
+    if gallery.first_published_at is None:
+        used = await entitlements.yearly_used(db, studio.id, Limit.WEDDINGS_PER_YEAR)
+        await entitlements.require_room(db, studio.id, Limit.WEDDINGS_PER_YEAR, used)
+        gallery.first_published_at = _now()
+    if plan.max_active_events is None:
         return plan
     if await _live_events(db, studio.id) >= plan.max_active_events:
         raise ConflictError(
@@ -260,16 +266,19 @@ async def gallery_expiry_limit(db: AsyncSession, studio: Studio) -> datetime:
 
 
 async def enable_ai(db: AsyncSession, studio: Studio, gallery: Gallery) -> None:
-    """Turns on face matching for one event, using one AI event credit."""
+    """Turns on Spotlight (face matching) for one event: from the plan's Spotlight events this
+    year, then from bought AI event credits. An event counts once, however often it's switched."""
     if gallery.ai_enabled:
         return
     sub = await require_active(db, studio)
-    if sub.ai_credits < 1:
-        raise ConflictError(
-            "You've used your AI events. Buy an AI event pack to turn on face matching.",
-            code="no_ai_credits",
-        )
-    sub.ai_credits -= 1
+    if gallery.ai_enabled_at is None:
+        used = await entitlements.yearly_used(db, studio.id, Limit.SPOTLIGHT_EVENTS_PER_YEAR)
+        allowed = await entitlements.allowance(db, studio.id, Limit.SPOTLIGHT_EVENTS_PER_YEAR)
+        if allowed is not None and used >= allowed:
+            if sub.ai_credits < 1:
+                await entitlements.require_room(db, studio.id, Limit.SPOTLIGHT_EVENTS_PER_YEAR, used)
+            sub.ai_credits -= 1
+        gallery.ai_enabled_at = _now()
     gallery.ai_enabled = True
 
 
@@ -306,6 +315,9 @@ async def status(db: AsyncSession, ctx: StudioContext) -> SubscriptionOut:
         scheduled_plan=plan_out(scheduled) if scheduled else None,
         ai_credits=sub.ai_credits,
         active_events=await _live_events(db, ctx.studio_id),
+        entitlements=EntitlementsOut.model_validate(
+            await entitlements.summary(db, ctx.studio_id, ctx.studio.timezone)
+        ),
         payments_configured=razorpay_client.configured(),
         razorpay_key_id=settings.razorpay_key_id,
         plans=[plan_out(p) for p in plans],

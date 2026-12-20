@@ -1,0 +1,192 @@
+"""Plan entitlements: Premium-only features are refused on lower plans with `plan_feature_locked`,
+count limits with `plan_limit_reached`, and the platform admin edits both per plan."""
+
+import uuid
+from typing import Any
+
+import pytest
+
+from tests.conftest import Api, ClientFactory
+from tests.helpers import (
+    booking_payload,
+    create_client_record,
+    make_paying,
+    owner_with_studio,
+    pass_admin_mfa,
+    plan_entitlements,
+)
+from tests.integration.test_guest_brand import _look
+
+LOCKED = "plan_feature_locked"
+LIMIT = "plan_limit_reached"
+
+
+async def _on_plan(make_client: ClientFactory, plan_code: str, email: str = "owner@example.com") -> Api:
+    owner = await owner_with_studio(make_client, email=email)
+    await make_paying((await owner.get("/api/v1/studios/current")).json()["id"], plan_code)
+    return owner
+
+
+async def _premium_actions(owner: Api) -> dict[str, Any]:
+    """One request per Premium-only action; each is refused before it touches anything else."""
+    nobody = uuid.uuid4()
+    return {
+        "auto payment reminders": await owner.put(
+            "/api/v1/billing/payment-reminder-rule", json={"offsets": [0], "weekly_after": 0, "auto_send": True}
+        ),
+        "credit note": await owner.post(
+            f"/api/v1/billing/invoices/{nobody}/credit-notes", json={"full": True, "reason": "Discount"}
+        ),
+        "GST report": await owner.get("/api/v1/reports/gst", params={"month": "2026-11"}),
+        "CA export": await owner.get("/api/v1/reports/year.xlsx"),
+        "enquiry follow-up": await owner.post("/api/v1/tasks", json={"title": "Call back", "lead_id": str(nobody)}),
+        "gallery and Spotlight branding": await owner.put("/api/v1/guest-brand", json={"look": _look()}),
+        "white label": await owner.patch("/api/v1/studios/current", json={"white_label": True}),
+        "invoice builder": await owner.put(
+            "/api/v1/billing/invoices/design", json={"layout": {"design": {"layout": "desk", "brand": "#7a1f2b"}}}
+        ),
+    }
+
+
+async def test_premium_features_are_refused_on_basic(make_client: ClientFactory) -> None:
+    owner = await _on_plan(make_client, "basic")
+    for name, response in (await _premium_actions(owner)).items():
+        assert response.status_code == 403, (name, response.text)
+        error = response.json()["error"]
+        assert error["code"] == LOCKED, name
+        assert error["details"]["upgrade_to"]["code"] == "premium", name
+    # The desktop app itself is on Basic; AI Edit isn't.
+    connection = await owner.post("/api/v1/cull/connection")
+    assert connection.status_code == 200 and connection.json()["ai_edit"] is False
+    # Basic has the team roles; the drafts of payment reminders stay free.
+    invite = await owner.post("/api/v1/team/invitations", json={"email": "ed@example.com", "role": "editor"})
+    assert invite.status_code == 201, invite.text
+    rule = await owner.put("/api/v1/billing/payment-reminder-rule", json={"offsets": [0], "weekly_after": 0})
+    assert rule.status_code == 200
+
+
+async def test_premium_features_are_allowed_on_premium(make_client: ClientFactory) -> None:
+    owner = await _on_plan(make_client, "premium")
+    for name, response in (await _premium_actions(owner)).items():
+        assert response.status_code < 400 or response.json()["error"]["code"] != LOCKED, (name, response.text)
+    assert (await owner.post("/api/v1/cull/connection")).json()["ai_edit"] is True
+    sub = (await owner.get("/api/v1/subscription")).json()
+    assert "web_quote" in sub["entitlements"]["features"]
+    assert "own_domain" not in sub["entitlements"]["features"]  # Signature only
+
+
+async def test_starter_is_bookings_and_billing_only(make_client: ClientFactory) -> None:
+    owner = await _on_plan(make_client, "starter")
+    refused = await owner.post("/api/v1/cull/connection")
+    assert refused.status_code == 403 and refused.json()["error"]["details"]["upgrade_to"]["code"] == "basic"
+    photographer = await owner.post(
+        "/api/v1/team/invitations", json={"email": "ph@example.com", "role": "photographer"}
+    )
+    assert photographer.status_code == 403 and photographer.json()["error"]["code"] == LOCKED
+    manager = await owner.post("/api/v1/team/invitations", json={"email": "mg@example.com", "role": "manager"})
+    assert manager.status_code == 201, manager.text
+
+
+async def test_free_is_owner_only(make_client: ClientFactory) -> None:
+    owner = await _on_plan(make_client, "free")
+    refused = await owner.post("/api/v1/team/invitations", json={"email": "mg@example.com", "role": "manager"})
+    assert refused.status_code == 403 and refused.json()["error"]["details"]["feature"] == "team_logins"
+
+
+async def test_addon_unlocks_the_builder_on_basic(make_client: ClientFactory) -> None:
+    owner = await _on_plan(make_client, "basic")
+    design = {"layout": {"design": {"layout": "desk", "brand": "#7a1f2b"}}}
+    assert (await owner.put("/api/v1/billing/invoices/design", json=design)).status_code == 403
+    admin = await make_client()
+    await pass_admin_mfa(admin)
+    studio_id = (await owner.get("/api/v1/studios/current")).json()["id"]
+    patched = await admin.patch(f"/api/v1/admin/studios/{studio_id}", json={"addons": ["document_builder"]})
+    assert patched.status_code == 200 and patched.json()["addons"] == ["document_builder"]
+    assert (await owner.put("/api/v1/billing/invoices/design", json=design)).status_code == 200
+    # The standard design (no own look) is on every plan.
+    assert (await admin.patch(f"/api/v1/admin/studios/{studio_id}", json={"addons": []})).status_code == 200
+    plain = await owner.put("/api/v1/billing/invoices/design", json={"layout": {}})
+    assert plain.status_code == 200
+
+
+async def _booking(owner: Api) -> str:
+    made = await owner.post("/api/v1/bookings", json=booking_payload(await create_client_record(owner)))
+    return str(made.json()["id"])
+
+
+async def test_yearly_wedding_and_spotlight_limits(make_client: ClientFactory) -> None:
+    owner = await _on_plan(make_client, "basic")
+    first, second = await _booking(owner), await _booking(owner)
+    async with plan_entitlements("basic", limits={"weddings_per_year": 1, "spotlight_events_per_year": 0}):
+        ok = await owner.patch(f"/api/v1/galleries/orders/{first}", json={"published": True})
+        assert ok.status_code == 200, ok.text
+        full = await owner.patch(f"/api/v1/galleries/orders/{second}", json={"published": True})
+        assert full.status_code == 409 and full.json()["error"]["code"] == LIMIT
+        assert full.json()["error"]["details"] == {
+            "limit": "weddings_per_year",
+            "allowed": 1,
+            "used": 1,
+            "upgrade_to": {"code": "premium", "name": "Premium"},
+        }
+        # Republishing the same wedding doesn't count again.
+        await owner.patch(f"/api/v1/galleries/orders/{first}", json={"published": False})
+        again = await owner.patch(f"/api/v1/galleries/orders/{first}", json={"published": True})
+        assert again.status_code == 200, again.text
+        # No Spotlight events left this year: a bought credit is used, then it's refused.
+        credits = (await owner.get("/api/v1/subscription")).json()["ai_credits"]
+        spot = await owner.patch(f"/api/v1/galleries/orders/{first}", json={"ai_enabled": True})
+        if credits:
+            assert spot.status_code == 200
+            assert (await owner.get("/api/v1/subscription")).json()["ai_credits"] == credits - 1
+        else:
+            assert spot.status_code == 409 and spot.json()["error"]["code"] == LIMIT
+        meters = {m["key"]: m for m in (await owner.get("/api/v1/subscription")).json()["entitlements"]["limits"]}
+        assert meters["weddings_per_year"] == {"key": "weddings_per_year", "allowed": 1, "used": 1}
+
+
+async def test_fill_with_ai_monthly_credits(make_client: ClientFactory) -> None:
+    owner = await _on_plan(make_client, "basic")
+    async with plan_entitlements("basic", limits={"ai_fill_per_month": 1}):
+        body = {"kind": "client", "text": "Priya Sharma 9812345678"}
+        assert (await owner.post("/api/v1/ai/extract", json=body)).status_code == 200
+        refused = await owner.post("/api/v1/ai/extract", json=body)
+        assert refused.status_code == 409 and refused.json()["error"]["details"]["limit"] == "ai_fill_per_month"
+
+
+async def test_admin_edits_plan_entitlements(make_client: ClientFactory) -> None:
+    admin = await make_client()
+    await pass_admin_mfa(admin)
+    plans = {p["code"]: p for p in (await admin.get("/api/v1/admin/plans")).json()}
+    assert [c for c in ("free", "starter", "basic", "premium", "signature") if c in plans] == [
+        "free",
+        "starter",
+        "basic",
+        "premium",
+        "signature",
+    ]
+    assert all(plans[c]["price_paise"] is None for c in ("starter", "basic", "premium", "signature"))
+    basic = plans["basic"]
+    assert basic["features"]["web_quote"] is False and basic["limits"]["weddings_per_year"] == 20
+    try:
+        edited = {**basic, "features": {**basic["features"], "web_quote": True}}
+        edited["limits"] = {**basic["limits"], "weddings_per_year": 25}
+        saved = await admin.put("/api/v1/admin/plans", json=edited)
+        assert saved.status_code == 200, saved.text
+        again = next(p for p in (await admin.get("/api/v1/admin/plans")).json() if p["code"] == "basic")
+        assert again["features"]["web_quote"] is True and again["limits"]["weddings_per_year"] == 25
+        bad = await admin.put("/api/v1/admin/plans", json={**basic, "features": {"teleport": True}})
+        assert bad.status_code == 422
+    finally:
+        assert (await admin.put("/api/v1/admin/plans", json=basic)).status_code == 200
+
+
+@pytest.mark.parametrize("code", ["free", "starter", "basic", "premium", "signature"])
+async def test_catalogue_lists_entitlements(make_client: ClientFactory, code: str) -> None:
+    public = await make_client()
+    plans = {p["code"]: p for p in (await public.get("/api/v1/subscription/catalogue")).json()["plans"]}
+    assert set(plans[code]["limits"]) == {
+        "weddings_per_year",
+        "spotlight_events_per_year",
+        "whatsapp_auto_per_month",
+        "ai_fill_per_month",
+    }

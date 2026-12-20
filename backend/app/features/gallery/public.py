@@ -294,7 +294,10 @@ async def gallery_meta(
     cover_key = None
     if g.cover_photo_id and not expired:
         cover_key = await db.scalar(select(Photo.display_key).where(Photo.id == g.cover_photo_id))
-    logo = get_storage().presign_download(studio.logo_key, 3600) if studio.logo_key else None
+    from app.features.subscriptions import entitlements
+
+    branded = await entitlements.has(db, studio.id, entitlements.Feature.CLIENT_BRANDING)
+    logo = get_storage().presign_download(studio.logo_key, 3600) if studio.logo_key and branded else None
     can_download = bool(has_access and _can_download(access))
     return schemas.PublicGallery(
         code=g.code,
@@ -303,7 +306,7 @@ async def gallery_meta(
         white_label=await hides_slate(db, studio),
         studio_country=studio.country,
         studio_logo_url=logo,
-        brand_color=studio.brand_color,
+        brand_color=studio.brand_color if branded else None,
         theme=g.theme,
         access_mode=g.access_mode,
         has_access=has_access,

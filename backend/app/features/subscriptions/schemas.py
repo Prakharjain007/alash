@@ -20,6 +20,23 @@ class PlanOut(BaseModel):
     gallery_days: int
     price_placeholder: bool  # seeded placeholder, not a decided price
     on_sale: bool
+    features: list[str]  # feature keys the plan includes (subscriptions/entitlements.py)
+    limits: dict[str, int | None]  # limit key -> count; null = unlimited
+
+
+class LimitUsage(BaseModel):
+    key: str
+    allowed: int | None  # null = unlimited
+    used: int  # this month for monthly limits, the last 12 months for yearly ones
+
+
+class EntitlementsOut(BaseModel):
+    """What the studio's plan (plus add-ons) includes, for locked states and limit meters. The
+    server enforces; this only draws."""
+
+    features: list[str]
+    addons: list[str]
+    limits: list[LimitUsage]
 
 
 class PackOut(BaseModel):
@@ -55,6 +72,7 @@ class SubscriptionOut(BaseModel):
     scheduled_plan: PlanOut | None  # a free plan that takes over when the trial or period ends
     ai_credits: int
     active_events: int
+    entitlements: EntitlementsOut
     payments_configured: bool
     razorpay_key_id: str | None
     plans: list[PlanOut]

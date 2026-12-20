@@ -5,7 +5,7 @@ import io
 from typing import Any
 
 from PIL import Image
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from app.features.billing.render.design import contrast
 from app.features.guest_brand import look as looks
@@ -290,7 +290,6 @@ async def test_permissions(make_client: ClientFactory) -> None:
     anonymous = await make_client()
     assert (await anonymous.get("/api/v1/guest-brand")).status_code == 401
     # every change is in the audit log
-    from sqlalchemy import select
 
     from app.database.session import session_factory
     from app.features.audit.models import AuditLog
@@ -328,8 +327,6 @@ async def test_other_studios_cannot_read_or_change_it(make_client: ClientFactory
 
 
 async def test_white_label_follows_the_plan(make_client: ClientFactory) -> None:
-    from app.database.session import session_factory
-    from app.features.subscriptions.models import Plan
 
     owner = await owner_with_studio(make_client)
     event = await _event(owner)
@@ -348,22 +345,14 @@ async def test_white_label_follows_the_plan(make_client: ClientFactory) -> None:
     assert (await guest.get(f"/api/v1/guest/{event['guest_code']}")).json()["white_label"] is True
 
     await owner.patch("/api/v1/studios/current", json={"white_label": False})
-    # plans are seeded catalogue rows kept between tests: put them back afterwards
-    async with session_factory()() as db:
-        before = dict((await db.execute(select(Plan.id, Plan.white_label))).tuples().all())
-        await db.execute(update(Plan).values(white_label=False))
-        await db.commit()
-    try:
+    from tests.helpers import plan_entitlements
+
+    async with plan_entitlements(features={"white_label": False}):
         out = (await owner.get("/api/v1/guest-brand")).json()
         assert out["white_label_allowed"] is False
         refused = await owner.patch("/api/v1/studios/current", json={"white_label": True})
-        assert refused.status_code == 403
+        assert refused.status_code == 403 and refused.json()["error"]["code"] == "plan_feature_locked"
         assert (await guest.get(f"/api/v1/guest/{event['guest_code']}")).json()["white_label"] is False
-    finally:
-        async with session_factory()() as db:
-            for plan_id, allowed in before.items():
-                await db.execute(update(Plan).where(Plan.id == plan_id).values(white_label=allowed))
-            await db.commit()
 
 
 async def test_bad_look_values_are_refused(make_client: ClientFactory) -> None:

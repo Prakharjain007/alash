@@ -10,7 +10,6 @@ from __future__ import annotations
 import re
 import uuid
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -24,22 +23,10 @@ FONT_FILE = re.compile(r"^[a-z0-9-]+\.woff2$")
 
 
 async def allowed(db: AsyncSession, studio_id: uuid.UUID) -> bool:
-    """Whether the studio's current plan includes the web quote (read-only: no subscription is made)."""
-    from app.features.subscriptions.models import Plan, Subscription
+    """Whether the studio's plan includes the web quote (plan entitlements, set in /admin)."""
+    from app.features.subscriptions import entitlements
 
-    plans = get_settings().web_quote_plans
-    if not plans:
-        return False
-    if "*" in plans:
-        return True
-    code = await db.scalar(
-        select(Plan.code)
-        .join(Subscription, Subscription.plan_id == Plan.id)
-        .where(Subscription.studio_id == studio_id)
-        .order_by(Subscription.created_at.desc())
-        .limit(1)
-    )
-    return code in plans
+    return await entitlements.has(db, studio_id, entitlements.Feature.WEB_QUOTE)
 
 
 def font_path(name: str) -> str | None:
