@@ -1,6 +1,6 @@
 "use client";
 
-import { Gem, Receipt, Sparkles } from "lucide-react";
+import { Gauge, Gem, Receipt, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -30,6 +30,8 @@ import {
   usePlatformPayments,
   useSubscription,
 } from "@/features/subscription/api";
+import { LIMITS } from "@/features/subscription/entitlements";
+import { LimitMeter } from "@/features/subscription/plan-lock";
 import { ChoosePlanDialog, PlanCards } from "@/features/subscription/plan-picker";
 import { showError } from "@/lib/notify";
 import { formatDate, formatPaise } from "@/lib/format";
@@ -163,6 +165,21 @@ export default function PlanPage() {
           </AlertDescription>
         </Alert>
       ) : null}
+
+      <Section
+        look="ruled"
+        tone="brand"
+        icon={Gauge}
+        id="allowance"
+        title="Your plan's allowance"
+        description="Yearly counts look back 12 months; monthly counts start again on the 1st. Unlimited items aren't listed."
+      >
+        <Panel className="grid gap-5 sm:grid-cols-2">
+          {LIMITS.map((key) => (
+            <LimitMeter key={key} limit={key} always />
+          ))}
+        </Panel>
+      </Section>
 
       <Section
         look="band"

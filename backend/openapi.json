@@ -3872,6 +3872,12 @@
       },
       "CullConnectionOut": {
         "properties": {
+          "ai_edit": {
+            "default": false,
+            "description": "The studio's plan includes AI Edit and AI Retouch",
+            "title": "Ai Edit",
+            "type": "boolean"
+          },
           "token": {
             "title": "Token",
             "type": "string"
@@ -6046,6 +6052,39 @@
         "title": "EnquiryIn",
         "type": "object"
       },
+      "EntitlementsOut": {
+        "description": "What the studio's plan (plus add-ons) includes, for locked states and limit meters. The\nserver enforces; this only draws.",
+        "properties": {
+          "addons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Addons",
+            "type": "array"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Features",
+            "type": "array"
+          },
+          "limits": {
+            "items": {
+              "$ref": "#/components/schemas/LimitUsage"
+            },
+            "title": "Limits",
+            "type": "array"
+          }
+        },
+        "required": [
+          "features",
+          "addons",
+          "limits"
+        ],
+        "title": "EntitlementsOut",
+        "type": "object"
+      },
       "ErrorDetail": {
         "properties": {
           "code": {
@@ -7125,6 +7164,28 @@
         ],
         "title": "FavouritesPicked",
         "type": "object"
+      },
+      "Feature": {
+        "enum": [
+          "document_builder",
+          "web_quote",
+          "enquiry_followups",
+          "auto_payment_reminders",
+          "auto_selection_reminders",
+          "finance_reports",
+          "team_logins",
+          "team_roles",
+          "crew_post_roles",
+          "crew_payouts",
+          "cost_sheet",
+          "desktop_app",
+          "desktop_ai_edit",
+          "white_label",
+          "client_branding",
+          "own_domain"
+        ],
+        "title": "Feature",
+        "type": "string"
       },
       "FileIn": {
         "properties": {
@@ -11391,6 +11452,36 @@
           "entries"
         ],
         "title": "LedgerOut",
+        "type": "object"
+      },
+      "LimitUsage": {
+        "properties": {
+          "allowed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "allowed",
+          "used"
+        ],
+        "title": "LimitUsage",
         "type": "object"
       },
       "LineIn": {
@@ -16335,6 +16426,13 @@
             ],
             "title": "Description"
           },
+          "features": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Features",
+            "type": "object"
+          },
           "gallery_days": {
             "default": 365,
             "minimum": 1.0,
@@ -16351,6 +16449,21 @@
             "default": true,
             "title": "Is Public",
             "type": "boolean"
+          },
+          "limits": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Limits",
+            "type": "object"
           },
           "max_active_events": {
             "anyOf": [
@@ -16571,6 +16684,13 @@
             ],
             "title": "Description"
           },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Features",
+            "type": "array"
+          },
           "gallery_days": {
             "title": "Gallery Days",
             "type": "integer"
@@ -16594,6 +16714,20 @@
           "interval": {
             "title": "Interval",
             "type": "string"
+          },
+          "limits": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Limits",
+            "type": "object"
           },
           "max_active_events": {
             "anyOf": [
@@ -16642,7 +16776,9 @@
           "ai_events_included",
           "gallery_days",
           "price_placeholder",
-          "on_sale"
+          "on_sale",
+          "features",
+          "limits"
         ],
         "title": "PlanOut",
         "type": "object"
@@ -22955,6 +23091,21 @@
             ],
             "title": "Add Ai Credits"
           },
+          "addons": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Feature"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces the studio's add-ons: features it gets on top of its plan",
+            "title": "Addons"
+          },
           "extend_days": {
             "anyOf": [
               {
@@ -23070,6 +23221,13 @@
       },
       "StudioRow": {
         "properties": {
+          "addons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Addons",
+            "type": "array"
+          },
           "ai_credits": {
             "title": "Ai Credits",
             "type": "integer"
@@ -23541,6 +23699,9 @@
             ],
             "title": "Current Period End"
           },
+          "entitlements": {
+            "$ref": "#/components/schemas/EntitlementsOut"
+          },
           "grace_ends_at": {
             "anyOf": [
               {
@@ -23639,6 +23800,7 @@
           "scheduled_plan",
           "ai_credits",
           "active_events",
+          "entitlements",
           "payments_configured",
           "razorpay_key_id",
           "plans",

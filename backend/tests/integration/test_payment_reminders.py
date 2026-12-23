@@ -17,6 +17,7 @@ from app.database.session import session_factory
 from app.features.billing import reminders
 from app.features.billing.models import BusinessProfile, PaymentReminder
 from app.features.notifications.models import Notification
+from app.features.studios.models import Studio
 from app.integrations import messaging
 from tests.conftest import ClientFactory
 from tests.helpers import booking_payload, create_client_record, owner_with_studio
@@ -154,8 +155,13 @@ async def test_reminder_rule_and_automatic_sends_are_capped(make_client: ClientF
         assert len(sent) == 1 and "Before the wedding" in sent[0].body
         again = await _run(DUE, hour=13)
         assert again["auto_sent"] == 0
-        rule = (await owner.get("/api/v1/billing/payment-reminder-rule")).json()
-        assert rule["auto_used"] == 1
+        # Sends count in the month they go out (March here), not the month the rule is read in.
+        async with session_factory()() as db:
+            studio = await db.get(
+                Studio, uuid.UUID((await owner.get("/api/v1/studios/current")).json()["id"])
+            )
+            assert studio is not None
+            assert await reminders.auto_used(db, studio, at(DUE, 13)) == 1
         async with session_factory()() as db:
             kinds = list(await db.scalars(select(Notification.kind)))
             statuses = sorted(await db.scalars(select(PaymentReminder.status)))

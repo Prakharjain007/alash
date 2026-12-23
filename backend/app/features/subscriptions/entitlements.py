@@ -144,11 +144,16 @@ async def allowance(db: AsyncSession, studio_id: uuid.UUID, limit: Limit) -> int
     return None if value is None else int(value)
 
 
-async def _upgrade_to(db: AsyncSession, ok: Any) -> dict[str, str] | None:
-    """The first public plan in display order for which `ok(plan)` is true."""
+async def _upgrade_to(db: AsyncSession, studio_id: uuid.UUID, ok: Any) -> dict[str, str] | None:
+    """The first public plan above the studio's own, in display order, for which `ok(plan)` is
+    true. Never a lower plan, even if an admin set a lower plan's limit higher."""
     from app.features.subscriptions.models import Plan
 
-    for plan in await db.scalars(select(Plan).where(Plan.is_public.is_(True)).order_by(Plan.sort_order)):
+    current, _ = await _current(db, studio_id)
+    query = select(Plan).where(Plan.is_public.is_(True)).order_by(Plan.sort_order)
+    if current is not None:
+        query = query.where(Plan.sort_order > current.sort_order)
+    for plan in await db.scalars(query):
         if ok(plan):
             return {"code": plan.code, "name": plan.name}
     return None
@@ -157,7 +162,7 @@ async def _upgrade_to(db: AsyncSession, ok: Any) -> dict[str, str] | None:
 async def require(db: AsyncSession, studio_id: uuid.UUID, feature: Feature) -> None:
     if await has(db, studio_id, feature):
         return
-    upgrade = await _upgrade_to(db, lambda p: bool((p.features or {}).get(feature.value)))
+    upgrade = await _upgrade_to(db, studio_id, lambda p: bool((p.features or {}).get(feature.value)))
     label = FEATURE_LABELS[feature]
     where = f" It's included in {upgrade['name']}." if upgrade else ""
     raise PlanFeatureLockedError(
@@ -177,7 +182,7 @@ async def require_room(
         value = (p.limits or {}).get(limit.value)
         return value is None or int(value) > allowed
 
-    upgrade = await _upgrade_to(db, roomier)
+    upgrade = await _upgrade_to(db, studio_id, roomier)
     where = f" {upgrade['name']} allows more." if upgrade else ""
     raise PlanLimitReachedError(
         f"You've used {used} of {allowed} {LIMIT_LABELS[limit].lower()}.{where}",

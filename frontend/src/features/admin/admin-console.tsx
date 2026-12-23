@@ -34,6 +34,13 @@ import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { formatDate, formatDateTime, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 
+import {
+  FEATURE_LABELS,
+  FEATURES,
+  type Feature,
+  LIMIT_LABELS,
+  LIMITS,
+} from "@/features/subscription/entitlements";
 import { BusinessInsights, SupportInbox, useInsights } from "./insights";
 
 const fail = (fallback: string) => (e: unknown) =>
@@ -249,6 +256,27 @@ function StudioEditor({
           />
         </Field>
       </div>
+      <fieldset className="space-y-1">
+        <legend className="text-ink-soft text-caption mb-1">Add-ons</legend>
+        {ADDONS.map((f) => {
+          const addons = studio.addons ?? [];
+          const on = addons.includes(f);
+          return (
+            <label key={f} className="text-ink-soft flex min-h-9 items-center gap-2 text-sm">
+              <Checkbox
+                checked={on}
+                disabled={save.isPending}
+                onCheckedChange={(v) =>
+                  save.mutate({
+                    addons: (v ? [...addons, f] : addons.filter((a) => a !== f)) as Feature[],
+                  })
+                }
+              />
+              {FEATURE_LABELS[f]}
+            </label>
+          );
+        })}
+      </fieldset>
       <div className="flex flex-wrap justify-between gap-2 pt-2">
         <Button
           type="button"
@@ -583,6 +611,7 @@ function PlanRow({ plan }: { plan: S["PlanIn"] }) {
   const [ai, setAi] = useState(String(plan.ai_events_included ?? 0));
   const [visible, setVisible] = useState(plan.is_public ?? true);
   const [rzp, setRzp] = useState(plan.razorpay_plan_id ?? "");
+  const [editing, setEditing] = useState(false);
   const save = useMutation({
     mutationFn: (body: S["PlanIn"]) => call(api.PUT("/api/v1/admin/plans", { body })),
     onSuccess: () => {
@@ -648,6 +677,12 @@ function PlanRow({ plan }: { plan: S["PlanIn"] }) {
           onChange={(e) => setVisible(e.target.checked)}
         />
       </TableCell>
+      <TableCell>
+        <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+          Edit {plan.name} features
+        </Button>
+        {editing ? <PlanEntitlements plan={plan} onClose={() => setEditing(false)} /> : null}
+      </TableCell>
       <TableCell className="text-right">
         <Button
           size="sm"
@@ -670,6 +705,85 @@ function PlanRow({ plan }: { plan: S["PlanIn"] }) {
     </TableRow>
   );
 }
+
+/** One plan's switches and count limits. A blank limit means unlimited; prices stay in the row. */
+function PlanEntitlements({ plan, onClose }: { plan: S["PlanIn"]; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [features, setFeatures] = useState<Record<string, boolean>>({ ...(plan.features ?? {}) });
+  const [limits, setLimits] = useState<Record<string, string>>(
+    Object.fromEntries(LIMITS.map((k) => [k, plan.limits?.[k] == null ? "" : String(plan.limits[k])])),
+  );
+  const save = useMutation({
+    mutationFn: (body: S["PlanIn"]) => call(api.PUT("/api/v1/admin/plans", { body })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "plans"] });
+      toast.success(`${plan.name} features saved`);
+      onClose();
+    },
+    onError: fail("Couldn't save the plan's features."),
+  });
+  const bad = LIMITS.some((k) => limits[k] !== "" && !(Number(limits[k]) >= 0));
+  return (
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent side="right" className="bg-surface text-ink w-full gap-0 overflow-y-auto p-0 sm:max-w-lg">
+        <SheetHeader className="border-line border-b px-6 py-5">
+          <SheetTitle>{plan.name} features and limits</SheetTitle>
+          <SheetDescription>Studios on this plan get these from their next page load.</SheetDescription>
+        </SheetHeader>
+        <form
+          className="space-y-6 px-6 py-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate({
+              ...plan,
+              features,
+              limits: Object.fromEntries(LIMITS.map((k) => [k, limits[k] === "" ? null : Number(limits[k])])),
+            });
+          }}
+        >
+          <fieldset className="space-y-2">
+            <legend className="text-ink mb-2 font-medium">Features</legend>
+            {FEATURES.map((f) => (
+              <label key={f} className="text-ink-soft flex min-h-9 items-center gap-2 text-sm">
+                <Checkbox
+                  checked={Boolean(features[f])}
+                  onCheckedChange={(v) => setFeatures((cur) => ({ ...cur, [f]: Boolean(v) }))}
+                />
+                {FEATURE_LABELS[f]}
+              </label>
+            ))}
+          </fieldset>
+          <fieldset className="grid gap-4 sm:grid-cols-2">
+            <legend className="text-ink mb-2 font-medium">Limits (blank for unlimited)</legend>
+            {LIMITS.map((k) => (
+              <Field key={k} label={LIMIT_LABELS[k]} htmlFor={`lim-${plan.code}-${k}`}>
+                <Input
+                  id={`lim-${plan.code}-${k}`}
+                  type="number"
+                  min={0}
+                  placeholder="Unlimited"
+                  value={limits[k]}
+                  onChange={(e) => setLimits((cur) => ({ ...cur, [k]: e.target.value }))}
+                />
+              </Field>
+            ))}
+          </fieldset>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" state={save.status} disabled={save.isPending || bad}>
+              Save features
+            </Button>
+          </div>
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** Add-ons a studio can buy on top of its plan. Only the builder is sold this way today. */
+const ADDONS: Feature[] = ["document_builder"];
 
 function PackRow({ pack }: { pack: S["PackIn"] }) {
   const qc = useQueryClient();
@@ -754,6 +868,7 @@ function Pricing() {
                 <TableHead>AI events</TableHead>
                 <TableHead>Razorpay plan</TableHead>
                 <TableHead>On sale</TableHead>
+                <TableHead>Features and limits</TableHead>
                 <TableHead>
                   <span className="sr-only">Save</span>
                 </TableHead>

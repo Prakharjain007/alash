@@ -76,6 +76,7 @@ component only when two or more features need it, and list it here.
 | Page skeletons (`shared/page-skeletons.tsx`) | For route `loading.tsx` files: `LoadingPage`/`LoadingBody` (frame + status), `HeaderSkeleton` (real title, bar actions), `TabsSkeleton` (`line`, `pill`, `prominent`), `ToolbarSkeleton`, `ChipsSkeleton`, `StripStatsSkeleton`, `SectionHeadingSkeleton` (`band`), `TableSkeleton`, `RecordCardsSkeleton`, `ListCardsSkeleton`, `FormSkeleton`, `PanelSectionSkeleton`, `LinkGroupsSkeleton`, `CardSkeleton`, `SplitSkeleton`, `CalendarSkeleton`, `BookingSkeleton` (also the booking page's in-page `DetailSkeleton`). Compose a new page's loading state from these |
 | `NextStep` (`shared/next-step.tsx`) | `icon, tone, title, body?, action?, label?`: The page's next logical step: hero wash, rani edge, tone tile, one sentence, one primary button (the header's buttons step down to outline). `BookingNextStep` (`features/bookings/detail/booking-next-step.tsx`) derives it for a booking |
 | `ProgressMeter` (`shared/progress-meter.tsx`) | `value, label, tone?, onDark?`: A labelled progressbar (rani gradient by default); always beside the figure in words |
+| `PlanLock`, `LimitMeter` (`features/subscription/plan-lock.tsx`) | `PlanLock feature` shows its children when the plan includes the feature, else a gold-tile locked card with **See plans**; `LimitMeter limit` shows a count limit from 80% used (`always` on the plan page). The server enforces both (`plan_feature_locked`, `plan_limit_reached`); the toast for either offers **See plans** |
 | `Tone`, `TONE_TILE`, `TONE_BAR` (`shared/tone.ts`) | Topic colours for tiles and bars: `brand \| gold \| peacock \| info \| success \| warning \| danger` |
 | Utilities (`globals.css`) | `bg-hero` (context cards, empty states), `bg-workspace`, `bg-sidebar`, `rule-accent`, `hover-lift` (clickable cards), `skeleton-sweep` (skeleton bars; never `shimmer`, which is shadcn's text shimmer), `glow-rani` (featured stat only) |
 | Toasts (`sonner`) | Confirm a completed action in the same words as its button ("Payment recorded") |
@@ -103,7 +104,7 @@ component only when two or more features need it, and list it here.
 |---|---|---|
 | `PaymentPlanSection` | `features/billing/payment-plan.tsx` | A booking's instalments (edit, status badges) and the family's "I've paid" reports to approve or decline. On the Money tab |
 | `WeddingTracker` | `features/billing/wedding-tracker.tsx` | The family's tracking page on a confirmed booking's link, with the "I've paid" form |
-| `WebQuote` | `features/billing/web-quote.tsx` | A sent quotation as a themed page on its link (plans in `WEB_QUOTE_PLANS` only) |
+| `WebQuote` | `features/billing/web-quote.tsx` | A sent quotation as a themed page on its link (plans with the `web_quote` entitlement only) |
 
 ## Added 2026-12-08 (guest page looks)
 

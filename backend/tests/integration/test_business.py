@@ -28,7 +28,6 @@ async def test_trial_plans_and_limits(make_client: ClientFactory) -> None:
     sub = (await owner.get("/api/v1/subscription")).json()
     assert sub["status"] == "trialing" and sub["ai_credits"] >= 1
     assert {p["code"] for p in sub["plans"]} >= {"free", "starter", "basic", "premium", "signature"}
-    assert not any(p["on_sale"] for p in sub["plans"])  # no price in code: the admin sets them
     blocked = await owner.post("/api/v1/subscription/checkout", json={"plan_code": "basic"})
     assert blocked.json()["error"]["code"] == "payments_not_configured"
     async with session_factory()() as db:

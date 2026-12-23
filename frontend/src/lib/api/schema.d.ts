@@ -7998,6 +7998,12 @@ export interface components {
         };
         /** CullConnectionOut */
         CullConnectionOut: {
+            /**
+             * Ai Edit
+             * @description The studio's plan includes AI Edit and AI Retouch
+             * @default false
+             */
+            ai_edit: boolean;
             /** Token */
             token: string;
         };
@@ -8847,6 +8853,19 @@ export interface components {
             /** Phone */
             phone?: string | null;
         };
+        /**
+         * EntitlementsOut
+         * @description What the studio's plan (plus add-ons) includes, for locked states and limit meters. The
+         *     server enforces; this only draws.
+         */
+        EntitlementsOut: {
+            /** Addons */
+            addons: string[];
+            /** Features */
+            features: string[];
+            /** Limits */
+            limits: components["schemas"]["LimitUsage"][];
+        };
         /** ErrorDetail */
         ErrorDetail: {
             /** Code */
@@ -9204,6 +9223,11 @@ export interface components {
              */
             skipped: number;
         };
+        /**
+         * Feature
+         * @enum {string}
+         */
+        Feature: "document_builder" | "web_quote" | "enquiry_followups" | "auto_payment_reminders" | "auto_selection_reminders" | "finance_reports" | "team_logins" | "team_roles" | "crew_post_roles" | "crew_payouts" | "cost_sheet" | "desktop_app" | "desktop_ai_edit" | "white_label" | "client_branding" | "own_domain";
         /** FileIn */
         FileIn: {
             /** Content Type */
@@ -10883,6 +10907,15 @@ export interface components {
              * @description Payments less refunds
              */
             received_paise: number;
+        };
+        /** LimitUsage */
+        LimitUsage: {
+            /** Allowed */
+            allowed: number | null;
+            /** Key */
+            key: string;
+            /** Used */
+            used: number;
         };
         /** LineIn */
         LineIn: {
@@ -12666,6 +12699,10 @@ export interface components {
             code: string;
             /** Description */
             description?: string | null;
+            /** Features */
+            features?: {
+                [key: string]: boolean;
+            };
             /**
              * Gallery Days
              * @default 365
@@ -12681,6 +12718,10 @@ export interface components {
              * @default true
              */
             is_public: boolean;
+            /** Limits */
+            limits?: {
+                [key: string]: number | null;
+            };
             /** Max Active Events */
             max_active_events?: number | null;
             /** Name */
@@ -12758,6 +12799,8 @@ export interface components {
             code: string;
             /** Description */
             description: string | null;
+            /** Features */
+            features: string[];
             /** Gallery Days */
             gallery_days: number;
             /** Gst Paise */
@@ -12769,6 +12812,10 @@ export interface components {
             id: string;
             /** Interval */
             interval: string;
+            /** Limits */
+            limits: {
+                [key: string]: number | null;
+            };
             /** Max Active Events */
             max_active_events: number | null;
             /** Name */
@@ -15175,6 +15222,11 @@ export interface components {
         StudioPatch: {
             /** Add Ai Credits */
             add_ai_credits?: number | null;
+            /**
+             * Addons
+             * @description Replaces the studio's add-ons: features it gets on top of its plan
+             */
+            addons?: components["schemas"]["Feature"][] | null;
             /** Extend Days */
             extend_days?: number | null;
             /** Plan Code */
@@ -15210,6 +15262,8 @@ export interface components {
         };
         /** StudioRow */
         StudioRow: {
+            /** Addons */
+            addons?: string[];
             /** Ai Credits */
             ai_credits: number;
             /** City */
@@ -15336,6 +15390,7 @@ export interface components {
             cancel_at_period_end: boolean;
             /** Current Period End */
             current_period_end: string | null;
+            entitlements: components["schemas"]["EntitlementsOut"];
             /** Grace Ends At */
             grace_ends_at: string | null;
             /** Packs */

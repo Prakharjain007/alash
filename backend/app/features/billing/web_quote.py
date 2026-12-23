@@ -1,7 +1,7 @@
 """The portfolio-style web quote: the sent quotation drawn as a themed page on the family's link.
 
 It is a paid feature (owner decision 2026-12-06): which plans include it comes from configuration
-(`WEB_QUOTE_PLANS`, plan codes or "*"), never from hardcoded prices. The words and figures are the
+(the plan's `web_quote` entitlement), never from hardcoded prices. The words and figures are the
 same as the PDF's (both read `documents._quote_data`); the look is the quotation's DocumentDesign.
 """
 
