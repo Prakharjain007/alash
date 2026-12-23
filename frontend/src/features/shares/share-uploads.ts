@@ -8,12 +8,15 @@ import { ApiError, call } from "@/lib/api/errors";
 
 import { isTransient } from "@/features/media/retry";
 import { askDrive, DriveHttpError, putDriveChunk } from "@/features/media/uploads/drive-upload";
+import { webCopies } from "@/features/media/uploads/file-work";
+import { linePace } from "@/features/media/uploads/pace";
 
-import { makeWebCopies, WebCopyError } from "./web-copies";
+import { WebCopyError } from "./web-copies";
 
 /**
  * Uploads for share links. Each photo: make the web copies here → ask for upload slots → send the
- * original straight to the studio's Google Drive → send the two web copies → confirm. Any other file
+ * original straight to the studio's Google Drive, with the two web copies alongside → confirm. How many
+ * originals go at once is the tab's `linePace`, shared with booking uploads. Any other file
  * (RAW, PSD, video, PDF, ZIP) skips the web copies: it goes to Drive only and the link offers it as a
  * download. Nothing original passes through Studio Slate's storage. Kept for the tab's life.
  */
@@ -29,7 +32,7 @@ export type ShareUpload = {
   picked: Picked;
 };
 
-const AT_ONCE = 2;
+const READY_AHEAD = 3; // files past the line's limit being prepared, so a free place fills at once
 const TYPES: Record<string, string> = {
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -85,6 +88,8 @@ async function sendToDrive(url: string, file: File, onProgress: (loaded: number)
   let sent = 0;
   let unsure = false;
   for (let failures = 0; ;) {
+    await linePace.take(sent === 0);
+    let seen = 0;
     try {
       if (unsure) {
         const where = await askDrive(url, file.size);
@@ -92,21 +97,31 @@ async function sendToDrive(url: string, file: File, onProgress: (loaded: number)
         sent = where.received;
         unsure = false;
       }
-      const reply = await putDriveChunk(url, file, sent, CHUNK, (loaded) => onProgress(sent + loaded));
+      const reply = await putDriveChunk(url, file, sent, CHUNK, (loaded) => {
+        linePace.moved(loaded - seen);
+        seen = loaded;
+        onProgress(sent + loaded);
+      });
       if (reply.done) return reply.fileId;
       sent = reply.received;
       onProgress(sent);
       failures = 0;
+      continue;
     } catch (e) {
-      if (e instanceof DriveHttpError && (e.driveFull || e.dailyLimit))
-        throw new WebCopyError(
-          "Google Drive didn't take this file: it may be full or busy. Try again later.",
-        );
+      if (e instanceof DriveHttpError) {
+        if (e.status === 0 || e.status === 429) linePace.trouble();
+        if (e.driveFull || e.dailyLimit)
+          throw new WebCopyError(
+            "Google Drive didn't take this file: it may be full or busy. Try again later.",
+          );
+      }
       if (!isTransient(e) || ++failures >= TRIES)
         throw new WebCopyError("Sending to Google Drive failed. Try again.");
       unsure = true;
-      await new Promise((r) => setTimeout(r, 1000 * 2 ** failures));
+    } finally {
+      linePace.give();
     }
+    await new Promise((r) => setTimeout(r, 1000 * 2 ** failures)); // another file can use the line
   }
 }
 
@@ -122,7 +137,7 @@ async function run(item: ShareUpload) {
     const photo = photoType(file);
     const type = photo ?? (SAFE_TYPE.test(file.type) ? file.type : "application/octet-stream");
     patch(item.id, { state: "preparing" });
-    const copies = photo ? await makeWebCopies(file) : null;
+    const copies = photo ? await webCopies(file) : null;
     const slots = await call(
       api.POST("/api/v1/shares/{share_id}/uploads", {
         params: { path: { share_id: item.shareId } },
@@ -134,13 +149,15 @@ async function run(item: ShareUpload) {
     if (!ticket) throw new WebCopyError(slots.rejected[0] ?? "This file can't be shared.");
     photoId = ticket.photo_id;
     patch(item.id, { state: "uploading" });
+    const stored =
+      copies && ticket.thumb && ticket.display
+        ? Promise.all([put(ticket.thumb, copies.thumb), put(ticket.display, copies.display)])
+        : Promise.resolve();
+    stored.catch(() => undefined); // looked at below, once the original is sent
     const driveFileId = await sendToDrive(ticket.drive_upload_url, file, (loaded) =>
       patch(item.id, { loaded }),
     );
-    if (copies && ticket.thumb && ticket.display) {
-      await put(ticket.thumb, copies.thumb);
-      await put(ticket.display, copies.display);
-    }
+    await stored;
     await call(
       api.POST("/api/v1/shares/{share_id}/photos/{photo_id}/complete", {
         params: { path: { share_id: item.shareId, photo_id: ticket.photo_id } },
@@ -164,7 +181,7 @@ async function run(item: ShareUpload) {
 }
 
 function pump() {
-  while (running < AT_ONCE) {
+  while (running < linePace.limit + READY_AHEAD) {
     const next = items.find((u) => u.state === "queued");
     if (!next) return;
     running++;
@@ -175,6 +192,8 @@ function pump() {
     });
   }
 }
+
+linePace.onChange(pump);
 
 export const shareUploads = {
   /** Queues photos and files for a share; returns how many were queued. */

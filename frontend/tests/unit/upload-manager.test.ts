@@ -52,13 +52,15 @@ function fakeServer() {
     };
   };
   const deps: Omit<UploadDeps, "persistence" | "retry"> = {
-    async ticket(_folder, file) {
+    async tickets(_folder, files) {
       calls.tickets++;
-      for (const p of photos.values())
-        if (p.completed && p.name === file.name && p.size === file.size) return ALREADY_THERE;
-      const id = `p${photos.size + 1}`;
-      photos.set(id, { name: file.name, size: file.size, session: "" });
-      return open(id, file.size);
+      return files.map((file) => {
+        for (const p of photos.values())
+          if (p.completed && p.name === file.name && p.size === file.size) return ALREADY_THERE;
+        const id = `p${photos.size + 1}`;
+        photos.set(id, { name: file.name, size: file.size, session: "" });
+        return open(id, file.size);
+      });
     },
     async restart(photoId, reason) {
       calls.restarts.push(reason);
@@ -157,6 +159,83 @@ describe("upload queue (straight to Drive)", () => {
     ]);
   });
 
+  it("sends the original while the copies and the MD5 are still being made, then waits for both", async () => {
+    const server = fakeServer();
+    const finish: (() => void)[] = [];
+    const later = <T>(value: T) => new Promise<T>((go) => finish.push(() => go(value)));
+    const { uploads } = manager({
+      ...server.deps,
+      makeCopies: () => later({ thumb: new Blob(["t"]), display: new Blob(["d"]), width: 30, height: 20 }),
+      md5: () => later("1".repeat(32)),
+    });
+    await uploads.start(OWNER);
+    uploads.add("folder-1", "order-1", withoutSource([photo("A.jpg")]));
+    await until(() => server.calls.chunks.length === 4); // every byte is with Google already
+    await new Promise((r) => setTimeout(r, 20));
+    expect(server.calls.completes).toEqual([]);
+    finish.forEach((go) => go());
+    await until(() => uploads.getSnapshot()[0]?.state === "done");
+    expect(server.calls.completes).toMatchObject([{ md5: "1".repeat(32), width: 30, has_copies: true }]);
+  });
+
+  it("asks for several files' tickets at once, and a reload carries on with those same uploads", async () => {
+    const server = fakeServer();
+    const persistence = new MemoryPersistence();
+    const files = ["a", "b", "c", "d", "e", "f"].map((n) => photo(`${n}.jpg`));
+    let open = true;
+    const first = manager(
+      {
+        ...server.deps,
+        async sendChunk(url, file, start, chunk, onProgress) {
+          if (!open || start >= 8) return new Promise<DriveReply>(() => undefined); // the page is closed here
+          return server.deps.sendChunk(url, file, start, chunk, onProgress);
+        },
+      },
+      persistence,
+    ).uploads;
+    await first.start(OWNER);
+    first.add("folder-1", "order-1", withoutSource(files));
+    await until(() => [...server.sessions.values()].filter((s) => s.received === 8).length === 3);
+    open = false;
+    expect(server.calls.tickets).toBe(1);
+    expect(server.photos.size).toBe(6);
+
+    const sentBefore = server.calls.chunks.length;
+    const second = manager(server.deps, persistence).uploads;
+    await second.start(OWNER);
+    expect(second.supply(withoutSource(files))).toBe(6);
+    await until(() => second.getSnapshot().every((u) => u.state === "done"));
+    expect(server.calls.tickets).toBe(1); // no new uploads: the saved ones, waiting files included
+    expect(server.photos.size).toBe(6);
+    expect(server.calls.chunks.length - sentBefore).toBe(3 * 2 + 3 * 4); // only what was missing
+    expect(server.calls.completes).toHaveLength(6);
+    expect(server.calls.completes.every((c) => c.has_copies)).toBe(true);
+  });
+
+  it("a file refused in a batch asks again alone, and the others carry on", async () => {
+    const server = fakeServer();
+    const asked: number[] = [];
+    const { uploads } = manager({
+      ...server.deps,
+      async tickets(folder, files) {
+        asked.push(files.length);
+        const answers = await server.deps.tickets(
+          folder,
+          files.filter((f) => f.name !== "bad.jpg"),
+        );
+        return files.map((f) =>
+          f.name === "bad.jpg" ? { refused: "bad.jpg: too large" } : answers.shift()!,
+        );
+      },
+    });
+    await uploads.start(OWNER);
+    uploads.add("folder-1", "order-1", withoutSource([photo("a.jpg"), photo("bad.jpg"), photo("c.jpg")]));
+    await until(() => uploads.getSnapshot().every((u) => u.state === "done" || u.state === "failed"));
+    expect(uploads.getSnapshot().map((u) => u.state)).toEqual(["done", "failed", "done"]);
+    expect(uploads.getSnapshot()[1]?.error).toBe("bad.jpg: too large");
+    expect(asked[0]).toBe(3);
+  });
+
   it("without web copies, the server is told to make them", async () => {
     const server = fakeServer();
     const { uploads } = manager({ ...server.deps, makeCopies: async () => null });
@@ -171,7 +250,7 @@ describe("upload queue (straight to Drive)", () => {
     const persistence = new MemoryPersistence();
     const file = photo("B.jpg", 14);
     // the page closed after 8 bytes reached Google (the saved count lags behind at 4)
-    const ticket = (await server.deps.ticket("folder-1", file)) as Ticket;
+    const ticket = (await server.deps.tickets("folder-1", [file]))[0] as Ticket;
     server.sessions.get(ticket.drive_upload_url)!.received = 8;
     await persistence.put(
       saved({
@@ -307,11 +386,9 @@ describe("upload queue (straight to Drive)", () => {
   it("discard forgets waiting uploads and aborts them on the server", async () => {
     const server = fakeServer();
     const persistence = new MemoryPersistence();
-    const ticket = (await server.deps.ticket("folder-1", {
-      name: "I.jpg",
-      size: 14,
-      type: "image/jpeg",
-    })) as Ticket;
+    const ticket = (
+      await server.deps.tickets("folder-1", [{ name: "I.jpg", size: 14, type: "image/jpeg" }])
+    )[0] as Ticket;
     await persistence.put(
       saved({ id: "u2", name: "I.jpg", photoId: ticket.photo_id, sessionUrl: "s1", sent: 4 }),
     );

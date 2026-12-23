@@ -1,7 +1,8 @@
 /**
  * The web-size copies a share link shows, made on the studio's computer so the original never has to
  * reach our storage: a 2048 px display copy and a 400 px thumbnail, both WebP. Same edges and
- * qualities as the server makes for booking photos (`media/processing.py`).
+ * qualities as the server makes for booking photos (`media/processing.py`). Works on the page and in
+ * a Web Worker (`media/uploads/copies.worker.ts`), where there is no `document`.
  */
 
 const DISPLAY_EDGE = 2048;
@@ -19,19 +20,30 @@ function fit(width: number, height: number, edge: number): [number, number] {
   return [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
 }
 
-function draw(source: CanvasImageSource, width: number, height: number): HTMLCanvasElement {
+type Canvas = HTMLCanvasElement | OffscreenCanvas;
+
+function newCanvas(width: number, height: number): Canvas {
+  if (typeof document === "undefined") return new OffscreenCanvas(width, height);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext("2d");
+  return canvas;
+}
+
+function draw(source: CanvasImageSource, width: number, height: number): Canvas {
+  const canvas = newCanvas(width, height);
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   if (!ctx) throw new WebCopyError("This browser can't make web copies. Use Chrome or Edge.");
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(source, 0, 0, width, height);
   return canvas;
 }
 
-async function webp(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", quality));
+async function webp(canvas: Canvas, quality: number): Promise<Blob> {
+  const blob =
+    "convertToBlob" in canvas
+      ? await canvas.convertToBlob({ type: "image/webp", quality })
+      : await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", quality));
   // Browsers that can't write WebP silently hand back a PNG.
   if (!blob || blob.type !== "image/webp") {
     throw new WebCopyError("This browser can't make web copies. Use Chrome or Edge.");
@@ -39,7 +51,7 @@ async function webp(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   return blob;
 }
 
-export async function makeWebCopies(file: File): Promise<WebCopies> {
+export async function makeWebCopies(file: Blob): Promise<WebCopies> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });

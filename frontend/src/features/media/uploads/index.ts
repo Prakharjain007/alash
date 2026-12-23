@@ -5,27 +5,33 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api } from "@/lib/api/client";
 import { call } from "@/lib/api/errors";
 
-import { makeWebCopies } from "@/features/shares/web-copies";
-
 import { UploadHttpError } from "../retry";
 import { askDrive, putDriveChunk } from "./drive-upload";
+import { md5, webCopies } from "./file-work";
 import { ALREADY_THERE, UploadManager, type UploadView } from "./manager";
-import { md5OfBlob } from "./md5";
+import { linePace } from "./pace";
 import { IndexedDbPersistence, MemoryPersistence } from "./persist";
 
 const browser = typeof window !== "undefined";
 
 /** The tab's one upload queue. Lives as long as the page, whatever page of the app is showing. */
 export const uploads = new UploadManager({
-  async ticket(folderId, file) {
+  async tickets(folderId, files) {
     const batch = await call(
       api.POST("/api/v1/media/folders/{folder_id}/uploads", {
         params: { path: { folder_id: folderId } },
-        body: { files: [{ filename: file.name, size_bytes: file.size, content_type: file.type }] },
+        body: {
+          files: files.map((f) => ({ filename: f.name, size_bytes: f.size, content_type: f.type })),
+        },
       }),
     );
-    if (batch.already_there.length) return ALREADY_THERE;
-    return batch.tickets[0] ?? batch.rejected[0] ?? "This file can't be uploaded.";
+    // tickets come in the order asked, without the files already there or refused ("name: why")
+    const tickets = [...batch.tickets];
+    return files.map((f) => {
+      if (batch.already_there.includes(f.name)) return ALREADY_THERE;
+      const refused = batch.rejected.find((line) => line.startsWith(`${f.name}: `));
+      return refused ? { refused } : (tickets.shift() ?? { refused: "This file can't be uploaded." });
+    });
   },
   restart: (photoId, reason) =>
     call(
@@ -51,12 +57,13 @@ export const uploads = new UploadManager({
   askDrive: (url, size) => askDrive(url, size),
   // JPEG/PNG/WebP only: RAW and HEIC copies are made on the server from the original in Drive
   makeCopies: (file) =>
-    /^image\/(jpeg|png|webp)$/.test(file.type) ? makeWebCopies(file) : Promise.resolve(null),
+    /^image\/(jpeg|png|webp)$/.test(file.type) ? webCopies(file) : Promise.resolve(null),
   async putCopy(to, body) {
     const res = await fetch(to.url, { method: "PUT", body, headers: to.headers });
     if (!res.ok) throw new UploadHttpError(res.status);
   },
-  md5: (file) => md5OfBlob(file),
+  md5,
+  pace: linePace,
   async probe() {
     try {
       await fetch("/api/v1/auth/me", { cache: "no-store", credentials: "same-origin" });

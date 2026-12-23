@@ -96,12 +96,14 @@ export class Md5 {
 
 const SLICE = 4 * 1024 * 1024;
 
-/** MD5 of a whole file, read 4 MB at a time, yielding between slices so the page stays responsive. */
+/**
+ * MD5 of a whole file, read 4 MB at a time. Reading each slice already lets other work in between;
+ * no timers here, because browsers slow them to about one a second while the tab is hidden.
+ */
 export async function md5OfBlob(blob: Blob): Promise<string> {
   const hash = new Md5();
   for (let at = 0; at < blob.size; at += SLICE) {
     hash.update(new Uint8Array(await blob.slice(at, at + SLICE).arrayBuffer()));
-    await new Promise((r) => setTimeout(r, 0));
   }
   return hash.hex();
 }

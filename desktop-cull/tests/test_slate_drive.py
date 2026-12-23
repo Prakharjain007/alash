@@ -1,13 +1,17 @@
 """Slate Cull's Google Drive resumable upload, through real HTTP against a small local stand-in for
 Google's session endpoint (308 Resume Incomplete with Range, `bytes */size` status checks)."""
 
+import hashlib
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
 from cull import slate_web
+from cull.pace import Pace
 
 KIB = 1024
 
@@ -119,3 +123,162 @@ def test_session_address_must_be_secure(tmp_path, monkeypatch):
     photo.write_bytes(b"\xff\xd8data")
     with pytest.raises(slate_web.SlateError, match="insecure"):
         slate_web.send_to_drive(photo, "http://upload.example/session", 16 << 20, resume=False)
+
+
+# --- several photos at once -----------------------------------------------------------------------
+
+
+class FakeDrive(BaseHTTPRequestHandler):
+    """Google for many sessions, slow enough that photos overlap; keeps connections open like Google."""
+
+    protocol_version = "HTTP/1.1"
+    lock = threading.Lock()
+    sessions: ClassVar[dict] = {}
+    connections: ClassVar[set] = set()
+    now = most = 0
+    broken: ClassVar[set] = set()  # sessions that drop the connection halfway, once
+
+    def log_message(self, *args):
+        pass
+
+    def do_PUT(self):
+        cls = type(self)
+        session = cls.sessions[self.path]
+        with cls.lock:
+            cls.connections.add(self.client_address)
+            cls.now += 1
+            cls.most = max(cls.most, cls.now)
+        try:
+            length = int(self.headers["Content-Length"])
+            half = self.path in cls.broken
+            data = self.rfile.read(length // 2 if half and length else length)
+            threading.Event().wait(0.05)
+            span, _, size = self.headers["Content-Range"].removeprefix("bytes ").partition("/")
+            if span != "*":
+                assert int(span.split("-")[0]) == len(session), "bytes must start where Google's end"
+                session += data
+            if half:
+                cls.broken.discard(self.path)
+                self.close_connection = True
+                return  # the line drops without an answer; Google keeps what it got
+            done = len(session) == int(size)
+            body = json.dumps({"id": f"file{self.path[1:]}"}).encode() if done else b""
+            self.send_response(200 if done else 308)
+            if session and not done:
+                self.send_header("Range", f"bytes=0-{len(session) - 1}")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        finally:
+            with cls.lock:
+                cls.now -= 1
+
+
+class Cat(dict):
+    def put(self, key, value):
+        self[key] = json.loads(json.dumps(value))
+
+
+@pytest.fixture
+def wedding(tmp_path, monkeypatch):
+    """Twelve exported photos in two functions, a Slate that hands out sessions, and Google."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeDrive)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    FakeDrive.sessions, FakeDrive.connections, FakeDrive.broken = {}, set(), set()
+    FakeDrive.now = FakeDrive.most = 0
+    monkeypatch.setattr(slate_web, "ORIGIN", base)
+    monkeypatch.setattr(slate_web.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(slate_web, "web_copies", lambda path: (b"t", b"d", 30, 20))
+    monkeypatch.setattr(slate_web, "_put_copy", lambda signed, data: None)
+    manifest = []
+    for n in range(12):
+        path = tmp_path / ("Haldi" if n % 2 else "Baraat") / f"{n}.jpg"
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"\xff\xd8" + bytes([n]) * (300 * KIB + n))
+        manifest.append({"id": n, "path": str(path), "digest": slate_web._digests(path)[0]})
+    slate = {"folders": [], "tickets": [], "completed": {}, "refuse": set()}
+    lock = threading.Lock()
+
+    def api(token, path, body=None, method=None):
+        with lock:
+            if path.endswith("/folder"):
+                slate["folders"].append(body["name"])
+                return {"id": body["name"]}
+            if path.endswith("/drive-uploads"):
+                name = body["files"][0]["filename"]
+                if name in slate["refuse"]:
+                    raise slate_web.SlateError("Every connected Google Drive is full.", 409, "drive_full")
+                slate["tickets"].append(name)
+                FakeDrive.sessions[f"/{name}"] = bytearray()
+                return {"already_there": [], "rejected": [], "tickets": [{
+                    "photo_id": name, "drive_upload_url": f"{base}/{name}", "chunk_size": 64 << 20,
+                    "thumb": {"url": "t"}, "display": {"url": "d"}}]}
+            assert path.endswith("/complete")
+            slate["completed"][path.split("/")[2]] = body
+            return {}
+
+    monkeypatch.setattr(slate_web, "api", api)
+    yield manifest, slate
+    server.shutdown()
+
+
+def send(cat, manifest):
+    seen = []
+    slate_web.upload(cat, "token", "booking", manifest, seen.append)
+    return seen
+
+
+def test_photos_go_several_at_once_and_arrive_whole(wedding):
+    manifest, slate = wedding
+    seen = send(Cat(), manifest)
+    assert seen == list(range(13))
+    assert FakeDrive.most >= 2  # overlapped
+    assert len(FakeDrive.connections) <= 8  # one connection a thread, kept open between photos
+    assert sorted(slate["folders"]) == ["Baraat", "Haldi"]  # each asked for once
+    for item in manifest:
+        data = Path(item["path"]).read_bytes()
+        name = item["path"].replace("\\", "/").rsplit("/", 1)[1]
+        assert bytes(FakeDrive.sessions[f"/{name}"]) == data
+        body = slate["completed"][name]
+        assert body["md5"] == hashlib.md5(data).hexdigest() and body["has_copies"]
+        assert body["drive_file_id"] == f"file{name}"
+
+
+def test_a_dropped_line_sends_only_the_rest(wedding):
+    manifest, slate = wedding
+    FakeDrive.broken = {"/3.jpg", "/4.jpg"}
+    send(Cat(), manifest)
+    assert len(slate["completed"]) == 12  # the fake refuses any byte sent twice
+
+
+def test_a_stop_keeps_finished_photos_and_the_next_run_carries_on(wedding):
+    manifest, slate = wedding
+    slate["refuse"] = {"5.jpg"}
+    cat = Cat()
+    with pytest.raises(slate_web.SlateError, match="full"):
+        send(cat, manifest)
+    first = set(slate["completed"])
+    assert "5.jpg" not in first and first == set(slate["tickets"])  # those on their way finished
+    slate["refuse"] = set()
+    seen = send(cat, manifest)
+    assert seen[0] == len(first) and seen[-1] == 12
+    assert len(slate["completed"]) == 12
+    assert sorted(slate["tickets"]) == sorted(set(slate["tickets"]))  # nothing was started twice
+
+
+def test_the_pace_climbs_on_a_fast_line_and_halves_on_trouble():
+    now = [0.0]
+    pace = Pace(per_second=1e9, now=lambda: now[0])
+    stop = threading.Event()
+    for _ in range(1200):  # every photo at once adds 5 MB/s
+        now[0] += 0.1
+        while pace._used < pace.limit:
+            pace.take(stop)
+        while pace._used > pace.limit:
+            pace.give()
+        pace.moved(pace._used * 500_000)
+    assert pace.limit >= 7
+    pace.trouble()
+    pace.trouble()
+    assert 3 <= pace.limit <= 4

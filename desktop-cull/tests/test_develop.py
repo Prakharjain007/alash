@@ -226,7 +226,7 @@ def test_desktop_delivery_resumes_and_does_not_reupload(tmp_path, monkeypatch):
 
     drive, received = [], []
 
-    def google(url, data, content_range):
+    def google(url, data, content_range, sent=None):
         drive.append((url, content_range))
         size = content_range.rpartition("/")[2]
         if len(drive) == 1:

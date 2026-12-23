@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 
 import { PHOTO_ACCEPT } from "../folder-files";
 import { uploads, useUploadQueue } from ".";
+import { progressNote } from "./progress-note";
 import { pickFiles, pickFolder, withoutSource, type Picked } from "./sources";
 
 const ACTIVE = new Set(["queued", "uploading", "offline"]);
@@ -63,6 +64,7 @@ export function UploadsBanner() {
     const loaded = active.reduce((sum, r) => sum + r.loaded, 0);
     const percent = total ? Math.floor((loaded / total) * 100) : 0;
     const offline = !uploads.isOnline || active.some((r) => r.state === "offline");
+    const note = offline ? "" : progressNote(uploads.speed, total - loaded);
     const orders = new Set(active.map((r) => r.orderId));
     return (
       <div
@@ -81,8 +83,8 @@ export function UploadsBanner() {
           <span className="bg-line block h-1.5 max-w-md overflow-hidden rounded-full" aria-hidden>
             <span className="bg-oxblood block h-full" style={{ width: `${percent}%` }} />
           </span>
-          <p className="text-ink-soft text-caption">
-            Keep this tab open. You can use the rest of the app meanwhile.
+          <p className="text-ink-soft text-caption tabular-nums">
+            {note ? `${note}. ` : ""}Keep this tab open. You can use the rest of the app meanwhile.
           </p>
         </div>
         {orders.size === 1 ? (

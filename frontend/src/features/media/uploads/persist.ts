@@ -1,5 +1,7 @@
 import type { Source } from "./sources";
 
+export type SignedPut = { url: string; headers?: Record<string, string> };
+
 /** What survives a reload: where each upload stands, never the file's bytes. */
 export type SavedUpload = {
   id: string;
@@ -15,6 +17,9 @@ export type SavedUpload = {
   sessionUrl?: string;
   sent?: number;
   chunkSize?: number;
+  /** Signed links for the web copies (they last minutes; after that the server makes the copies). */
+  thumb?: SignedPut | null;
+  display?: SignedPut | null;
   /** The file's MD5, sent with "complete" so the server can check what Google received. */
   md5?: string;
   /** The browser put both web copies; their size is the upright photo's. */
