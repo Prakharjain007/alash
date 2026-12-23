@@ -51,6 +51,7 @@ import {
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api/client";
+import { AiCreditsMeter, aiCreditsKey } from "@/features/subscription/ai-credits";
 import { ApiError, call } from "@/lib/api/errors";
 import type { components } from "@/lib/api/schema";
 import { showError } from "@/lib/notify";
@@ -524,6 +525,8 @@ export function StudioAssistant({
         undoSend.current = null;
         if (!controller.signal.aborted) setPending(null);
       }
+      // A model answer spends a credit (a failed one gives it back), so the bar re-reads its count.
+      void queries.invalidateQueries({ queryKey: aiCreditsKey });
     }
   }
 
@@ -924,6 +927,7 @@ export function StudioAssistant({
             </p>
           )}
         </div>
+        <AiCreditsMeter className="px-3 pb-2.5 sm:px-4" />
       </header>
 
       {settings.checkIn?.length ? (
@@ -1724,7 +1728,10 @@ export function StudioAssistant({
 
 function chatError(failure: unknown) {
   if (!(failure instanceof ApiError)) return "Couldn’t get an answer. Try again.";
-  if (failure.code === "rate_limited")
-    return "That’s a lot of questions at once. Wait a minute, then try again.";
+  if (failure.code === "assistant_busy")
+    return "Still answering your last question. Wait for it, then ask again.";
+  // The server's message gives the reset date and whether to add credits or upgrade; the credits bar
+  // in this panel shows the button for it.
+  if (failure.code === "ai_credits_exhausted") return failure.message;
   return failure.message;
 }

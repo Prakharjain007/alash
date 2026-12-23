@@ -273,6 +273,117 @@ async def extract_intent(
         ) from None
 
 
+# With a cloud fallback set, Qwen gets this long before Haiku answers instead (ADR 0019).
+LOCAL_TIMEOUT_WITH_FALLBACK = 10
+
+
+def cloud_fallback(settings: Settings) -> str | None:
+    """The Anthropic model that answers when the local model fails, if one is set and usable."""
+    if settings.assistant_backend != "ollama" or not settings.assistant_cloud_fallback_model:
+        return None
+    return settings.assistant_cloud_fallback_model if settings.anthropic_api_key else None
+
+
+async def _ollama_raw(
+    settings: Settings,
+    messages: list[dict[str, str]],
+    studio_search: bool,
+    on_answer: AnswerSink | None,
+    *,
+    timeout: float,  # noqa: ASYNC109 - the HTTP client timeout, not a deadline for the whole call
+) -> str:
+    """One answer from the local model, streamed to `on_answer` when given."""
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(timeout, connect=5), follow_redirects=False, trust_env=False
+    ) as provider:
+        url = f"{str(settings.ollama_base_url).rstrip('/')}/api/chat"
+        options = {
+            "model": settings.ollama_assistant_model,
+            "messages": messages,
+            "format": OLLAMA_GROUNDED_SCHEMA if studio_search else OLLAMA_DRAFT_SCHEMA,
+            "stream": on_answer is not None,
+            "think": False,
+            "keep_alive": settings.ollama_assistant_keep_alive,
+            "options": {"temperature": 0, "num_predict": 800, "num_ctx": OLLAMA_CONTEXT},
+        }
+        if on_answer is None:
+            response = await provider.post(url, json=options)
+            response.raise_for_status()
+            payload = response.json()
+            _ollama_usage(settings, payload)
+            return _ollama_content(payload)
+        async with provider.stream("POST", url, json=options) as response:
+            response.raise_for_status()
+            raw = ""
+            sent = 0
+            async for line in response.aiter_lines():
+                if not line:
+                    continue
+                chunk = json.loads(line)
+                if chunk.get("done") is True:
+                    _ollama_usage(settings, chunk)
+                    return raw + _ollama_content(chunk)
+                raw += chunk["message"]["content"]
+                shown = partial_answer(raw)
+                if shown is not None and len(shown) > sent:
+                    await on_answer(shown[sent:])
+                    sent = len(shown)
+        raise ValueError("Incomplete provider result")
+
+
+async def _anthropic_raw(
+    settings: Settings,
+    model: str,
+    system: str,
+    turns: list[dict[str, str]],
+    on_answer: AnswerSink | None,
+) -> str:
+    """One answer from an Anthropic model, streamed to `on_answer` when given."""
+    import anthropic
+    from anthropic.types.beta import BetaMessageParam
+
+    assert settings.anthropic_api_key is not None
+    # Thinking is always on for current models and shares max_tokens with the reply, so leave
+    # room for it; low effort keeps this interactive chat fast. One retry covers brief overloads.
+    # Streamed so the person reads the answer as it is written; the reply is still validated
+    # whole below before anything is shown as final or proposed.
+    async with (
+        anthropic.AsyncAnthropic(
+            api_key=settings.anthropic_api_key.get_secret_value(), timeout=30, max_retries=1
+        ) as client,
+        client.beta.messages.stream(
+            model=model,
+            max_tokens=4000,
+            system=system,
+            messages=cast("list[BetaMessageParam]", turns),
+            output_config={"effort": "low"},
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+        ) as stream,
+    ):
+        written = ""
+        sent = 0
+        async for text in stream.text_stream:
+            written += text
+            if on_answer is None:
+                continue
+            shown = partial_answer(written)
+            if shown is not None and len(shown) > sent:
+                await on_answer(shown[sent:])
+                sent = len(shown)
+        result = await stream.get_final_message()
+    usage = getattr(result, "usage", None)
+    runtime.record_usage(
+        "anthropic",
+        model,
+        getattr(usage, "input_tokens", None),
+        getattr(usage, "output_tokens", None),
+    )
+    if result.stop_reason != "end_turn":
+        raise ValueError("Incomplete provider result")
+    return "".join(block.text for block in result.content if block.type == "text")
+
+
 @overload
 async def draft_response(
     message: str,
@@ -318,7 +429,6 @@ async def draft_response(
     """Ask the configured model. `history` holds this member's earlier (question, answer) pairs;
     `on_answer` receives the answer text as it is written (Anthropic only; others answer at once)."""
     import anthropic
-    from anthropic.types.beta import BetaMessageParam
 
     settings = get_settings()
     system = (
@@ -421,45 +531,29 @@ async def draft_response(
     messages = [{"role": "system", "content": system}, *turns]
     try:
         if settings.assistant_backend == "ollama":
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(90, connect=5), follow_redirects=False, trust_env=False
-            ) as provider:
-                url = f"{str(settings.ollama_base_url).rstrip('/')}/api/chat"
-                options = {
-                    "model": settings.ollama_assistant_model,
-                    "messages": messages,
-                    "format": OLLAMA_GROUNDED_SCHEMA if studio_search else OLLAMA_DRAFT_SCHEMA,
-                    "stream": on_answer is not None,
-                    "think": False,
-                    "keep_alive": settings.ollama_assistant_keep_alive,
-                    "options": {"temperature": 0, "num_predict": 800, "num_ctx": OLLAMA_CONTEXT},
-                }
-                if on_answer is None:
-                    response = await provider.post(url, json=options)
-                    response.raise_for_status()
-                    payload = response.json()
-                    _ollama_usage(settings, payload)
-                    raw = _ollama_content(payload)
-                else:
-                    async with provider.stream("POST", url, json=options) as response:
-                        response.raise_for_status()
-                        raw = ""
-                        sent = 0
-                        async for line in response.aiter_lines():
-                            if not line:
-                                continue
-                            chunk = json.loads(line)
-                            if chunk.get("done") is True:
-                                _ollama_usage(settings, chunk)
-                                raw += _ollama_content(chunk)
-                                break
-                            raw += chunk["message"]["content"]
-                            shown = partial_answer(raw)
-                            if shown is not None and len(shown) > sent:
-                                await on_answer(shown[sent:])
-                                sent = len(shown)
-                        else:
-                            raise ValueError("Incomplete provider result")
+            fallback = cloud_fallback(settings)
+            streamed = False
+
+            async def shown_part(part: str) -> None:
+                nonlocal streamed
+                streamed = True
+                assert on_answer is not None
+                await on_answer(part)
+
+            try:
+                raw = await _ollama_raw(
+                    settings,
+                    messages,
+                    studio_search,
+                    shown_part if on_answer is not None else None,
+                    timeout=LOCAL_TIMEOUT_WITH_FALLBACK if fallback else 90,
+                )
+            except httpx.HTTPError, ValueError, KeyError, TypeError, IndexError:
+                # Qwen first; the cloud model answers only if Qwen failed before any words were shown.
+                if fallback is None or streamed:
+                    raise
+                log.info("assistant.cloud_fallback", local=settings.ollama_assistant_model, cloud=fallback)
+                raw = await _anthropic_raw(settings, fallback, system, turns, on_answer)
         elif settings.assistant_backend == "sarvam":
             assert settings.sarvam_api_key is not None
             async with httpx.AsyncClient(timeout=20, follow_redirects=False) as provider:
@@ -487,46 +581,7 @@ async def draft_response(
                     raise ValueError("Incomplete provider result")
                 raw = choice["message"]["content"]
         else:
-            assert settings.anthropic_api_key is not None
-            # Thinking is always on for current models and shares max_tokens with the reply, so leave
-            # room for it; low effort keeps this interactive chat fast. One retry covers brief overloads.
-            # Streamed so the person reads the answer as it is written; the reply is still validated
-            # whole below before anything is shown as final or proposed.
-            async with (
-                anthropic.AsyncAnthropic(
-                    api_key=settings.anthropic_api_key.get_secret_value(), timeout=30, max_retries=1
-                ) as client,
-                client.beta.messages.stream(
-                    model=settings.ai_model,
-                    max_tokens=4000,
-                    system=system,
-                    messages=cast("list[BetaMessageParam]", turns),
-                    output_config={"effort": "low"},
-                    betas=["server-side-fallback-2026-07-01"],
-                    fallbacks="default",
-                ) as stream,
-            ):
-                written = ""
-                sent = 0
-                async for text in stream.text_stream:
-                    written += text
-                    if on_answer is None:
-                        continue
-                    shown = partial_answer(written)
-                    if shown is not None and len(shown) > sent:
-                        await on_answer(shown[sent:])
-                        sent = len(shown)
-                result = await stream.get_final_message()
-            usage = getattr(result, "usage", None)
-            runtime.record_usage(
-                "anthropic",
-                settings.ai_model,
-                getattr(usage, "input_tokens", None),
-                getattr(usage, "output_tokens", None),
-            )
-            if result.stop_reason != "end_turn":
-                raise ValueError("Incomplete provider result")
-            raw = "".join(block.text for block in result.content if block.type == "text")
+            raw = await _anthropic_raw(settings, settings.ai_model, system, turns, on_answer)
         clean = raw.strip()
         if clean.startswith("```json") and clean.endswith("```"):
             clean = clean[7:-3].strip()

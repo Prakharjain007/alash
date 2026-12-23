@@ -182,7 +182,7 @@ async def test_anthropic_streams_the_answer_and_sends_earlier_turns(monkeypatch)
     assert draft.answer == "Her Haldi is on 12 Dec."
     assert "".join(pieces) == draft.answer and len(pieces) > 1
     (request,) = calls
-    assert request["model"] == "claude-opus-5-5"
+    assert request["model"] == "claude-haiku-5-5"
     assert request["betas"] == ["server-side-fallback-2026-07-01"]
     assert request["fallbacks"] == "default"
     assert request["output_config"] == {"effort": "low"}
@@ -196,3 +196,52 @@ async def test_anthropic_incomplete_stream_is_unavailable(monkeypatch):
     with pytest.raises(ServiceUnavailableError) as error:
         await assistant.draft_response("Summarize", {}, False)
     assert error.value.code == "assistant_unavailable"
+
+
+def _broken_ollama(monkeypatch) -> list[str]:
+    """Makes every Ollama call fail with a 500; returns the URLs it was asked for."""
+    seen: list[str] = []
+    client_type = httpx.AsyncClient
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(500, json={"error": "model crashed"})
+
+    monkeypatch.setattr(
+        assistant.httpx,
+        "AsyncClient",
+        lambda **kwargs: client_type(transport=httpx.MockTransport(respond), **kwargs),
+    )
+    return seen
+
+
+async def test_qwen_first_then_the_cloud_fallback(monkeypatch):
+    reply = json.dumps({"answer": "Two bookings this week.", "edit": None, "create": None})
+    calls = _fake_anthropic(monkeypatch, [reply])
+    settings = assistant.get_settings().model_copy(
+        update={
+            "assistant_provider": "ollama",
+            "assistant_cloud_fallback_model": "claude-haiku-5-5",
+            "anthropic_api_key": SecretStr("test-key"),
+        }
+    )
+    monkeypatch.setattr(assistant, "get_settings", lambda: settings)
+    seen = _broken_ollama(monkeypatch)
+    draft = await assistant.draft_response("Summarize my week", {}, False)
+    assert draft.answer == "Two bookings this week."
+    assert seen and seen[0].endswith("/api/chat")  # Qwen was asked first
+    (request,) = calls
+    assert request["model"] == "claude-haiku-5-5"
+
+
+async def test_qwen_alone_without_a_fallback(monkeypatch):
+    calls = _fake_anthropic(monkeypatch, ["{}"])
+    settings = assistant.get_settings().model_copy(
+        update={"assistant_provider": "ollama", "anthropic_api_key": SecretStr("test-key")}
+    )
+    monkeypatch.setattr(assistant, "get_settings", lambda: settings)
+    _broken_ollama(monkeypatch)
+    with pytest.raises(ServiceUnavailableError):
+        await assistant.draft_response("Summarize my week", {}, False)
+    assert calls == []
+    assert assistant.cloud_fallback(settings) is None

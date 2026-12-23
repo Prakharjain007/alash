@@ -13,11 +13,9 @@ from typing import Annotated, Literal
 import structlog
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from app.core import rate_limit
 from app.core.config import get_settings
 from app.core.errors import ForbiddenError, ServiceUnavailableError, UnprocessableError
 from app.core.permissions import Capability
-from app.database.session import session_factory
 from app.features.studios.dependencies import StudioContext
 
 log = structlog.get_logger(__name__)
@@ -267,18 +265,13 @@ async def extract_image(ctx: StudioContext, kind: Kind, image: bytes, image_type
 async def _run(
     ctx: StudioContext, kind: Kind, text: str | None, image: bytes | None, image_type: ImageType | None
 ) -> Extraction:
-    from app.features.subscriptions import entitlements
-    from app.features.subscriptions.entitlements import Limit
+    from app.features.subscriptions import ai_credits
 
     settings = get_settings()
-    async with session_factory()() as db:
-        tz = ctx.studio.timezone
-        used = await entitlements.monthly_used(db, ctx.studio_id, tz, Limit.AI_FILL_PER_MONTH)
-        await entitlements.require_room(db, ctx.studio_id, Limit.AI_FILL_PER_MONTH, used)
-    await rate_limit.hit(f"ai-entry:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86_400)
-    log.info("ai_entry.extract", kind=kind, image=image is not None, text_chars=len(text or ""))
-    result = _fake(kind) if settings.ai_provider == "fake" else await _claude(kind, text, image, image_type)
-    async with session_factory()() as db:
-        await entitlements.count(db, ctx.studio_id, tz, Limit.AI_FILL_PER_MONTH)
-        await db.commit()
-    return result
+    # One AI credit per extraction, given back if the model times out or fails.
+    async with ai_credits.answering(ctx):
+        await ai_credits.spend(ctx)
+        log.info("ai_entry.extract", kind=kind, image=image is not None, text_chars=len(text or ""))
+        if settings.ai_provider == "fake":
+            return _fake(kind)
+        return await _claude(kind, text, image, image_type)

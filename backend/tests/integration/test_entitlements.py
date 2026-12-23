@@ -180,9 +180,7 @@ async def test_fill_with_ai_monthly_credits(make_client: ClientFactory) -> None:
         body = {"kind": "client", "text": "Priya Sharma 9812345678"}
         assert (await owner.post("/api/v1/ai/extract", json=body)).status_code == 200
         refused = await owner.post("/api/v1/ai/extract", json=body)
-        assert (
-            refused.status_code == 409 and refused.json()["error"]["details"]["limit"] == "ai_fill_per_month"
-        )
+        assert refused.status_code == 409 and refused.json()["error"]["code"] == "ai_credits_exhausted"
 
 
 async def test_admin_edits_plan_entitlements(make_client: ClientFactory) -> None:

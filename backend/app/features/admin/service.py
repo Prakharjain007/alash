@@ -152,6 +152,7 @@ async def _rows(db: AsyncSession, studios: list[Studio]) -> list[schemas.StudioR
                 trial_ends_at=sub.trial_ends_at,
                 current_period_end=sub.current_period_end,
                 ai_credits=sub.ai_credits,
+                ai_addon_credits=sub.ai_addon_credits,
                 addons=list(sub.addons or []),
                 photos=int(photos.get(studio.id, 0)),
                 suspended=studio.suspended_at is not None,
@@ -293,6 +294,8 @@ async def update_studio(
             sub.trial_ends_at = max(sub.trial_ends_at or _now(), _now()) + timedelta(days=body.extend_days)
     if body.add_ai_credits:
         sub.ai_credits += body.add_ai_credits
+    if body.add_assistant_credits:
+        sub.ai_addon_credits += body.add_assistant_credits
     if body.addons is not None:
         sub.addons = sorted({a.value for a in body.addons})
     db.add(

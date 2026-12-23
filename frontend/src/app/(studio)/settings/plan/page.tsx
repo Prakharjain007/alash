@@ -1,6 +1,7 @@
 "use client";
 
 import { Gauge, Gem, Receipt, Sparkles } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -30,6 +31,7 @@ import {
   usePlatformPayments,
   useSubscription,
 } from "@/features/subscription/api";
+import { AiCreditsMeter, aiCreditsKey } from "@/features/subscription/ai-credits";
 import { LIMITS } from "@/features/subscription/entitlements";
 import { LimitMeter } from "@/features/subscription/plan-lock";
 import { ChoosePlanDialog, PlanCards } from "@/features/subscription/plan-picker";
@@ -80,6 +82,7 @@ export default function PlanPage() {
   const sub = useSubscription();
   const payments = usePlatformPayments(can("finance.read"));
   const buy = useBuyPack(prefill);
+  const qc = useQueryClient();
   const cancel = useCancelRenewal();
   const [choosing, setChoosing] = useState<S["PlanOut"] | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -175,7 +178,27 @@ export default function PlanPage() {
         description="Yearly counts look back 12 months; monthly counts start again on the 1st. Unlimited items aren't listed."
       >
         <Panel className="grid gap-5 sm:grid-cols-2">
-          {LIMITS.map((key) => (
+          <div id="ai-credits" className="scroll-mt-24 sm:col-span-2">
+            <AiCreditsMeter
+              buying={buy.isPending}
+              onBuy={
+                !manage || !s.payments_configured
+                  ? undefined
+                  : (code) =>
+                      buy.mutate(code, {
+                        onSuccess: () => {
+                          toast.success("Payment received");
+                          void qc.invalidateQueries({ queryKey: aiCreditsKey });
+                        },
+                        onError: (e) => {
+                          if (isDismissed(e)) return;
+                          toast.error(e instanceof Error ? e.message : "The payment didn't go through.");
+                        },
+                      })
+              }
+            />
+          </div>
+          {LIMITS.filter((key) => key !== "ai_fill_per_month").map((key) => (
             <LimitMeter key={key} limit={key} always />
           ))}
         </Panel>

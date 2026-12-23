@@ -417,6 +417,76 @@
         "title": "AgreeIn",
         "type": "object"
       },
+      "AiCreditsOut": {
+        "description": "AI credits (one per model call) for the usage bar in the assistant and on the plan page.",
+        "properties": {
+          "addon_balance": {
+            "description": "Bought or given credits, spent after the monthly ones; never expire",
+            "title": "Addon Balance",
+            "type": "integer"
+          },
+          "addon_pack": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PackOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pack to buy when they run out, if the plan allows"
+          },
+          "can_buy_addon": {
+            "title": "Can Buy Addon",
+            "type": "boolean"
+          },
+          "monthly_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plan's monthly credits; null = unlimited",
+            "title": "Monthly Limit"
+          },
+          "resets_on": {
+            "description": "When the monthly credits start again (studio time zone)",
+            "format": "date",
+            "title": "Resets On",
+            "type": "string"
+          },
+          "upgrade_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The next plan with more monthly credits"
+          },
+          "used": {
+            "description": "Monthly credits used this calendar month",
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used",
+          "monthly_limit",
+          "addon_balance",
+          "resets_on",
+          "can_buy_addon",
+          "addon_pack",
+          "upgrade_to"
+        ],
+        "title": "AiCreditsOut",
+        "type": "object"
+      },
       "AiUsage": {
         "properties": {
           "ai_credits_left": {
@@ -7182,6 +7252,7 @@
           "desktop_ai_edit",
           "white_label",
           "client_branding",
+          "ai_credit_addon",
           "own_domain"
         ],
         "title": "Feature",
@@ -13706,6 +13777,16 @@
             "title": "Is Public",
             "type": "boolean"
           },
+          "kind": {
+            "default": "spotlight",
+            "description": "spotlight: Spotlight event credits; assistant: AI credits",
+            "enum": [
+              "spotlight",
+              "assistant"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "name": {
             "maxLength": 80,
             "minLength": 1,
@@ -16836,6 +16917,24 @@
           "presets"
         ],
         "title": "PlanPresetsIn",
+        "type": "object"
+      },
+      "PlanRef": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "PlanRef",
         "type": "object"
       },
       "PlatformPaymentOut": {
@@ -23091,6 +23190,20 @@
             ],
             "title": "Add Ai Credits"
           },
+          "add_assistant_credits": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Adds non-expiring AI credits (model calls) to the studio's add-on balance",
+            "title": "Add Assistant Credits"
+          },
           "addons": {
             "anyOf": [
               {
@@ -23227,6 +23340,11 @@
             },
             "title": "Addons",
             "type": "array"
+          },
+          "ai_addon_credits": {
+            "default": 0,
+            "title": "Ai Addon Credits",
+            "type": "integer"
           },
           "ai_credits": {
             "title": "Ai Credits",
@@ -70690,6 +70808,98 @@
           }
         },
         "summary": "Get Subscription",
+        "tags": [
+          "subscription"
+        ]
+      }
+    },
+    "/api/v1/subscription/ai-credits": {
+      "get": {
+        "description": "AI credits used this month, the plan's monthly credits, the add-on balance and reset date.",
+        "operationId": "subscription_get_ai_credits",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCreditsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Get Ai Credits",
         "tags": [
           "subscription"
         ]

@@ -24,6 +24,7 @@ export const FEATURE_LABELS: Record<Feature, string> = {
   white_label: "White label",
   client_branding: "Your logo and colours on galleries and Spotlight",
   own_domain: "Own domain",
+  ai_credit_addon: "Extra AI credits to buy",
 };
 
 export const FEATURES = Object.keys(FEATURE_LABELS) as Feature[];
@@ -32,7 +33,7 @@ export const LIMIT_LABELS: Record<LimitKey, string> = {
   weddings_per_year: "Weddings with galleries a year",
   spotlight_events_per_year: "Spotlight events a year",
   whatsapp_auto_per_month: "Automatic WhatsApp messages a month",
-  ai_fill_per_month: "Fill with AI credits a month",
+  ai_fill_per_month: "AI credits a month",
 };
 
 export const LIMITS = Object.keys(LIMIT_LABELS) as LimitKey[];

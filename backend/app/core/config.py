@@ -79,8 +79,9 @@ class Settings(BaseSettings):
     # for development and tests; "off" hides the feature; "anthropic" calls the Claude API.
     ai_provider: Literal["off", "fake", "anthropic"] = "fake"
     anthropic_api_key: SecretStr | None = None
-    ai_model: str = "claude-opus-5-5"
-    ai_daily_limit: int = 60  # extractions per studio per day
+    # Haiku by default: every model call spends one of the studio's AI credits, so cost per call
+    # matters more than the last bit of quality.
+    ai_model: str = "claude-haiku-5-5"
     assistant_provider: Literal["inherit", "off", "anthropic", "sarvam", "ollama"] = "inherit"
     sarvam_api_key: SecretStr | None = None
     sarvam_assistant_model: Literal["sarvam-105b", "sarvam-105b-conversations"] = "sarvam-105b-conversations"
@@ -88,6 +89,9 @@ class Settings(BaseSettings):
     search_embedding_url: AnyHttpUrl | None = None
     ollama_assistant_model: str = Field(default="qwen3.5:4b", min_length=1)
     ollama_assistant_keep_alive: int = Field(default=-1, ge=-1)
+    # With assistant_provider=ollama: an Anthropic model that answers when the local model times out
+    # or fails (needs anthropic_api_key). None = local only. ADR 0019 (proposed).
+    assistant_cloud_fallback_model: str | None = None
     assistant_history_retention_days: int = Field(default=30, ge=1, le=365)
     assistant_inference_concurrency: int = Field(default=1, ge=1, le=16)
     whisper_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8088")

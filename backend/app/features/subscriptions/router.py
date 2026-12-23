@@ -6,8 +6,9 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 from app.core import rate_limit
 from app.features.auth.dependencies import DbSession
 from app.features.studios.dependencies import CurrentStudio
-from app.features.subscriptions import service
+from app.features.subscriptions import ai_credits, service
 from app.features.subscriptions.schemas import (
+    AiCreditsOut,
     CatalogueOut,
     ChangeQuoteOut,
     CheckoutOut,
@@ -40,6 +41,12 @@ async def plan_catalogue(db: DbSession) -> CatalogueOut:
 @router.get("", response_model=SubscriptionOut)
 async def get_subscription(studio: CurrentStudio, db: DbSession) -> SubscriptionOut:
     return await service.status(db, studio)
+
+
+@router.get("/ai-credits", response_model=AiCreditsOut)
+async def get_ai_credits(studio: CurrentStudio, db: DbSession) -> AiCreditsOut:
+    """AI credits used this month, the plan's monthly credits, the add-on balance and reset date."""
+    return AiCreditsOut.model_validate(await ai_credits.status(db, studio.studio_id, studio.studio.timezone))
 
 
 @router.get("/quote", response_model=ChangeQuoteOut)

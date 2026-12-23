@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import rate_limit, security
+from app.core import security
 from app.core.config import get_settings
 from app.core.errors import AppError, ConflictError, NotFoundError, UnprocessableError
 from app.core.permissions import Capability
@@ -737,9 +737,25 @@ async def chat(
     *,
     on_answer: AnswerSink | None = None,
 ) -> ChatResponse:
+    from app.features.subscriptions import ai_credits
+
+    # No per-minute cap: model answers cost AI credits, and one answer per user runs at a time.
+    async with ai_credits.answering(ctx):
+        return await _chat(body, ctx, db, session, on_answer=on_answer)
+
+
+async def _chat(
+    body: ChatInput,
+    ctx: StudioContext,
+    db: AsyncSession,
+    session: AuthSession,
+    *,
+    on_answer: AnswerSink | None = None,
+) -> ChatResponse:
+    from app.features.subscriptions import ai_credits
+
     settings = get_settings()
     backend = settings.assistant_backend
-    await rate_limit.hit(f"assistant:user:{ctx.user.id}", limit=15, window_seconds=60)
     if body.thread_id is not None:
         await lifecycle.require_thread(db, ctx, body.thread_id)
     message = body.message.strip()
@@ -835,10 +851,8 @@ async def chat(
             raise ConflictError(
                 "The studio assistant needs an enabled AI provider.", code="assistant_unavailable"
             )
-        # Only model calls count toward the studio's daily AI allowance; database lookups are free.
-        await rate_limit.hit(
-            f"assistant:studio:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86400
-        )
+        # Only model calls cost an AI credit; database lookups are free.
+        await ai_credits.spend(ctx)
         if backend == "ollama":
             if analysis_question(message):
                 return await grounded_reply(body, ctx, db, session)

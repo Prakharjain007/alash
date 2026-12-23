@@ -6257,6 +6257,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/subscription/ai-credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ai Credits
+         * @description AI credits used this month, the plan's monthly credits, the add-on balance and reset date.
+         */
+        get: operations["subscription_get_ai_credits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/subscription/ai-packs/checkout": {
         parameters: {
             query?: never;
@@ -6781,6 +6801,39 @@ export interface components {
              * @description A sent version: usually the one the family accepted
              */
             version: number;
+        };
+        /**
+         * AiCreditsOut
+         * @description AI credits (one per model call) for the usage bar in the assistant and on the plan page.
+         */
+        AiCreditsOut: {
+            /**
+             * Addon Balance
+             * @description Bought or given credits, spent after the monthly ones; never expire
+             */
+            addon_balance: number;
+            /** @description The pack to buy when they run out, if the plan allows */
+            addon_pack: components["schemas"]["PackOut"] | null;
+            /** Can Buy Addon */
+            can_buy_addon: boolean;
+            /**
+             * Monthly Limit
+             * @description The plan's monthly credits; null = unlimited
+             */
+            monthly_limit: number | null;
+            /**
+             * Resets On
+             * Format: date
+             * @description When the monthly credits start again (studio time zone)
+             */
+            resets_on: string;
+            /** @description The next plan with more monthly credits */
+            upgrade_to: components["schemas"]["PlanRef"] | null;
+            /**
+             * Used
+             * @description Monthly credits used this calendar month
+             */
+            used: number;
         };
         /** AiUsage */
         AiUsage: {
@@ -9227,7 +9280,7 @@ export interface components {
          * Feature
          * @enum {string}
          */
-        Feature: "document_builder" | "web_quote" | "enquiry_followups" | "auto_payment_reminders" | "auto_selection_reminders" | "finance_reports" | "team_logins" | "team_roles" | "crew_post_roles" | "crew_payouts" | "cost_sheet" | "desktop_app" | "desktop_ai_edit" | "white_label" | "client_branding" | "own_domain";
+        Feature: "document_builder" | "web_quote" | "enquiry_followups" | "auto_payment_reminders" | "auto_selection_reminders" | "finance_reports" | "team_logins" | "team_roles" | "crew_post_roles" | "crew_payouts" | "cost_sheet" | "desktop_app" | "desktop_ai_edit" | "white_label" | "client_branding" | "ai_credit_addon" | "own_domain";
         /** FileIn */
         FileIn: {
             /** Content Type */
@@ -11733,6 +11786,13 @@ export interface components {
              * @default true
              */
             is_public: boolean;
+            /**
+             * Kind
+             * @description spotlight: Spotlight event credits; assistant: AI credits
+             * @default spotlight
+             * @enum {string}
+             */
+            kind: "spotlight" | "assistant";
             /** Name */
             name: string;
             /** Price Paise */
@@ -12843,6 +12903,13 @@ export interface components {
         PlanPresetsIn: {
             /** Presets */
             presets: components["schemas"]["PlanPreset"][];
+        };
+        /** PlanRef */
+        PlanRef: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
         };
         /** PlatformPaymentOut */
         PlatformPaymentOut: {
@@ -15223,6 +15290,11 @@ export interface components {
             /** Add Ai Credits */
             add_ai_credits?: number | null;
             /**
+             * Add Assistant Credits
+             * @description Adds non-expiring AI credits (model calls) to the studio's add-on balance
+             */
+            add_assistant_credits?: number | null;
+            /**
              * Addons
              * @description Replaces the studio's add-ons: features it gets on top of its plan
              */
@@ -15264,6 +15336,11 @@ export interface components {
         StudioRow: {
             /** Addons */
             addons?: string[];
+            /**
+             * Ai Addon Credits
+             * @default 0
+             */
+            ai_addon_credits: number;
             /** Ai Credits */
             ai_credits: number;
             /** City */
@@ -52266,6 +52343,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubscriptionOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    subscription_get_ai_credits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiCreditsOut"];
                 };
             };
             /** @description Bad Request */

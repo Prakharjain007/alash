@@ -1,8 +1,8 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 ChangeKind = Literal["trial", "new", "upgrade", "change", "free", "current"]
 
@@ -48,6 +48,25 @@ class PackOut(BaseModel):
     gst_paise: int | None
     price_placeholder: bool
     on_sale: bool
+
+
+class PlanRef(BaseModel):
+    code: str
+    name: str
+
+
+class AiCreditsOut(BaseModel):
+    """AI credits (one per model call) for the usage bar in the assistant and on the plan page."""
+
+    used: int = Field(description="Monthly credits used this calendar month")
+    monthly_limit: int | None = Field(description="The plan's monthly credits; null = unlimited")
+    addon_balance: int = Field(
+        description="Bought or given credits, spent after the monthly ones; never expire"
+    )
+    resets_on: date = Field(description="When the monthly credits start again (studio time zone)")
+    can_buy_addon: bool
+    addon_pack: PackOut | None = Field(description="The pack to buy when they run out, if the plan allows")
+    upgrade_to: PlanRef | None = Field(description="The next plan with more monthly credits")
 
 
 class CatalogueOut(BaseModel):

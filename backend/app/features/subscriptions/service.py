@@ -118,6 +118,12 @@ def plan_out(p: Plan) -> PlanOut:
     )
 
 
+# Spotlight event packs, as the plan page sells them (AI credit packs are offered by the usage bar).
+_SPOTLIGHT_PACKS = (
+    select(AiPack).where(AiPack.is_public.is_(True), AiPack.kind == "spotlight").order_by(AiPack.events)
+)
+
+
 def pack_out(k: AiPack) -> PackOut:
     return PackOut(
         id=k.id,
@@ -285,7 +291,7 @@ async def enable_ai(db: AsyncSession, studio: Studio, gallery: Gallery) -> None:
 async def catalogue(db: AsyncSession) -> CatalogueOut:
     """Public plans and AI packs, in display order, as the pricing page shows them."""
     plans = await db.scalars(select(Plan).where(Plan.is_public.is_(True)).order_by(Plan.sort_order))
-    packs = await db.scalars(select(AiPack).where(AiPack.is_public.is_(True)).order_by(AiPack.events))
+    packs = await db.scalars(_SPOTLIGHT_PACKS)
     return CatalogueOut(
         plans=[plan_out(p) for p in plans],
         packs=[pack_out(k) for k in packs],
@@ -300,7 +306,13 @@ async def status(db: AsyncSession, ctx: StudioContext) -> SubscriptionOut:
     renews = await db.get(Plan, sub.pending_plan_id) if sub.pending_plan_id else None
     scheduled = await db.get(Plan, sub.scheduled_plan_id) if sub.scheduled_plan_id else None
     plans = list(await db.scalars(select(Plan).where(Plan.is_public.is_(True)).order_by(Plan.sort_order)))
-    packs = list(await db.scalars(select(AiPack).where(AiPack.is_public.is_(True)).order_by(AiPack.events)))
+    packs = list(
+        await db.scalars(
+            select(AiPack)
+            .where(AiPack.is_public.is_(True), AiPack.kind == "spotlight")
+            .order_by(AiPack.events)
+        )
+    )
     settings = get_settings()
     return SubscriptionOut(
         plan=plan_out(plan),
@@ -521,6 +533,8 @@ async def checkout_pack(db: AsyncSession, ctx: StudioContext, pack_code: str) ->
     pack = await db.scalar(select(AiPack).where(AiPack.code == pack_code, AiPack.is_public.is_(True)))
     if pack is None or not pack_out(pack).on_sale or not pack.price_paise:
         raise UnprocessableError("This pack isn't available to buy yet.", code="pack_not_on_sale")
+    if pack.kind == "assistant":
+        await entitlements.require(db, ctx.studio_id, entitlements.Feature.AI_CREDIT_ADDON)
     tax = _gst(pack.price_paise) or 0
     amount = pack.price_paise + tax  # computed on the server, never sent by the browser
     key_id, _ = razorpay_client._auth()
@@ -576,7 +590,10 @@ async def _capture(db: AsyncSession, payment: PlatformPayment, payment_id: str) 
         pack = await db.get_one(AiPack, payment.reference_id)
         studio = await db.get_one(Studio, payment.studio_id)
         sub = await ensure(db, studio)
-        sub.ai_credits += pack.events
+        if pack.kind == "assistant":
+            sub.ai_addon_credits += pack.events
+        else:
+            sub.ai_credits += pack.events
 
 
 async def _paid(db: AsyncSession, payment_id: str) -> bool:

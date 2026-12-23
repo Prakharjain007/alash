@@ -10,6 +10,7 @@ import pytest
 from app.features.assistant import provider
 from app.features.assistant import service as assistant
 from app.features.assistant.schemas import AssistantIntent, NewTask
+from app.features.subscriptions import ai_credits
 from tests.helpers import create_client_record, owner_with_studio
 from tests.integration.test_assistant import APPLY, CHAT, sse_events
 
@@ -85,7 +86,7 @@ def sustained_test_requests(monkeypatch):
     async def allow(*args, **kwargs):
         pass
 
-    monkeypatch.setattr(assistant.rate_limit, "hit", allow)
+    monkeypatch.setattr(ai_credits, "spend", allow)  # credits have their own tests
     settings = assistant.get_settings().model_copy(update={"assistant_provider": "ollama"})
     monkeypatch.setattr(assistant, "get_settings", lambda: settings)
 

@@ -10,7 +10,6 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import rate_limit
 from app.core.config import get_settings
 from app.core.errors import ConflictError, ServiceUnavailableError
 from app.core.permissions import Capability
@@ -27,6 +26,7 @@ from app.features.crm.models import Lead, Task
 from app.features.search.retrieval import requested_kinds, retrieve, words
 from app.features.search.schemas import SearchAnswer, SearchSource
 from app.features.studios.dependencies import StudioContext
+from app.features.subscriptions import ai_credits
 
 NO_EVIDENCE = "I could not find accessible studio records that answer this question."
 _RANGE = re.compile(r"\b(?:this month|last month|this year|last year|today|all time|next 7 days|next week)\b")
@@ -274,11 +274,14 @@ async def operation_count(db: AsyncSession, ctx: StudioContext, question: str) -
 async def answer_question(
     body: ChatInput, ctx: StudioContext, db: AsyncSession, *, show_billing: bool
 ) -> SearchAnswer:
-    settings = get_settings()
-    await rate_limit.hit(f"assistant:user:{ctx.user.id}", limit=15, window_seconds=60)
-    await rate_limit.hit(
-        f"assistant:studio:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86400
-    )
+    # Database answers are free; only the grounded model answer below costs an AI credit.
+    async with ai_credits.answering(ctx):
+        return await _answer_question(body, ctx, db, show_billing=show_billing)
+
+
+async def _answer_question(
+    body: ChatInput, ctx: StudioContext, db: AsyncSession, *, show_billing: bool
+) -> SearchAnswer:
     question = body.message.strip()
     normalized = " ".join(question.casefold().rstrip("?.!\u0964").split())
     if finance := await finance_answer(db, ctx, normalized, show_billing=show_billing):
@@ -334,12 +337,14 @@ async def grounded_records_answer(
             or (settings.assistant_backend == "sarvam" and not settings.sarvam_api_key)
         ):
             raise ConflictError("Search AI is unavailable.")
+        await ai_credits.spend(ctx)
         gate = runtime.inference() if settings.assistant_backend == "ollama" else nullcontext()
         async with gate, asyncio.timeout(25):
             draft = await draft_response(
                 question, {"records": draft_input}, False, body.language, studio_search=True
             )
     except ConflictError, ServiceUnavailableError, TimeoutError:
+        await ai_credits.refund()
         return SearchAnswer(
             answer="The AI answer is unavailable. These studio records may help.",
             sources=[

@@ -42,6 +42,9 @@ class AiPack(UUIDPrimaryKey, Timestamps, Base):
     code: Mapped[str] = mapped_column(String(40), unique=True)
     name: Mapped[str] = mapped_column(String(80))
     events: Mapped[int] = mapped_column(Integer)
+    # "spotlight": `events` Spotlight event credits. "assistant": `events` AI credits (model calls),
+    # added to the studio's non-expiring add-on balance.
+    kind: Mapped[str] = mapped_column(String(20), default="spotlight", server_default=text("'spotlight'"))
     price_paise: Mapped[int | None] = mapped_column(BigInteger)
     price_placeholder: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     is_public: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
@@ -59,6 +62,9 @@ class Subscription(UUIDPrimaryKey, Timestamps, Base):
     # SubscriptionCheckout, so an abandoned checkout never replaces it.
     razorpay_subscription_id: Mapped[str | None] = mapped_column(String(60), unique=True)
     ai_credits: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # Bought (or admin-given) AI credits for model calls. They never expire and are spent only once
+    # the plan's monthly AI credits are used up. Not the Spotlight `ai_credits` above.
+    ai_addon_credits: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     # The plan the next Razorpay charge pays for (chosen during a trial, or a change at period end).
     pending_plan_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("plans.id", ondelete="SET NULL"))
     # Renewal stopped: access runs to current_period_end, then scheduled_plan_id (Free) or nothing.

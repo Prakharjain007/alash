@@ -41,6 +41,7 @@ class Feature(StrEnum):
     DESKTOP_AI_EDIT = "desktop_ai_edit"  # AI Edit and AI Retouch in the desktop app
     WHITE_LABEL = "white_label"  # no Studio Slate name on client pages
     CLIENT_BRANDING = "client_branding"  # studio logo and colours on galleries and the Spotlight page
+    AI_CREDIT_ADDON = "ai_credit_addon"  # may buy extra AI credits once the monthly ones run out
     OWN_DOMAIN = "own_domain"  # own domain for client links (when built)
 
 
@@ -67,6 +68,7 @@ FEATURE_LABELS: dict[Feature, str] = {
     Feature.DESKTOP_AI_EDIT: "AI Edit and AI Retouch",
     Feature.WHITE_LABEL: "No Studio Slate name on client pages",
     Feature.CLIENT_BRANDING: "Your logo and colours on galleries and Spotlight",
+    Feature.AI_CREDIT_ADDON: "Extra AI credits to buy",
     Feature.OWN_DOMAIN: "Your own domain",
 }
 
@@ -74,7 +76,7 @@ LIMIT_LABELS: dict[Limit, str] = {
     Limit.WEDDINGS_PER_YEAR: "Weddings with galleries a year",
     Limit.SPOTLIGHT_EVENTS_PER_YEAR: "Spotlight events a year",
     Limit.WHATSAPP_AUTO_PER_MONTH: "Automatic WhatsApp messages a month",
-    Limit.AI_FILL_PER_MONTH: "Fill with AI a month",
+    Limit.AI_FILL_PER_MONTH: "AI credits a month",
 }
 
 MONTHLY: frozenset[Limit] = frozenset({Limit.WHATSAPP_AUTO_PER_MONTH, Limit.AI_FILL_PER_MONTH})

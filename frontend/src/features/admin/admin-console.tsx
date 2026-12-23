@@ -197,6 +197,7 @@ function StudioEditor({
   const [plan, setPlan] = useState("");
   const [days, setDays] = useState("");
   const [credits, setCredits] = useState("");
+  const [assistantCredits, setAssistantCredits] = useState("");
   const save = useMutation({
     mutationFn: (body: S["StudioPatch"]) =>
       call(
@@ -208,6 +209,7 @@ function StudioEditor({
       setPlan("");
       setDays("");
       setCredits("");
+      setAssistantCredits("");
       onSaved();
     },
     onError: fail("Couldn't update the studio."),
@@ -221,6 +223,7 @@ function StudioEditor({
           plan_code: plan || null,
           extend_days: days ? Number(days) : null,
           add_ai_credits: credits ? Number(credits) : null,
+          add_assistant_credits: assistantCredits ? Number(assistantCredits) : null,
         });
       }}
     >
@@ -245,7 +248,7 @@ function StudioEditor({
             onChange={(e) => setDays(e.target.value)}
           />
         </Field>
-        <Field label="Add AI credits" htmlFor="ad-credits">
+        <Field label="Add Spotlight event credits" htmlFor="ad-credits">
           <Input
             id="ad-credits"
             type="number"
@@ -253,6 +256,20 @@ function StudioEditor({
             max={1000}
             value={credits}
             onChange={(e) => setCredits(e.target.value)}
+          />
+        </Field>
+        <Field
+          label="Add AI credits"
+          htmlFor="ad-assistant-credits"
+          hint="For the assistant, AI search and Fill with AI. Spent after the monthly ones; never expire."
+        >
+          <Input
+            id="ad-assistant-credits"
+            type="number"
+            min={1}
+            max={10000}
+            value={assistantCredits}
+            onChange={(e) => setAssistantCredits(e.target.value)}
           />
         </Field>
       </div>
@@ -413,7 +430,8 @@ function StudioPanel({
               <dl className="grid grid-cols-2 gap-3">
                 <Fact label="Plan">{s.plan}</Fact>
                 <Fact label="Status">{renewal(s) ?? "—"}</Fact>
-                <Fact label="AI event credits">{s.ai_credits}</Fact>
+                <Fact label="Spotlight event credits">{s.ai_credits}</Fact>
+                <Fact label="Extra AI credits">{s.ai_addon_credits}</Fact>
                 <Fact label="Last activity">
                   {s.last_active_at ? formatDateTime(s.last_active_at) : "None yet"}
                 </Fact>
