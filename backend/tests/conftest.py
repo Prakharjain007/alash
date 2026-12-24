@@ -95,9 +95,11 @@ def _fake_google(request: pytest.FixtureRequest) -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 async def _clean_database() -> AsyncIterator[None]:
+    from app.integrations import google_drive
     from tests import fake_google
 
     fake_google.reset()  # each test gets an empty in-memory Google
+    google_drive._TOKEN_CACHE.clear()  # and no access token left over from the last one
     yield
     async with get_engine().begin() as conn:
         tables = (

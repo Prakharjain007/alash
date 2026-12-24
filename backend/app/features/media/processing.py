@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import session_factory
-from app.features.media.models import DriveSync, Photo, PhotoStatus
+from app.features.media.models import Photo, PhotoStatus
 from app.integrations.storage import get_storage
 from app.jobs.queue import enqueue
 
@@ -157,9 +157,7 @@ async def process_photo(photo_id: str) -> None:
             photo.faces_status = "skipped"
         shared = photo.share_id is not None
         if shared:
-            # A share keeps web copies only: the original stays on the studio's own disk.
             photo.faces_status = "off"
-            photo.drive_status = DriveSync.SKIPPED
         elif not photo.is_raw:
             from app.features.gallery.models import Gallery
 

@@ -14,6 +14,8 @@ from app.features.bookings.router import router as bookings_router
 from app.features.calendar.router import router as calendar_router
 from app.features.clients.router import router as clients_router
 from app.features.crew.router import router as crew_router
+from app.features.dev.router import drive_router as dev_drive_router
+from app.features.dev.router import install_fake_drive
 from app.features.dev.router import router as dev_router
 from app.features.faces.router import router as guest_router
 from app.features.faces.router import studio_router as people_router
@@ -108,4 +110,7 @@ def build_api_router(settings: Settings) -> APIRouter:
         api.include_router(local_storage_router)
     if settings.dev_tools_enabled:
         api.include_router(dev_router)
+        if settings.drive_fake:
+            install_fake_drive(settings)
+            api.include_router(dev_drive_router)
     return api

@@ -7,7 +7,7 @@ The original never passes through our servers or storage:
    order. A Drive that is full, revoked, at Google's daily limit or not answering is skipped
    for the next one (fixes 1-3 of docs/research/direct-to-drive-uploads-plan.md); a file
    already in the folder (same name and size) is not sent again (fix 4).
-2. The browser sends the bytes to Google in 16 MB chunks, resuming after any break, and puts
+2. The browser sends the bytes to Google in 64 MB chunks, resuming after any break, and puts
    the two web copies it made (2048 px and 400 px WebP) to signed storage URLs.
 3. `complete_upload` checks with Google that the file is in the folder, whole (size, and MD5
    when the browser sent one), then the processing job finishes the photo and the face scan
@@ -18,8 +18,9 @@ the browser calls `restart_upload` for a fresh session, on the next Drive if thi
 and sends the file again from the start.
 """
 
+import asyncio
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -51,11 +52,12 @@ from app.jobs.queue import enqueue
 
 log = structlog.get_logger(__name__)
 
-# Google needs chunks in multiples of 256 KiB. 16 MB keeps a 25 MB JPEG to two requests and loses
-# at most 16 MB on a dropped connection.
-CHUNK_BYTES = 16 * 1024 * 1024
+# Google needs chunks in multiples of 256 KiB. 64 MB sends almost any photo in one request.
+# A dropped connection doesn't cost the chunk: Google keeps what arrived (scripts/drive_upload_bench.py).
+CHUNK_BYTES = 64 * 1024 * 1024
 THUMB_MAX_BYTES = 1024 * 1024
 DISPLAY_MAX_BYTES = 8 * 1024 * 1024
+SESSIONS_AT_ONCE = 4  # sessions of one batch opened side by side at Google
 
 
 def _now() -> datetime:
@@ -121,9 +123,32 @@ async def _candidates(
     return [c for c in ordered if c.id not in avoid]
 
 
-def _fits(conn: DriveConnection, size: int) -> bool:
+def _fits(conn: DriveConnection, size: int, reserved: int = 0) -> bool:
+    """Room for this file on top of the files already on their way to the same Drive."""
     free = drive_sync.free_bytes(conn)
-    return conn.full_since is None and (free is None or free >= size + drive_sync.ROOM_MARGIN)
+    return conn.full_since is None and (free is None or free >= size + reserved + drive_sync.ROOM_MARGIN)
+
+
+async def _on_the_way(
+    db: AsyncSession, conn_ids: list[uuid.UUID], skip: uuid.UUID | None
+) -> dict[uuid.UUID, int]:
+    """Bytes still being uploaded to each Drive. Google's free-space figure doesn't count them yet,
+    so six files starting together would all see the same room and the last ones would fill the
+    Drive halfway through and be sent again somewhere else."""
+    if not conn_ids:
+        return {}
+    query = (
+        select(Photo.drive_connection_id, func.coalesce(func.sum(Photo.size_bytes), 0))
+        .where(
+            Photo.status == PhotoStatus.UPLOADING,
+            Photo.drive_connection_id.in_(conn_ids),
+            Photo.created_at > _now() - timedelta(hours=24),  # a day-old stalled row holds no room
+        )
+        .group_by(Photo.drive_connection_id)
+    )
+    if skip is not None:
+        query = query.where(Photo.id != skip)
+    return {cid: int(total) for cid, total in (await db.execute(query)).all() if cid is not None}
 
 
 async def mark_revoked(db: AsyncSession, conn: DriveConnection) -> None:
@@ -131,6 +156,81 @@ async def mark_revoked(db: AsyncSession, conn: DriveConnection) -> None:
     conn.status, conn.last_error = DriveStatus.ERROR, "Google Drive access was revoked. Reconnect Drive."
     if newly:
         await drive_sync._drive_revoked(db, conn, conn.studio_id)
+
+
+async def _start_in_folder(
+    db: AsyncSession,
+    client: google_drive.DriveClient,
+    conn: DriveConnection,
+    order: Order,
+    folder: Folder,
+    *,
+    name: str,
+    content_type: str,
+    size: int,
+) -> str:
+    """A session in the booking's folder, making the folder again if the studio deleted it."""
+    for attempt in (1, 2):
+        parent = await drive_sync.ensure_folder(db, client, conn, order, folder)
+        try:
+            return await client.start_upload(
+                name=name, parent=parent, content_type=content_type, size=size, origin=_origin()
+            )
+        except google_drive.DriveNotFoundError:
+            if attempt == 2:
+                raise
+            await drive_sync.forget_folders(conn, order, folder)
+    raise AssertionError  # unreachable: the second pass returns or raises
+
+
+async def _open_batch(
+    db: AsyncSession, ctx: StudioContext, order: Order, folder: Folder, files: list[tuple[str, str, int]]
+) -> dict[int, tuple[DriveConnection, str]]:
+    """Sessions for several files (name, type, size) at once, on the Drive the booking uses now: one
+    choice of Drive and one folder lookup for all. Returns them by position. Anything unusual (that
+    Drive full, revoked, busy, not answering) just leaves files out, for `_open_session` to handle
+    one by one with its switching and alerts."""
+    settings = get_settings()
+    if len(files) < 2 or not (settings.google_client_id and settings.google_client_secret):
+        return {}
+    candidates = await _candidates(db, ctx, order, folder, set())
+    token = drive_sync._token(candidates[0]) if candidates else None
+    if not token:
+        return {}
+    conn = candidates[0]
+    reserved = (await _on_the_way(db, [conn.id], None)).get(conn.id, 0)
+    room: list[int] = []
+    for i, (_, _, size) in enumerate(files):
+        if not _fits(conn, size, reserved):
+            break
+        reserved += size
+        room.append(i)
+    opened: dict[int, tuple[DriveConnection, str]] = {}
+    gate = asyncio.Semaphore(SESSIONS_AT_ONCE)
+    stop = False
+    try:
+        async with google_drive.DriveClient(settings, token) as client:
+            parent = await drive_sync.ensure_folder(db, client, conn, order, folder)
+
+            async def one(i: int) -> None:
+                nonlocal stop
+                name, content_type, size = files[i]
+                async with gate:
+                    if stop:
+                        return
+                    try:
+                        url = await client.start_upload(
+                            name=name, parent=parent, content_type=content_type, size=size, origin=_origin()
+                        )
+                    except google_drive.ANY_ERROR:
+                        stop = True  # don't repeat the same refusal for every file
+                        return
+                opened[i] = (conn, url)
+
+            await asyncio.gather(*(one(i) for i in room))
+    except google_drive.ANY_ERROR:
+        return opened
+    return opened
 
 
 async def _open_session(
@@ -143,6 +243,7 @@ async def _open_session(
     content_type: str,
     size: int,
     avoid: set[uuid.UUID] | None = None,
+    photo_id: uuid.UUID | None = None,
 ) -> tuple[DriveConnection, str]:
     """Opens a resumable upload session the browser can send to, on the first Drive that takes it."""
     settings = get_settings()
@@ -150,20 +251,20 @@ async def _open_session(
         raise _stopped(None)
     candidates = await _candidates(db, ctx, order, folder, avoid or set())
     first = candidates[0] if candidates else None
+    reserved = await _on_the_way(db, [c.id for c in candidates], photo_id)
     problem: str | None = None
     for conn in candidates:
         token = drive_sync._token(conn)
         if not token:
             problem = problem or "revoked"
             continue
-        if not _fits(conn, size):
+        if not _fits(conn, size, reserved.get(conn.id, 0)):
             problem = problem or "full"
             continue
         try:
             async with google_drive.DriveClient(settings, token) as client:
-                parent = await drive_sync.ensure_folder(db, client, conn, order, folder)
-                url = await client.start_upload(
-                    name=name, parent=parent, content_type=content_type, size=size, origin=_origin()
+                url = await _start_in_folder(
+                    db, client, conn, order, folder, name=name, content_type=content_type, size=size
                 )
         except google_drive.DriveStorageFullError:
             # Google refuses a file bigger than the free space when the session opens.
@@ -274,6 +375,7 @@ async def start_uploads(
     tickets: list[schemas.DriveUploadTicket] = []
     already: list[str] = []
     rejected: list[str] = []
+    wanted: list[tuple[str, int, bool, str, str]] = []  # name, size, RAW, type, the name as sent
     for file in data.files:
         kind = _classify(file)
         if isinstance(kind, str):
@@ -286,15 +388,20 @@ async def start_uploads(
         if (name, file.size_bytes) in have:
             already.append(file.filename)  # already in this folder: never sent twice
             continue
-        is_raw, content_type = kind
+        have.add((name, file.size_bytes))
+        wanted.append((name, file.size_bytes, *kind, file.filename))
+    opened = await _open_batch(
+        db, ctx, order, folder, [(name, content_type, size) for name, size, _, content_type, _ in wanted]
+    )
+    for i, (name, size, is_raw, content_type, sent_as) in enumerate(wanted):
         try:
-            conn, url = await _open_session(
-                db, ctx, order, folder, name=name, content_type=content_type, size=file.size_bytes
+            conn, url = opened.get(i) or await _open_session(
+                db, ctx, order, folder, name=name, content_type=content_type, size=size
             )
         except (ConflictError, ServiceUnavailableError) as exc:
-            if not tickets and not already:
+            if not opened and not tickets and not already:
                 raise
-            rejected.append(f"{file.filename}: {exc.message}")
+            rejected.append(f"{sent_as}: {exc.message}")
             continue
         photo = Photo(
             studio_id=ctx.studio_id,
@@ -302,7 +409,7 @@ async def start_uploads(
             folder_id=folder.id,
             original_filename=name,
             content_type=content_type,
-            size_bytes=file.size_bytes,
+            size_bytes=size,
             is_raw=is_raw,
             status=PhotoStatus.UPLOADING,
             drive_status=DriveSync.PENDING,
@@ -311,7 +418,6 @@ async def start_uploads(
             uploaded_by=ctx.user.id,
         )
         position += 1
-        have.add((name, file.size_bytes))
         db.add(photo)
         await db.flush()
         tickets.append(_ticket(photo, url))
@@ -328,6 +434,7 @@ async def restart_upload(
     photo = await _uploading_photo(db, ctx, photo_id, lock=True)
     if photo.status != PhotoStatus.UPLOADING or photo.order_id is None:
         raise ConflictError("This photo has already arrived.", code="upload_done")
+    drive_sync.recheck_root(photo.drive_connection_id)  # it may have landed in a binned folder
     avoid: set[uuid.UUID] = set()
     old = await db.get(DriveConnection, photo.drive_connection_id) if photo.drive_connection_id else None
     if old is not None and data.reason in ("full", "busy"):
@@ -345,6 +452,7 @@ async def restart_upload(
         content_type=photo.content_type,
         size=photo.size_bytes,
         avoid=avoid,
+        photo_id=photo.id,
     )
     photo.drive_connection_id = conn.id
     await db.commit()
@@ -413,7 +521,31 @@ async def complete_upload(
     )
     if not arrived:
         raise UnprocessableError("Google Drive doesn't have this file yet.", code="upload_incomplete")
-    if not photo.is_raw and data.has_copies:
+    await finish_upload(
+        db,
+        photo,
+        data.drive_file_id,
+        meta,
+        has_copies=data.has_copies,
+        width=data.width,
+        height=data.height,
+    )
+    await db.refresh(photo)
+    return photo_out(photo)
+
+
+async def finish_upload(
+    db: AsyncSession,
+    photo: Photo,
+    drive_file_id: str,
+    meta: dict[str, Any],
+    *,
+    has_copies: bool = False,
+    width: int | None = None,
+    height: int | None = None,
+) -> None:
+    """The original is in Drive, checked: record it and make what's still missing (web copies, faces)."""
+    if not photo.is_raw and has_copies:
         base = web_base(photo)
         if await _is_webp(f"{base}/t.webp", THUMB_MAX_BYTES) and await _is_webp(
             f"{base}/d.webp", DISPLAY_MAX_BYTES
@@ -421,16 +553,14 @@ async def complete_upload(
             photo.thumb_key, photo.display_key = f"{base}/t.webp", f"{base}/d.webp"
     # The browser's numbers are the upright photo; Drive's are the sensor's, before EXIF rotation.
     image = meta.get("imageMediaMetadata") or {}
-    photo.width = data.width or (int(image["width"]) if image.get("width") else None)
-    photo.height = data.height or (int(image["height"]) if image.get("height") else None)
+    photo.width = width or (int(image["width"]) if image.get("width") else None)
+    photo.height = height or (int(image["height"]) if image.get("height") else None)
     photo.taken_at = _taken(meta)
-    photo.drive_file_id = data.drive_file_id
+    photo.drive_file_id = drive_file_id
     photo.drive_status = DriveSync.DONE
     photo.status = PhotoStatus.PROCESSING
     await db.commit()
     await enqueue("media.process_photo", lock=f"process:{photo.id}", photo_id=str(photo.id))
-    await db.refresh(photo)
-    return photo_out(photo)
 
 
 async def abort_upload(db: AsyncSession, ctx: StudioContext, photo_id: uuid.UUID) -> None:

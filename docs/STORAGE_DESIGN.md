@@ -45,10 +45,11 @@ our servers or R2:
    of the studio's Drives with room (the studio's token stays on the server; the client gets only the
    session URL). Non-RAW files also get two signed PUT URLs for the 400 px and 2048 px WebP copies. A
    file already in the folder (same name and size) is listed in `already_there` and not sent again.
-2. The client PUTs the bytes to Google in 16 MB chunks (`Content-Range: bytes a-b/size`). After a
+2. The client PUTs the bytes to Google in 64 MB chunks (16 MB from Slate Cull) (`Content-Range: bytes a-b/size`). After a
    drop, a reload or a restart it asks `Content-Range: bytes */size` and sends only the rest. It puts
    the web copies it made; when it can't (RAW, HEIC, low memory), the worker makes them from the
-   original read back from Drive.
+   original read back from Drive. Several files go at once, as many as the line is measured to take
+   (ADR 0018, "Keeping the line full"); a file's copies and MD5 are made while its original is sent.
 3. `POST /media/photos/{id}/complete {drive_file_id, md5, width, height, has_copies}` checks Drive's
    parent, size, trashed flag and MD5, then queues processing. Repeating it is a no-op;
    `422 upload_corrupt` (the damaged copy is deleted) and `422 upload_incomplete` mean send it again.

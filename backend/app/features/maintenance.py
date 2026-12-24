@@ -238,23 +238,33 @@ async def prune_unpicked_copies(now: datetime | None = None) -> int:
     return removed
 
 
+# How much longer an upload is kept while Google can't say whether it arrived (Drive disconnected…).
+UNANSWERED_GRACE = timedelta(days=14)
+
+
 async def abandoned_uploads(now: datetime | None = None) -> int:
     """Uploads never finished within the resume window (a Drive session lasts about a week): the
-    hidden photo rows and any web copies go. Google drops the unused Drive session by itself."""
+    hidden photo rows and any web copies go. Google drops the unused Drive session by itself.
+    First, those Google does have are finished instead (`media.rescue`)."""
     from app.features.media.models import Photo, PhotoStatus
+    from app.features.media.rescue import finish_arrived
     from app.integrations.storage import get_storage
 
     window = get_settings().upload_resume_seconds
     cutoff = (now or datetime.now(UTC)) - timedelta(seconds=window)
     storage = get_storage()
+    _, unanswered = await finish_arrived(now)
     async with session_factory()() as db:
-        rows = (
-            await db.scalars(
+        rows = [
+            photo
+            for photo in await db.scalars(
                 select(Photo)
                 .where(Photo.status == PhotoStatus.UPLOADING, Photo.created_at < cutoff)
+                .order_by(Photo.created_at)
                 .limit(1000)
             )
-        ).all()
+            if photo.id not in unanswered or photo.created_at < cutoff - UNANSWERED_GRACE
+        ]
         for photo in rows:
             for key in (photo.thumb_key, photo.display_key):
                 if key:

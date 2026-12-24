@@ -25,6 +25,7 @@ from app.core.errors import (
     ForbiddenError,
     NotFoundError,
     RateLimitedError,
+    ServiceUnavailableError,
     UnauthorizedError,
     UnprocessableError,
 )
@@ -50,6 +51,7 @@ from app.features.studios.dependencies import StudioContext
 from app.features.studios.models import Studio
 from app.integrations import google_drive
 from app.integrations.storage import Storage, get_storage, sniff_image
+from app.jobs.queue import enqueue
 
 log = structlog.get_logger(__name__)
 
@@ -620,7 +622,8 @@ async def start_uploads(
         (name, size)
         for name, size in await db.execute(
             select(Photo.original_filename, Photo.size_bytes).where(
-                Photo.share_id == share.id, Photo.status == PhotoStatus.READY
+                Photo.share_id == share.id,
+                Photo.status.in_((PhotoStatus.READY, PhotoStatus.PROCESSING)),
             )
         )
     }
@@ -702,8 +705,8 @@ async def complete_upload(
     photo_id: uuid.UUID,
     data: schemas.ShareUploadDone,
 ) -> schemas.SharePhotoOut:
-    """Checks with Google that the original arrived in the share's folder at the right size, and
-    that both web copies are there, then shows the photo on the link."""
+    """Checks with Google that the original arrived in the share's folder at the right size, then
+    shows it on the link. Web copies the browser couldn't make are made here from the original."""
     share = await share_for_media(db, ctx, share_id)
     photo = await db.scalar(
         select(Photo).where(Photo.id == photo_id, Photo.share_id == share.id).with_for_update()
@@ -711,20 +714,6 @@ async def complete_upload(
     if photo is None:
         raise NotFoundError("Photo not found.")
     if photo.status == PhotoStatus.UPLOADING:
-        is_file = _is_file(photo)
-        base = web_prefix(share.studio_id, share.id) + photo.id.hex
-        thumb_key, display_key = (None, None) if is_file else (f"{base}/t.webp", f"{base}/d.webp")
-        if not is_file and not (
-            thumb_key
-            and display_key
-            and data.width
-            and data.height
-            and await _is_webp(thumb_key, THUMB_MAX_BYTES)
-            and await _is_webp(display_key, DISPLAY_MAX_BYTES)
-        ):
-            raise UnprocessableError(
-                "The web copies of this photo didn't arrive. Upload it again.", code="upload_incomplete"
-            )
         found = await drive_sync.connection_by_id(db, photo.drive_connection_id)
         folder_id = await db.scalar(
             select(DriveFolder.drive_folder_id).where(
@@ -739,26 +728,69 @@ async def complete_upload(
         try:
             async with google_drive.DriveClient(get_settings(), found[1]) as client:
                 meta = await client.file_meta(data.drive_file_id)
-                if is_file and _arrived(meta, folder_id, photo.size_bytes):
-                    # Only the share page (after its PIN) gives this link out; it closes at expiry.
-                    await client.share_by_link(data.drive_file_id)
-        except (google_drive.DriveAuthError, google_drive.DriveQuotaError) as exc:
+        except google_drive.DriveAuthError as exc:
             raise _drive_problem(exc) from exc
-        except google_drive.DriveTransientError as exc:
+        except google_drive.DriveNotFoundError as exc:
             raise UnprocessableError(
-                "Google Drive doesn't have this photo. Upload it again.", code="upload_incomplete"
+                "Google Drive doesn't have this file. Upload it again.", code="upload_incomplete"
             ) from exc
+        except (google_drive.DriveQuotaError, google_drive.DriveTransientError) as exc:
+            raise _no_answer() from exc  # the file may well be there: ask again, don't send it again
         if not _arrived(meta, folder_id, photo.size_bytes):
             raise UnprocessableError(
                 "Google Drive doesn't have this file. Upload it again.", code="upload_incomplete"
             )
-        photo.thumb_key, photo.display_key = thumb_key, display_key
-        photo.width, photo.height = data.width, data.height
-        photo.drive_file_id = data.drive_file_id
-        photo.drive_status = DriveSync.DONE
-        photo.status = PhotoStatus.READY
-        await db.commit()
+        try:
+            await finish_upload(db, photo, data.drive_file_id, width=data.width, height=data.height)
+        except google_drive.DriveAuthError as exc:
+            raise _drive_problem(exc) from exc
+        except (google_drive.DriveQuotaError, google_drive.DriveTransientError) as exc:
+            raise _no_answer() from exc
+        await db.refresh(photo)
     return _item_out(photo)
+
+
+def _no_answer() -> ServiceUnavailableError:
+    return ServiceUnavailableError("Google Drive didn't answer. Trying again.", code="drive_unavailable")
+
+
+async def finish_upload(
+    db: AsyncSession,
+    photo: Photo,
+    drive_file_id: str,
+    *,
+    width: int | None = None,
+    height: int | None = None,
+) -> None:
+    """The original is in Drive, checked. A file is ready to download; a photo is ready once its web
+    copies are there: the browser's (with their size), or ones made from the original."""
+    assert photo.share_id is not None
+    ready = True
+    if _is_file(photo):
+        found = await drive_sync.connection_by_id(db, photo.drive_connection_id)
+        if found is None:
+            raise google_drive.DriveAuthError("disconnected")
+        async with google_drive.DriveClient(get_settings(), found[1]) as client:
+            # Only the share page (after its PIN) gives this link out; it closes at expiry.
+            await client.share_by_link(drive_file_id)
+    else:
+        base = web_prefix(photo.studio_id, photo.share_id) + photo.id.hex
+        thumb_key, display_key = f"{base}/t.webp", f"{base}/d.webp"
+        ready = bool(
+            width
+            and height
+            and await _is_webp(thumb_key, THUMB_MAX_BYTES)
+            and await _is_webp(display_key, DISPLAY_MAX_BYTES)
+        )
+        if ready:
+            photo.thumb_key, photo.display_key = thumb_key, display_key
+            photo.width, photo.height = width, height
+    photo.drive_file_id = drive_file_id
+    photo.drive_status = DriveSync.DONE
+    photo.status = PhotoStatus.READY if ready else PhotoStatus.PROCESSING
+    await db.commit()
+    if not ready:
+        await enqueue("media.process_photo", lock=f"process:{photo.id}", photo_id=str(photo.id))
 
 
 def _arrived(meta: dict[str, object], folder_id: str, size: int) -> bool:

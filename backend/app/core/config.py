@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     # Rate limiting
     rate_limit_enabled: bool = True
 
+    # Local end-to-end runs only: an in-memory Google Drive stands in for studios' Drives, so photos
+    # upload "straight to Drive" without a Google account. Works only where the dev tools do.
+    drive_fake: bool = False
+
     # Messaging
     email_provider: Literal["console", "resend"] = "console"
     # Platform name shown in emails and messages (the web app reads NEXT_PUBLIC_PRODUCT_NAME)
@@ -243,6 +247,8 @@ class Settings(BaseSettings):
             problems.append("SMS_PROVIDER must not be console")
         if self.whatsapp_provider == "console":
             problems.append("WHATSAPP_PROVIDER must not be console")
+        if self.drive_fake:
+            problems.append("DRIVE_FAKE must be false")
         if self.whatsapp_provider == "meta" and not (self.whatsapp_token and self.whatsapp_phone_number_id):
             problems.append("WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID are required")
         if self.ai_provider == "fake":

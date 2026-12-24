@@ -61,7 +61,7 @@ async def test_desktop_booking_upload_and_guest_visibility(make_client: ClientFa
     assert response.status_code == 200, response.text
     ticket = response.json()["tickets"][0]
     photo_id = ticket["photo_id"]
-    assert ticket["chunk_size"] == 16 * 1024 * 1024 and ticket["drive_upload_url"]
+    assert ticket["chunk_size"] == 64 * 1024 * 1024 and ticket["drive_upload_url"]
     # Google stops taking the file (its session ended): a fresh session, then the whole file.
     restarted = await desktop.post(f"{base}/photos/{photo_id}/restart", json={"reason": "gone"})
     assert restarted.status_code == 200, restarted.text

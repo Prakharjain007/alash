@@ -215,9 +215,6 @@ async def test_a_photo_shows_only_once_drive_and_web_copies_check_out(
     url = f"/api/v1/shares/{share['id']}/photos/{ticket['photo_id']}/complete"
     body = {"drive_file_id": "drvfile0000", "width": 2048, "height": 1365}
 
-    # No web copies yet.
-    early = await owner.post(url, json=body)
-    assert early.status_code == 422 and early.json()["error"]["code"] == "upload_incomplete"
     for kind, edge in (("thumb", 400), ("display", 2048)):
         await owner.put(_local(ticket[kind]["url"]), content=webp(edge), headers=ticket[kind]["headers"])
     # Google never got the original.

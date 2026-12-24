@@ -1,7 +1,7 @@
 # Plan: booking uploads go straight from the browser to the studio's Drive
 
 Status: built 2026-12-15 (ADR 0018) on the owner's go. Not done from this plan: the Web Worker for
-web copies (made on the page's thread for now) and the desktop cull app, which still uses R2 staging.
+web copies (done 2026-12-23, `faster-drive-uploads.md`) and the desktop cull app (moved to Drive 2026-12-16).
 
 ## Why
 

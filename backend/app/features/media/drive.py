@@ -4,11 +4,12 @@ Folder layout: <root "Studio Photos"> / <booking title> / <folder name>. Origina
 to Drive by the browser or Slate Cull (`uploads.py`, ADR 0018); nothing is staged in R2.
 """
 
+import time
 import uuid
 from datetime import UTC, datetime
 
 import structlog
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import crypto
@@ -167,6 +168,59 @@ async def drive_for(
     return (conn, token) if conn and token else None
 
 
+# Root folders Google recently confirmed, per connection: (folder id, monotonic expiry). Asking before
+# every photo put all of a studio's upload tickets in one queue behind a round trip to Google.
+_ROOT_SEEN: dict[uuid.UUID, tuple[str, float]] = {}
+ROOT_SEEN_SECONDS = 600
+
+
+def _root_seen(conn: DriveConnection) -> bool:
+    seen = _ROOT_SEEN.get(conn.id)
+    return seen is not None and seen[0] == conn.root_folder_id and seen[1] > time.monotonic()
+
+
+def recheck_root(connection_id: uuid.UUID | None) -> None:
+    """The next upload to this Drive asks Google again whether our root folder is still there."""
+    if connection_id is not None:
+        _ROOT_SEEN.pop(connection_id, None)
+
+
+async def _verified_root(client: google_drive.DriveClient, conn: DriveConnection) -> str:
+    """The connection's root folder id, made (again) when the studio deleted it. Call with the lock."""
+    if conn.root_folder_id and _root_seen(conn):
+        return conn.root_folder_id
+    if not conn.root_folder_id or not await client.folder_exists(conn.root_folder_id):
+        conn.root_folder_id = await client.create_folder(get_settings().drive_root_folder_name, None)
+    if len(_ROOT_SEEN) > 1024:
+        _ROOT_SEEN.clear()
+    _ROOT_SEEN[conn.id] = (conn.root_folder_id, time.monotonic() + ROOT_SEEN_SECONDS)
+    return conn.root_folder_id
+
+
+async def _known_folder(db: AsyncSession, conn: DriveConnection, key: str) -> str | None:
+    """A folder already made in this Drive, when its root was confirmed recently: no lock, no Google."""
+    if not _root_seen(conn):
+        return None
+    return await db.scalar(
+        select(DriveFolder.drive_folder_id).where(
+            DriveFolder.connection_id == conn.id, DriveFolder.key == key
+        )
+    )
+
+
+async def forget_folders(conn: DriveConnection, order: Order, folder: Folder) -> None:
+    """Google says a booking's folder is gone: the next `ensure_folder` makes it again."""
+    recheck_root(conn.id)
+    async with session_factory()() as db:
+        await db.execute(
+            delete(DriveFolder).where(
+                DriveFolder.connection_id == conn.id,
+                DriveFolder.key.in_([f"order:{order.id}", f"folder:{folder.id}"]),
+            )
+        )
+        await db.commit()
+
+
 async def ensure_folder(
     db: AsyncSession,
     client: google_drive.DriveClient,
@@ -181,6 +235,9 @@ async def ensure_folder(
     creation is serialised per connection with a Postgres advisory lock in its own short transaction,
     and ids are re-read after the lock is taken, so every other job reuses them.
     """
+    key = f"folder:{folder.id}" if folder is not None else f"order:{order.id}"
+    if known := await _known_folder(db, conn, key):
+        return known
     async with session_factory()() as lock_db:
         await lock_db.execute(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
@@ -193,16 +250,14 @@ async def ensure_folder(
                 select(DriveFolder).where(DriveFolder.connection_id == conn.id, DriveFolder.key == key)
             )
 
-        if not fresh_conn.root_folder_id or not await client.folder_exists(fresh_conn.root_folder_id):
-            root_name = get_settings().drive_root_folder_name
-            fresh_conn.root_folder_id = await client.create_folder(root_name, None)
+        root_id = await _verified_root(client, fresh_conn)
         order_row = await mapped(f"order:{order.id}")
         if order_row is None:
             order_row = DriveFolder(
                 studio_id=order.studio_id,
                 connection_id=conn.id,
                 key=f"order:{order.id}",
-                drive_folder_id=await client.create_folder(order.title, fresh_conn.root_folder_id),
+                drive_folder_id=await client.create_folder(order.title, root_id),
             )
             lock_db.add(order_row)
         folder_row = None
@@ -217,7 +272,6 @@ async def ensure_folder(
                 )
                 lock_db.add(folder_row)
         await lock_db.commit()
-        root_id = fresh_conn.root_folder_id
         result = folder_row.drive_folder_id if folder_row is not None else order_row.drive_folder_id
 
     conn.root_folder_id = root_id  # keep the caller's object in step with what was committed
@@ -235,11 +289,7 @@ async def ensure_share_folder(
             {"key": f"drive-folders:{conn.id}"},
         )
         fresh_conn = await lock_db.get_one(DriveConnection, conn.id, populate_existing=True)
-        if not fresh_conn.root_folder_id or not await client.folder_exists(fresh_conn.root_folder_id):
-            fresh_conn.root_folder_id = await client.create_folder(
-                get_settings().drive_root_folder_name, None
-            )
-        parent = fresh_conn.root_folder_id
+        parent = root_id = await _verified_root(client, fresh_conn)
         for key, name in (("shares", "Shares"), (f"share:{share_id}", title)):
             row = await lock_db.scalar(
                 select(DriveFolder).where(DriveFolder.connection_id == conn.id, DriveFolder.key == key)
@@ -254,7 +304,6 @@ async def ensure_share_folder(
                 lock_db.add(row)
             parent = row.drive_folder_id
         await lock_db.commit()
-        root_id = fresh_conn.root_folder_id
     conn.root_folder_id = root_id
     return parent
 

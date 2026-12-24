@@ -397,8 +397,9 @@ async def test_abandoned_uploads_are_cleaned_up_after_the_resume_window(make_cli
     folder_id = await _folder_of_new_booking(owner)
     kept = await upload(owner, folder_id, jpeg(), "kept.jpg")
     await start(owner, folder_id, jpeg(), "abandoned.jpg")
-    assert await abandoned_uploads() == 0  # still inside the resume window
-    assert await abandoned_uploads(datetime.now(UTC) + timedelta(days=8)) == 1
+    with google().active():
+        assert await abandoned_uploads() == 0  # still inside the resume window
+        assert await abandoned_uploads(datetime.now(UTC) + timedelta(days=8)) == 1
     async with session_factory()() as db:
         left = (await db.scalars(select(Photo.id))).all()
     assert [str(i) for i in left] == [kept["id"]]
@@ -417,9 +418,13 @@ async def test_background_jobs_keep_complete_fast(make_client: ClientFactory) ->
     settings = get_settings()
     settings.jobs_eager_background = True
     try:
-        photos = [await upload(owner, folder["id"], jpeg(color=c), f"IMG_{c}.jpg") for c in ("red", "blue")]
-        assert [p["status"] for p in photos] == ["processing", "processing"]
-        await queue.drain_background()
+        # Google stays faked until the background jobs finish: they read the originals from Drive.
+        with google().active():
+            photos = [
+                await upload(owner, folder["id"], jpeg(color=c), f"IMG_{c}.jpg") for c in ("red", "blue")
+            ]
+            assert [p["status"] for p in photos] == ["processing", "processing"]
+            await queue.drain_background()
     finally:
         settings.jobs_eager_background = False
     listed = (await owner.get(f"/api/v1/media/folders/{folder['id']}/photos")).json()

@@ -27,6 +27,7 @@ from app.database.session import dispose_engine, init_engine
 from app.features.assistant import runtime
 from app.features.assistant.provider import preload_assistant
 from app.features.health.router import router as health_router
+from app.integrations.google_drive import close_http
 
 
 def _operation_id(route: APIRoute) -> str:
@@ -63,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 async with job_app.open_async():  # lets requests enqueue jobs (ADR 0003)
                     yield
         finally:
+            await close_http()
             if warmup:
                 warmup.cancel()
                 with suppress(asyncio.CancelledError):
