@@ -6,13 +6,15 @@ import type { UploadView } from "@/features/media/uploads/manager";
 
 const queue = vi.hoisted(() => ({
   rows: [] as unknown[],
+  shareRows: [] as unknown[],
   retryFailed: vi.fn(),
   dismissFinished: vi.fn(),
 }));
 vi.mock("@/features/media/uploads", () => ({
   uploads: { isOnline: true, speed: 0, ...queue },
-  useUploadQueue: () => queue.rows,
+  useUploadQueue: (q: { share?: boolean }) => (q.share ? queue.shareRows : queue.rows),
 }));
+vi.mock("@/features/shares/share-uploads", () => ({ shareQueue: { share: true, isOnline: true, speed: 0 } }));
 vi.mock("@/features/auth/me-context", () => ({ useMe: () => ({ user: { id: "u" }, active_studio: null }) }));
 
 import { UploadsBanner } from "@/features/media/uploads/uploads-banner";
@@ -32,7 +34,11 @@ const row = (id: number, state: UploadView["state"], over: Partial<UploadView> =
 });
 
 describe("uploads banner", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queue.rows = [];
+    queue.shareRows = [];
+  });
 
   it("counts finished photos, and says which come back by themselves", () => {
     queue.rows = [
@@ -61,5 +67,15 @@ describe("uploads banner", () => {
     expect(screen.queryByText(/in Google Drive\./)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(queue.retryFailed).toHaveBeenCalled();
+  });
+
+  it("offers to continue a share's files after a reload, and links to the share", () => {
+    queue.shareRows = [row(1, "needs_file"), row(2, "needs_file")];
+    const { unmount } = render(<UploadsBanner />);
+    expect(screen.getByText(/2 shared files left to upload/)).toBeVisible();
+    unmount();
+    queue.shareRows = [row(1, "uploading", { orderId: "s1" })];
+    render(<UploadsBanner />);
+    expect(screen.getByRole("link", { name: "View share" })).toHaveAttribute("href", "/shares/s1");
   });
 });

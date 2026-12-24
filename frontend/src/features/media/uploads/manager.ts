@@ -80,9 +80,9 @@ export type UploadDeps = {
     folderId: string,
     files: { name: string; size: number; type: string }[],
   ): Promise<(Ticket | typeof ALREADY_THERE | { refused: string })[]>;
-  restart(photoId: string, reason: RestartReason): Promise<Ticket>;
-  complete(photoId: string, done: Completion): Promise<void>;
-  abort(photoId: string): Promise<void>;
+  restart(photoId: string, reason: RestartReason, upload: SavedUpload): Promise<Ticket>;
+  complete(photoId: string, done: Completion, upload: SavedUpload): Promise<void>;
+  abort(photoId: string, upload: SavedUpload): Promise<void>;
   sendChunk(
     url: string,
     file: Blob,
@@ -292,7 +292,8 @@ export class UploadManager {
   private async finishArrived(): Promise<void> {
     for (const r of [...this.recs.values()]) {
       const s = r.saved;
-      if (r.state !== "needs_file" || !s.photoId || !s.sessionUrl || !s.md5) continue;
+      if (r.state !== "needs_file" || !s.photoId || !s.sessionUrl) continue;
+      if (s.md5 === undefined) continue; // not read to its end here: its file is needed for the check
       const release = await this.hold(r);
       if (!release) continue;
       try {
@@ -437,7 +438,7 @@ export class UploadManager {
     this.emit(true);
     for (const { saved } of gone) {
       await this.deps.persistence.remove(saved.id);
-      if (saved.photoId) await this.deps.abort(saved.photoId).catch(() => undefined);
+      if (saved.photoId) await this.deps.abort(saved.photoId, saved).catch(() => undefined);
     }
   }
 
@@ -712,7 +713,7 @@ export class UploadManager {
       } catch (e) {
         const reason = restartReason(e);
         if (!reason || restarts >= MAX_RESTARTS) throw e;
-        const t = await this.retry(r, () => this.deps.restart(s.photoId!, reason));
+        const t = await this.retry(r, () => this.deps.restart(s.photoId!, reason, s));
         await copies;
         this.adopt(r, t);
         copies = this.sendCopies(r, file); // fresh signed URLs, if the first copies didn't make it
@@ -726,13 +727,17 @@ export class UploadManager {
   private confirm(r: Rec, fileId: string): Promise<void> {
     const s = r.saved;
     return this.retry(r, () =>
-      this.deps.complete(s.photoId!, {
-        drive_file_id: fileId,
-        md5: s.md5 || null,
-        width: s.copiesDone ? (s.width ?? null) : null,
-        height: s.copiesDone ? (s.height ?? null) : null,
-        has_copies: Boolean(s.copiesDone),
-      }),
+      this.deps.complete(
+        s.photoId!,
+        {
+          drive_file_id: fileId,
+          md5: s.md5 || null,
+          width: s.copiesDone ? (s.width ?? null) : null,
+          height: s.copiesDone ? (s.height ?? null) : null,
+          has_copies: Boolean(s.copiesDone),
+        },
+        s,
+      ),
     );
   }
 

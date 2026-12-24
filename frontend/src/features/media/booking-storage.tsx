@@ -53,8 +53,7 @@ function Row({
 
 /**
  * Where this booking's originals are kept: the Google Drive folder the app saves them to (worked out
- * from the booking's Drive), and the hard disk and folder the studio names, or the desktop cull app
- * reports when it hands the event off.
+ * from the booking's Drive), and the hard disk and folder the studio names.
  */
 export function BookingStorage({ orderId }: { orderId: string }) {
   const can = useCan();
@@ -162,8 +161,7 @@ export function BookingStorage({ orderId }: { orderId: string }) {
           <DialogHeader>
             <DialogTitle>Hard disk for this booking</DialogTitle>
             <DialogDescription>
-              The desktop cull app fills in the folder when it uploads the event. Name the disk the way
-              it&apos;s labelled on your shelf.
+              Name the disk the way it&apos;s labelled on your shelf, so anyone can find the RAWs later.
             </DialogDescription>
           </DialogHeader>
           <form

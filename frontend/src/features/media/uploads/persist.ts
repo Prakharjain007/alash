@@ -39,7 +39,6 @@ export interface UploadPersistence {
   remove(id: string): Promise<void>;
 }
 
-const DB = "studio-slate-uploads";
 const STORE = "uploads";
 
 function request<T>(r: IDBRequest<T>): Promise<T> {
@@ -53,10 +52,12 @@ function request<T>(r: IDBRequest<T>): Promise<T> {
 export class IndexedDbPersistence implements UploadPersistence {
   private db: Promise<IDBDatabase | null> | null = null;
 
+  constructor(private readonly name: string) {}
+
   private open(): Promise<IDBDatabase | null> {
     this.db ??= new Promise((resolve) => {
       try {
-        const r = indexedDB.open(DB, 1);
+        const r = indexedDB.open(this.name, 1);
         r.onupgradeneeded = () =>
           r.result.createObjectStore(STORE, { keyPath: "id" }).createIndex("owner", "owner");
         r.onsuccess = () => resolve(r.result);
@@ -125,3 +126,9 @@ export class MemoryPersistence implements UploadPersistence {
     this.items.delete(id);
   }
 }
+
+/** Where one queue keeps its progress. */
+export const savedUploads = (name: string): UploadPersistence =>
+  typeof window !== "undefined" && "indexedDB" in window
+    ? new IndexedDbPersistence(name)
+    : new MemoryPersistence();

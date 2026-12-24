@@ -57,7 +57,7 @@ const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.mes
 export function ShareDetail({ id }: { id: string }) {
   const router = useRouter();
   const rows = useShareUploads(id);
-  const busy = rows.some((u) => u.state !== "done" && u.state !== "failed");
+  const busy = rows.some((u) => ["queued", "uploading", "offline"].includes(u.state));
   const share = useShare(id, busy);
   const { refetch } = share;
   const finished = rows.filter((u) => u.state === "done").length;
@@ -197,7 +197,8 @@ function UploadProgress({ shareId, rows }: { shareId: string; rows: ShareUpload[
   const loaded = rows.reduce((sum, r) => sum + (r.state === "done" ? r.size : r.loaded), 0);
   const percent = total ? Math.floor((loaded / total) * 100) : 0;
   const failed = rows.filter((r) => r.state === "failed");
-  const left = rows.filter((r) => r.state !== "done" && r.state !== "failed").length;
+  const left = rows.filter((r) => ["queued", "uploading", "offline"].includes(r.state)).length;
+  const waiting = rows.filter((r) => r.state === "needs_file").length;
   return (
     <Panel className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -206,7 +207,9 @@ function UploadProgress({ shareId, rows }: { shareId: string; rows: ShareUpload[
             ? `Uploading ${plural(left, "file")}: ${percent}%`
             : failed.length
               ? `${plural(failed.length, "file")} didn't upload`
-              : `${plural(rows.length, "file")} uploaded`}
+              : waiting
+                ? `${plural(waiting, "file")} left to upload: continue from the bar at the top`
+                : `${plural(rows.length, "file")} uploaded`}
         </p>
         {!left && failed.length ? (
           <Button size="sm" variant="outline" onClick={() => shareUploads.retry(shareId)}>

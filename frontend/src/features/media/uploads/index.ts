@@ -8,14 +8,48 @@ import { call } from "@/lib/api/errors";
 import { UploadHttpError } from "../retry";
 import { askDrive, putDriveChunk } from "./drive-upload";
 import { md5, webCopies } from "./file-work";
-import { ALREADY_THERE, UploadManager, type UploadView } from "./manager";
+import { ALREADY_THERE, UploadManager, type UploadDeps, type UploadView } from "./manager";
 import { linePace } from "./pace";
-import { IndexedDbPersistence, MemoryPersistence } from "./persist";
+import { savedUploads } from "./persist";
 
 const browser = typeof window !== "undefined";
 
-/** The tab's one upload queue. Lives as long as the page, whatever page of the app is showing. */
+/** Holds one upload for this tab. The browser lets go by itself when the tab closes or crashes. */
+function lock(id: string): Promise<(() => void) | null> {
+  if (!browser || !navigator.locks) return Promise.resolve(() => undefined);
+  return new Promise((resolve, reject) => {
+    navigator.locks
+      .request(`studio-slate-upload:${id}`, { ifAvailable: true }, (held) => {
+        if (!held) return resolve(null);
+        return new Promise<void>((release) => resolve(release));
+      })
+      .catch(reject);
+  });
+}
+
+/** What every upload queue in the tab shares: Google, the line, and one tab per upload. */
+export const drivePlumbing = {
+  sendChunk: (url, file, start, chunk, onProgress) => putDriveChunk(url, file, start, chunk, onProgress),
+  askDrive: (url, size) => askDrive(url, size),
+  async putCopy(to, body) {
+    const res = await fetch(to.url, { method: "PUT", body, headers: to.headers });
+    if (!res.ok) throw new UploadHttpError(res.status);
+  },
+  lock,
+  pace: linePace,
+  async probe() {
+    try {
+      await fetch("/api/v1/auth/me", { cache: "no-store", credentials: "same-origin" });
+      return true; // any answer, even 401, means the network is back
+    } catch {
+      return false;
+    }
+  },
+} satisfies Partial<UploadDeps>;
+
+/** The tab's queue for booking photos. Lives as long as the page, whatever page of the app is showing. */
 export const uploads = new UploadManager({
+  ...drivePlumbing,
   async tickets(folderId, files) {
     const batch = await call(
       api.POST("/api/v1/media/folders/{folder_id}/uploads", {
@@ -53,40 +87,20 @@ export const uploads = new UploadManager({
       api.POST("/api/v1/media/photos/{photo_id}/abort", { params: { path: { photo_id: photoId } } }),
     );
   },
-  sendChunk: (url, file, start, chunk, onProgress) => putDriveChunk(url, file, start, chunk, onProgress),
-  askDrive: (url, size) => askDrive(url, size),
   // JPEG/PNG/WebP only: RAW and HEIC copies are made on the server from the original in Drive
   makeCopies: (file) =>
     /^image\/(jpeg|png|webp)$/.test(file.type) ? webCopies(file) : Promise.resolve(null),
-  async putCopy(to, body) {
-    const res = await fetch(to.url, { method: "PUT", body, headers: to.headers });
-    if (!res.ok) throw new UploadHttpError(res.status);
-  },
   md5,
-  lock,
-  pace: linePace,
-  async probe() {
-    try {
-      await fetch("/api/v1/auth/me", { cache: "no-store", credentials: "same-origin" });
-      return true; // any answer, even 401, means the network is back
-    } catch {
-      return false;
-    }
-  },
-  persistence: browser && "indexedDB" in window ? new IndexedDbPersistence() : new MemoryPersistence(),
+  persistence: savedUploads("studio-slate-uploads"),
 });
 
-/** Holds one upload for this tab. The browser lets go by itself when the tab closes or crashes. */
-function lock(id: string): Promise<(() => void) | null> {
-  if (!browser || !navigator.locks) return Promise.resolve(() => undefined);
-  return new Promise((resolve, reject) => {
-    navigator.locks
-      .request(`studio-slate-upload:${id}`, { ifAvailable: true }, (held) => {
-        if (!held) return resolve(null);
-        return new Promise<void>((release) => resolve(release));
-      })
-      .catch(reject);
-  });
+const queues: UploadManager[] = [];
+const busy = () => queues.some((q) => q.busy);
+
+/** Another queue in this tab (share links): it hears about the network, and keeps the tab awake. */
+export function wireQueue(queue: UploadManager): void {
+  queues.push(queue);
+  queue.subscribe(syncWakeLock);
 }
 
 let wired = false;
@@ -95,12 +109,12 @@ let wakeLock: { release(): Promise<void> } | null = null;
 function syncWakeLock(): void {
   // keeps the screen (and so the computer) awake while uploading; browsers allow it only while visible
   const nav = navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<typeof wakeLock> } };
-  if (uploads.busy && document.visibilityState === "visible" && !wakeLock && nav.wakeLock) {
+  if (busy() && document.visibilityState === "visible" && !wakeLock && nav.wakeLock) {
     nav.wakeLock.request("screen").then(
       (lock) => (wakeLock = lock),
       () => undefined,
     );
-  } else if (!uploads.busy && wakeLock) {
+  } else if (!busy() && wakeLock) {
     void wakeLock.release().catch(() => undefined);
     wakeLock = null;
   }
@@ -109,12 +123,12 @@ function syncWakeLock(): void {
 function wireBrowser(): void {
   if (wired || !browser) return;
   wired = true;
-  window.addEventListener("online", () => uploads.setOnline(true));
-  window.addEventListener("offline", () => uploads.setOnline(false));
-  if (!navigator.onLine) uploads.setOnline(false);
+  window.addEventListener("online", () => queues.forEach((q) => q.setOnline(true)));
+  window.addEventListener("offline", () => queues.forEach((q) => q.setOnline(false)));
+  if (!navigator.onLine) queues.forEach((q) => q.setOnline(false));
   // closing or reloading mid-upload: the browser asks first (finished parts are kept either way)
   window.addEventListener("beforeunload", (e) => {
-    if (!uploads.busy) return;
+    if (!busy()) return;
     e.preventDefault();
     e.returnValue = "";
   });
@@ -122,16 +136,17 @@ function wireBrowser(): void {
     if (document.visibilityState === "visible") wakeLock = null; // released by the browser when hidden
     syncWakeLock();
   });
-  uploads.subscribe(syncWakeLock);
 }
 
-/** Starts the queue for this account and studio (from the app shell), then reads it. */
-export function useUploadQueue(owner: string): UploadView[] {
+wireQueue(uploads);
+
+/** Starts a queue for this account and studio (from the app shell), then reads it. */
+export function useUploadQueue(queue: UploadManager, owner: string): UploadView[] {
   useEffect(() => {
     wireBrowser();
-    void uploads.start(owner);
-  }, [owner]);
-  return useUploads();
+    void queue.start(owner);
+  }, [queue, owner]);
+  return useSyncExternalStore(queue.subscribe, queue.getSnapshot, () => EMPTY);
 }
 
 /** The queue's current rows (for the photos panel and the shell banner). */

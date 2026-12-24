@@ -271,7 +271,7 @@ describe("upload queue (straight to Drive)", () => {
     expect(uploads.getSnapshot()).toMatchObject([{ state: "needs_file", loaded: 4 }]);
     expect(uploads.supply(withoutSource([photo("other.jpg"), file]))).toBe(1); // matched by fingerprint
     await until(() => uploads.getSnapshot()[0]?.state === "done");
-    expect(server.calls.asks).toBe(1);
+    expect(server.calls.asks).toBe(2); // on return (is it whole already?) and just before sending
     expect(server.calls.chunks).toEqual(["s1:8", "s1:12"]); // the first 8 bytes never went again
     expect(server.calls.tickets).toBe(1); // the same upload, not a new one
     expect(server.calls.completes[0]).toMatchObject({ md5: null, width: 10, has_copies: true });
@@ -324,12 +324,12 @@ describe("upload queue (straight to Drive)", () => {
     let damaged = true;
     const { uploads } = manager({
       ...server.deps,
-      async complete(photoId, done) {
+      async complete(photoId, done, upload) {
         if (damaged) {
           damaged = false;
           throw new ApiError(422, "upload_corrupt", "checksum");
         }
-        return server.deps.complete(photoId, done);
+        return server.deps.complete(photoId, done, upload);
       },
     });
     await uploads.start(OWNER);
@@ -395,9 +395,9 @@ describe("upload queue (straight to Drive)", () => {
         if (round === 3) down = false;
         return 5;
       },
-      async complete(photoId, done) {
+      async complete(photoId, done, upload) {
         if (down && photoId === "p1") throw new ApiError(503, "drive_unavailable", "Google is busy");
-        return server.deps.complete(photoId, done);
+        return server.deps.complete(photoId, done, upload);
       },
     });
     await uploads.start(OWNER);
