@@ -24,6 +24,11 @@ export type RetryOptions = {
    * for the connection to come back: that failure was the network's fault and isn't counted.
    */
   waitForNetwork?: () => Promise<boolean>;
+  /**
+   * Whether something got through since the last failure. If so the count starts again: a weak line
+   * that keeps cutting out but does move bytes should never run out of attempts.
+   */
+  progressed?: () => boolean;
 };
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -34,7 +39,7 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  */
 export async function withRetry<T>(
   fn: () => Promise<T>,
-  { attempts = 4, baseMs = 1000, sleep = wait, waitForNetwork }: RetryOptions = {},
+  { attempts = 4, baseMs = 1000, sleep = wait, waitForNetwork, progressed }: RetryOptions = {},
 ): Promise<T> {
   for (let attempt = 1; ;) {
     try {
@@ -42,6 +47,7 @@ export async function withRetry<T>(
     } catch (error) {
       if (!isTransient(error)) throw error;
       if (waitForNetwork && (await waitForNetwork())) continue; // offline: not this attempt's fault
+      if (progressed?.()) attempt = 1;
       if (attempt >= attempts) throw error;
       await sleep(baseMs * 2 ** (attempt - 1) * (0.75 + Math.random() * 0.5));
       attempt++;

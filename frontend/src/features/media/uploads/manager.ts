@@ -7,11 +7,16 @@
  * - the original, its web copies and its MD5 go side by side, tickets are fetched for several files
  *   ahead, and `pace.ts` finds how many files at once this line can take, so the line never waits
  *   for the computer or for our API;
- * - the file goes in 16 MB chunks; a dropped connection loses at most the chunk in flight, the
+ * - the file goes in 64 MB chunks; after a dropped connection Google keeps what arrived, the
  *   queue waits for the network (without using up retries), asks Google how much it has and
  *   carries on from there;
  * - after a reload, a crash or a shutdown, the session URL is in IndexedDB, so only the rest is
  *   sent; finished files are never uploaded again;
+ * - tries that keep failing don't end the upload: the photo steps aside and comes back by itself,
+ *   later each time, and a line that keeps cutting out but moves bytes never runs out of tries;
+ * - a photo is "done" only once our API has checked it with Google (right folder, size and MD5), and a
+ *   file picked again is checked with the API, never skipped on this browser's memory alone;
+ * - one tab sends a photo at a time (`lock`), however many tabs are open;
  * - when Google stops taking a file (the Drive filled up, the session expired, the file arrived
  *   damaged), the API opens a fresh session, on the next Drive if this one is full, and the file
  *   is sent again from the start;
@@ -23,7 +28,7 @@
 
 import { ApiError } from "@/lib/api/errors";
 
-import { withRetry, type RetryOptions } from "../retry";
+import { isTransient, withRetry, type RetryOptions } from "../retry";
 import { DriveHttpError, type DriveReply } from "./drive-upload";
 import { Pace } from "./pace";
 import type { SavedUpload, SignedPut, UploadPersistence } from "./persist";
@@ -42,6 +47,10 @@ export type UploadView = {
   state: UploadState;
   error?: string;
   canReopen: boolean;
+  /** Tries failed for now; it comes back by itself. */
+  comingBack: boolean;
+  /** Part of the latest lot of photos, for "288 of 300 uploaded". */
+  current: boolean;
 };
 
 export type { SignedPut };
@@ -90,6 +99,10 @@ export type UploadDeps = {
   /** Resolves true if the API answered (any status), false if the network is down. */
   probe(): Promise<boolean>;
   persistence: UploadPersistence;
+  /** Holds this upload for this tab: a function to let go, or null while another tab has it. */
+  lock?(id: string): Promise<(() => void) | null>;
+  /** How long a photo steps aside after its `round`th run of failed tries, or null to give up. */
+  comeBackMs?(round: number): number | null;
   /** How many originals at once (shared by every upload in the tab). */
   pace?: Pace;
   retry?: Omit<RetryOptions, "waitForNetwork">;
@@ -104,6 +117,11 @@ const READY_AHEAD = 2;
 const FINISHING_AT_ONCE = 8;
 const TICKETS_AT_ONCE = 10;
 const MAX_RESTARTS = 3;
+const OTHER_TAB_MS = 15_000;
+const COME_BACK_S = [15, 30, 60, 120, 300];
+const COME_BACK_ROUNDS = 30; // about four and a half hours of a service being down
+const comeBackMs = (round: number): number | null =>
+  round > COME_BACK_ROUNDS ? null : (COME_BACK_S[round - 1] ?? 600) * 1000;
 const KEEP_FINISHED_MS = 7 * 24 * 3600 * 1000; // so re-picking a folder skips what's done
 
 type Rec = {
@@ -117,6 +135,13 @@ type Rec = {
   asking: Promise<void> | null;
   /** The API said this file is already in the folder. */
   alreadyThere: boolean;
+  /** Runs of tries that failed since bytes last got through, and when to start the next one. */
+  rounds: number;
+  comeBackAt: number;
+  /** Waiting to hear that no other tab has it: its ticket can already be asked for with others'. */
+  starting: boolean;
+  /** The lot of photos it was added with. */
+  lot: number;
 };
 
 const newRec = (saved: SavedUpload, file: File | null, state: UploadState, unsure: boolean): Rec => ({
@@ -127,6 +152,10 @@ const newRec = (saved: SavedUpload, file: File | null, state: UploadState, unsur
   unsure,
   asking: null,
   alreadyThere: false,
+  rounds: 0,
+  comeBackAt: 0,
+  starting: false,
+  lot: 0,
 });
 
 /** The file went missing (picked again elsewhere) or the server forgot the upload: start afresh. */
@@ -157,6 +186,7 @@ export class UploadManager {
   private readonly pace: Pace;
   private sending = 0; // files whose original isn't fully sent yet
   private finishing = 0;
+  private lot = 1;
   private owner: string | null = null;
   private emitTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -217,6 +247,8 @@ export class UploadManager {
       state: r.state,
       error: s.error,
       canReopen: Boolean(s.source),
+      comingBack: r.state === "queued" && r.comeBackAt > Date.now(),
+      current: r.lot === this.lot,
     };
   }
 
@@ -250,6 +282,41 @@ export class UploadManager {
     }
     this.emit(true);
     await this.reopenAll(false);
+    await this.finishArrived();
+  }
+
+  /**
+   * The tab closed after a photo's last byte but before our API checked it: Google has the whole file,
+   * so it's finished without asking the studio for the file again.
+   */
+  private async finishArrived(): Promise<void> {
+    for (const r of [...this.recs.values()]) {
+      const s = r.saved;
+      if (r.state !== "needs_file" || !s.photoId || !s.sessionUrl || !s.md5) continue;
+      const release = await this.hold(r);
+      if (!release) continue;
+      try {
+        const where = await this.deps.askDrive(s.sessionUrl, s.size);
+        if (r.state !== "needs_file") continue; // its file was picked meanwhile: the queue has it
+        if (!where.done) {
+          s.sent = where.received;
+          this.emit();
+          continue;
+        }
+        this.set(r, "uploading");
+        await this.confirm(r, where.fileId);
+        await this.finish(r);
+      } catch {
+        // still offline, or the file has to be sent again: it waits for its file as before
+        if ((r.state as UploadState) === "uploading") this.set(r, "needs_file");
+      } finally {
+        release();
+      }
+    }
+  }
+
+  private hold(r: Rec): Promise<(() => void) | null> {
+    return this.deps.lock?.(r.saved.id) ?? Promise.resolve(() => undefined);
   }
 
   /** Reopens saved files (Chrome/Edge). With `ask` it must run inside a click: the browser asks once. */
@@ -271,10 +338,12 @@ export class UploadManager {
   // --- adding files -----------------------------------------------------------------------------
 
   /**
-   * Queues picked files for a folder. A file already uploaded there (same name, size and date) is
-   * skipped; one waiting for its file after a reload picks up where it stopped.
+   * Queues picked files for a folder. One waiting for its file after a reload picks up where it
+   * stopped. One uploaded here before is checked with the API, which knows if it's still there: it's
+   * sent again only when it isn't.
    */
   add(folderId: string, orderId: string, picked: Picked[]): { queued: number; alreadyDone: number } {
+    if (!this.busy) this.lot++;
     if (!this.owner) throw new Error("UploadManager.start() first");
     let queued = 0;
     let alreadyDone = 0;
@@ -285,8 +354,12 @@ export class UploadManager {
     for (const { file, source } of picked) {
       const known = existing.get(fingerprint(file));
       if (known) {
-        if (known.state === "done") alreadyDone++;
-        else if (known.state === "needs_file" || known.state === "failed") {
+        if (known.state === "done") {
+          alreadyDone++;
+          this.forgetSession(known);
+          known.saved.finished = false;
+          this.attach(known, file, source);
+        } else if (known.state === "needs_file" || known.state === "failed") {
           this.attach(known, file, source);
           queued++;
         }
@@ -306,6 +379,7 @@ export class UploadManager {
         updatedAt: Date.now(),
       };
       const rec = newRec(saved, file, "queued", false);
+      rec.lot = this.lot;
       this.recs.set(saved.id, rec);
       existing.set(fingerprint(file), rec);
       void this.save(rec);
@@ -334,6 +408,8 @@ export class UploadManager {
 
   private attach(r: Rec, file: File, source: Source | null): void {
     r.file = file;
+    r.lot = this.lot;
+    r.rounds = r.comeBackAt = 0;
     if (source) r.saved.source = source;
     this.set(r, "queued");
     void this.save(r);
@@ -344,6 +420,7 @@ export class UploadManager {
     for (const r of this.recs.values()) {
       if (r.state === "failed" && r.file && (!folderId || r.saved.folderId === folderId)) {
         r.unsure = true;
+        r.rounds = r.comeBackAt = 0;
         this.set(r, "queued");
       }
     }
@@ -362,6 +439,12 @@ export class UploadManager {
       await this.deps.persistence.remove(saved.id);
       if (saved.photoId) await this.deps.abort(saved.photoId).catch(() => undefined);
     }
+  }
+
+  /** The studio has read "all uploaded": the next photos count from nought. */
+  dismissFinished(): void {
+    if (!this.busy) this.lot++;
+    this.emit(true);
   }
 
   /** Clears finished and failed rows from a folder's list (history is kept for duplicate checks). */
@@ -403,7 +486,9 @@ export class UploadManager {
     if (!this.online) {
       this.online = true;
       this.netWaiters.splice(0).forEach((resolve) => resolve());
+      for (const r of this.recs.values()) r.comeBackAt = 0; // no reason to wait any longer
       this.emit(true);
+      this.pump();
     }
     return true;
   }
@@ -419,8 +504,21 @@ export class UploadManager {
     };
   }
 
-  private retry<T>(r: Rec, fn: () => Promise<T>): Promise<T> {
-    return withRetry(fn, { attempts: 6, ...this.deps.retry, waitForNetwork: this.waitForNetwork(r) });
+  private retry<T>(r: Rec, fn: () => Promise<T>, progressed?: () => boolean): Promise<T> {
+    const waitForNetwork = this.waitForNetwork(r);
+    return withRetry(fn, { attempts: 6, ...this.deps.retry, waitForNetwork, progressed });
+  }
+
+  /** Puts the photo back in the queue for later; the others carry on meanwhile. */
+  private stepAside(r: Rec, ms: number): void {
+    r.comeBackAt = Date.now() + ms;
+    r.inflight = 0;
+    r.unsure = true;
+    this.set(r, "queued", r.saved.error);
+    setTimeout(() => {
+      this.emit();
+      this.pump();
+    }, ms + 1);
   }
 
   // --- the work --------------------------------------------------------------------------------
@@ -428,7 +526,7 @@ export class UploadManager {
   private pump(): void {
     for (const r of this.recs.values()) {
       if (this.sending >= this.pace.limit + READY_AHEAD || this.finishing >= FINISHING_AT_ONCE) break;
-      if (r.state !== "queued" || !r.file) continue;
+      if (r.state !== "queued" || !r.file || r.comeBackAt > Date.now()) continue;
       this.sending++;
       this.set(r, "uploading");
       let sent = false;
@@ -448,30 +546,61 @@ export class UploadManager {
   }
 
   private async run(r: Rec, allSent: () => void): Promise<void> {
+    r.starting = true;
+    const release = await this.hold(r).catch(() => () => undefined);
+    if (!release) {
+      r.starting = false;
+      return this.stepAside(r, OTHER_TAB_MS); // another tab is sending this photo
+    }
+    try {
+      const latest = await this.deps.persistence.get(r.saved.id);
+      if (latest && latest.updatedAt > r.saved.updatedAt) {
+        // another tab got further with it
+        Object.assign(r.saved, latest, { source: r.saved.source ?? latest.source });
+        r.unsure = true;
+      }
+      r.starting = false;
+      if (r.saved.finished) this.set(r, "done");
+      else await this.work(r, allSent);
+    } finally {
+      r.starting = false;
+      release();
+    }
+  }
+
+  private forgetSession(r: Rec): void {
+    Object.assign(r.saved, { photoId: undefined, sessionUrl: undefined, sent: undefined });
+    Object.assign(r.saved, { thumb: undefined, display: undefined, copiesDone: false });
+    r.inflight = 0;
+  }
+
+  private async finish(r: Rec): Promise<void> {
+    r.saved.finished = true;
+    r.inflight = 0;
+    this.set(r, "done");
+    await this.save(r);
+  }
+
+  private async work(r: Rec, allSent: () => void): Promise<void> {
     for (let fresh = 0; ; fresh++) {
       try {
         await this.upload(r, allSent);
-        r.saved.finished = true;
-        r.inflight = 0;
-        this.set(r, "done");
-        await this.save(r);
-        return;
+        return await this.finish(r);
       } catch (e) {
         const forgotten = e instanceof ApiError && (e.status === 404 || e.code === "upload_expired");
         if ((e instanceof Restart || forgotten) && fresh < 2) {
           // the server no longer has this upload (cleaned up after the resume window): start afresh
-          Object.assign(r.saved, { photoId: undefined, sessionUrl: undefined, sent: undefined });
-          Object.assign(r.saved, { thumb: undefined, display: undefined, copiesDone: false });
-          r.inflight = 0;
+          this.forgetSession(r);
           continue;
         }
-        if (e instanceof ApiError && e.code === "upload_done") {
-          r.saved.finished = true; // a restart after the photo had already arrived
-          this.set(r, "done");
-          await this.save(r);
-          return;
-        }
+        // a restart after the photo had already arrived
+        if (e instanceof ApiError && e.code === "upload_done") return await this.finish(r);
         const message = e instanceof Error ? e.message : "Upload failed";
+        const later = isTransient(e) ? (this.deps.comeBackMs ?? comeBackMs)(++r.rounds) : null;
+        if (later !== null) {
+          r.saved.error = message;
+          return this.stepAside(r, later);
+        }
         this.set(r, "failed", message);
         await this.save(r);
         return;
@@ -500,8 +629,15 @@ export class UploadManager {
     for (const other of this.recs.values()) {
       if (batch.length >= most) break;
       const s = other.saved;
-      if (other === r || other.state !== "queued" || !other.file || other.asking || other.alreadyThere)
+      if (
+        other === r ||
+        (other.state !== "queued" && !other.starting) ||
+        !other.file ||
+        other.asking ||
+        other.alreadyThere
+      )
         continue;
+      if (other.comeBackAt > Date.now()) continue;
       if (s.folderId !== r.saved.folderId || s.photoId || names.has(s.name)) continue;
       names.add(s.name);
       batch.push(other);
@@ -572,16 +708,7 @@ export class UploadManager {
         const fileId = await this.sendOriginal(r, file);
         allSent();
         await Promise.all([copies, hashed]);
-        await this.retry(r, () =>
-          this.deps.complete(s.photoId!, {
-            drive_file_id: fileId,
-            md5: s.md5 || null,
-            width: s.copiesDone ? (s.width ?? null) : null,
-            height: s.copiesDone ? (s.height ?? null) : null,
-            has_copies: Boolean(s.copiesDone),
-          }),
-        );
-        return;
+        return await this.confirm(r, fileId);
       } catch (e) {
         const reason = restartReason(e);
         if (!reason || restarts >= MAX_RESTARTS) throw e;
@@ -593,6 +720,20 @@ export class UploadManager {
         this.emit(true);
       }
     }
+  }
+
+  /** Our API checks with Google that the photo is in its folder and whole. */
+  private confirm(r: Rec, fileId: string): Promise<void> {
+    const s = r.saved;
+    return this.retry(r, () =>
+      this.deps.complete(s.photoId!, {
+        drive_file_id: fileId,
+        md5: s.md5 || null,
+        width: s.copiesDone ? (s.width ?? null) : null,
+        height: s.copiesDone ? (s.height ?? null) : null,
+        has_copies: Boolean(s.copiesDone),
+      }),
+    );
   }
 
   /** The original's MD5, kept with the progress so a reload doesn't read the file again. */
@@ -627,6 +768,13 @@ export class UploadManager {
     const s = r.saved;
     const url = s.sessionUrl!;
     const chunk = s.chunkSize!;
+    let gotThrough = false; // Google has more of the file than at the last failure
+    const progressed = () => {
+      const yes = gotThrough;
+      gotThrough = false;
+      if (yes) r.rounds = 0;
+      return yes;
+    };
     let onLine = false; // the file keeps its place on the line from chunk to chunk
     const leave = () => {
       if (onLine) this.pace.give();
@@ -634,35 +782,41 @@ export class UploadManager {
     };
     try {
       for (;;) {
-        const reply = await this.retry(r, async () => {
-          if (!onLine) {
-            await this.pace.take(!s.sent);
-            onLine = true;
-          }
-          let seen = 0;
-          try {
-            if (r.unsure) {
-              const where = await this.deps.askDrive(url, s.size);
-              r.unsure = false;
-              if (where.done) return where;
-              s.sent = where.received;
-              this.emit();
+        const reply = await this.retry(
+          r,
+          async () => {
+            if (!onLine) {
+              await this.pace.take(!s.sent);
+              onLine = true;
             }
-            return await this.deps.sendChunk(url, file, s.sent ?? 0, chunk, (loaded) => {
-              this.pace.moved(loaded - seen);
-              seen = loaded;
-              r.inflight = loaded;
-              this.emit();
-            });
-          } catch (e) {
-            r.unsure = true; // part of the chunk may have arrived: ask before the next try
-            r.inflight = 0;
-            leave(); // while this file waits to retry, another can use the line
-            if (e instanceof DriveHttpError && (e.status === 0 || e.status === 429)) this.pace.trouble();
-            throw e;
-          }
-        });
+            let seen = 0;
+            try {
+              if (r.unsure) {
+                const where = await this.deps.askDrive(url, s.size);
+                r.unsure = false;
+                if (where.done) return where;
+                if (where.received > (s.sent ?? 0)) gotThrough = true;
+                s.sent = where.received;
+                this.emit();
+              }
+              return await this.deps.sendChunk(url, file, s.sent ?? 0, chunk, (loaded) => {
+                this.pace.moved(loaded - seen);
+                seen = loaded;
+                r.inflight = loaded;
+                this.emit();
+              });
+            } catch (e) {
+              r.unsure = true; // part of the chunk may have arrived: ask before the next try
+              r.inflight = 0;
+              leave(); // while this file waits to retry, another can use the line
+              if (e instanceof DriveHttpError && (e.status === 0 || e.status === 429)) this.pace.trouble();
+              throw e;
+            }
+          },
+          progressed,
+        );
         r.inflight = 0;
+        if ((reply.done ? s.size : reply.received) > (s.sent ?? 0)) r.rounds = 0;
         if (reply.done) {
           s.sent = s.size;
           await this.save(r);

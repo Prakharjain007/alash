@@ -13,6 +13,8 @@ import { uploads, useUploadQueue } from ".";
 import { progressNote } from "./progress-note";
 import { pickFiles, pickFolder, withoutSource, type Picked } from "./sources";
 
+const number = new Intl.NumberFormat("en-IN");
+const count = (n: number) => `${number.format(n)} ${n === 1 ? "photo" : "photos"}`;
 const ACTIVE = new Set(["queued", "uploading", "offline"]);
 
 /**
@@ -29,7 +31,8 @@ export function UploadsBanner() {
 
   const active = rows.filter((r) => ACTIVE.has(r.state));
   const waiting = rows.filter((r) => r.state === "needs_file");
-  if (active.length === 0 && waiting.length === 0) return null;
+  const failed = rows.filter((r) => r.state === "failed");
+  const done = rows.filter((r) => r.state === "done" && r.current);
 
   function supplied(picked: Picked[]) {
     const matched = uploads.supply(picked);
@@ -60,11 +63,13 @@ export function UploadsBanner() {
   }
 
   if (active.length > 0) {
-    const total = active.reduce((sum, r) => sum + r.size, 0);
-    const loaded = active.reduce((sum, r) => sum + r.loaded, 0);
+    const lot = [...active, ...done];
+    const total = lot.reduce((sum, r) => sum + r.size, 0);
+    const loaded = lot.reduce((sum, r) => sum + r.loaded, 0);
     const percent = total ? Math.floor((loaded / total) * 100) : 0;
     const offline = !uploads.isOnline || active.some((r) => r.state === "offline");
     const note = offline ? "" : progressNote(uploads.speed, total - loaded);
+    const comingBack = active.filter((r) => r.comingBack).length;
     const orders = new Set(active.map((r) => r.orderId));
     return (
       <div
@@ -78,13 +83,15 @@ export function UploadsBanner() {
           <p>
             {offline
               ? `Waiting for the internet connection. ${active.length} ${active.length === 1 ? "photo" : "photos"} will carry on by themselves.`
-              : `Uploading ${active.length} ${active.length === 1 ? "photo" : "photos"}: ${percent}%`}
+              : `${number.format(done.length)} of ${count(lot.length)} uploaded and checked: ${percent}%`}
           </p>
           <span className="bg-line block h-1.5 max-w-md overflow-hidden rounded-full" aria-hidden>
             <span className="bg-oxblood block h-full" style={{ width: `${percent}%` }} />
           </span>
           <p className="text-ink-soft text-caption tabular-nums">
-            {note ? `${note}. ` : ""}Keep this tab open. You can use the rest of the app meanwhile.
+            {note ? `${note}. ` : ""}
+            {comingBack && !offline ? `${count(comingBack)} will be tried again automatically. ` : ""}Keep
+            this tab open. You can use the rest of the app meanwhile.
           </p>
         </div>
         {orders.size === 1 ? (
@@ -95,6 +102,54 @@ export function UploadsBanner() {
             View photos
           </Link>
         ) : null}
+      </div>
+    );
+  }
+
+  if (failed.length > 0) {
+    const orders = new Set(failed.map((r) => r.orderId));
+    return (
+      <div
+        role="alert"
+        className="border-danger/25 bg-danger-subtle text-ink mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border px-4 py-3 text-sm"
+      >
+        <p className="min-w-0">
+          {count(failed.length)} didn&apos;t upload.{" "}
+          <span className="text-ink-soft">
+            {failed[0]?.error} Keep the originals until {failed.length === 1 ? "it's" : "they're"} uploaded.
+          </span>
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => uploads.retryFailed()}>
+            Try again
+          </Button>
+          {orders.size === 1 ? (
+            <Link
+              href={`/bookings/${[...orders][0]}?tab=photos`}
+              className={buttonVariants({ size: "sm", variant: "outline" })}
+            >
+              View photos
+            </Link>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  if (waiting.length === 0) {
+    if (done.length === 0) return null;
+    return (
+      <div
+        role="status"
+        className="border-success/25 bg-success-subtle text-ink mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border px-4 py-3 text-sm"
+      >
+        <p className="min-w-0">
+          {done.length === 1 ? "Your photo is" : `All ${count(done.length)} are`} in Google Drive.{" "}
+          <span className="text-ink-soft">Each one was checked with Google after it arrived.</span>
+        </p>
+        <Button size="sm" variant="ghost" onClick={() => uploads.dismissFinished()}>
+          Dismiss
+        </Button>
       </div>
     );
   }

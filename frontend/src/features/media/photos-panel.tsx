@@ -163,7 +163,7 @@ function Uploader({
     const { alreadyDone } = uploads.add(folderId, orderId, photos);
     if (alreadyDone > 0)
       toast.info(
-        `${alreadyDone} ${alreadyDone === 1 ? "photo was" : "photos were"} already uploaded here and skipped.`,
+        `${alreadyDone} ${alreadyDone === 1 ? "photo was" : "photos were"} uploaded here before. Only what's missing is sent again.`,
       );
   }
 

@@ -63,6 +63,7 @@ export const uploads = new UploadManager({
     if (!res.ok) throw new UploadHttpError(res.status);
   },
   md5,
+  lock,
   pace: linePace,
   async probe() {
     try {
@@ -74,6 +75,19 @@ export const uploads = new UploadManager({
   },
   persistence: browser && "indexedDB" in window ? new IndexedDbPersistence() : new MemoryPersistence(),
 });
+
+/** Holds one upload for this tab. The browser lets go by itself when the tab closes or crashes. */
+function lock(id: string): Promise<(() => void) | null> {
+  if (!browser || !navigator.locks) return Promise.resolve(() => undefined);
+  return new Promise((resolve, reject) => {
+    navigator.locks
+      .request(`studio-slate-upload:${id}`, { ifAvailable: true }, (held) => {
+        if (!held) return resolve(null);
+        return new Promise<void>((release) => resolve(release));
+      })
+      .catch(reject);
+  });
+}
 
 let wired = false;
 let wakeLock: { release(): Promise<void> } | null = null;

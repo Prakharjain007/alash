@@ -77,12 +77,12 @@ export function photoType(file: File): string | null {
 
 const SAFE_TYPE = /^[\w.+-]+\/[\w.+-]+$/;
 
-const CHUNK = 16 * 1024 * 1024; // a multiple of Google's 256 KiB
+const CHUNK = 64 * 1024 * 1024; // a multiple of Google's 256 KiB
 const TRIES = 6;
 
 /**
- * Sends the original to Google's resumable session in chunks; a dropped connection costs at most
- * one chunk: Google is asked how much it has and the rest follows. Returns the Drive file id.
+ * Sends the original to Google's resumable session in chunks; after a dropped connection Google is
+ * asked how much it has and the rest follows. Returns the Drive file id.
  */
 async function sendToDrive(url: string, file: File, onProgress: (loaded: number) => void): Promise<string> {
   let sent = 0;
@@ -94,6 +94,7 @@ async function sendToDrive(url: string, file: File, onProgress: (loaded: number)
       if (unsure) {
         const where = await askDrive(url, file.size);
         if (where.done) return where.fileId;
+        if (where.received > sent) failures = 0; // a weak line that does move bytes never runs out of tries
         sent = where.received;
         unsure = false;
       }
@@ -121,7 +122,10 @@ async function sendToDrive(url: string, file: File, onProgress: (loaded: number)
     } finally {
       linePace.give();
     }
-    await new Promise((r) => setTimeout(r, 1000 * 2 ** failures)); // another file can use the line
+    if (!navigator.onLine) {
+      failures = 0; // the network's fault, not the file's: wait for it, however long
+      await new Promise((r) => window.addEventListener("online", r, { once: true }));
+    } else await new Promise((r) => setTimeout(r, 1000 * 2 ** failures)); // another file can use the line
   }
 }
 

@@ -34,6 +34,7 @@ export type SavedUpload = {
 
 export interface UploadPersistence {
   all(owner: string): Promise<SavedUpload[]>;
+  get(id: string): Promise<SavedUpload | undefined>;
   put(item: SavedUpload): Promise<void>;
   remove(id: string): Promise<void>;
 }
@@ -78,6 +79,15 @@ export class IndexedDbPersistence implements UploadPersistence {
     }
   }
 
+  async get(id: string): Promise<SavedUpload | undefined> {
+    const db = await this.open();
+    try {
+      return (await request(db!.transaction(STORE).objectStore(STORE).get(id))) as SavedUpload | undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   async put(item: SavedUpload): Promise<void> {
     const db = await this.open();
     try {
@@ -103,6 +113,10 @@ export class MemoryPersistence implements UploadPersistence {
   readonly items = new Map<string, SavedUpload>();
   async all(owner: string) {
     return [...this.items.values()].filter((i) => i.owner === owner).map((i) => ({ ...i }));
+  }
+  async get(id: string) {
+    const item = this.items.get(id);
+    return item && { ...item };
   }
   async put(item: SavedUpload) {
     this.items.set(item.id, { ...item });

@@ -348,6 +348,7 @@ describe("upload queue (straight to Drive)", () => {
     const again = uploads.add("folder-1", "order-1", withoutSource([photo("F.jpg"), photo("G.jpg")]));
     expect(again).toEqual({ queued: 1, alreadyDone: 1 });
     await until(() => uploads.getSnapshot().every((u) => u.state === "done"));
+    expect(server.calls.chunks.filter((c) => c.startsWith("s1:"))).toHaveLength(4); // F went once
 
     // another browser (no local history): the server says it's already there, nothing is sent
     const other = manager(server.deps).uploads;
@@ -381,6 +382,131 @@ describe("upload queue (straight to Drive)", () => {
     await until(() => uploads.getSnapshot()[0]?.state === "done");
     expect(drops).toBeGreaterThan(0);
     expect(server.calls.completes).toHaveLength(1);
+  });
+
+  it("tries that keep failing step aside and come back by themselves, while others carry on", async () => {
+    const server = fakeServer();
+    let down = true;
+    let rounds = 0;
+    const { uploads } = manager({
+      ...server.deps,
+      comeBackMs: (round) => {
+        rounds = round;
+        if (round === 3) down = false;
+        return 5;
+      },
+      async complete(photoId, done) {
+        if (down && photoId === "p1") throw new ApiError(503, "drive_unavailable", "Google is busy");
+        return server.deps.complete(photoId, done);
+      },
+    });
+    await uploads.start(OWNER);
+    uploads.add("folder-1", "order-1", withoutSource([photo("R1.jpg"), photo("R2.jpg")]));
+    await until(() => uploads.getSnapshot().every((u) => u.state === "done"));
+    expect(rounds).toBe(3);
+    expect(server.calls.chunks.filter((c) => c.startsWith("s1:"))).toHaveLength(4); // nothing sent twice
+  });
+
+  it("gives up only when it's told to, and says why", async () => {
+    const server = fakeServer();
+    const { uploads } = manager({
+      ...server.deps,
+      comeBackMs: (round) => (round > 2 ? null : 1),
+      async complete() {
+        throw new ApiError(503, "drive_unavailable", "Google is busy");
+      },
+    });
+    await uploads.start(OWNER);
+    uploads.add("folder-1", "order-1", withoutSource([photo("S.jpg")]));
+    await until(() => uploads.getSnapshot()[0]?.state === "failed");
+    expect(uploads.getSnapshot()[0]?.error).toBe("Google is busy");
+  });
+
+  it("a line that cuts out every few bytes still gets the photo through", async () => {
+    const server = fakeServer();
+    let cuts = 0;
+    const { uploads } = manager({
+      ...server.deps,
+      comeBackMs: () => null, // must not need it
+      async sendChunk(url, file, start, _chunk, onProgress) {
+        const s = server.sessions.get(url)!;
+        if (start + 1 < s.size) {
+          s.received = start + 1; // one more byte each time, then the line drops
+          cuts++;
+          throw new DriveHttpError(0, "");
+        }
+        return server.deps.sendChunk(url, file, start, 64, onProgress);
+      },
+    });
+    await uploads.start(OWNER);
+    uploads.add("folder-1", "order-1", withoutSource([photo("T.jpg", 40)]));
+    await until(() => ["done", "failed"].includes(uploads.getSnapshot()[0]?.state ?? ""));
+    expect(uploads.getSnapshot()[0]?.state).toBe("done");
+    expect(cuts).toBe(39);
+  });
+
+  it("a photo deleted since its upload is sent again when it's picked again", async () => {
+    const server = fakeServer();
+    const { uploads } = manager(server.deps);
+    await uploads.start(OWNER);
+    uploads.add("folder-1", "order-1", withoutSource([photo("U.jpg")]));
+    await until(() => uploads.getSnapshot()[0]?.state === "done");
+    server.photos.clear(); // the studio deleted it
+    uploads.add("folder-1", "order-1", withoutSource([photo("U.jpg")]));
+    await until(() => server.calls.completes.length === 2);
+    await until(() => uploads.getSnapshot()[0]?.state === "done");
+  });
+
+  it("two tabs never send the same photo", async () => {
+    const server = fakeServer();
+    const persistence = new MemoryPersistence();
+    const held = new Set<string>();
+    const lock = async (id: string) => {
+      if (held.has(id)) return null;
+      held.add(id);
+      return () => void held.delete(id);
+    };
+    const file = photo("V.jpg");
+    const [t] = (await server.deps.tickets("folder-1", [file])) as Ticket[];
+    await persistence.put(
+      saved({ id: "u9", name: "V.jpg", photoId: t!.photo_id, sessionUrl: "s1", chunkSize: 4, sent: 0 }),
+    );
+    const one = manager({ ...server.deps, lock }, persistence).uploads;
+    const two = manager({ ...server.deps, lock }, persistence).uploads;
+    await one.start(OWNER);
+    await two.start(OWNER);
+    one.supply(withoutSource([file]));
+    two.supply(withoutSource([file]));
+    await until(() => one.getSnapshot()[0]?.state === "done");
+    expect(two.getSnapshot()[0]?.comingBack).toBe(true);
+    expect(server.calls.chunks).toHaveLength(4);
+    two.setOnline(false);
+    two.setOnline(true); // comes back at once instead of in 15 seconds, and finds it finished
+    await until(() => two.getSnapshot()[0]?.state === "done");
+    expect(server.calls.chunks).toHaveLength(4);
+    expect(server.calls.completes).toHaveLength(1);
+  });
+
+  it("a photo Google already has whole is finished after a reload without its file", async () => {
+    const server = fakeServer();
+    const persistence = new MemoryPersistence();
+    const [t] = (await server.deps.tickets("folder-1", [photo("W.jpg")])) as Ticket[];
+    Object.assign(server.sessions.get("s1")!, { received: 14, fileId: "file-s1" });
+    await persistence.put(
+      saved({
+        id: "u8",
+        name: "W.jpg",
+        photoId: t!.photo_id,
+        sessionUrl: "s1",
+        sent: 8,
+        md5: "0".repeat(32),
+      }),
+    );
+    const { uploads } = manager(server.deps, persistence);
+    await uploads.start(OWNER);
+    expect(server.calls.completes).toHaveLength(1);
+    expect(server.calls.chunks).toHaveLength(0);
+    expect((await persistence.all(OWNER))[0]?.finished).toBe(true);
   });
 
   it("discard forgets waiting uploads and aborts them on the server", async () => {
