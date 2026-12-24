@@ -1,7 +1,9 @@
 """Seed helpers that drive the real API, so tests exercise the same paths users do."""
 
+import contextlib
 import re
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -141,8 +143,9 @@ async def pass_admin_mfa(api: Api) -> str:
     return str(setup["secret"])
 
 
-async def make_paying(studio_id: str, plan_code: str = "studio") -> None:
-    """Puts the studio on an active paid plan (white label only applies there, never on a trial)."""
+async def make_paying(studio_id: str, plan_code: str = "premium") -> None:
+    """Puts the studio on an active paid plan (white label only applies there, never on a trial).
+    The seeded plans carry no price, so one is set if missing (a paid plan has a price)."""
     from sqlalchemy import select
 
     from app.database.session import session_factory
@@ -153,6 +156,41 @@ async def make_paying(studio_id: str, plan_code: str = "studio") -> None:
     async with session_factory()() as db:
         studio = await db.get_one(Studio, uuid.UUID(studio_id))
         sub = await plans.ensure(db, studio)
-        sub.plan_id = await db.scalar(select(Plan.id).where(Plan.code == plan_code))
+        plan = await db.scalar(select(Plan).where(Plan.code == plan_code))
+        assert plan is not None
+        if plan_code != "free" and not plan.price_paise:
+            plan.price_paise = 100_00
+        sub.plan_id = plan.id
         sub.status = "active"
         await db.commit()
+
+
+@contextlib.asynccontextmanager
+async def plan_entitlements(
+    code: str | None = None,
+    *,
+    features: dict[str, bool] | None = None,
+    limits: dict[str, int | None] | None = None,
+) -> AsyncIterator[None]:
+    """Changes the seeded plans' features or limits (every plan when code is None) and puts them
+    back afterwards: plans are catalogue rows shared by every test."""
+    from sqlalchemy import select
+
+    from app.database.session import session_factory
+    from app.features.subscriptions.models import Plan
+
+    async with session_factory()() as db:
+        rows = list(await db.scalars(select(Plan) if code is None else select(Plan).where(Plan.code == code)))
+        before = {p.id: (dict(p.features or {}), dict(p.limits or {})) for p in rows}
+        for p in rows:
+            p.features = {**(p.features or {}), **(features or {})}
+            p.limits = {**(p.limits or {}), **(limits or {})}
+        await db.commit()
+    try:
+        yield
+    finally:
+        async with session_factory()() as db:
+            for plan_id, (f, lim) in before.items():
+                p = await db.get_one(Plan, plan_id)
+                p.features, p.limits = f, lim
+            await db.commit()

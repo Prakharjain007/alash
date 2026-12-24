@@ -37,8 +37,12 @@ def _reminder_due(selector: Selector, now: datetime) -> bool:
 async def selection_reminders(now: datetime | None = None) -> int:
     """WhatsApp reminders (10:00-19:00 in the studio's time zone) to selectors who haven't submitted,
     on a tapering schedule."""
+    from app.features.subscriptions import entitlements
+    from app.features.subscriptions.entitlements import Feature, Limit
+
     now = now or datetime.now(UTC)
     sent = 0
+    room: dict[object, int | None] = {}  # studio id -> automatic messages left this month
     async with session_factory()() as db:
         rows = (
             await db.execute(
@@ -63,6 +67,17 @@ async def selection_reminders(now: datetime | None = None) -> int:
                 continue
             if not _reminder_due(selector, now):
                 continue
+            if studio.id not in room:
+                room[studio.id] = (
+                    await entitlements.monthly_room(
+                        db, studio.id, studio.timezone, Limit.WHATSAPP_AUTO_PER_MONTH, now
+                    )
+                    if await entitlements.has(db, studio.id, Feature.AUTO_SELECTION_REMINDERS)
+                    else 0
+                )
+            left = room[studio.id]
+            if left is not None and left <= 0:
+                continue  # not in the plan, or this month's automatic messages are used up
             assert selector.phone
             link = f"{get_settings().frontend_url}/g/{gallery.code}?s={selector.token}"
             queued = await send(
@@ -87,6 +102,9 @@ async def selection_reminders(now: datetime | None = None) -> int:
                 continue
             selector.last_reminded_at = now
             selector.reminders_sent += 1
+            await entitlements.count(db, studio.id, studio.timezone, Limit.WHATSAPP_AUTO_PER_MONTH, now=now)
+            if left is not None:
+                room[studio.id] = left - 1
             sent += 1
         await db.commit()
     return sent

@@ -1,7 +1,8 @@
 """The portfolio-style web quote: the sent quotation drawn as a themed page on the family's link.
 
 It is a paid feature (owner decision 2026-12-06): which plans include it comes from configuration
-(`WEB_QUOTE_PLANS`, plan codes or "*"), never from hardcoded prices. The words and figures are the
+(the plan's `web_quote` entitlement, and on Basic the `web_quotes_per_year` limit), never from
+hardcoded prices. The words and figures are the
 same as the PDF's (both read `documents._quote_data`); the look is the quotation's DocumentDesign.
 """
 
@@ -9,37 +10,47 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import UTC, datetime
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.region import region_of
 from app.features.billing import pdf, schemas
-from app.features.billing.models import QuotationVersion, QuoteKind
+from app.features.billing.models import Quotation, QuotationVersion, QuoteKind
 from app.features.billing.render import FONTS_DIR
 from app.features.billing.render import quotation as rendered
 
 FONT_FILE = re.compile(r"^[a-z0-9-]+\.woff2$")
 
 
-async def allowed(db: AsyncSession, studio_id: uuid.UUID) -> bool:
-    """Whether the studio's current plan includes the web quote (read-only: no subscription is made)."""
-    from app.features.subscriptions.models import Plan, Subscription
+async def allowed(db: AsyncSession, studio_id: uuid.UUID, q: Quotation) -> bool:
+    """Whether this quotation's link shows the web quote: the plan includes it (set in /admin) and
+    either has no yearly limit or this quotation was counted when it was sent."""
+    from app.features.subscriptions import entitlements
 
-    plans = get_settings().web_quote_plans
-    if not plans:
+    if not await entitlements.has(db, studio_id, entitlements.Feature.WEB_QUOTE):
         return False
-    if "*" in plans:
+    if q.web_quote_at is not None:
         return True
-    code = await db.scalar(
-        select(Plan.code)
-        .join(Subscription, Subscription.plan_id == Plan.id)
-        .where(Subscription.studio_id == studio_id)
-        .order_by(Subscription.created_at.desc())
-        .limit(1)
-    )
-    return code in plans
+    return await entitlements.allowance(db, studio_id, entitlements.Limit.WEB_QUOTES_PER_YEAR) is None
+
+
+async def claim(db: AsyncSession, q: Quotation) -> None:
+    """On sending a made-in-app version: counts the quotation as one of the year's web quotes while
+    the plan has room. Past the limit the quotation still goes out; its link shows the PDF, and the
+    studio sees the limit meter with the upgrade prompt."""
+    from app.features.subscriptions import entitlements
+
+    if q.web_quote_at is not None or not await entitlements.has(
+        db, q.studio_id, entitlements.Feature.WEB_QUOTE
+    ):
+        return
+    limit = entitlements.Limit.WEB_QUOTES_PER_YEAR
+    allowed = await entitlements.allowance(db, q.studio_id, limit)
+    if allowed is not None and await entitlements.yearly_used(db, q.studio_id, limit) >= allowed:
+        return
+    q.web_quote_at = datetime.now(UTC)
 
 
 def font_path(name: str) -> str | None:

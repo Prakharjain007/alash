@@ -197,6 +197,8 @@ class Quotation(UUIDPrimaryKey, Timestamps, Base):
     # Not a signature; the studio still marks the booking as booked.
     client_accepted_version: Mapped[int | None] = mapped_column(Integer)
     client_accepted_at: Mapped[datetime | None]
+    # When this quotation first went out as a web quote (counts towards `web_quotes_per_year`).
+    web_quote_at: Mapped[datetime | None]
     client_accepted_name: Mapped[str | None] = mapped_column(String(120))
     # Until when the family can accept the latest sent version: its "valid until", frozen when it is
     # sent; the studio can extend it. None: no expiry (uploads, or quotations sent before this).

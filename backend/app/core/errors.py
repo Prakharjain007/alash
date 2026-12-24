@@ -66,6 +66,30 @@ class NotFoundError(AppError):
     message = "Not found."
 
 
+class PlanFeatureLockedError(AppError):
+    """The studio's plan doesn't include this feature. `details` names the feature and the plan
+    that unlocks it, so the UI can show its upgrade prompt."""
+
+    status_code = 403
+    code = "plan_feature_locked"
+
+
+class PlanLimitReachedError(AppError):
+    """A count-based plan limit is used up. `details` carries the limit, what's used and the plan
+    with more room."""
+
+    status_code = 409
+    code = "plan_limit_reached"
+
+
+class AiCreditsExhaustedError(AppError):
+    """The studio has no AI credits left this month and no add-on credits. `details` carries the
+    reset date and either the add-on pack to buy or the plan to upgrade to."""
+
+    status_code = 409
+    code = "ai_credits_exhausted"
+
+
 class ConflictError(AppError):
     status_code = 409
     code = "conflict"

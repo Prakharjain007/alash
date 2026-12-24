@@ -22,3 +22,4 @@ Each ADR records one decision: context, alternatives, choice, trade-offs and whe
 | [0016](0016-html-to-pdf-documents.md) | Billing documents from HTML templates rendered by WeasyPrint, replacing ReportLab | Accepted |
 | [0017](0017-photo-shares-without-bookings.md) | Photo shares: photos without a booking, picked in an in-app folder browser | Accepted |
 | [0018](0018-uploads-straight-to-drive.md) | Booking uploads go straight from the browser to the studio's Drive | Accepted |
+| [0019](0019-assistant-qwen-first-haiku-fallback.md) | Assistant model: Qwen first, Haiku fallback | Proposed |

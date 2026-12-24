@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import rate_limit
 from app.core.config import get_settings
 from app.core.errors import ServiceUnavailableError
 from app.core.permissions import Capability
@@ -111,9 +110,9 @@ async def answer_record(
     ):
         return result
 
-    await rate_limit.hit(
-        f"assistant:studio:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86400
-    )
+    from app.features.subscriptions import ai_credits
+
+    await ai_credits.spend(ctx)  # only this model call costs a credit; the facts above are free
     await db.commit()
     timing = runtime.current_timing.get()
     if timing:
@@ -129,6 +128,7 @@ async def answer_record(
                 studio_search=True,
             )
     except ServiceUnavailableError, TimeoutError:
+        await ai_credits.refund()
         return result
     if draft.sources == [1]:
         result.answer = draft.answer

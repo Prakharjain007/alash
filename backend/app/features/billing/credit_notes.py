@@ -97,6 +97,9 @@ async def create(
     db: AsyncSession, ctx: StudioContext, invoice_id: uuid.UUID, data: schemas.CreditNoteIn
 ) -> schemas.CreditNoteOut:
     billing.require_manage(ctx)
+    from app.features.subscriptions import entitlements
+
+    await entitlements.require(db, ctx.studio_id, entitlements.Feature.FINANCE_REPORTS)
     invoice = await billing._load_invoice(db, ctx, invoice_id)
     if invoice.status == InvoiceStatus.CANCELLED:
         raise ConflictError("A cancelled invoice can't get a credit note.", code="invoice_cancelled")

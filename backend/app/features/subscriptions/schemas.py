@@ -1,8 +1,8 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 ChangeKind = Literal["trial", "new", "upgrade", "change", "free", "current"]
 
@@ -20,6 +20,26 @@ class PlanOut(BaseModel):
     gallery_days: int
     price_placeholder: bool  # seeded placeholder, not a decided price
     on_sale: bool
+    features: list[str]  # feature keys the plan includes (subscriptions/entitlements.py)
+    coming_soon: list[str] = Field(
+        default_factory=list, description="Features this plan will include once built; never sold as included"
+    )
+    limits: dict[str, int | None]  # limit key -> count; null = unlimited
+
+
+class LimitUsage(BaseModel):
+    key: str
+    allowed: int | None  # null = unlimited
+    used: int  # this month for monthly limits, the last 12 months for yearly ones
+
+
+class EntitlementsOut(BaseModel):
+    """What the studio's plan (plus add-ons) includes, for locked states and limit meters. The
+    server enforces; this only draws."""
+
+    features: list[str]
+    addons: list[str]
+    limits: list[LimitUsage]
 
 
 class PackOut(BaseModel):
@@ -27,10 +47,30 @@ class PackOut(BaseModel):
     code: str
     name: str
     events: int
+    kind: str = Field(default="spotlight", description="spotlight, weddings or assistant (AI credits)")
     price_paise: int | None
     gst_paise: int | None
     price_placeholder: bool
     on_sale: bool
+
+
+class PlanRef(BaseModel):
+    code: str
+    name: str
+
+
+class AiCreditsOut(BaseModel):
+    """AI credits (one per model call) for the usage bar in the assistant and on the plan page."""
+
+    used: int = Field(description="Monthly credits used this calendar month")
+    monthly_limit: int | None = Field(description="The plan's monthly credits; null = unlimited")
+    addon_balance: int = Field(
+        description="Bought or given credits, spent after the monthly ones; never expire"
+    )
+    resets_on: date = Field(description="When the monthly credits start again (studio time zone)")
+    can_buy_addon: bool
+    addon_pack: PackOut | None = Field(description="The pack to buy when they run out, if the plan allows")
+    upgrade_to: PlanRef | None = Field(description="The next plan with more monthly credits")
 
 
 class CatalogueOut(BaseModel):
@@ -55,6 +95,7 @@ class SubscriptionOut(BaseModel):
     scheduled_plan: PlanOut | None  # a free plan that takes over when the trial or period ends
     ai_credits: int
     active_events: int
+    entitlements: EntitlementsOut
     payments_configured: bool
     razorpay_key_id: str | None
     plans: list[PlanOut]

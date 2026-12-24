@@ -13,7 +13,6 @@ from typing import Annotated, Literal
 import structlog
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from app.core import rate_limit
 from app.core.config import get_settings
 from app.core.errors import ForbiddenError, ServiceUnavailableError, UnprocessableError
 from app.core.permissions import Capability
@@ -266,9 +265,13 @@ async def extract_image(ctx: StudioContext, kind: Kind, image: bytes, image_type
 async def _run(
     ctx: StudioContext, kind: Kind, text: str | None, image: bytes | None, image_type: ImageType | None
 ) -> Extraction:
+    from app.features.subscriptions import ai_credits
+
     settings = get_settings()
-    await rate_limit.hit(f"ai-entry:{ctx.studio_id}", limit=settings.ai_daily_limit, window_seconds=86_400)
-    log.info("ai_entry.extract", kind=kind, image=image is not None, text_chars=len(text or ""))
-    if settings.ai_provider == "fake":
-        return _fake(kind)
-    return await _claude(kind, text, image, image_type)
+    # One AI credit per extraction, given back if the model times out or fails.
+    async with ai_credits.answering(ctx):
+        await ai_credits.spend(ctx)
+        log.info("ai_entry.extract", kind=kind, image=image is not None, text_chars=len(text or ""))
+        if settings.ai_provider == "fake":
+            return _fake(kind)
+        return await _claude(kind, text, image, image_type)

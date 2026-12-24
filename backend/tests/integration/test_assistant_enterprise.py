@@ -18,6 +18,7 @@ from app.features.assistant import lifecycle, provider, runtime, service
 from app.features.assistant.models import AssistantAction, AssistantExchange
 from app.features.assistant.schemas import AssistantIntent, Edit, GroundedDraft, NewTask
 from app.features.search import answers
+from app.features.subscriptions import ai_credits
 from tests.helpers import booking_payload, create_client_record, owner_with_studio
 
 BASE = "/api/v1/assistant"
@@ -203,7 +204,7 @@ async def test_release_corpus(make_client, monkeypatch):
     async def allow(*args, **kwargs):
         pass
 
-    monkeypatch.setattr(service.rate_limit, "hit", allow)
+    monkeypatch.setattr(ai_credits, "spend", allow)  # credits have their own tests
     monkeypatch.setattr(
         service,
         "get_settings",
@@ -264,7 +265,7 @@ async def test_concurrent_chat_during_photo_work(make_client, monkeypatch):
     async def allow(*args, **kwargs):
         pass
 
-    monkeypatch.setattr(service.rate_limit, "hit", allow)
+    monkeypatch.setattr(ai_credits, "spend", allow)  # credits have their own tests
     await provider.warm_ollama(provider.get_settings())
     async with asyncio.timeout(50):
         worker = await asyncio.create_subprocess_exec(

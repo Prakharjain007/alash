@@ -17,6 +17,7 @@ from app.database.session import session_factory
 from app.features.billing import reminders
 from app.features.billing.models import BusinessProfile, PaymentReminder
 from app.features.notifications.models import Notification
+from app.features.studios.models import Studio
 from app.integrations import messaging
 from tests.conftest import ClientFactory
 from tests.helpers import booking_payload, create_client_record, owner_with_studio
@@ -154,8 +155,13 @@ async def test_reminder_rule_and_automatic_sends_are_capped(make_client: ClientF
         assert len(sent) == 1 and "Before the wedding" in sent[0].body
         again = await _run(DUE, hour=13)
         assert again["auto_sent"] == 0
-        rule = (await owner.get("/api/v1/billing/payment-reminder-rule")).json()
-        assert rule["auto_used"] == 1
+        # Sends count in the month they go out (March here), not the month the rule is read in.
+        async with session_factory()() as db:
+            studio = await db.get(
+                Studio, uuid.UUID((await owner.get("/api/v1/studios/current")).json()["id"])
+            )
+            assert studio is not None
+            assert await reminders.auto_used(db, studio, at(DUE, 13)) == 1
         async with session_factory()() as db:
             kinds = list(await db.scalars(select(Notification.kind)))
             statuses = sorted(await db.scalars(select(PaymentReminder.status)))
@@ -331,3 +337,45 @@ async def test_plan_presets_work_out_amounts_and_dates(make_client: ClientFactor
         f"/api/v1/billing/orders/{booking['id']}/payment-plan/preset", json={"preset_id": str(uuid.uuid4())}
     )
     assert missing.status_code == 404 and missing.json()["error"]["code"] == "preset_not_found"
+
+
+async def test_basic_sends_its_monthly_automatic_payment_reminders_then_stops(
+    make_client: ClientFactory,
+) -> None:
+    from tests.helpers import plan_entitlements
+
+    owner = await owner_with_studio(make_client)
+    async with plan_entitlements(
+        features={"auto_payment_reminders": True},
+        limits={"auto_payment_reminders_per_month": 1, "whatsapp_auto_per_month": 50},
+    ):
+        saved = await owner.put(
+            "/api/v1/billing/payment-reminder-rule",
+            json={"offsets": [0], "weekly_after": 0, "auto_send": True},
+        )
+        assert saved.status_code == 200, saved.text
+        await _plan(owner, await _booking(owner, "First Family"))
+        await _plan(owner, await _booking(owner, "Second Family"))
+        await _run(DUE, hour=22)  # drafts only
+        day = await _run(DUE, hour=12)
+        assert day["auto_sent"] == 1  # the payment reminder limit (1), not the WhatsApp one (50)
+        async with session_factory()() as db:
+            statuses = sorted(await db.scalars(select(PaymentReminder.status)))
+        assert statuses == ["auto_sent", "ready"]  # the other waits as a free draft
+
+    # Turning automatic reminders on with this month's already used: the plan limit, by code.
+    async with plan_entitlements(
+        features={"auto_payment_reminders": True}, limits={"auto_payment_reminders_per_month": 0}
+    ):
+        off = await owner.put(
+            "/api/v1/billing/payment-reminder-rule", json={"offsets": [0], "weekly_after": 0}
+        )
+        assert off.status_code == 200
+        on = await owner.put(
+            "/api/v1/billing/payment-reminder-rule",
+            json={"offsets": [0], "weekly_after": 0, "auto_send": True},
+        )
+        assert on.status_code == 409, on.text
+        error = on.json()["error"]
+        assert error["code"] == "plan_limit_reached"
+        assert error["details"]["limit"] == "auto_payment_reminders_per_month"

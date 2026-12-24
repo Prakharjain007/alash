@@ -34,6 +34,14 @@ import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
 import { formatDate, formatDateTime, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 
+import {
+  COMING_SOON,
+  FEATURE_LABELS,
+  FEATURES,
+  type Feature,
+  LIMIT_LABELS,
+  LIMITS,
+} from "@/features/subscription/entitlements";
 import { BusinessInsights, SupportInbox, useInsights } from "./insights";
 
 const fail = (fallback: string) => (e: unknown) =>
@@ -190,6 +198,8 @@ function StudioEditor({
   const [plan, setPlan] = useState("");
   const [days, setDays] = useState("");
   const [credits, setCredits] = useState("");
+  const [assistantCredits, setAssistantCredits] = useState("");
+  const [weddings, setWeddings] = useState("");
   const save = useMutation({
     mutationFn: (body: S["StudioPatch"]) =>
       call(
@@ -201,6 +211,8 @@ function StudioEditor({
       setPlan("");
       setDays("");
       setCredits("");
+      setAssistantCredits("");
+      setWeddings("");
       onSaved();
     },
     onError: fail("Couldn't update the studio."),
@@ -214,6 +226,8 @@ function StudioEditor({
           plan_code: plan || null,
           extend_days: days ? Number(days) : null,
           add_ai_credits: credits ? Number(credits) : null,
+          add_assistant_credits: assistantCredits ? Number(assistantCredits) : null,
+          add_weddings: weddings ? Number(weddings) : null,
         });
       }}
     >
@@ -238,7 +252,7 @@ function StudioEditor({
             onChange={(e) => setDays(e.target.value)}
           />
         </Field>
-        <Field label="Add AI credits" htmlFor="ad-credits">
+        <Field label="Add Spotlight event credits" htmlFor="ad-credits">
           <Input
             id="ad-credits"
             type="number"
@@ -248,7 +262,56 @@ function StudioEditor({
             onChange={(e) => setCredits(e.target.value)}
           />
         </Field>
+        <Field
+          label="Add AI credits"
+          htmlFor="ad-assistant-credits"
+          hint="For the assistant, AI search and Fill with AI. Spent after the monthly ones; never expire."
+        >
+          <Input
+            id="ad-assistant-credits"
+            type="number"
+            min={1}
+            max={10000}
+            value={assistantCredits}
+            onChange={(e) => setAssistantCredits(e.target.value)}
+          />
+        </Field>
+        <Field
+          label="Add weddings"
+          htmlFor="ad-weddings"
+          hint="Beyond the plan's weddings a year. Used after the plan's; never expire."
+        >
+          <Input
+            id="ad-weddings"
+            type="number"
+            min={1}
+            max={1000}
+            value={weddings}
+            onChange={(e) => setWeddings(e.target.value)}
+          />
+        </Field>
       </div>
+      <fieldset className="space-y-1">
+        <legend className="text-ink-soft text-caption mb-1">Add-ons</legend>
+        {ADDONS.map((f) => {
+          const addons = studio.addons ?? [];
+          const on = addons.includes(f);
+          return (
+            <label key={f} className="text-ink-soft flex min-h-9 items-center gap-2 text-sm">
+              <Checkbox
+                checked={on}
+                disabled={save.isPending}
+                onCheckedChange={(v) =>
+                  save.mutate({
+                    addons: (v ? [...addons, f] : addons.filter((a) => a !== f)) as Feature[],
+                  })
+                }
+              />
+              {FEATURE_LABELS[f]}
+            </label>
+          );
+        })}
+      </fieldset>
       <div className="flex flex-wrap justify-between gap-2 pt-2">
         <Button
           type="button"
@@ -385,7 +448,9 @@ function StudioPanel({
               <dl className="grid grid-cols-2 gap-3">
                 <Fact label="Plan">{s.plan}</Fact>
                 <Fact label="Status">{renewal(s) ?? "—"}</Fact>
-                <Fact label="AI event credits">{s.ai_credits}</Fact>
+                <Fact label="Spotlight event credits">{s.ai_credits}</Fact>
+                <Fact label="Extra AI credits">{s.ai_addon_credits}</Fact>
+                <Fact label="Extra weddings">{s.extra_weddings}</Fact>
                 <Fact label="Last activity">
                   {s.last_active_at ? formatDateTime(s.last_active_at) : "None yet"}
                 </Fact>
@@ -583,6 +648,7 @@ function PlanRow({ plan }: { plan: S["PlanIn"] }) {
   const [ai, setAi] = useState(String(plan.ai_events_included ?? 0));
   const [visible, setVisible] = useState(plan.is_public ?? true);
   const [rzp, setRzp] = useState(plan.razorpay_plan_id ?? "");
+  const [editing, setEditing] = useState(false);
   const save = useMutation({
     mutationFn: (body: S["PlanIn"]) => call(api.PUT("/api/v1/admin/plans", { body })),
     onSuccess: () => {
@@ -648,6 +714,12 @@ function PlanRow({ plan }: { plan: S["PlanIn"] }) {
           onChange={(e) => setVisible(e.target.checked)}
         />
       </TableCell>
+      <TableCell>
+        <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+          Edit {plan.name} features
+        </Button>
+        {editing ? <PlanEntitlements plan={plan} onClose={() => setEditing(false)} /> : null}
+      </TableCell>
       <TableCell className="text-right">
         <Button
           size="sm"
@@ -671,6 +743,93 @@ function PlanRow({ plan }: { plan: S["PlanIn"] }) {
   );
 }
 
+/** One plan's switches and count limits. A blank limit means unlimited; prices stay in the row. */
+function PlanEntitlements({ plan, onClose }: { plan: S["PlanIn"]; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [features, setFeatures] = useState<Record<string, boolean>>({ ...(plan.features ?? {}) });
+  const [limits, setLimits] = useState<Record<string, string>>(
+    Object.fromEntries(LIMITS.map((k) => [k, plan.limits?.[k] == null ? "" : String(plan.limits[k])])),
+  );
+  const save = useMutation({
+    mutationFn: (body: S["PlanIn"]) => call(api.PUT("/api/v1/admin/plans", { body })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "plans"] });
+      toast.success(`${plan.name} features saved`);
+      onClose();
+    },
+    onError: fail("Couldn't save the plan's features."),
+  });
+  const bad = LIMITS.some((k) => limits[k] !== "" && !(Number(limits[k]) >= 0));
+  return (
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent side="right" className="bg-surface text-ink w-full gap-0 overflow-y-auto p-0 sm:max-w-lg">
+        <SheetHeader className="border-line border-b px-6 py-5">
+          <SheetTitle>{plan.name} features and limits</SheetTitle>
+          <SheetDescription>Studios on this plan get these from their next page load.</SheetDescription>
+        </SheetHeader>
+        <form
+          className="space-y-6 px-6 py-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate({
+              ...plan,
+              features,
+              limits: Object.fromEntries(LIMITS.map((k) => [k, limits[k] === "" ? null : Number(limits[k])])),
+            });
+          }}
+        >
+          <fieldset className="space-y-2">
+            <legend className="text-ink mb-2 font-medium">Features</legend>
+            {FEATURES.map((f) => (
+              <label key={f} className="text-ink-soft flex min-h-9 items-center gap-2 text-sm">
+                <Checkbox
+                  checked={Boolean(features[f])}
+                  onCheckedChange={(v) => setFeatures((cur) => ({ ...cur, [f]: Boolean(v) }))}
+                />
+                {FEATURE_LABELS[f]}
+                {COMING_SOON.has(f) ? <Badge variant="neutral">Coming soon</Badge> : null}
+              </label>
+            ))}
+          </fieldset>
+          <fieldset className="grid gap-4 sm:grid-cols-2">
+            <legend className="text-ink mb-2 font-medium">Limits (blank for unlimited)</legend>
+            {LIMITS.map((k) => (
+              <Field key={k} label={LIMIT_LABELS[k]} htmlFor={`lim-${plan.code}-${k}`}>
+                <Input
+                  id={`lim-${plan.code}-${k}`}
+                  type="number"
+                  min={0}
+                  placeholder="Unlimited"
+                  value={limits[k]}
+                  onChange={(e) => setLimits((cur) => ({ ...cur, [k]: e.target.value }))}
+                />
+              </Field>
+            ))}
+          </fieldset>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" state={save.status} disabled={save.isPending || bad}>
+              Save features
+            </Button>
+          </div>
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** Add-ons a studio can buy on top of its plan. Only the builder is sold this way today. */
+const ADDONS: Feature[] = ["document_builder"];
+
+/** What one unit of a pack is, by kind. */
+const PACK_UNITS: Record<S["PackIn"]["kind"] & string, string> = {
+  spotlight: "Spotlight events",
+  weddings: "weddings",
+  assistant: "AI credits",
+};
+
 function PackRow({ pack }: { pack: S["PackIn"] }) {
   const qc = useQueryClient();
   const [price, setPrice] = useState(paiseToRupeesInput(pack.price_paise));
@@ -688,7 +847,7 @@ function PackRow({ pack }: { pack: S["PackIn"] }) {
       <TableCell>
         <p className="text-ink font-medium">{pack.name}</p>
         <p className="text-ink-muted text-caption">
-          {pack.code}, {pack.events} events
+          {pack.code}, {pack.events} {PACK_UNITS[pack.kind ?? "spotlight"]}
         </p>
       </TableCell>
       <TableCell>
@@ -754,6 +913,7 @@ function Pricing() {
                 <TableHead>AI events</TableHead>
                 <TableHead>Razorpay plan</TableHead>
                 <TableHead>On sale</TableHead>
+                <TableHead>Features and limits</TableHead>
                 <TableHead>
                   <span className="sr-only">Save</span>
                 </TableHead>
@@ -767,7 +927,13 @@ function Pricing() {
           </Table>
         </Panel>
       </Section>
-      <Section look="ruled" icon={Sparkles} id="ad-packs" title="AI event packs">
+      <Section
+        look="ruled"
+        icon={Sparkles}
+        id="ad-packs"
+        title="Add-on packs"
+        description="Spotlight events, more weddings and AI credits. A pack without a price isn't on sale."
+      >
         {packs.isPending ? <RowsSkeleton rows={2} /> : null}
         {packs.isError ? <ErrorState error={packs.error} onRetry={() => packs.refetch()} /> : null}
         <Panel flush>

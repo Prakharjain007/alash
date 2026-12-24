@@ -1,6 +1,7 @@
 "use client";
 
-import { Gem, Receipt, Sparkles } from "lucide-react";
+import { Gauge, Gem, Receipt, Sparkles } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -30,6 +31,9 @@ import {
   usePlatformPayments,
   useSubscription,
 } from "@/features/subscription/api";
+import { AiCreditsMeter, aiCreditsKey } from "@/features/subscription/ai-credits";
+import { LIMITS } from "@/features/subscription/entitlements";
+import { LimitMeter } from "@/features/subscription/plan-lock";
 import { ChoosePlanDialog, PlanCards } from "@/features/subscription/plan-picker";
 import { showError } from "@/lib/notify";
 import { formatDate, formatPaise } from "@/lib/format";
@@ -78,6 +82,7 @@ export default function PlanPage() {
   const sub = useSubscription();
   const payments = usePlatformPayments(can("finance.read"));
   const buy = useBuyPack(prefill);
+  const qc = useQueryClient();
   const cancel = useCancelRenewal();
   const [choosing, setChoosing] = useState<S["PlanOut"] | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -165,6 +170,41 @@ export default function PlanPage() {
       ) : null}
 
       <Section
+        look="ruled"
+        tone="brand"
+        icon={Gauge}
+        id="allowance"
+        title="Your plan's allowance"
+        description="Yearly counts look back 12 months; monthly counts start again on the 1st. Unlimited items aren't listed."
+      >
+        <Panel className="grid gap-5 sm:grid-cols-2">
+          <div id="ai-credits" className="scroll-mt-24 sm:col-span-2">
+            <AiCreditsMeter
+              buying={buy.isPending}
+              onBuy={
+                !manage || !s.payments_configured
+                  ? undefined
+                  : (code) =>
+                      buy.mutate(code, {
+                        onSuccess: () => {
+                          toast.success("Payment received");
+                          void qc.invalidateQueries({ queryKey: aiCreditsKey });
+                        },
+                        onError: (e) => {
+                          if (isDismissed(e)) return;
+                          toast.error(e instanceof Error ? e.message : "The payment didn't go through.");
+                        },
+                      })
+              }
+            />
+          </div>
+          {LIMITS.filter((key) => key !== "ai_fill_per_month").map((key) => (
+            <LimitMeter key={key} limit={key} always />
+          ))}
+        </Panel>
+      </Section>
+
+      <Section
         look="band"
         tone="gold"
         icon={Gem}
@@ -187,14 +227,14 @@ export default function PlanPage() {
         tone="gold"
         icon={Sparkles}
         id="packs"
-        title="AI event packs"
-        description="Each event in a pack turns on Spotlight for one wedding."
+        title="Add-on packs"
+        description="Spotlight packs turn on Spotlight for one wedding per event. Wedding packs add weddings beyond your plan's; they're used after your plan's and never expire."
       >
         {s.packs.length === 0 ? (
           <EmptyState
             tone="gold"
             title="No packs available"
-            body="AI event packs will appear here once they're published."
+            body="Add-on packs will appear here once they're published."
           />
         ) : (
           <Panel flush>
@@ -207,7 +247,7 @@ export default function PlanPage() {
                       {p.price_placeholder ? <Badge variant="warning">Placeholder price</Badge> : null}
                     </p>
                     <p className="text-ink-soft text-sm">
-                      {p.events} events. {packPrice(p)}
+                      {p.events} {p.kind === "weddings" ? "weddings" : "Spotlight events"}. {packPrice(p)}
                     </p>
                   </div>
                   <Button

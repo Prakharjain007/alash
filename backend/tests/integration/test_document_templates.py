@@ -221,7 +221,6 @@ async def test_invoice_design_saves_a_template(make_client: ClientFactory) -> No
 async def test_web_quote_shows_only_on_plans_that_include_it(
     make_client: ClientFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.core.config import get_settings
     from tests.integration.test_quotations import _query
 
     owner = await owner_with_studio(make_client)
@@ -242,11 +241,12 @@ async def test_web_quote_shows_only_on_plans_that_include_it(
     token = share.json()["url"].rsplit("/", 1)[1]
     anon = await make_client()
 
-    monkeypatch.setattr(get_settings(), "web_quote_plans", [])
-    assert (await anon.get(f"/api/v1/share/{token}/info")).json()["web_quote"] is None
-    assert (await anon.get(f"/api/v1/share/{token}/cover")).status_code == 404
+    from tests.helpers import plan_entitlements
 
-    monkeypatch.setattr(get_settings(), "web_quote_plans", ["*"])
+    async with plan_entitlements(features={"web_quote": False}):  # a plan without the web quote
+        assert (await anon.get(f"/api/v1/share/{token}/info")).json()["web_quote"] is None
+        assert (await anon.get(f"/api/v1/share/{token}/cover")).status_code == 404
+
     web = (await anon.get(f"/api/v1/share/{token}/info")).json()["web_quote"]
     assert web["layout"] == "crest" and web["couple"] == "Priya & Arjun"
     assert [p["name"] for p in web["programs"]] == [f["name"] for f in query["functions"]]

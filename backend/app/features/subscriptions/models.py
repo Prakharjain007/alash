@@ -24,8 +24,10 @@ class Plan(UUIDPrimaryKey, Timestamps, Base):
     max_active_events: Mapped[int | None] = mapped_column(Integer)  # None = unlimited
     ai_events_included: Mapped[int] = mapped_column(Integer, default=0)
     gallery_days: Mapped[int] = mapped_column(Integer, default=365)
-    # Whether studios on this plan may turn on white label (set per plan by the platform admin).
-    white_label: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    # Entitlements, set per plan by the platform admin (never hardcoded): feature key -> included,
+    # and limit key -> count (null = unlimited). Keys are listed in subscriptions/entitlements.py.
+    features: Mapped[dict[str, bool]] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))
+    limits: Mapped[dict[str, int | None]] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))
     # True while the price is a seeded placeholder: production won't sell it (pricing is open).
     price_placeholder: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     is_public: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
@@ -40,6 +42,9 @@ class AiPack(UUIDPrimaryKey, Timestamps, Base):
     code: Mapped[str] = mapped_column(String(40), unique=True)
     name: Mapped[str] = mapped_column(String(80))
     events: Mapped[int] = mapped_column(Integer)
+    # "spotlight": `events` Spotlight event credits. "assistant": `events` AI credits (model calls),
+    # added to the studio's non-expiring add-on balance.
+    kind: Mapped[str] = mapped_column(String(20), default="spotlight", server_default=text("'spotlight'"))
     price_paise: Mapped[int | None] = mapped_column(BigInteger)
     price_placeholder: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     is_public: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
@@ -57,6 +62,11 @@ class Subscription(UUIDPrimaryKey, Timestamps, Base):
     # SubscriptionCheckout, so an abandoned checkout never replaces it.
     razorpay_subscription_id: Mapped[str | None] = mapped_column(String(60), unique=True)
     ai_credits: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # Bought (or admin-given) AI credits for model calls. They never expire and are spent only once
+    # the plan's monthly AI credits are used up. Not the Spotlight `ai_credits` above.
+    ai_addon_credits: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # Bought weddings (the 20-more-weddings pack), used after the plan's yearly weddings; never expire.
+    extra_weddings: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     # The plan the next Razorpay charge pays for (chosen during a trial, or a change at period end).
     pending_plan_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("plans.id", ondelete="SET NULL"))
     # Renewal stopped: access runs to current_period_end, then scheduled_plan_id (Free) or nothing.
@@ -65,6 +75,8 @@ class Subscription(UUIDPrimaryKey, Timestamps, Base):
     scheduled_plan_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("plans.id", ondelete="SET NULL"))
     # After a failed renewal: the studio keeps access until then while Razorpay retries.
     grace_ends_at: Mapped[datetime | None]
+    # Feature keys bought as add-ons on top of the plan (e.g. the document builder on Basic).
+    addons: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default=text("'[]'"))
 
 
 class SubscriptionCheckout(UUIDPrimaryKey, Base):
@@ -127,3 +139,16 @@ class InvoiceCounter(Base):
 
     financial_year: Mapped[str] = mapped_column(String(9), primary_key=True)
     next_number: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class UsageCounter(Base):
+    """Monthly use of a metered limit (automatic WhatsApp messages, Fill with AI) per studio."""
+
+    __tablename__ = "usage_counters"
+
+    studio_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("studios.id", ondelete="CASCADE"), primary_key=True
+    )
+    metric: Mapped[str] = mapped_column(String(40), primary_key=True)
+    period: Mapped[str] = mapped_column(String(7), primary_key=True)  # YYYY-MM in the studio's time zone
+    used: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))

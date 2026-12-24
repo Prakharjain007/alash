@@ -42,6 +42,9 @@ function classify(error: ApiError): { kind: Kind; title: string } {
   if (code === "network_error") return { kind: "error", title: "You seem to be offline" };
   if (code === "rate_limited" || status === 429) return { kind: "warning", title: "Too many tries" };
   if (code === "billing_locked") return { kind: "info", title: "Billing is locked" };
+  if (code === "plan_feature_locked") return { kind: "info", title: "Not in your plan" };
+  if (code === "plan_limit_reached") return { kind: "warning", title: "Plan limit reached" };
+  if (code === "ai_credits_exhausted") return { kind: "warning", title: "AI credits used up" };
   if (NOT_A_PROBLEM.has(code)) return { kind: "info", title: "Already done" };
   if (status === 401) return { kind: "info", title: "Please sign in again" };
   if (status === 403) return { kind: "info", title: "You don't have access to this" };
@@ -63,5 +66,15 @@ export function showError(error: unknown, fallback = "Something went wrong. Plea
   const fields = Object.values(error.fieldErrors());
   const description = fields.length ? fields.join(" · ") : error.message || fallback;
   const ref = kind === "error" && error.requestId ? ` (ref ${error.requestId.slice(0, 8)})` : "";
-  toast[kind](title, { description: description + ref });
+  const upgrade = ["plan_feature_locked", "plan_limit_reached", "ai_credits_exhausted"].includes(error.code);
+  toast[kind](title, {
+    description: description + ref,
+    // The message already names the plan that has it; the action takes the owner there. A toast
+    // lives outside React, so there is no router here.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    action: upgrade ? { label: "See plans", onClick: () => window.location.assign(PLAN_PAGE) } : undefined,
+  });
 }
+
+/** Where a studio compares plans and upgrades. */
+export const PLAN_PAGE = "/settings/plan";

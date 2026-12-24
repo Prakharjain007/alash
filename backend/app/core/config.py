@@ -33,9 +33,6 @@ class Settings(BaseSettings):
     # Where Help & FAQ questions are emailed (the Studio Slate team); unset: they wait in /admin only.
     support_email: str | None = None
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
-    # Plan codes whose studios get the portfolio-style web quote ("*" = every plan). A paid feature:
-    # which plans include it is decided by the owner, so it is configuration, never code.
-    web_quote_plans: list[str] = Field(default_factory=list)
     max_request_body_bytes: int = 1_048_576  # uploads go directly to storage, never through the API
 
     # Sessions and cookies (ADR 0004)
@@ -74,17 +71,17 @@ class Settings(BaseSettings):
     whatsapp_language: str = "en"
     # Automatic WhatsApp payment reminders (template messages, billed per send; owner decision O5,
     # 2026-12-08): off until the studio turns them on, then capped per studio per calendar month.
-    # A plan code in auto_reminder_plan_caps gets its own cap; others get the default. 0 = not offered.
-    # Reminder drafts the studio sends from its own WhatsApp are free and never counted.
-    auto_reminder_monthly_cap: int = Field(default=30, ge=0)
-    auto_reminder_plan_caps: dict[str, int] = Field(default_factory=dict)
+    # Which plans send them, and how many automatic WhatsApp messages a month, is plan config
+    # (entitlements). This is only a platform-wide ceiling on top. Drafts are free and never counted.
+    auto_reminder_monthly_cap: int = Field(default=5000, ge=0)
 
     # AI data entry (screenshots and pasted text into draft records). "fake" returns fixed drafts
     # for development and tests; "off" hides the feature; "anthropic" calls the Claude API.
     ai_provider: Literal["off", "fake", "anthropic"] = "fake"
     anthropic_api_key: SecretStr | None = None
-    ai_model: str = "claude-opus-5-5"
-    ai_daily_limit: int = 60  # extractions per studio per day
+    # Haiku by default: every model call spends one of the studio's AI credits, so cost per call
+    # matters more than the last bit of quality.
+    ai_model: str = "claude-haiku-5-5"
     assistant_provider: Literal["inherit", "off", "anthropic", "sarvam", "ollama"] = "inherit"
     sarvam_api_key: SecretStr | None = None
     sarvam_assistant_model: Literal["sarvam-105b", "sarvam-105b-conversations"] = "sarvam-105b-conversations"
@@ -92,6 +89,9 @@ class Settings(BaseSettings):
     search_embedding_url: AnyHttpUrl | None = None
     ollama_assistant_model: str = Field(default="qwen3.5:4b", min_length=1)
     ollama_assistant_keep_alive: int = Field(default=-1, ge=-1)
+    # With assistant_provider=ollama: an Anthropic model that answers when the local model times out
+    # or fails (needs anthropic_api_key). None = local only. ADR 0019 (proposed).
+    assistant_cloud_fallback_model: str | None = None
     assistant_history_retention_days: int = Field(default=30, ge=1, le=365)
     assistant_inference_concurrency: int = Field(default=1, ge=1, le=16)
     whisper_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8088")
@@ -185,6 +185,8 @@ class Settings(BaseSettings):
     razorpay_key_secret: SecretStr | None = None
     razorpay_webhook_secret: SecretStr | None = None
     trial_days: int = 14
+    # The plan a new studio's trial runs on (its features and limits); falls back to the top public plan.
+    trial_plan_code: str = "premium"
     # Days a studio keeps access after a failed renewal while Razorpay retries the charge
     subscription_grace_days: int = 7
     platform_legal_name: str = "Studio Platform"

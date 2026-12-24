@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import ConflictError, ForbiddenError, UnprocessableError
+from app.core.errors import ConflictError, UnprocessableError
 from app.core.permissions import Capability, Role
 from app.core.region import region_of
 from app.features.audit import service as audit
@@ -57,13 +57,11 @@ async def list_my_studios(db: AsyncSession, user_id: uuid.UUID) -> list[schemas.
 
 
 async def _check_white_label_allowed(db: AsyncSession, studio: Studio) -> None:
+    from app.features.subscriptions import entitlements
     from app.features.subscriptions import service as plans
-    from app.features.subscriptions.models import Plan
 
-    sub = await plans.ensure(db, studio)
-    plan = await db.get_one(Plan, sub.plan_id)
-    if not plan.white_label:
-        raise ForbiddenError("White label isn't part of your plan. Upgrade to turn it on.", code="plan_limit")
+    await plans.ensure(db, studio)
+    await entitlements.require(db, studio.id, entitlements.Feature.WHITE_LABEL)
 
 
 def to_out(studio: Studio) -> schemas.StudioOut:

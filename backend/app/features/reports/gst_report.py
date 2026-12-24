@@ -79,14 +79,17 @@ def _bounds(month: str) -> tuple[date, date]:
     return first, nxt - timedelta(days=1)
 
 
-def _require(ctx: StudioContext) -> None:
+async def _require(db: AsyncSession, ctx: StudioContext) -> None:
+    from app.features.subscriptions import entitlements
+
     ctx.require(Capability.FINANCE_READ)
     if ctx.studio.country != "IN":
         raise UnprocessableError("The GST report is for studios in India.", code="gst_not_applicable")
+    await entitlements.require(db, ctx.studio_id, entitlements.Feature.FINANCE_REPORTS)
 
 
 async def report(db: AsyncSession, ctx: StudioContext, month: str) -> GstReport:
-    _require(ctx)
+    await _require(db, ctx)
     start, end = _bounds(month)
     invoices = (
         await db.execute(

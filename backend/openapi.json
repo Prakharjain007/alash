@@ -417,6 +417,76 @@
         "title": "AgreeIn",
         "type": "object"
       },
+      "AiCreditsOut": {
+        "description": "AI credits (one per model call) for the usage bar in the assistant and on the plan page.",
+        "properties": {
+          "addon_balance": {
+            "description": "Bought or given credits, spent after the monthly ones; never expire",
+            "title": "Addon Balance",
+            "type": "integer"
+          },
+          "addon_pack": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PackOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pack to buy when they run out, if the plan allows"
+          },
+          "can_buy_addon": {
+            "title": "Can Buy Addon",
+            "type": "boolean"
+          },
+          "monthly_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plan's monthly credits; null = unlimited",
+            "title": "Monthly Limit"
+          },
+          "resets_on": {
+            "description": "When the monthly credits start again (studio time zone)",
+            "format": "date",
+            "title": "Resets On",
+            "type": "string"
+          },
+          "upgrade_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The next plan with more monthly credits"
+          },
+          "used": {
+            "description": "Monthly credits used this calendar month",
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used",
+          "monthly_limit",
+          "addon_balance",
+          "resets_on",
+          "can_buy_addon",
+          "addon_pack",
+          "upgrade_to"
+        ],
+        "title": "AiCreditsOut",
+        "type": "object"
+      },
       "AiUsage": {
         "properties": {
           "ai_credits_left": {
@@ -3872,6 +3942,12 @@
       },
       "CullConnectionOut": {
         "properties": {
+          "ai_edit": {
+            "default": false,
+            "description": "The studio's plan includes AI Edit and AI Retouch",
+            "title": "Ai Edit",
+            "type": "boolean"
+          },
           "token": {
             "title": "Token",
             "type": "string"
@@ -6046,6 +6122,39 @@
         "title": "EnquiryIn",
         "type": "object"
       },
+      "EntitlementsOut": {
+        "description": "What the studio's plan (plus add-ons) includes, for locked states and limit meters. The\nserver enforces; this only draws.",
+        "properties": {
+          "addons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Addons",
+            "type": "array"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Features",
+            "type": "array"
+          },
+          "limits": {
+            "items": {
+              "$ref": "#/components/schemas/LimitUsage"
+            },
+            "title": "Limits",
+            "type": "array"
+          }
+        },
+        "required": [
+          "features",
+          "addons",
+          "limits"
+        ],
+        "title": "EntitlementsOut",
+        "type": "object"
+      },
       "ErrorDetail": {
         "properties": {
           "code": {
@@ -7125,6 +7234,29 @@
         ],
         "title": "FavouritesPicked",
         "type": "object"
+      },
+      "Feature": {
+        "enum": [
+          "document_builder",
+          "web_quote",
+          "enquiry_followups",
+          "auto_payment_reminders",
+          "auto_selection_reminders",
+          "finance_reports",
+          "team_logins",
+          "team_roles",
+          "crew_post_roles",
+          "crew_payouts",
+          "cost_sheet",
+          "desktop_app",
+          "desktop_ai_edit",
+          "white_label",
+          "client_branding",
+          "ai_credit_addon",
+          "own_domain"
+        ],
+        "title": "Feature",
+        "type": "string"
       },
       "FileIn": {
         "properties": {
@@ -11393,6 +11525,36 @@
         "title": "LedgerOut",
         "type": "object"
       },
+      "LimitUsage": {
+        "properties": {
+          "allowed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "allowed",
+          "used"
+        ],
+        "title": "LimitUsage",
+        "type": "object"
+      },
       "LineIn": {
         "properties": {
           "description": {
@@ -13615,6 +13777,17 @@
             "title": "Is Public",
             "type": "boolean"
           },
+          "kind": {
+            "default": "spotlight",
+            "description": "spotlight: Spotlight event credits; weddings: more weddings; assistant: AI credits",
+            "enum": [
+              "spotlight",
+              "weddings",
+              "assistant"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "name": {
             "maxLength": 80,
             "minLength": 1,
@@ -13666,6 +13839,12 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "spotlight",
+            "description": "spotlight, weddings or assistant (AI credits)",
+            "title": "Kind",
             "type": "string"
           },
           "name": {
@@ -16335,6 +16514,13 @@
             ],
             "title": "Description"
           },
+          "features": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Features",
+            "type": "object"
+          },
           "gallery_days": {
             "default": 365,
             "minimum": 1.0,
@@ -16351,6 +16537,21 @@
             "default": true,
             "title": "Is Public",
             "type": "boolean"
+          },
+          "limits": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Limits",
+            "type": "object"
           },
           "max_active_events": {
             "anyOf": [
@@ -16560,6 +16761,14 @@
             "title": "Code",
             "type": "string"
           },
+          "coming_soon": {
+            "description": "Features this plan will include once built; never sold as included",
+            "items": {
+              "type": "string"
+            },
+            "title": "Coming Soon",
+            "type": "array"
+          },
           "description": {
             "anyOf": [
               {
@@ -16570,6 +16779,13 @@
               }
             ],
             "title": "Description"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Features",
+            "type": "array"
           },
           "gallery_days": {
             "title": "Gallery Days",
@@ -16594,6 +16810,20 @@
           "interval": {
             "title": "Interval",
             "type": "string"
+          },
+          "limits": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Limits",
+            "type": "object"
           },
           "max_active_events": {
             "anyOf": [
@@ -16642,7 +16872,9 @@
           "ai_events_included",
           "gallery_days",
           "price_placeholder",
-          "on_sale"
+          "on_sale",
+          "features",
+          "limits"
         ],
         "title": "PlanOut",
         "type": "object"
@@ -16700,6 +16932,24 @@
           "presets"
         ],
         "title": "PlanPresetsIn",
+        "type": "object"
+      },
+      "PlanRef": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "PlanRef",
         "type": "object"
       },
       "PlatformPaymentOut": {
@@ -18884,6 +19134,18 @@
             },
             "title": "Versions",
             "type": "array"
+          },
+          "web_quote_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Quote At"
           }
         },
         "required": [
@@ -22955,6 +23217,49 @@
             ],
             "title": "Add Ai Credits"
           },
+          "add_assistant_credits": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Adds non-expiring AI credits (model calls) to the studio's add-on balance",
+            "title": "Add Assistant Credits"
+          },
+          "add_weddings": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Adds non-expiring weddings beyond the plan's yearly weddings",
+            "title": "Add Weddings"
+          },
+          "addons": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Feature"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces the studio's add-ons: features it gets on top of its plan",
+            "title": "Addons"
+          },
           "extend_days": {
             "anyOf": [
               {
@@ -23070,6 +23375,18 @@
       },
       "StudioRow": {
         "properties": {
+          "addons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Addons",
+            "type": "array"
+          },
+          "ai_addon_credits": {
+            "default": 0,
+            "title": "Ai Addon Credits",
+            "type": "integer"
+          },
           "ai_credits": {
             "title": "Ai Credits",
             "type": "integer"
@@ -23105,6 +23422,11 @@
           "drive_issue": {
             "title": "Drive Issue",
             "type": "boolean"
+          },
+          "extra_weddings": {
+            "default": 0,
+            "title": "Extra Weddings",
+            "type": "integer"
           },
           "id": {
             "format": "uuid",
@@ -23541,6 +23863,9 @@
             ],
             "title": "Current Period End"
           },
+          "entitlements": {
+            "$ref": "#/components/schemas/EntitlementsOut"
+          },
           "grace_ends_at": {
             "anyOf": [
               {
@@ -23639,6 +23964,7 @@
           "scheduled_plan",
           "ai_credits",
           "active_events",
+          "entitlements",
           "payments_configured",
           "razorpay_key_id",
           "plans",
@@ -70528,6 +70854,98 @@
           }
         },
         "summary": "Get Subscription",
+        "tags": [
+          "subscription"
+        ]
+      }
+    },
+    "/api/v1/subscription/ai-credits": {
+      "get": {
+        "description": "AI credits used this month, the plan's monthly credits, the add-on balance and reset date.",
+        "operationId": "subscription_get_ai_credits",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCreditsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Get Ai Credits",
         "tags": [
           "subscription"
         ]

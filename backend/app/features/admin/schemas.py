@@ -4,7 +4,9 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, field_validator
+
+from app.features.subscriptions.entitlements import Feature, Limit, clean_features, clean_limits
 
 
 class Attention(BaseModel):
@@ -41,6 +43,9 @@ class StudioRow(BaseModel):
     trial_ends_at: datetime | None
     current_period_end: datetime | None
     ai_credits: int
+    ai_addon_credits: int = 0  # bought or given AI credits for model calls, never expire
+    extra_weddings: int = 0  # bought or given weddings beyond the plan's yearly ones, never expire
+    addons: list[str] = Field(default_factory=list)  # feature keys bought on top of the plan
     photos: int
     suspended: bool
     drive_issue: bool
@@ -78,6 +83,15 @@ class StudioPatch(BaseModel):
     plan_code: str | None = None
     extend_days: Annotated[int, Field(ge=1, le=365)] | None = None
     add_ai_credits: Annotated[int, Field(ge=1, le=1000)] | None = None
+    add_assistant_credits: Annotated[int, Field(ge=1, le=10000)] | None = Field(
+        default=None, description="Adds non-expiring AI credits (model calls) to the studio's add-on balance"
+    )
+    add_weddings: Annotated[int, Field(ge=1, le=1000)] | None = Field(
+        default=None, description="Adds non-expiring weddings beyond the plan's yearly weddings"
+    )
+    addons: list[Feature] | None = Field(
+        default=None, description="Replaces the studio's add-ons: features it gets on top of its plan"
+    )
 
 
 class PlanIn(BaseModel):
@@ -91,7 +105,28 @@ class PlanIn(BaseModel):
     ai_events_included: Annotated[int, Field(ge=0)] = 0
     gallery_days: Annotated[int, Field(ge=1)] = 365
     is_public: bool = True
-    sort_order: int = 0
+    sort_order: int = 0  # display order, and the order upgrade prompts suggest plans in
+    # Entitlements: every feature key -> included; every limit key -> count (null = unlimited).
+    features: dict[str, bool] = Field(default_factory=dict)
+    limits: dict[str, Annotated[int, Field(ge=0)] | None] = Field(default_factory=dict)
+
+    @field_validator("features", mode="before")
+    @classmethod
+    def _features(cls, value: dict[str, Any] | None) -> dict[str, bool]:
+        unknown = set(value or {}) - {f.value for f in Feature}
+        if unknown:
+            raise ValueError(f"Unknown features: {', '.join(sorted(unknown))}")
+        return clean_features(value)
+
+    @field_validator("limits", mode="before")
+    @classmethod
+    def _limits(cls, value: dict[str, Any] | None) -> dict[str, int | None]:
+        unknown = set(value or {}) - {k.value for k in Limit}
+        if unknown:
+            raise ValueError(f"Unknown limits: {', '.join(sorted(unknown))}")
+        if any(v is not None and int(v) < 0 for v in (value or {}).values()):
+            raise ValueError("Limits can't be negative")
+        return clean_limits(value)
 
 
 class PackIn(BaseModel):
@@ -100,6 +135,10 @@ class PackIn(BaseModel):
     events: Annotated[int, Field(ge=1)]
     price_paise: Annotated[int, Field(ge=0)] | None = None
     is_public: bool = True
+    kind: Literal["spotlight", "weddings", "assistant"] = Field(
+        default="spotlight",
+        description="spotlight: Spotlight event credits; weddings: more weddings; assistant: AI credits",
+    )
 
 
 class PaymentRow(BaseModel):

@@ -571,8 +571,11 @@ async def pnl_xlsx(db: AsyncSession, ctx: StudioContext, start: date, end: date)
 
 
 async def year_xlsx(db: AsyncSession, ctx: StudioContext, year_start: int | None) -> tuple[str, bytes]:
+    """The year's figures as the Excel file the studio hands its CA (a plan feature)."""
     from app.features.reports.service import _rupees, _xlsx
+    from app.features.subscriptions import entitlements
 
+    await entitlements.require(db, ctx.studio_id, entitlements.Feature.FINANCE_REPORTS)
     y = await year(db, ctx, year_start)
     rows: list[list[object]] = [
         [

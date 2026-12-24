@@ -30,6 +30,7 @@ import { fillTemplate, firstName, templateFor } from "@/lib/message-templates";
 import { useRegion } from "@/lib/region";
 import { cn } from "@/lib/utils";
 import { Receivables, StudioPnl, YearView } from "@/features/reports/finance-reports";
+import { PlanLock } from "@/features/subscription/plan-lock";
 
 type Report = "monthly" | "receivables" | "year" | "pnl" | "dues" | "crew" | "bookings" | "gst";
 const REPORTS: { value: Report; label: string; help: string }[] = [
@@ -581,7 +582,14 @@ function ReportsBody() {
       {report === "dues" ? <Dues range={range} /> : null}
       {report === "crew" ? <Crew range={range} /> : null}
       {report === "bookings" ? <Bookings range={range} /> : null}
-      {report === "gst" ? <Gst month={month} onMonth={setMonth} /> : null}
+      {report === "gst" ? (
+        <PlanLock
+          feature="finance_reports"
+          description="Upgrade to see your GST report, send the CA export and issue credit notes."
+        >
+          <Gst month={month} onMonth={setMonth} />
+        </PlanLock>
+      ) : null}
     </section>
   );
 }

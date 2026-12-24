@@ -22,6 +22,8 @@ from app.features.gallery.models import Gallery, Mark, Pick, Selector
 from app.features.media import cull_handoff, schemas, service, uploads
 from app.features.media.models import Folder, Photo, PhotoStatus
 from app.features.studios.dependencies import CurrentStudio, StudioContext, studio_context
+from app.features.subscriptions import entitlements
+from app.features.subscriptions.entitlements import Feature
 
 router = APIRouter(prefix="/cull", tags=["desktop cull"])
 _GRANT_SECONDS = 8 * 3600
@@ -33,17 +35,22 @@ def grant_key() -> str:
 
 class CullConnectionOut(BaseModel):
     token: str
+    ai_edit: bool = Field(default=False, description="The studio's plan includes AI Edit and AI Retouch")
 
 
 @router.post("/connection")
-async def connect(ctx: CurrentSession, studio: CurrentStudio, response: Response) -> CullConnectionOut:
+async def connect(
+    ctx: CurrentSession, studio: CurrentStudio, response: Response, db: DbSession
+) -> CullConnectionOut:
     studio.require(Capability.MEDIA_MANAGE)
     studio.require(Capability.BOOKINGS_READ_ALL)
+    await entitlements.require(db, studio.studio_id, Feature.DESKTOP_APP)
     response.headers["Cache-Control"] = "no-store"
     return CullConnectionOut(
         token=security.sign_payload(
             grant_key(), {"session": str(ctx.session.id), "studio": str(studio.studio_id)}, _GRANT_SECONDS
-        )
+        ),
+        ai_edit=await entitlements.has(db, studio.studio_id, Feature.DESKTOP_AI_EDIT),
     )
 
 
@@ -60,6 +67,7 @@ async def cull_studio(request: Request, db: DbSession) -> StudioContext:
     studio = await studio_context(ctx, db)
     studio.require(Capability.MEDIA_MANAGE)
     studio.require(Capability.BOOKINGS_READ_ALL)
+    await entitlements.require(db, studio.studio_id, Feature.DESKTOP_APP)
     return studio
 
 
