@@ -69,6 +69,15 @@ async def test_import_clients_from_excel(make_client: ClientFactory) -> None:
     assert template.status_code == 200
     header = [c.value for c in load_workbook(io.BytesIO(template.content)).active[1]]  # type: ignore[index]
     assert header[:2] == ["Name", "Mobile"]
+    # The example sits on its own sheet: an unfilled template adds nobody, a filled one adds only its rows.
+    empty = await owner.post("/api/v1/clients/import", files={"file": ("t.xlsx", template.content, "x")})
+    assert empty.json() == {"added": 0, "duplicates": 0, "problems": []}
+    book = load_workbook(io.BytesIO(template.content))
+    book["Clients"].append(["Meera Rao", "9855555555", "", "Pune", "12 MG Road, Pune", "Referral"])
+    filled = io.BytesIO()
+    book.save(filled)
+    sent = await owner.post("/api/v1/clients/import", files={"file": ("t.xlsx", filled.getvalue(), "x")})
+    assert sent.json() == {"added": 1, "duplicates": 0, "problems": []}
 
     data = _xlsx(
         [

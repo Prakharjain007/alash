@@ -1,4 +1,4 @@
-"""Clients from a spreadsheet: a sample file to fill in, and the import of a filled one.
+"""Clients from a spreadsheet: a template to fill in, and the import of a filled one.
 
 The studio's old client list usually lives in Excel. Rows are checked one by one; a bad row is
 reported with its row number and skipped, a mobile already on file is skipped as a duplicate.
@@ -8,7 +8,8 @@ import io
 from typing import Any
 
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Font
+from openpyxl.styles import Font, PatternFill
+from openpyxl.utils import get_column_letter
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,22 +42,49 @@ COLUMNS: dict[str, str] = {
     "gstin": "gstin",
     "notes": "notes",
 }
-TEMPLATE_HEADERS = ["Name", "Mobile", "Email", "City", "Source", "Company", "GSTIN", "Notes"]
+# The template's columns: header, width, what to write, an example.
+TEMPLATE: tuple[tuple[str, int, str, str], ...] = (
+    ("Name", 26, "Needed. The client or couple.", "Priya Sharma"),
+    ("Mobile", 18, "A mobile already in your client list is skipped.", "9812345678"),
+    ("Email", 28, "Optional.", "priya@example.com"),
+    ("City", 16, "Optional.", "Jaipur"),
+    ("Address", 34, "Optional. Prints on quotations and invoices.", "12 Civil Lines, Jaipur"),
+    ("Source", 16, "Optional. How they found you.", "Instagram"),
+    ("Company", 22, "Optional. Only when you bill a business.", ""),
+    ("GSTIN", 20, "Optional. 15 characters, only for a business.", ""),
+    ("Notes", 34, "Optional. Anything you want to remember.", "Wedding in February"),
+)
 
 
 def template_xlsx() -> bytes:
+    """An empty "Clients" sheet to fill in, and a "How to fill" sheet with the example. Only the first
+    sheet is imported, so the example never becomes a client."""
     wb = Workbook()
     ws = wb.active
     assert ws is not None
     ws.title = "Clients"
-    ws.append(TEMPLATE_HEADERS)
-    for cell in ws[1]:
-        cell.font = Font(bold=True)
-    ws.append(
-        ["Priya Sharma", "9812345678", "priya@example.com", "Jaipur", "Instagram", "", "", "Wedding in Feb"]
+    ws.append([header for header, *_ in TEMPLATE])
+    ws.freeze_panes = "A2"
+    guide = wb.create_sheet("How to fill")
+    guide.append(["Column", "What to write", "Example"])
+    for row in TEMPLATE:
+        header, _, help_text, example = row
+        guide.append([header, help_text, example])
+    guide.append([])
+    guide.append(
+        [f"Fill the Clients sheet, one client per row, up to {MAX_ROWS:,} rows. Keep the first row."]
     )
-    for col, width in zip("ABCDEFGH", (24, 16, 26, 14, 14, 20, 18, 30), strict=True):
-        ws.column_dimensions[col].width = width
+    for sheet in (ws, guide):
+        for cell in sheet[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="3A1620")
+    for index, (header, width, _, _) in enumerate(TEMPLATE, start=1):
+        column = ws.column_dimensions[get_column_letter(index)]
+        column.width = width
+        if header in ("Mobile", "GSTIN"):
+            column.number_format = "@"  # text, so Excel keeps +91 and never shows 9.81E+09
+    for letter, width in zip("ABC", (14, 52, 28), strict=True):
+        guide.column_dimensions[letter].width = width
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
@@ -88,7 +116,7 @@ async def import_clients(db: AsyncSession, ctx: StudioContext, data: bytes) -> s
     fields = [COLUMNS.get(h) for h in header]
     if "full_name" not in fields:
         raise UnprocessableError(
-            "The first row needs a Name column. Download the sample file to see the layout.",
+            "The first row needs a Name column. Download the Excel template to see the layout.",
             code="import_no_name_column",
         )
     known = {

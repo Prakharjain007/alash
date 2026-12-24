@@ -40,7 +40,7 @@ async def import_template(studio: CurrentStudio) -> Response:
     return Response(
         importer.template_xlsx(),
         media_type=XLSX,
-        headers={"Content-Disposition": 'attachment; filename="clients-sample.xlsx"'},
+        headers={"Content-Disposition": 'attachment; filename="studio-slate-clients-template.xlsx"'},
     )
 
 

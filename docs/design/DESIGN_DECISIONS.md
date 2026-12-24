@@ -801,3 +801,7 @@ strip above the tabs.
 - The invite keeps its own studio-chosen palette and faces (as before); the editor around it uses Studio
   Slate tokens only. The full-screen preview has a light title bar so its close button stays visible over
   dark designs.
+
+## Help & FAQ (2026-12-24)
+
+- **Help & FAQ with the team form beside it (2026-12-24, owner).** From 1280px the answers are on the left and "Write to the Studio Slate team" stays in view on the right; narrower screens put it under the answers. No chat panel on this page (tried and dropped the same day); the round chat button stays as on every page. Answers are topic pills over single questions; "Most asked" opens first, search covers every topic, and an answer links to the page it talks about when the person's role can open it. Ask Slate answers from the same text: after editing `features/help/faq.ts`, run `node scripts/export-assistant-help.mjs`.

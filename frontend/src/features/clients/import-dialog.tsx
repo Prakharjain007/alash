@@ -1,6 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { Download } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -18,6 +19,7 @@ import {
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { ApiError, call } from "@/lib/api/errors";
+import { cn } from "@/lib/utils";
 
 /** Adds clients from the studio's own Excel list. Duplicates (same mobile) and bad rows are skipped. */
 export function ImportClientsDialog({
@@ -72,20 +74,20 @@ export function ImportClientsDialog({
         <DialogHeader>
           <DialogTitle>Import clients from Excel</DialogTitle>
           <DialogDescription>
-            One client per row, with a header row. Name is needed; Mobile, Email, City, Source, Company, GSTIN
-            and Notes are read if present. A mobile already on file is skipped.
+            Download the template, fill one client per row, then upload it here. Only the name is needed. A
+            mobile already in your list is skipped.
           </DialogDescription>
         </DialogHeader>
         <a
           href="/api/v1/clients/import-template.xlsx"
           download
-          className={buttonVariants({ variant: "outline", size: "sm" })}
+          className={cn(buttonVariants({ variant: "outline" }), "w-fit")}
         >
-          Download the sample file
+          <Download aria-hidden /> Download Excel template
         </a>
         <FileDrop
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          label="Drop your .xlsx file here, or choose it"
+          label="Drop the filled file here, or choose it"
           hint="Excel .xlsx, up to 2 MB and 2,000 rows."
           onFile={upload}
           busy={busy}
