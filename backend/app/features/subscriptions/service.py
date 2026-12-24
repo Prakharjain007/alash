@@ -113,14 +113,25 @@ def plan_out(p: Plan) -> PlanOut:
         gallery_days=p.gallery_days,
         price_placeholder=p.price_placeholder,
         on_sale=_on_sale(p.price_paise, p.price_placeholder, p.is_public),
-        features=sorted(k for k, v in entitlements.clean_features(p.features).items() if v),
+        features=sorted(k for k, v in _features(p).items() if v and k not in _SOON),
+        coming_soon=sorted(k for k, v in _features(p).items() if v and k in _SOON),
         limits=entitlements.clean_limits(p.limits),
     )
 
 
-# Spotlight event packs, as the plan page sells them (AI credit packs are offered by the usage bar).
+_SOON = {f.value for f in entitlements.COMING_SOON}
+
+
+def _features(p: Plan) -> dict[str, bool]:
+    return entitlements.clean_features(p.features)
+
+
+# Packs the plan page sells: Spotlight events and more weddings (AI credit packs are offered by the
+# usage bar).
 _SPOTLIGHT_PACKS = (
-    select(AiPack).where(AiPack.is_public.is_(True), AiPack.kind == "spotlight").order_by(AiPack.events)
+    select(AiPack)
+    .where(AiPack.is_public.is_(True), AiPack.kind.in_(("spotlight", "weddings")))
+    .order_by(AiPack.kind, AiPack.events)
 )
 
 
@@ -130,6 +141,7 @@ def pack_out(k: AiPack) -> PackOut:
         code=k.code,
         name=k.name,
         events=k.events,
+        kind=k.kind,
         price_paise=k.price_paise,
         gst_paise=_gst(k.price_paise),
         price_placeholder=k.price_placeholder,
@@ -252,7 +264,12 @@ async def check_event_limit(db: AsyncSession, studio: Studio, gallery: Gallery) 
         return plan
     if gallery.first_published_at is None:
         used = await entitlements.yearly_used(db, studio.id, Limit.WEDDINGS_PER_YEAR)
-        await entitlements.require_room(db, studio.id, Limit.WEDDINGS_PER_YEAR, used)
+        allowed = await entitlements.allowance(db, studio.id, Limit.WEDDINGS_PER_YEAR)
+        if allowed is not None and used >= allowed:
+            # Past the plan's weddings this year: a bought wedding, else the upgrade prompt.
+            if sub.extra_weddings < 1:
+                await entitlements.require_room(db, studio.id, Limit.WEDDINGS_PER_YEAR, used)
+            sub.extra_weddings -= 1
         gallery.first_published_at = _now()
     if plan.max_active_events is None:
         return plan
@@ -306,13 +323,7 @@ async def status(db: AsyncSession, ctx: StudioContext) -> SubscriptionOut:
     renews = await db.get(Plan, sub.pending_plan_id) if sub.pending_plan_id else None
     scheduled = await db.get(Plan, sub.scheduled_plan_id) if sub.scheduled_plan_id else None
     plans = list(await db.scalars(select(Plan).where(Plan.is_public.is_(True)).order_by(Plan.sort_order)))
-    packs = list(
-        await db.scalars(
-            select(AiPack)
-            .where(AiPack.is_public.is_(True), AiPack.kind == "spotlight")
-            .order_by(AiPack.events)
-        )
-    )
+    packs = list(await db.scalars(_SPOTLIGHT_PACKS))
     settings = get_settings()
     return SubscriptionOut(
         plan=plan_out(plan),
@@ -535,6 +546,11 @@ async def checkout_pack(db: AsyncSession, ctx: StudioContext, pack_code: str) ->
         raise UnprocessableError("This pack isn't available to buy yet.", code="pack_not_on_sale")
     if pack.kind == "assistant":
         await entitlements.require(db, ctx.studio_id, entitlements.Feature.AI_CREDIT_ADDON)
+    if (
+        pack.kind == "weddings"
+        and await entitlements.allowance(db, ctx.studio_id, Limit.WEDDINGS_PER_YEAR) is None
+    ):
+        raise ConflictError("Your plan already has unlimited weddings.", code="pack_not_needed")
     tax = _gst(pack.price_paise) or 0
     amount = pack.price_paise + tax  # computed on the server, never sent by the browser
     key_id, _ = razorpay_client._auth()
@@ -592,6 +608,8 @@ async def _capture(db: AsyncSession, payment: PlatformPayment, payment_id: str) 
         sub = await ensure(db, studio)
         if pack.kind == "assistant":
             sub.ai_addon_credits += pack.events
+        elif pack.kind == "weddings":
+            sub.extra_weddings += pack.events
         else:
             sub.ai_credits += pack.events
 

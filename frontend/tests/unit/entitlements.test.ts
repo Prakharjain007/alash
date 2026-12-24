@@ -21,6 +21,18 @@ describe("plan limits", () => {
 
   it("has a label for every feature and limit", () => {
     expect(Object.values(FEATURE_LABELS).every(Boolean)).toBe(true);
-    expect(Object.keys(LIMIT_LABELS)).toHaveLength(4);
+    expect(Object.keys(LIMIT_LABELS)).toHaveLength(6);
+  });
+});
+
+describe("pricing v5.1", () => {
+  it("marks the features that aren't built yet as coming soon", async () => {
+    const { COMING_SOON } = await import("@/features/subscription/entitlements");
+    expect([...COMING_SOON].sort()).toEqual(["cost_sheet", "crew_post_roles", "own_domain"]);
+  });
+
+  it("names the Basic taste limits", () => {
+    expect(LIMIT_LABELS.web_quotes_per_year).toBe("Web quotes a year");
+    expect(LIMIT_LABELS.auto_payment_reminders_per_month).toBe("Automatic payment reminders a month");
   });
 });

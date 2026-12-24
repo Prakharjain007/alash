@@ -35,6 +35,7 @@ import { ApiError, call } from "@/lib/api/errors";
 import { formatDate, formatDateTime, formatPaise, paiseToRupeesInput, rupeesToPaise } from "@/lib/format";
 
 import {
+  COMING_SOON,
   FEATURE_LABELS,
   FEATURES,
   type Feature,
@@ -198,6 +199,7 @@ function StudioEditor({
   const [days, setDays] = useState("");
   const [credits, setCredits] = useState("");
   const [assistantCredits, setAssistantCredits] = useState("");
+  const [weddings, setWeddings] = useState("");
   const save = useMutation({
     mutationFn: (body: S["StudioPatch"]) =>
       call(
@@ -210,6 +212,7 @@ function StudioEditor({
       setDays("");
       setCredits("");
       setAssistantCredits("");
+      setWeddings("");
       onSaved();
     },
     onError: fail("Couldn't update the studio."),
@@ -224,6 +227,7 @@ function StudioEditor({
           extend_days: days ? Number(days) : null,
           add_ai_credits: credits ? Number(credits) : null,
           add_assistant_credits: assistantCredits ? Number(assistantCredits) : null,
+          add_weddings: weddings ? Number(weddings) : null,
         });
       }}
     >
@@ -270,6 +274,20 @@ function StudioEditor({
             max={10000}
             value={assistantCredits}
             onChange={(e) => setAssistantCredits(e.target.value)}
+          />
+        </Field>
+        <Field
+          label="Add weddings"
+          htmlFor="ad-weddings"
+          hint="Beyond the plan's weddings a year. Used after the plan's; never expire."
+        >
+          <Input
+            id="ad-weddings"
+            type="number"
+            min={1}
+            max={1000}
+            value={weddings}
+            onChange={(e) => setWeddings(e.target.value)}
           />
         </Field>
       </div>
@@ -432,6 +450,7 @@ function StudioPanel({
                 <Fact label="Status">{renewal(s) ?? "—"}</Fact>
                 <Fact label="Spotlight event credits">{s.ai_credits}</Fact>
                 <Fact label="Extra AI credits">{s.ai_addon_credits}</Fact>
+                <Fact label="Extra weddings">{s.extra_weddings}</Fact>
                 <Fact label="Last activity">
                   {s.last_active_at ? formatDateTime(s.last_active_at) : "None yet"}
                 </Fact>
@@ -768,6 +787,7 @@ function PlanEntitlements({ plan, onClose }: { plan: S["PlanIn"]; onClose: () =>
                   onCheckedChange={(v) => setFeatures((cur) => ({ ...cur, [f]: Boolean(v) }))}
                 />
                 {FEATURE_LABELS[f]}
+                {COMING_SOON.has(f) ? <Badge variant="neutral">Coming soon</Badge> : null}
               </label>
             ))}
           </fieldset>
@@ -803,6 +823,13 @@ function PlanEntitlements({ plan, onClose }: { plan: S["PlanIn"]; onClose: () =>
 /** Add-ons a studio can buy on top of its plan. Only the builder is sold this way today. */
 const ADDONS: Feature[] = ["document_builder"];
 
+/** What one unit of a pack is, by kind. */
+const PACK_UNITS: Record<S["PackIn"]["kind"] & string, string> = {
+  spotlight: "Spotlight events",
+  weddings: "weddings",
+  assistant: "AI credits",
+};
+
 function PackRow({ pack }: { pack: S["PackIn"] }) {
   const qc = useQueryClient();
   const [price, setPrice] = useState(paiseToRupeesInput(pack.price_paise));
@@ -820,7 +847,7 @@ function PackRow({ pack }: { pack: S["PackIn"] }) {
       <TableCell>
         <p className="text-ink font-medium">{pack.name}</p>
         <p className="text-ink-muted text-caption">
-          {pack.code}, {pack.events} events
+          {pack.code}, {pack.events} {PACK_UNITS[pack.kind ?? "spotlight"]}
         </p>
       </TableCell>
       <TableCell>
@@ -900,7 +927,13 @@ function Pricing() {
           </Table>
         </Panel>
       </Section>
-      <Section look="ruled" icon={Sparkles} id="ad-packs" title="AI event packs">
+      <Section
+        look="ruled"
+        icon={Sparkles}
+        id="ad-packs"
+        title="Add-on packs"
+        description="Spotlight events, more weddings and AI credits. A pack without a price isn't on sale."
+      >
         {packs.isPending ? <RowsSkeleton rows={2} /> : null}
         {packs.isError ? <ErrorState error={packs.error} onRetry={() => packs.refetch()} /> : null}
         <Panel flush>

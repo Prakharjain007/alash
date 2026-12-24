@@ -15,6 +15,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { call } from "@/lib/api/errors";
+import { LimitMeter } from "@/features/subscription/plan-lock";
 import { showError } from "@/lib/notify";
 
 import { usePlanPresets } from "./payment-plan";
@@ -363,22 +364,25 @@ export function ReminderRuleSettings() {
                   </NativeSelect>
                 </div>
                 {r.auto_cap > 0 ? (
-                  <SettingSwitch
-                    label="Also send them automatically"
-                    help={
-                      <>
-                        Sent as a WhatsApp business message, which has a fee.{" "}
-                        <span className="text-ink font-semibold tabular-nums">
-                          {r.auto_used} of {r.auto_cap}
-                        </span>{" "}
-                        used this month.
-                        {r.whatsapp_ready ? "" : " WhatsApp sending is switched off right now."}
-                      </>
-                    }
-                    checked={r.auto_send}
-                    disabled={save.isPending}
-                    onChange={(v) => put({ auto_send: v })}
-                  />
+                  <>
+                    <SettingSwitch
+                      label="Also send them automatically"
+                      help={
+                        <>
+                          Sent as a WhatsApp business message, which has a fee.{" "}
+                          <span className="text-ink font-semibold tabular-nums">
+                            {r.auto_used} of {r.auto_cap}
+                          </span>{" "}
+                          used this month.
+                          {r.whatsapp_ready ? "" : " WhatsApp sending is switched off right now."}
+                        </>
+                      }
+                      checked={r.auto_send}
+                      disabled={save.isPending}
+                      onChange={(v) => put({ auto_send: v })}
+                    />
+                    <LimitMeter limit="auto_payment_reminders_per_month" />
+                  </>
                 ) : (
                   <p className="text-ink-muted text-caption">
                     Automatic sending isn&apos;t included in your plan; send the ready messages yourself.

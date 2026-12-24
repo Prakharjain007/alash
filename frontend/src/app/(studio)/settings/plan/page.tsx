@@ -227,14 +227,14 @@ export default function PlanPage() {
         tone="gold"
         icon={Sparkles}
         id="packs"
-        title="AI event packs"
-        description="Each event in a pack turns on Spotlight for one wedding."
+        title="Add-on packs"
+        description="Spotlight packs turn on Spotlight for one wedding per event. Wedding packs add weddings beyond your plan's; they're used after your plan's and never expire."
       >
         {s.packs.length === 0 ? (
           <EmptyState
             tone="gold"
             title="No packs available"
-            body="AI event packs will appear here once they're published."
+            body="Add-on packs will appear here once they're published."
           />
         ) : (
           <Panel flush>
@@ -247,7 +247,7 @@ export default function PlanPage() {
                       {p.price_placeholder ? <Badge variant="warning">Placeholder price</Badge> : null}
                     </p>
                     <p className="text-ink-soft text-sm">
-                      {p.events} events. {packPrice(p)}
+                      {p.events} {p.kind === "weddings" ? "weddings" : "Spotlight events"}. {packPrice(p)}
                     </p>
                   </div>
                   <Button

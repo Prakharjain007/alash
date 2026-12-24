@@ -121,6 +121,11 @@ async def save_rule(
     billing.require_manage(ctx)
     if data.auto_send:
         await entitlements.require(db, ctx.studio_id, Feature.AUTO_PAYMENT_REMINDERS)
+        if not rule_of(ctx.studio).auto_send:
+            # Turning them on with this month's automatic payment reminders already used (Basic).
+            limit = Limit.AUTO_PAYMENT_REMINDERS_PER_MONTH
+            used = await entitlements.monthly_used(db, ctx.studio_id, ctx.studio.timezone, limit)
+            await entitlements.require_room(db, ctx.studio_id, limit, used)
     if data.auto_send and await auto_cap(db, ctx.studio_id) <= 0:
         raise ForbiddenError(
             "Automatic reminders aren't part of your plan. Reminder drafts you send yourself are free.",
@@ -455,6 +460,10 @@ async def schedule(db: AsyncSession, now: datetime | None = None) -> dict[str, i
             continue  # not in the plan (any more): ready drafts wait for the studio to send
         cap = await auto_cap(db, studio.id)
         used = await auto_used(db, studio, now)
+        # Plans like Basic also cap payment reminders on their own (within the WhatsApp allowance).
+        pay_limit = Limit.AUTO_PAYMENT_REMINDERS_PER_MONTH
+        pay_cap = await entitlements.allowance(db, studio.id, pay_limit)
+        pay_used = await entitlements.monthly_used(db, studio.id, studio.timezone, pay_limit, now)
         pending = list(
             await db.scalars(
                 select(PaymentReminder)
@@ -472,7 +481,7 @@ async def schedule(db: AsyncSession, now: datetime | None = None) -> dict[str, i
             out = outs.get(reminder.id)
             if out is None or not out.phone:
                 continue  # paid meanwhile (stopped next run), or no number to send to
-            if used >= cap:
+            if used >= cap or (pay_cap is not None and pay_used >= pay_cap):
                 await alert_once(
                     db,
                     studio.id,
@@ -504,7 +513,9 @@ async def schedule(db: AsyncSession, now: datetime | None = None) -> dict[str, i
             reminder.status = "auto_sent"
             reminder.sent_at = now
             await entitlements.count(db, studio.id, studio.timezone, Limit.WHATSAPP_AUTO_PER_MONTH, now=now)
+            await entitlements.count(db, studio.id, studio.timezone, pay_limit, now=now)
             used += 1
+            pay_used += 1
             counts["auto_sent"] += 1
     await db.commit()
     return counts

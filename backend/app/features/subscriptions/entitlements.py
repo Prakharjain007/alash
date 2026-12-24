@@ -50,6 +50,8 @@ class Limit(StrEnum):
     SPOTLIGHT_EVENTS_PER_YEAR = "spotlight_events_per_year"
     WHATSAPP_AUTO_PER_MONTH = "whatsapp_auto_per_month"  # drafts are free and never counted
     AI_FILL_PER_MONTH = "ai_fill_per_month"
+    WEB_QUOTES_PER_YEAR = "web_quotes_per_year"  # quotations sent as a web quote (Basic gets a taste)
+    AUTO_PAYMENT_REMINDERS_PER_MONTH = "auto_payment_reminders_per_month"  # within whatsapp_auto_per_month
 
 
 FEATURE_LABELS: dict[Feature, str] = {
@@ -77,9 +79,19 @@ LIMIT_LABELS: dict[Limit, str] = {
     Limit.SPOTLIGHT_EVENTS_PER_YEAR: "Spotlight events a year",
     Limit.WHATSAPP_AUTO_PER_MONTH: "Automatic WhatsApp messages a month",
     Limit.AI_FILL_PER_MONTH: "AI credits a month",
+    Limit.WEB_QUOTES_PER_YEAR: "Web quotes a year",
+    Limit.AUTO_PAYMENT_REMINDERS_PER_MONTH: "Automatic payment reminders a month",
 }
 
-MONTHLY: frozenset[Limit] = frozenset({Limit.WHATSAPP_AUTO_PER_MONTH, Limit.AI_FILL_PER_MONTH})
+# Plan features that aren't built yet: shown as "coming soon" wherever plans are listed and never
+# offered as included at checkout, whatever a plan's switch says.
+COMING_SOON: frozenset[Feature] = frozenset(
+    {Feature.CREW_POST_ROLES, Feature.COST_SHEET, Feature.OWN_DOMAIN}
+)
+
+MONTHLY: frozenset[Limit] = frozenset(
+    {Limit.WHATSAPP_AUTO_PER_MONTH, Limit.AI_FILL_PER_MONTH, Limit.AUTO_PAYMENT_REMINDERS_PER_MONTH}
+)
 
 
 def clean_features(raw: dict[str, Any] | None) -> dict[str, bool]:
@@ -256,10 +268,19 @@ async def monthly_room(
 
 
 async def yearly_used(db: AsyncSession, studio_id: uuid.UUID, limit: Limit) -> int:
-    """Weddings published and Spotlight events turned on in the last 12 months (rolling)."""
+    """Weddings published, Spotlight events turned on and web quotes sent in the last 12 months
+    (rolling)."""
+    from app.features.billing.models import Quotation
     from app.features.gallery.models import Gallery
 
     since = _now() - timedelta(days=365)
+    if limit == Limit.WEB_QUOTES_PER_YEAR:
+        quotes = await db.scalar(
+            select(func.count())
+            .select_from(Quotation)
+            .where(Quotation.studio_id == studio_id, Quotation.web_quote_at >= since)
+        )
+        return int(quotes or 0)
     column = Gallery.first_published_at if limit == Limit.WEDDINGS_PER_YEAR else Gallery.ai_enabled_at
     used = await db.scalar(
         select(func.count()).select_from(Gallery).where(Gallery.studio_id == studio_id, column >= since)

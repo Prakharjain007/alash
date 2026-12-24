@@ -927,6 +927,9 @@ class QuotationOut(BaseModel):
     # The family clicked Accept on the share link (not a signature).
     client_accepted_version: int | None = None
     client_accepted_at: datetime | None = None
+    # When the quotation was counted as one of the year's web quotes (null: its link shows the PDF on
+    # plans with a web quote limit).
+    web_quote_at: datetime | None = None
     client_accepted_name: str | None = None
     # Changes the family asked for from the share page, newest first.
     client_comments: list[QuoteCommentOut] = []

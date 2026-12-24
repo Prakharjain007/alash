@@ -21,6 +21,9 @@ class PlanOut(BaseModel):
     price_placeholder: bool  # seeded placeholder, not a decided price
     on_sale: bool
     features: list[str]  # feature keys the plan includes (subscriptions/entitlements.py)
+    coming_soon: list[str] = Field(
+        default_factory=list, description="Features this plan will include once built; never sold as included"
+    )
     limits: dict[str, int | None]  # limit key -> count; null = unlimited
 
 
@@ -44,6 +47,7 @@ class PackOut(BaseModel):
     code: str
     name: str
     events: int
+    kind: str = Field(default="spotlight", description="spotlight, weddings or assistant (AI credits)")
     price_paise: int | None
     gst_paise: int | None
     price_placeholder: bool

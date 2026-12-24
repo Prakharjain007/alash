@@ -419,6 +419,7 @@ async def _quotation_out(db: AsyncSession, q: Quotation) -> schemas.QuotationOut
         accepted_version=q.accepted_version,
         client_accepted_version=q.client_accepted_version,
         client_accepted_at=q.client_accepted_at,
+        web_quote_at=q.web_quote_at,
         client_accepted_name=q.client_accepted_name,
         client_comments=await _comments(db, q.id, newest_first=True),
         versions=versions,
@@ -845,6 +846,10 @@ async def _freeze_sent(db: AsyncSession, q: Quotation) -> None:
     if booking is not None:
         latest.booking_stamp = booking.stamp
     latest.sent_at = _now()
+    if latest.kind == QuoteKind.BUILT:
+        from app.features.billing import web_quote
+
+        await web_quote.claim(db, q)
 
 
 async def mark_sent(db: AsyncSession, ctx: StudioContext, quotation_id: uuid.UUID) -> schemas.QuotationOut:
@@ -1928,7 +1933,7 @@ async def share_info(db: AsyncSession, token: str) -> schemas.ShareInfo:
             info.can_accept = q.client_accepted_version != sent.version and not info.expired
             from app.features.billing import web_quote
 
-            if await web_quote.allowed(db, studio.id):
+            if await web_quote.allowed(db, studio.id, q):
                 info.web_quote = await web_quote.build(db, studio.id, sent, token)
     if kind in (ShareDocument.ORDER, ShareDocument.QUOTATION):
         from app.features.billing import plan
@@ -1949,10 +1954,11 @@ async def share_cover(db: AsyncSession, token: str) -> bytes:
     link = await _live_link(db, token)
     if ShareDocument(link.document_type) != ShareDocument.QUOTATION:
         raise NotFoundError("Not found.")
-    sent = _latest_sent(await _shared_quotation(db, link))
+    q = await _shared_quotation(db, link)
+    sent = _latest_sent(q)
     image = (
         await web_quote.cover(db, link.studio_id, sent)
-        if sent is not None and await web_quote.allowed(db, link.studio_id)
+        if sent is not None and await web_quote.allowed(db, link.studio_id, q)
         else None
     )
     if image is None:

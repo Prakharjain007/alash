@@ -44,6 +44,7 @@ class StudioRow(BaseModel):
     current_period_end: datetime | None
     ai_credits: int
     ai_addon_credits: int = 0  # bought or given AI credits for model calls, never expire
+    extra_weddings: int = 0  # bought or given weddings beyond the plan's yearly ones, never expire
     addons: list[str] = Field(default_factory=list)  # feature keys bought on top of the plan
     photos: int
     suspended: bool
@@ -84,6 +85,9 @@ class StudioPatch(BaseModel):
     add_ai_credits: Annotated[int, Field(ge=1, le=1000)] | None = None
     add_assistant_credits: Annotated[int, Field(ge=1, le=10000)] | None = Field(
         default=None, description="Adds non-expiring AI credits (model calls) to the studio's add-on balance"
+    )
+    add_weddings: Annotated[int, Field(ge=1, le=1000)] | None = Field(
+        default=None, description="Adds non-expiring weddings beyond the plan's yearly weddings"
     )
     addons: list[Feature] | None = Field(
         default=None, description="Replaces the studio's add-ons: features it gets on top of its plan"
@@ -131,8 +135,9 @@ class PackIn(BaseModel):
     events: Annotated[int, Field(ge=1)]
     price_paise: Annotated[int, Field(ge=0)] | None = None
     is_public: bool = True
-    kind: Literal["spotlight", "assistant"] = Field(
-        default="spotlight", description="spotlight: Spotlight event credits; assistant: AI credits"
+    kind: Literal["spotlight", "weddings", "assistant"] = Field(
+        default="spotlight",
+        description="spotlight: Spotlight event credits; weddings: more weddings; assistant: AI credits",
     )
 
 

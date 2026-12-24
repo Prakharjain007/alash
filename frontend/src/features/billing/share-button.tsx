@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import type { S } from "@/features/studio-data";
 import { api } from "@/lib/api/client";
 import { call } from "@/lib/api/errors";
+import { LimitMeter } from "@/features/subscription/plan-lock";
 import { showError } from "@/lib/notify";
 import { formatDate } from "@/lib/format";
 
@@ -82,10 +83,14 @@ function ShareBody({
         login until {formatDate(link.data.expires_at)}.
       </p>
       {type === "quotation" ? (
-        <p className="text-ink-soft text-sm">
-          The family can read it and click Accept on the same page. You&apos;ll get an alert; you still mark
-          the booking as booked yourself.
-        </p>
+        <>
+          <p className="text-ink-soft text-sm">
+            The family can read it and click Accept on the same page. You&apos;ll get an alert; you still mark
+            the booking as booked yourself.
+          </p>
+          {/* Plans with a yearly web quote limit: past it, the link shows the PDF. */}
+          <LimitMeter limit="web_quotes_per_year" />
+        </>
       ) : null}
       {type === "order" ? (
         <p className="text-ink-soft text-sm">

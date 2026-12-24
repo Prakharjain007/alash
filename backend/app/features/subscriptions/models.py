@@ -65,6 +65,8 @@ class Subscription(UUIDPrimaryKey, Timestamps, Base):
     # Bought (or admin-given) AI credits for model calls. They never expire and are spent only once
     # the plan's monthly AI credits are used up. Not the Spotlight `ai_credits` above.
     ai_addon_credits: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # Bought weddings (the 20-more-weddings pack), used after the plan's yearly weddings; never expire.
+    extra_weddings: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     # The plan the next Razorpay charge pays for (chosen during a trial, or a change at period end).
     pending_plan_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("plans.id", ondelete="SET NULL"))
     # Renewal stopped: access runs to current_period_end, then scheduled_plan_id (Free) or nothing.

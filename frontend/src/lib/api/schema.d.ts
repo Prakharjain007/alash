@@ -11788,11 +11788,11 @@ export interface components {
             is_public: boolean;
             /**
              * Kind
-             * @description spotlight: Spotlight event credits; assistant: AI credits
+             * @description spotlight: Spotlight event credits; weddings: more weddings; assistant: AI credits
              * @default spotlight
              * @enum {string}
              */
-            kind: "spotlight" | "assistant";
+            kind: "spotlight" | "weddings" | "assistant";
             /** Name */
             name: string;
             /** Price Paise */
@@ -11811,6 +11811,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Kind
+             * @description spotlight, weddings or assistant (AI credits)
+             * @default spotlight
+             */
+            kind: string;
             /** Name */
             name: string;
             /** On Sale */
@@ -12857,6 +12863,11 @@ export interface components {
             ai_events_included: number;
             /** Code */
             code: string;
+            /**
+             * Coming Soon
+             * @description Features this plan will include once built; never sold as included
+             */
+            coming_soon?: string[];
             /** Description */
             description: string | null;
             /** Features */
@@ -13692,6 +13703,8 @@ export interface components {
             valid_until?: string | null;
             /** Versions */
             versions: components["schemas"]["QuotationVersionOut"][];
+            /** Web Quote At */
+            web_quote_at?: string | null;
         };
         /**
          * QuotationReviseIn
@@ -15295,6 +15308,11 @@ export interface components {
              */
             add_assistant_credits?: number | null;
             /**
+             * Add Weddings
+             * @description Adds non-expiring weddings beyond the plan's yearly weddings
+             */
+            add_weddings?: number | null;
+            /**
              * Addons
              * @description Replaces the studio's add-ons: features it gets on top of its plan
              */
@@ -15354,6 +15372,11 @@ export interface components {
             current_period_end: string | null;
             /** Drive Issue */
             drive_issue: boolean;
+            /**
+             * Extra Weddings
+             * @default 0
+             */
+            extra_weddings: number;
             /**
              * Id
              * Format: uuid

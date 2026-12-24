@@ -17,6 +17,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import type { S } from "@/features/studio-data";
 import { isDismissed, useChoosePlan, usePlanQuote } from "@/features/subscription/api";
+import { COMING_SOON, type Feature, FEATURE_LABELS } from "@/features/subscription/entitlements";
 import type { Prefill } from "@/features/subscription/razorpay";
 import { ApiError } from "@/lib/api/errors";
 import { formatDate, formatPaise } from "@/lib/format";
@@ -121,7 +122,21 @@ export function PlanCards({
               {limits(p).map((line) => (
                 <li key={line}>{line}</li>
               ))}
+              {p.features
+                .filter((f): f is Feature => f in FEATURE_LABELS && !COMING_SOON.has(f as Feature))
+                .map((f) => (
+                  <li key={f}>{FEATURE_LABELS[f]}</li>
+                ))}
             </ul>
+            {p.coming_soon?.length ? (
+              // Not built yet: listed apart so a plan is never bought for them.
+              <p className="text-ink-muted text-caption">
+                <Badge variant="neutral" className="mr-1.5">
+                  Coming soon
+                </Badge>
+                {p.coming_soon.map((f) => FEATURE_LABELS[f as Feature] ?? f).join(", ")}
+              </p>
+            ) : null}
             <div className="mt-auto pt-1">
               {state ? (
                 <p className="text-ink text-sm font-medium">{state}</p>

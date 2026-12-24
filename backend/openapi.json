@@ -13779,9 +13779,10 @@
           },
           "kind": {
             "default": "spotlight",
-            "description": "spotlight: Spotlight event credits; assistant: AI credits",
+            "description": "spotlight: Spotlight event credits; weddings: more weddings; assistant: AI credits",
             "enum": [
               "spotlight",
+              "weddings",
               "assistant"
             ],
             "title": "Kind",
@@ -13838,6 +13839,12 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "spotlight",
+            "description": "spotlight, weddings or assistant (AI credits)",
+            "title": "Kind",
             "type": "string"
           },
           "name": {
@@ -16754,6 +16761,14 @@
             "title": "Code",
             "type": "string"
           },
+          "coming_soon": {
+            "description": "Features this plan will include once built; never sold as included",
+            "items": {
+              "type": "string"
+            },
+            "title": "Coming Soon",
+            "type": "array"
+          },
           "description": {
             "anyOf": [
               {
@@ -19119,6 +19134,18 @@
             },
             "title": "Versions",
             "type": "array"
+          },
+          "web_quote_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Quote At"
           }
         },
         "required": [
@@ -23204,6 +23231,20 @@
             "description": "Adds non-expiring AI credits (model calls) to the studio's add-on balance",
             "title": "Add Assistant Credits"
           },
+          "add_weddings": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Adds non-expiring weddings beyond the plan's yearly weddings",
+            "title": "Add Weddings"
+          },
           "addons": {
             "anyOf": [
               {
@@ -23381,6 +23422,11 @@
           "drive_issue": {
             "title": "Drive Issue",
             "type": "boolean"
+          },
+          "extra_weddings": {
+            "default": 0,
+            "title": "Extra Weddings",
+            "type": "integer"
           },
           "id": {
             "format": "uuid",

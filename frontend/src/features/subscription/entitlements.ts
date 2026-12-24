@@ -3,7 +3,12 @@ import { useSubscription } from "./api";
 
 export type Feature = components["schemas"]["Feature"];
 export type LimitKey =
-  "weddings_per_year" | "spotlight_events_per_year" | "whatsapp_auto_per_month" | "ai_fill_per_month";
+  | "weddings_per_year"
+  | "spotlight_events_per_year"
+  | "whatsapp_auto_per_month"
+  | "ai_fill_per_month"
+  | "web_quotes_per_year"
+  | "auto_payment_reminders_per_month";
 type Usage = components["schemas"]["LimitUsage"];
 
 /** What each plan switch unlocks, in the words the studio and the admin see. */
@@ -29,11 +34,22 @@ export const FEATURE_LABELS: Record<Feature, string> = {
 
 export const FEATURES = Object.keys(FEATURE_LABELS) as Feature[];
 
+/** Plan switches for features that aren't built yet: always shown as "coming soon", never as
+ * included (the server leaves them out of a plan's features too). Mirrors `COMING_SOON` in
+ * `backend/app/features/subscriptions/entitlements.py`. */
+export const COMING_SOON: ReadonlySet<Feature> = new Set<Feature>([
+  "crew_post_roles",
+  "cost_sheet",
+  "own_domain",
+]);
+
 export const LIMIT_LABELS: Record<LimitKey, string> = {
   weddings_per_year: "Weddings with galleries a year",
   spotlight_events_per_year: "Spotlight events a year",
   whatsapp_auto_per_month: "Automatic WhatsApp messages a month",
   ai_fill_per_month: "AI credits a month",
+  web_quotes_per_year: "Web quotes a year",
+  auto_payment_reminders_per_month: "Automatic payment reminders a month",
 };
 
 export const LIMITS = Object.keys(LIMIT_LABELS) as LimitKey[];
