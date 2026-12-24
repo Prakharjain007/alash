@@ -1043,6 +1043,87 @@
         "title": "Body_guest_match",
         "type": "object"
       },
+      "Body_imports_inspect_file": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "mode": {
+            "default": "bookings",
+            "enum": [
+              "clients",
+              "bookings"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_imports_inspect_file",
+        "type": "object"
+      },
+      "Body_imports_preview_import": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "mapping": {
+            "description": "JSON: field key to 0-based column",
+            "title": "Mapping",
+            "type": "string"
+          },
+          "mode": {
+            "default": "bookings",
+            "enum": [
+              "clients",
+              "bookings"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "mapping"
+        ],
+        "title": "Body_imports_preview_import",
+        "type": "object"
+      },
+      "Body_imports_run_import": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "mapping": {
+            "description": "JSON: field key to 0-based column",
+            "title": "Mapping",
+            "type": "string"
+          },
+          "mode": {
+            "default": "bookings",
+            "enum": [
+              "clients",
+              "bookings"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "mapping"
+        ],
+        "title": "Body_imports_run_import",
+        "type": "object"
+      },
       "Body_invitation_video_render_invitation": {
         "properties": {
           "artwork": {
@@ -10204,6 +10285,145 @@
         "title": "Highlight",
         "type": "object"
       },
+      "ImportBookingOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "title"
+        ],
+        "title": "ImportBookingOut",
+        "type": "object"
+      },
+      "ImportFieldOut": {
+        "properties": {
+          "group": {
+            "description": "Client, Booking, Function, Family contacts or Payment",
+            "title": "Group",
+            "type": "string"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "modes": {
+            "description": "Which imports use this field",
+            "items": {
+              "enum": [
+                "clients",
+                "bookings"
+              ],
+              "type": "string"
+            },
+            "title": "Modes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "group",
+          "modes"
+        ],
+        "title": "ImportFieldOut",
+        "type": "object"
+      },
+      "ImportInspectOut": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ImportFieldOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "headers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "array"
+          },
+          "max_bytes": {
+            "title": "Max Bytes",
+            "type": "integer"
+          },
+          "max_rows": {
+            "title": "Max Rows",
+            "type": "integer"
+          },
+          "row_count": {
+            "description": "Data rows with something in them",
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "sample": {
+            "description": "The first few data rows, as text",
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Sample",
+            "type": "array"
+          },
+          "suggested": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "Field key to the column (0-based) its header looks like; null when none matched",
+            "title": "Suggested",
+            "type": "object"
+          }
+        },
+        "required": [
+          "headers",
+          "sample",
+          "row_count",
+          "suggested",
+          "fields",
+          "max_rows",
+          "max_bytes"
+        ],
+        "title": "ImportInspectOut",
+        "type": "object"
+      },
       "ImportProblem": {
         "properties": {
           "message": {
@@ -10221,6 +10441,136 @@
           "message"
         ],
         "title": "ImportProblem",
+        "type": "object"
+      },
+      "ImportReport": {
+        "description": "The same shape for the preview (nothing saved) and the import (saved).",
+        "properties": {
+          "bookings": {
+            "description": "Bookings created (after the import), for the Drive step",
+            "items": {
+              "$ref": "#/components/schemas/ImportBookingOut"
+            },
+            "title": "Bookings",
+            "type": "array"
+          },
+          "bookings_new": {
+            "title": "Bookings New",
+            "type": "integer"
+          },
+          "bookings_skipped": {
+            "description": "Skipped: the client already has that booking",
+            "title": "Bookings Skipped",
+            "type": "integer"
+          },
+          "clients_existing": {
+            "description": "Bookings attached to a client already on file",
+            "title": "Clients Existing",
+            "type": "integer"
+          },
+          "clients_new": {
+            "title": "Clients New",
+            "type": "integer"
+          },
+          "clients_skipped": {
+            "description": "Clients skipped: that mobile is already on file",
+            "title": "Clients Skipped",
+            "type": "integer"
+          },
+          "done": {
+            "description": "False for a preview, true once the rows were saved",
+            "title": "Done",
+            "type": "boolean"
+          },
+          "functions": {
+            "title": "Functions",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "clients",
+              "bookings"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "payments": {
+            "title": "Payments",
+            "type": "integer"
+          },
+          "payments_paise": {
+            "title": "Payments Paise",
+            "type": "integer"
+          },
+          "rows": {
+            "description": "At most 300 rows, problems first",
+            "items": {
+              "$ref": "#/components/schemas/ImportRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "rows_truncated": {
+            "title": "Rows Truncated",
+            "type": "boolean"
+          },
+          "rows_with_problems": {
+            "title": "Rows With Problems",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "done",
+          "clients_new",
+          "clients_existing",
+          "clients_skipped",
+          "bookings_new",
+          "bookings_skipped",
+          "functions",
+          "payments",
+          "payments_paise",
+          "rows_with_problems",
+          "rows",
+          "rows_truncated"
+        ],
+        "title": "ImportReport",
+        "type": "object"
+      },
+      "ImportRowOut": {
+        "properties": {
+          "action": {
+            "enum": [
+              "create",
+              "skip",
+              "error"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "row": {
+            "description": "Spreadsheet row number (the header is row 1)",
+            "title": "Row",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "row",
+          "action",
+          "message"
+        ],
+        "title": "ImportRowOut",
         "type": "object"
       },
       "InputRow": {
@@ -58437,6 +58787,416 @@
         "summary": "Whatsapp Delivery",
         "tags": [
           "guest"
+        ]
+      }
+    },
+    "/api/v1/imports/inspect": {
+      "post": {
+        "description": "Reads the headings and a few rows of an .xlsx or .csv file; suggests a column for each field.",
+        "operationId": "imports_inspect_file",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_imports_inspect_file"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportInspectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Inspect File",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/preview": {
+      "post": {
+        "description": "What the import would do, row by row. Saves nothing.",
+        "operationId": "imports_preview_import",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_imports_preview_import"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Preview Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/run": {
+      "post": {
+        "description": "Imports the rows that pass, in one transaction. Rows with problems are skipped and listed.",
+        "operationId": "imports_run_import",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_imports_run_import"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Run Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/template.xlsx": {
+      "get": {
+        "description": "A sample spreadsheet whose headings match the columns, to fill in or compare with.",
+        "operationId": "imports_template",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "bookings",
+              "enum": [
+                "clients",
+                "bookings"
+              ],
+              "title": "Mode",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Template",
+        "tags": [
+          "imports"
         ]
       }
     },

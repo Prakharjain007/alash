@@ -4431,6 +4431,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inspect File
+         * @description Reads the headings and a few rows of an .xlsx or .csv file; suggests a column for each field.
+         */
+        post: operations["imports_inspect_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Import
+         * @description What the import would do, row by row. Saves nothing.
+         */
+        post: operations["imports_preview_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Import
+         * @description Imports the rows that pass, in one transaction. Rows with problems are skipped and listed.
+         */
+        post: operations["imports_run_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/template.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Template
+         * @description A sample spreadsheet whose headings match the columns, to fill in or compare with.
+         */
+        get: operations["imports_template"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invitation-sites": {
         parameters: {
             query?: never;
@@ -7011,6 +7091,49 @@ export interface components {
             selfie_front: string;
             /** Selfie Turn */
             selfie_turn?: string | null;
+        };
+        /** Body_imports_inspect_file */
+        Body_imports_inspect_file: {
+            /** File */
+            file: string;
+            /**
+             * Mode
+             * @default bookings
+             * @enum {string}
+             */
+            mode: "clients" | "bookings";
+        };
+        /** Body_imports_preview_import */
+        Body_imports_preview_import: {
+            /** File */
+            file: string;
+            /**
+             * Mapping
+             * @description JSON: field key to 0-based column
+             */
+            mapping: string;
+            /**
+             * Mode
+             * @default bookings
+             * @enum {string}
+             */
+            mode: "clients" | "bookings";
+        };
+        /** Body_imports_run_import */
+        Body_imports_run_import: {
+            /** File */
+            file: string;
+            /**
+             * Mapping
+             * @description JSON: field key to 0-based column
+             */
+            mapping: string;
+            /**
+             * Mode
+             * @default bookings
+             * @enum {string}
+             */
+            mode: "clients" | "bookings";
         };
         /** Body_invitation_video_render_invitation */
         Body_invitation_video_render_invitation: {
@@ -10368,6 +10491,62 @@ export interface components {
             /** Thumb Url */
             thumb_url: string | null;
         };
+        /** ImportBookingOut */
+        ImportBookingOut: {
+            /** Id */
+            id: string;
+            /** Number */
+            number: string;
+            /** Title */
+            title: string;
+        };
+        /** ImportFieldOut */
+        ImportFieldOut: {
+            /**
+             * Group
+             * @description Client, Booking, Function, Family contacts or Payment
+             */
+            group: string;
+            /** Hint */
+            hint?: string | null;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Modes
+             * @description Which imports use this field
+             */
+            modes: ("clients" | "bookings")[];
+        };
+        /** ImportInspectOut */
+        ImportInspectOut: {
+            /** Fields */
+            fields: components["schemas"]["ImportFieldOut"][];
+            /** Headers */
+            headers: string[];
+            /** Max Bytes */
+            max_bytes: number;
+            /** Max Rows */
+            max_rows: number;
+            /**
+             * Row Count
+             * @description Data rows with something in them
+             */
+            row_count: number;
+            /**
+             * Sample
+             * @description The first few data rows, as text
+             */
+            sample: string[][];
+            /**
+             * Suggested
+             * @description Field key to the column (0-based) its header looks like; null when none matched
+             */
+            suggested: {
+                [key: string]: number | null;
+            };
+        };
         /** ImportProblem */
         ImportProblem: {
             /** Message */
@@ -10377,6 +10556,78 @@ export interface components {
              * @description Spreadsheet row number (the header is row 1)
              */
             row: number;
+        };
+        /**
+         * ImportReport
+         * @description The same shape for the preview (nothing saved) and the import (saved).
+         */
+        ImportReport: {
+            /**
+             * Bookings
+             * @description Bookings created (after the import), for the Drive step
+             */
+            bookings?: components["schemas"]["ImportBookingOut"][];
+            /** Bookings New */
+            bookings_new: number;
+            /**
+             * Bookings Skipped
+             * @description Skipped: the client already has that booking
+             */
+            bookings_skipped: number;
+            /**
+             * Clients Existing
+             * @description Bookings attached to a client already on file
+             */
+            clients_existing: number;
+            /** Clients New */
+            clients_new: number;
+            /**
+             * Clients Skipped
+             * @description Clients skipped: that mobile is already on file
+             */
+            clients_skipped: number;
+            /**
+             * Done
+             * @description False for a preview, true once the rows were saved
+             */
+            done: boolean;
+            /** Functions */
+            functions: number;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "clients" | "bookings";
+            /** Payments */
+            payments: number;
+            /** Payments Paise */
+            payments_paise: number;
+            /**
+             * Rows
+             * @description At most 300 rows, problems first
+             */
+            rows: components["schemas"]["ImportRowOut"][];
+            /** Rows Truncated */
+            rows_truncated: boolean;
+            /** Rows With Problems */
+            rows_with_problems: number;
+        };
+        /** ImportRowOut */
+        ImportRowOut: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "create" | "skip" | "error";
+            /** Message */
+            message: string;
+            /**
+             * Row
+             * @description Spreadsheet row number (the header is row 1)
+             */
+            row: number;
+            /** Warnings */
+            warnings?: string[];
         };
         /** InputRow */
         InputRow: {
@@ -42182,6 +42433,352 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    imports_inspect_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_imports_inspect_file"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportInspectOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    imports_preview_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_imports_preview_import"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    imports_run_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_imports_run_import"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    imports_template: {
+        parameters: {
+            query?: {
+                mode?: "clients" | "bookings";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
                 };
             };
             /** @description Bad Request */

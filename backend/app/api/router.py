@@ -28,6 +28,7 @@ from app.features.gallery.studio_qr_router import router as studio_qr_router
 from app.features.growth.router import public_router as growth_public_router
 from app.features.growth.router import router as growth_router
 from app.features.guest_brand.router import router as guest_brand_router
+from app.features.imports.router import router as imports_router
 from app.features.invitation_site import router as invitation_site_router
 from app.features.invitation_video import router as invitation_video_router
 from app.features.media.cull_router import router as cull_router
@@ -65,6 +66,7 @@ def build_api_router(settings: Settings) -> APIRouter:
         studios_router,
         team_router,
         clients_router,
+        imports_router,
         crew_router,
         bookings_router,
         capacity_router,

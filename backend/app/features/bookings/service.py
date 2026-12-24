@@ -794,7 +794,9 @@ async def create_order(
     data: schemas.OrderCreate,
     *,
     commit: bool = True,
+    skip_invoice: bool = False,
 ) -> schemas.OrderOut:
+    """`skip_invoice` is for a spreadsheet import of past bookings: no automatic invoice is made."""
     ctx.require(Capability.BOOKINGS_WRITE)
     await _validate_client(db, ctx, data.client_id)
     rates = await _validate_people(
@@ -850,7 +852,7 @@ async def create_order(
             ),
             commit=False,
         )
-    if order.status == OrderStatus.CONFIRMED:
+    if order.status == OrderStatus.CONFIRMED and not skip_invoice:
         await billing_auto.on_order_booked(db, ctx, order)
     audit.record(
         db,

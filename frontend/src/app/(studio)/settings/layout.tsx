@@ -75,6 +75,12 @@ const ITEMS: { href: string; label: string; hint?: string; needs?: Capability }[
     hint: "The wording of the WhatsApp messages drafted for bookings, crew, payments and galleries.",
   },
   {
+    href: "/settings/import",
+    label: "Import from a spreadsheet",
+    hint: "Bring clients, bookings and payments from Excel or Google Sheets without retyping.",
+    needs: "clients.write",
+  },
+  {
     href: "/settings/data",
     label: "Data and privacy",
     hint: "Download your data, or delete your account or studio.",

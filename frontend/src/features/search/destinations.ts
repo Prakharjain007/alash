@@ -216,6 +216,13 @@ const DESTINATIONS = [
     aliases: "messages whatsapp email sms templates reminders",
   },
   {
+    title: "Import from a spreadsheet",
+    subtitle: "Bring clients and bookings from Excel or Sheets",
+    href: "/settings/import",
+    aliases: "import excel sheets csv migrate clients bookings camtom",
+    needs: "clients.write",
+  },
+  {
     title: "Data and privacy",
     subtitle: "Manage studio data and exports",
     href: "/settings/data",
